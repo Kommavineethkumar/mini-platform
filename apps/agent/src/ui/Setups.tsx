@@ -139,7 +139,10 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
   };
   return (
     <Sheet title="Setups" sub="How the Agent works on one kind of task. A setup stays with the chat you use it in." width={520} onClose={close} label="Setups"
-      footer={sheet.edit ? undefined : <Button size="sm" kind={s.setups.length ? undefined : "primary"} onClick={() => c.setups.startNew()}>Save this chat's choices…</Button>}>
+      footer={sheet.edit ? undefined : <>
+        {s.actions.some((a) => a.id === "builder.apps.list.v1") && <Button size="sm" kind="ghost" title="An app of your own that is the Agent's screen for one kind of work" onClick={() => c.setups.makeInBuilder()}>Make one in Builder…</Button>}
+        <Button size="sm" kind={s.setups.length ? undefined : "primary"} onClick={() => c.setups.startNew()}>Save this chat's choices…</Button>
+      </>}>
       {sheet.edit
         ? <SetupEditor key={sheet.edit.id || "new"} c={c} s={s} edit={sheet.edit} isNew={!!sheet.isNew} />
         : <>

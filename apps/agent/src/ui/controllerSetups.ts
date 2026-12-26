@@ -28,6 +28,8 @@ export interface SetupHost {
   ask?(action: string): Promise<unknown>;
   /** The boxes an app's page filled in, for the panel of the new chat. */
   begin?(setup: Setup, start: HarnessStart): Promise<void>;
+  /** Opens another app beside this one. */
+  view?(target: { app: string; view: string; params: Record<string, unknown> }): void;
 }
 
 type Choices = Pick<UiState, "model" | "effort" | "thinking" | "interactionMode" | "mode" | "research">;
@@ -83,6 +85,12 @@ export class SetupActions {
     } catch (e) {
       this.patch({ saving: false, error: `Could not add this setup: ${e instanceof Error ? e.message : String(e)}` });
     }
+  }
+
+  /** Builder's Start with words in its box for an app that brings a setup (its handoff.ts `setupStartParam`). It makes nothing until the person asks. */
+  makeInBuilder(): void {
+    this.close();
+    this.host.view?.({ app: "dev.mini.builder", view: "main", params: { start: true, for: "agent-setup" } });
   }
 
   close(): void {

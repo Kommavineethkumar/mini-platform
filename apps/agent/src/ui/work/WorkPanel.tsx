@@ -98,7 +98,7 @@ function Signs({ c, spec, seen, more }: { c: Controller; spec: WorkSpec; seen: r
           const v = valueIn(i, sign.value)!;
           return (
             <button type="button" key={i.id} class="wp-sign" aria-expanded={open === i.id} onClick={() => setOpen(open === i.id ? "" : i.id)}>
-              <span>{i.label}</span><Pill kind={PILL[v.tone]}>{v.label}</Pill>
+              <span>{i.label}</span><Pill kind={PILL[v.tone]}>{v.label}</Pill>{sign.basis === "agent" && <span class="muted">its view</span>}
             </button>
           );
         })}

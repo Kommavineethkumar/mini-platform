@@ -18,13 +18,13 @@ is what a person reads.
 
 | Idea | On the screen | What it is |
 | --- | --- | --- |
-| Human time | Your time | How long the person can give this task: none, 2, 5 or 15 minutes, or as long as it takes. A question is paid for from it, and Mini counts. |
+| Human time | Your time for questions | How long the person can give this task: none, 2, 5 or 15 minutes, or as long as it takes. A question is paid for from it, and Mini counts. |
 | Outcome | What came out | The result, held against the targets and what it had to do, with what it cost in the person's time and in money, what is left, and what others on the work need to know. |
-| Indicator | Indicators | One of a few fixed values about one thing ("Clear", "Some vague words", "Vague"), always with what it rests on. |
-| Requirement | What it must do, How well | What the result has to do, and how well it has to do it (speed, size, looks, access). |
-| Determinism | What may vary | What would come out differently if it were done again, and how to pin it down. |
+| Indicator | Watch | One of a few fixed values about one thing ("Clear", "Some vague words", "Vague"), always with what it rests on. |
+| Requirement | What it must do, How good it must be | What the result has to do, and how well it has to do it (speed, size, looks, access). |
+| Determinism | Could come out differently, Keep it the same | What would come out differently if it were done again, and how to pin it down. |
 | Custom screen and harness | Setup, its screen | This page. |
-| Rewarding | Was this what you needed?, What your time did | The person's word on the result, which changes how the setup works next time; and Mini telling them what their answers settled. |
+| Rewarding | Was this what you needed?, What your answers did | The person's word on the result, which changes how the setup works next time; and Mini telling them what their answers settled. |
 | Decision | Choices it made | What was picked, what else there was, what each gives and costs, and a way to pick another. |
 | Focus | Where to look | The parts the person cares about. |
 | Target | Targets | A number to reach, with where it started and where it is now. |
@@ -33,12 +33,12 @@ is what a person reads.
 | Doubt | Where it may be wrong | Where a model tends to make things up in this kind of work. The Agent has to show proof there. |
 | Direction | Directions | A word while it runs. It is read at the next step. |
 | Stop rule | When to stop | So that "better" has an end. |
-| Assumption | What it assumed | What the Agent took as true without asking, and what goes wrong if it is not. |
-| Observation | What it saw | A finding, tied to the step that showed it. |
+| Assumption | Taken as true | What the Agent took as true without asking, and what goes wrong if it is not. |
+| Observation | Found | A finding, tied to the step that showed it. |
 | Reading | (in Targets) | One measured number, tied to the step whose result holds it. |
 | Basis | Measured, Checked by a rule, The Agent's view | What an indicator or a claim rests on. |
-| Lesson | What it learned | One line the setup carries into the next task, with how often it helped. |
-| Change | Changes | One step in how a setup grew: what changed, who did it, why, and Undo. |
+| Lesson | Learned | One line the setup carries into the next task, with how often it helped. |
+| Change | What changed | One step in how a setup grew: what changed, who did it, why, and Undo. |
 
 ## What a harness holds
 
@@ -64,7 +64,7 @@ The scarcest thing in a task is the person's attention, so it has a number, and 
 * **It is asked for once,** in the panel, and can be changed at any time. Nobody has to: without it the Agent asks as it does today.
 * **Each question is weighed before it is shown.** `questionCost` counts the words to read and what an answer takes. A question that
   fits goes out. One that does not is held back, and the Agent goes on with what it said it would do without an answer, and writes
-  it down under What it assumed.
+  it down under Taken as true.
 * **It may ask for more time, once in a task,** and only by saying what the answer would change. The person can answer just that,
   give five minutes more, or let it decide.
 * **What is worth most is asked first, together.** An empty part of the setup has a question and a worth from 1 to 3. The Agent is told
@@ -81,12 +81,12 @@ simulated people, so our numbers (words a minute, seconds an answer) are judgeme
 
 ## Indicators that do not look surer than they are
 
-Each indicator says what it rests on, in words, beside its value:
+A press on an indicator says why it has its value and what that rests on:
 
 * **Measured:** worked out from numbers in the result of a step of this run.
 * **Checked by a rule:** Mini looked with a fixed rule. It costs nothing and gives the same answer each time. A rule that finds
   nothing says "Nothing found", never "Safe".
-* **The Agent's view:** a model said so. It is drawn quieter, and never with a tick.
+* **The Agent's view:** a model said so. That one says "its view" beside its value, so nobody has to press to know.
 
 People take a model's words as surer than they are, and more words make it worse
 ([study](https://arxiv.org/html/2401.13835v2)); and a model that grades its own work is kind to it
@@ -124,7 +124,7 @@ lessons helped. If it stops without one it is asked once. If it still gives none
 ## How it improves
 
 1. **The person says something.** "Was this what you needed?" Yes, Partly or No, and a line on what to do differently. Their line becomes a
-   lesson at once, in their words. Yes and No count for the lessons that were used.
+   lesson at once, in their words. Yes counts twice for the lessons that helped, No once against them.
 2. **They say nothing.** The Agent may keep a lesson of its own, at most two a task, and only one that names what in this task shows it.
    A lesson that got in the way twice, and more often than it helped, is put away.
 3. **Something bigger** (a new thing to fill in, a new indicator, a different way of working) is a suggestion. It waits for a yes.
@@ -137,20 +137,23 @@ of what worked make an agent worse. Hence the proof, the count and the limit of 
 key; anything from a task that read private things or a page that gave orders. Such a line is refused, whoever's idea it was. In a
 task that somebody else's words started (a team task, mail), a lesson is only a suggestion.
 
-Every change is a line under **Changes** with who, when, why and **Undo**. **Improves by itself** can be switched off for a setup; then all of it waits for a yes.
+Every change is a line under **What changed** with who, why and **Undo**; a suggestion that was taken in can be undone too. **Let it learn small things by itself** can be switched off for a setup; then all of it waits for a yes.
 
 ## Choosing one
 
 * **The person** picks it from the Mode menu or ⌘K, as any setup. The four that come with Mini are at the end of that list.
 * **For a task from the Board** Mini looks for one that fits: a label with the setup's name is an order; after that the setup's own words in the
   title, labels and notes. It needs a clear winner, or it takes none. It picks only setups the person made or has used, so
-  somebody who never chose one never meets one. The chat says why ("Performance, because the title says slow"), and one press takes it off.
+  somebody who never chose one never meets one. The chat says why ("Chosen because the title says slow"), and one press takes it off.
+* Only how to work comes along. A setup can also hold a looser mode, another model or more apps, and those are the person's own press: a task that
+  somebody else wrote may never bring them (`onlyWork`).
+* **For a bot** the same rule runs before each task, in the chat of that task. The bot keeps its own mode, limits and apps.
 * This is a rule and not a model's choice, so it is free, gives the same answer each time, and somebody else's text in a task cannot talk it
   into anything. The most a planted word can do is pick another of the person's own setups, which grants nothing.
 
 ## Made in Builder
 
-An app made in Builder can bring a setup, and be its screen. It writes one block:
+An app made in Builder can bring a setup, and be its screen. `Make one in Builder…` in the Agent's Setups starts one, with words in the box to change. The app's page holds one block:
 
 ```html
 <script type="application/json" data-mini-setup>
@@ -158,13 +161,23 @@ An app made in Builder can bring a setup, and be its screen. It writes one block
 </script>
 ```
 
-The app then has one more action, `<app id>.agent.setup.v1`, that only gives the block back. The Agent lists it under Setups with the app's name.
-Its page can show the work and fill it in, through two actions of the Agent: `agent.work.get.v1` and `agent.work.set.v1`.
+The package then has one more action, `<app id>.agent-setup.v1`, that only gives the block back, and the page has `mini.work`:
 
-* It reaches only chats that use the setup it brought, never another chat, and never the words of the conversation.
-* It can fill in parts, set the time, give a direction and answer "Was this what you needed?". What it fills in is marked with the app's
-  name, and the Agent is told that it is data from an app.
-* Mini asks before the app is kept, and says it in words.
+| In the page | What it does |
+| --- | --- |
+| `mini.work.start(text, { fill, minutes })` | From a press: opens the Agent with this setup, the boxes filled in and the text as a draft. The person sends it |
+| `mini.work.watch(fn)` | The work panel's record, at once and on each change |
+| `mini.work.fill(id, text)`, `.time(minutes)` | Fills in a box, sets the time |
+| `mini.work.choose(id, option)`, `.correct(id, text)` | Turns a choice round (only to a way the Agent named), puts a guess right |
+
+* **The person adds it.** The Agent lists it under Setups with the app's name and what it says. Added, it is a copy of theirs: when the app has
+  new words for it, the list offers **Update**, and nothing changes by itself. A setup with words that hand out trust or give orders
+  about safeguards is refused, with the words shown.
+* **It reaches one chat,** the last one that works by the setup it brought, never another, and never the words of the conversation
+  (`core/harness/app.ts`). The caller's name comes from the host.
+* What it fills in is marked with the app's name, and the Agent is told that it is data from an app.
+* Builder asks before the app is kept, in words, and the package names the two actions of the Agent it may call and no others.
+* The preview shows an example made from the block and starts nothing.
 
 ## What a person who never picks one sees
 
@@ -174,4 +187,7 @@ Nothing new. No tool, no words in the prompt, no control. The four that come wit
 
 * Sharing a setup with a team. Project playbooks are the shared, versioned way today.
 * Checking a request with a model as it is typed. The rule check is free and instant; a model would cost tokens on every pause.
+* Saying whether a tool measured the right thing. Mini checks that a number stands in a result, not that the result is about the target.
+* Notes from an outside agent (Claude Code, Codex). It is told how to work and what is filled in, but has no way to write in the panel; Mini's own
+  rules still look at what it did.
 * Drawing an app's own screen inside the chat. Mini has no way yet to draw one app in another, so it opens beside the chat.

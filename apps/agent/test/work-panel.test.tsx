@@ -140,7 +140,7 @@ describe("while it works", () => {
     await act(async () => { button("Say so").click(); });
     await settle();
     expect((await t.stored()).notes[0]!.changed).toMatchObject({ to: "Old phones too" });
-    await act(async () => { button("Harder to maintainMuch").click(); });
+    await act(async () => { button("Harder to maintainMuchits view").click(); });
     expect(document.querySelector(".wp-why")!.textContent).toContain("Two caches. The Agent's view.");
   });
 

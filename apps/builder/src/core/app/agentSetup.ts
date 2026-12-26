@@ -65,6 +65,8 @@ export const agentSetupNote = (html: string): string[] => {
 };
 
 /** Whether this turn is about how the Agent works, so that only then the model is told of it. */
+/** What the box on Start says when the person came from the Agent's Setups to make one. It is theirs to change before they press Make it. */
+export const AGENT_SETUP_START = "Make an app that brings a setup for the Agent, with its own screen for one kind of work: [what kind of work]. I want to say what I am after, how much time I have for its questions, and what it should watch for. While it works, show how far it is and the few things that matter most.";
 const ABOUT = /\b(?:harness|agent(?:'s)? (?:setup|panel|work|run|task)|setup for (?:the|my|an?) agent|how the agent (?:works|should)|work panel|steer(?:ing)? the agent|human time)\b/i;
 /** How the app does it, for the planner, the builder and a change. */
 export const AGENT_SETUP_TEXT = `A SETUP FOR MINI'S AGENT, WITH THIS PAGE AS ITS SCREEN
