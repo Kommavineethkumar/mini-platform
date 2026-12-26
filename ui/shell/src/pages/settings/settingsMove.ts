@@ -1,6 +1,7 @@
 // The settings a file can hold (settingsFile.ts), as they are on this Mini: Mini's own through the same list as Changed from default
 // (changedModel.ts), where you are, quicklinks, what each app keeps in its own settings, and Labs. And the way there and back: setting
 // what a person chose from a file, one after the other, with an Undo that is still there after Mini was closed.
+import { signal } from "@preact/signals";
 import type { SettingDef } from "@mini/types";
 import * as MINI from "@mini/types/appIds";
 import { parseRegion, REGION_KEY } from "@mini/types/region";
@@ -95,15 +96,17 @@ export function whyNotHere(s: FileSetting, apps: ReadonlySet<string>): string {
 }
 
 const KEY = "mini.settings.broughtBack";
-export interface Brought { at: number; changes: { id: string; title: string; was: Kept; to: Kept }[] }
-/** The last settings brought back from a file, while they can be undone. */
+export interface Brought { at: number; /** It was a switch to this profile; `before`: the one that was on. */ profile?: { id: string; name: string; before?: string }; changes: { id: string; title: string; was: Kept; to: Kept }[] }
+/** The last settings brought back from a file or a profile, while they can be undone. */
 export function lastBrought(): Brought | undefined {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Brought | null;
     return v && typeof v.at === "number" && Array.isArray(v.changes) && v.changes.length ? v : undefined;
   } catch { return undefined; }
 }
-const keepBrought = (b: Brought | undefined): boolean => { try { if (b) localStorage.setItem(KEY, JSON.stringify(b)); else localStorage.removeItem(KEY); return true; } catch { return false; } };
+/** Moves when what can be undone does, so every row that offers it says the same. */
+export const broughtRev = signal(0);
+const keepBrought = (b: Brought | undefined): boolean => { broughtRev.value++; try { if (b) localStorage.setItem(KEY, JSON.stringify(b)); else localStorage.removeItem(KEY); return true; } catch { return false; } };
 
 export interface Done { done: number; failed: { title: string; why: string }[] }
 async function setAll(here: ReadonlyMap<string, HereSetting>, list: readonly { id: string; title: string; to: Kept }[], step?: (n: number) => void): Promise<Done & { ids: Set<string> }> {
@@ -120,11 +123,12 @@ async function setAll(here: ReadonlyMap<string, HereSetting>, list: readonly { i
 }
 
 /** Sets what was chosen. What each one was is written down first, so a Mini that stops half way can still undo it. */
-export async function bringBack(here: ReadonlyMap<string, HereSetting>, changes: readonly Change[], now: number, step?: (n: number) => void): Promise<Done & { canUndo: boolean }> {
+export async function bringBack(here: ReadonlyMap<string, HereSetting>, changes: readonly Change[], now: number, step?: (n: number) => void, profile?: Brought["profile"]): Promise<Done & { canUndo: boolean }> {
+  const by = profile ? { profile } : {};
   const plan = changes.map(({ id, title, was, to }) => ({ id, title, was, to }));
-  let canUndo = keepBrought({ at: now, changes: plan });
+  let canUndo = keepBrought({ at: now, ...by, changes: plan });
   const { done, failed, ids } = await setAll(here, plan, step);
-  if (canUndo) canUndo = keepBrought(ids.size ? { at: now, changes: plan.filter((c) => ids.has(c.id)) } : undefined) && ids.size > 0;
+  if (canUndo) canUndo = keepBrought(ids.size ? { at: now, ...by, changes: plan.filter((c) => ids.has(c.id)) } : undefined) && ids.size > 0;
   return { done, failed, canUndo };
 }
 
@@ -136,6 +140,6 @@ export async function undoBrought(step?: (n: number) => void): Promise<Done & { 
   const mine = last.changes.filter((c) => { const h = here.get(c.id); return h && sameValue(h.value, c.to); });
   const { done, failed, ids } = await setAll(here, [...mine].reverse().map((c) => ({ id: c.id, title: c.title, to: c.was })), step);
   const left = mine.filter((c) => !ids.has(c.id));
-  keepBrought(left.length ? { at: last.at, changes: left } : undefined);
+  keepBrought(left.length ? { ...last, changes: left } : undefined);
   return { done, failed, stayed: last.changes.length - mine.length };
 }
