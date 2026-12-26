@@ -1,6 +1,7 @@
 // Notes for a meeting (`notes.meeting.find.v1`, `notes.meeting.start.v1`): what may be asked, and the words a new note starts
 // with. Pure. The headings are ones "Write a follow-up" reads (followup/model.ts): Decisions gathers decisions, a checkbox
 // anywhere is a to-do.
+import { MONTHS, sayDate } from "@mini/sdk/days";
 import { MAX_TEXT, titleOf } from "../core";
 import { dateOf, takeTodos, type Moved } from "../today/model";
 import { isMeetingKey, isTime, meetingDay, type Meeting } from "./record";
@@ -92,7 +93,7 @@ export function meetingFacts(input: MeetingStartInput, m: Meeting): MeetingFacts
   const people = (Array.isArray(input.people) ? input.people.slice(0, PEOPLE_MOST) : []).map((p) => oneLine(p, NAME_MOST)).filter(Boolean);
   return {
     title,
-    day: oneLine(input.dayText, 40) || dateOf(meetingDay(m)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
+    day: oneLine(input.dayText, 40) || ((d) => sayDate(d.getDate(), MONTHS[d.getMonth()] ?? "", d.getFullYear()))(dateOf(meetingDay(m))),
     time: oneLine(input.timeText, WORDS_MOST) || `${clock(m.start)} – ${clock(input.end)}`,
     people: [...new Set(people)],
     agenda: agendaLines(input.agenda),

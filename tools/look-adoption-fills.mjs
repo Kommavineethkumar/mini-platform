@@ -70,8 +70,28 @@ const KIT_RADIUS_VAR = /^var\(\s*--r-(2xs|xs|sm|md|lg|xl|2xl|3xl)\s*\)$/;
  * in the stylesheet. An app that builds concentric radii (an inner radius, the panel's inner radius plus its padding) writes its radii
  * through such tokens; the token resolves to what it did before, so a hook may fall back to it.
  */
+const customIndexCache = new WeakMap();
+function customPropIndex(decls) {
+  let byName = customIndexCache.get(decls);
+  if (byName) return byName;
+  byName = new Map();
+  for (let i = 0; i < decls.length; i++) {
+    const d = decls[i];
+    if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) {
+      let arr = byName.get(d.prop);
+      if (!arr) { arr = []; byName.set(d.prop, arr); }
+      arr.push(d.value.trim().replace(/\s+/g, " "));
+    }
+  }
+  customIndexCache.set(decls, byName);
+  return byName;
+}
+
+const localRadiusCache = new WeakMap();
 export function localRadiusTokens(decls) {
-  const custom = decls.filter((d) => d.prop.startsWith("--") && !d.prop.startsWith("--c-"));
+  const cached = localRadiusCache.get(decls);
+  if (cached) return cached;
+  const byName = customPropIndex(decls);
   const tokens = new Set();
   const usable = (value) => {
     const v = value.trim();
@@ -84,8 +104,6 @@ export function localRadiusTokens(decls) {
   };
   // A token counts only when EVERY declaration of the name is usable: `--r-in: var(--r-sm)` in one rule and `--r-in: var(--set-elsewhere)`
   // in another leaves a size nobody can state.
-  const byName = new Map();
-  for (const d of custom) byName.set(d.prop, [...(byName.get(d.prop) ?? []), d.value]);
   for (let changed = true; changed; ) {
     changed = false;
     for (const [name, values] of byName) {
@@ -95,6 +113,7 @@ export function localRadiusTokens(decls) {
       }
     }
   }
+  localRadiusCache.set(decls, tokens);
   return tokens;
 }
 
@@ -105,22 +124,21 @@ export function localRadiusTokens(decls) {
  * does not resolve, because the checker cannot say which declaration wins where. The name is never trusted, only the declarations.
  * `decls` is the `{ prop, value }` list of the stylesheet and of the other stylesheets of the same app.
  */
+const VAR_REF_RE = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i;
 export function aliasResolvesTo(text, want, decls) {
-  const byName = new Map();
-  for (const d of decls) {
-    if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) byName.set(d.prop, [...(byName.get(d.prop) ?? []), d.value.trim().replace(/\s+/g, " ")]);
-  }
+  const name = VAR_REF_RE.exec(text.trim())?.[1];
+  if (!name) return false;
+  const byName = customPropIndex(decls);
+  if (!byName.has(name)) return false;
   const target = want.trim();
-  const ref = (v) => /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(v.trim())?.[1] ?? null;
   const resolves = (value, seen) => {
     if (value === target) return true;
-    const name = ref(value);
-    if (!name || seen.has(name) || !byName.has(name)) return false;
-    const next = new Set(seen).add(name);
-    return byName.get(name).every((v) => resolves(v, next));
+    const nextName = VAR_REF_RE.exec(value)?.[1];
+    if (!nextName || seen.has(nextName) || !byName.has(nextName)) return false;
+    const next = new Set(seen).add(nextName);
+    return byName.get(nextName).every((v) => resolves(v, next));
   };
-  const name = ref(text);
-  return !!name && resolves(text.trim(), new Set());
+  return resolves(text.trim(), new Set());
 }
 
 /**
@@ -129,21 +147,17 @@ export function aliasResolvesTo(text, want, decls) {
  * meant the same thing before, so re-pointing `--tb-pill` cannot change a no-look colour behind an unchanged `var(--tb-pill)`.
  */
 export function aliasDeclarations(text, decls) {
-  const byName = new Map();
-  for (const d of decls) {
-    if (d.prop.startsWith("--") && !d.prop.startsWith("--c-")) byName.set(d.prop, [...(byName.get(d.prop) ?? []), d.value.trim().replace(/\s+/g, " ")]);
-  }
-  const ref = (v) => /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(v.trim())?.[1] ?? null;
+  const byName = customPropIndex(decls);
   const out = new Set();
   const walk = (name) => {
     if (out.has(name)) return;
     out.add(name);
     for (const v of byName.get(name) ?? []) {
-      const next = ref(v);
+      const next = VAR_REF_RE.exec(v)?.[1];
       if (next) walk(next);
     }
   };
-  const first = ref(text);
+  const first = VAR_REF_RE.exec(text.trim())?.[1];
   if (first) walk(first);
   return [...out].sort().map((n) => `${n}: ${(byName.get(n) ?? ["(undeclared)"]).join(" | ")}`);
 }

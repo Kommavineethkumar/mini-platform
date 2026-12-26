@@ -6,12 +6,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
+import { applyMotion } from "@mini/kit";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { Toasts } from "./Overlays";
 import { placeFan } from "./toastLift";
 import { setKeepClear } from "../state/keepClear";
-import { dismissedRequests, pendingRequests, toasts } from "../state/store";
+import { dismissedRequests, pendingRequests, toast, toasts } from "../state/store";
 
 const TOAST_H = 118, REST = 804;
 let root: HTMLElement;
@@ -86,4 +87,28 @@ it("at phone widths the commands button leaves a message box its Send, and the n
 it("the shell's sheet moves the stack by that much, over the kit's own place", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
   expect(css).toContain(".toasts .mini-toasts { bottom: calc(var(--toast-bottom, 16px) + var(--toast-lift, 0px)); }");
+});
+
+it("a notice on screen is seen to make way and to come back down; a request, a first notice and reduced motion do not glide", () => {
+  const glides: string[] = [];
+  const proto = HTMLElement.prototype as { animate?: unknown }, had = proto.animate;
+  proto.animate = function (this: HTMLElement, frames: { translate?: string }[]) { if (this.classList.contains("mini-toasts")) glides.push(frames[0]?.translate ?? ""); return { onfinish: null, oncancel: null, cancel() {}, finish() {} }; };
+  applyMotion("full");
+  try {
+    act(() => { messageBox(712); toast("Moved to Friday"); });
+    expect([lift() > 0, glides]).toEqual([true, []]);
+    const first = lift();
+    act(() => setKeepClear("chat", null));
+    expect(glides).toEqual([`0 ${-first}px`]);
+    act(() => messageBox(712));
+    expect(glides.at(-1)).toBe(`0 ${first}px`);
+    glides.length = 0;
+    applyMotion("reduced");
+    act(() => setKeepClear("chat", null));
+    applyMotion("full");
+    act(() => { pendingRequests.value = [request("a")]; });
+    glides.length = 0;
+    act(() => messageBox(712));
+    expect([lift() > 0, glides]).toEqual([true, []]);
+  } finally { if (had) proto.animate = had; else delete proto.animate; applyMotion("system"); }
 });

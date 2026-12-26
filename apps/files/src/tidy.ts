@@ -1,5 +1,6 @@
 // Tidy a folder, for the actions (files.tidy.*, files.large.v1): what would go where, what is left and why, and the words for
 // it. The sheet (tidy/) groups with the same tables, so a folder tidied by hand and one tidied by a recipe end up alike. Pure.
+import { sayDate } from "@mini/sdk/days";
 import { formatBytes } from "./core";
 import { fold, inUse, kindOf, looksLikeCode, looseFiles, monthOf, MONTHS, packageOf, plural, PROJECT_ENDING, standing, type Entry } from "./tidy/plan";
 
@@ -161,7 +162,7 @@ export function undoneText(path: string, putBack: number, left: readonly Skipped
 
 export interface LargeAsk { path: string; minMb?: number; olderThanDays?: number; limit: number }
 export interface LargeFile { path: string; name: string; bytes: number; modifiedAt: number | null }
-const dayWords = (at: number) => { const date = new Date(at); return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`; };
+const dayWords = (at: number) => { const date = new Date(at); return sayDate(date.getDate(), MONTHS[date.getMonth()] ?? "", date.getFullYear()); };
 
 /** The files that match, the biggest first, or the longest untouched first when only their age was asked about. */
 export function largeFiles(ask: LargeAsk, all: readonly LargeFile[], whole: boolean, now: number): { files: LargeFile[]; count: number; bytes: number; text: string } {

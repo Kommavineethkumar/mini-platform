@@ -4,7 +4,7 @@
 // Each says what it would write, made from its own step with what the page last said, so the line and the recipe can't come apart. What a
 // page says is ticked for its answers here, by us, and shown as such in the sheet; a link from elsewhere cannot do that (../offer.ts).
 // They need no AI, and nothing of the page's words decides where something goes (../pageWords.ts). Pure.
-import { type Recipe, type RecipeInput, type RecipeStep, renderDeep, templateVars } from "../core";
+import { type Recipe, type RecipeInput, type RecipeStep, renderDeep, spelledDay, templateVars } from "../core";
 import { PAGE_EVENT, fillFor } from "../events";
 import type { RoutineStart } from "../offer";
 import type { WatchRef, WatchedPage } from "../pageChange";
@@ -43,7 +43,7 @@ export const PAGE_PICKS: readonly PagePick[] = [
   }, { ...TAKES, day: "date" }, (i, day) => `${day}: ${i.title}`, "Nothing this time: the news named no day."),
 ];
 
-const inWords = (day: string): string => { const d = new Date(`${day}T12:00:00`); return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }); };
+const inWords = (day: string): string => { const d = new Date(`${day}T12:00:00`); return Number.isNaN(d.getTime()) ? day : spelledDay(d); };
 /** What one would write for this page, as it reads: from what the page last said, or made up when it had no news yet. */
 export function pickLine(p: PagePick, page: Pick<WatchedPage, "title" | "url" | "last">, now: number, tz: number, kept?: Recipe): string {
   // One the person has already says what theirs would write, as long as it is still one step of the same kind.

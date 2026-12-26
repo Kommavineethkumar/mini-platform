@@ -82,12 +82,13 @@ const go = () => panel()?.querySelector<HTMLButtonElement>("button.btn, .timelin
 const click = async (b: HTMLElement | null | undefined) => { if (!b) throw new Error("nothing to press"); await act(async () => { b.click(); }); await tick(60); };
 
 beforeEach(() => {
+  (globalThis as { miniHome?: { country: string } }).miniHome = { country: "US" };
   net = relay(); seq = 0; mocks.on = {}; mocks.kv.clear(); mocks.settings = { labsBoardTime: true };
   put(F, box({ kind: "frame", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 7 * 176, h: 640, fill: "neutral", stroke: "neutral", text: "Launch", timeline: days }));
   put(N, box({ text: "Write the brief\nMore" }));
   put(L, box({ kind: "text", parent: { id: F, pos: "W" }, x: 20, y: 400, w: 100, h: 30, text: "Design" }));
 });
-afterEach(() => { render(null, el); });
+afterEach(() => { render(null, el); delete (globalThis as { miniHome?: unknown }).miniHome; });
 
 it("gives a dropped note its day, as one step of Undo, and says it", async () => {
   await open();

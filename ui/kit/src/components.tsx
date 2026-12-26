@@ -1370,7 +1370,7 @@ let overlayRoot: HTMLElement | null = null;
  * behind the app". Here its z-index is compared with the page's, which is what the numbers in tokens.css assume.
  */
 export function overlayHost(): HTMLElement {
-  if (!overlayRoot || !overlayRoot.isConnected) {
+  if (!overlayRoot || !overlayRoot.isConnected || overlayRoot.ownerDocument !== document) {
     overlayRoot = document.createElement("div");
     overlayRoot.id = "mini-overlay-root";
     document.body.appendChild(overlayRoot);

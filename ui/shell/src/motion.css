@@ -121,8 +121,29 @@
 /* The marks along a divider come in as it is taken hold of; the one it rests on says its share a beat later. */
 .snap-ticks { animation: mini-fade var(--dur-base) var(--ease); }
 .snap-tick .lbl { transition: opacity var(--dur-base) var(--ease); }
+/* The switcher over a narrow stage: while its fill slides, the chosen tab lends it (tabGlide.ts). */
+.ps-mark { position: absolute; z-index: -1; /* style-ok: under the words, inside the strip (isolated below) */ pointer-events: none; transform-origin: 0 0; }
+.pane-switch[data-gliding] { isolation: isolate; }
+.shell .pane-switch[data-gliding] button[aria-selected="true"] { background: transparent; box-shadow: none; transition: none; }
 /* The words beside a pointer that carries something. */
 .sb-drag-ghost { animation: mini-fade var(--dur-fast) var(--ease); }
+
+/* ---------------------------------------------------------------- the inbox (frame/Inbox.tsx)
+   What a row offers, and the box to answer in, drop in where they open; the rows under them slide (`useRowMotion`). */
+.inbox-say, .inbox-more { animation: inbox-open var(--dur-settle) var(--ease-settle) var(--dur-fast) backwards; }
+@keyframes inbox-open { from { opacity: 0; transform: translateY(calc(var(--motion-shift) * -1)); } }
+/* Nothing left: the calm words come once the last row has faded. */
+.inbox-body > .mini-settle-sm { animation-delay: var(--dur-base); }
+/* A group that comes at the end of the list stands where rows are still passing: it waits for them. */
+.inbox-aside.came { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-settle) backwards; }
+/* An answer that just went: its tick pops and its words fade in, where the buttons were. */
+.inbox-done.came { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+.inbox-done.came > svg { animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-fast) backwards; }
+:root[data-motion="reduced"] :is(.inbox-say, .inbox-more, .inbox-aside.came, .inbox-done.came > svg) { animation-name: mini-fade; animation-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.inbox-say, .inbox-more, .inbox-aside.came, .inbox-done.came > svg) { animation-name: mini-fade; animation-delay: 0s; } }
+
+/* A word in a pane's head that came by itself ("Working", "Needs you") fades in where it stands. */
+.phead :is(.ph-state, .ph-ask) { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
 
 /* ---------------------------------------------------------------- overlays arrive on the kit's soft landing
    The command palette, the launcher, the Look panel and the activity card take the kit's overlay time and settle curve

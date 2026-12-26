@@ -36,7 +36,7 @@
     "shots:vs": "node tools/shots/run.mjs vs",
     "shots:determinism": "node tools/shots/run.mjs determinism",
     "test:shots": "node --test tools/shots/shots.test.mjs",
-    "test:tools": "node --test tools/*.test.mjs tools/site-web/scripts/*.test.mjs tools/dev-host/*.test.mjs tools/app-icons/*.test.mjs tools/shots/*.test.mjs tools/e2e/collab-load.test.mjs && python3 tools/release-catalog.test.py && bash tools/gate.test.sh && bash scripts/macos-signing-preflight.test.sh && bash scripts/windows-signing-preflight.test.sh && bash scripts/package-common.test.sh",
+    "test:tools": "node tools/test-tools.mjs",
     "icons:check": "node tools/app-icons/build.mjs --check",
     "test:durability": "node tools/e2e/durability.mjs",
     "test:browser": "pnpm -r --workspace-concurrency=1 --if-present test:browser"
