@@ -45,7 +45,7 @@ const LOOKS_LIKE = /^(?:mini:|ai:\/\/)/i;
 const SETTINGS = /^mini:\/\/settings(?:\/([a-z-]{1,32}))?\/?$/i;
 /** The sections `mini://settings/<section>` may name: the ones Settings has (openLink.test.ts holds the two together). */
 export const LINK_SETTINGS_SECTIONS: readonly string[] = [
-  "about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso",
+  "about", "accounts", "agent", "agents", "appearance", "apps", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso",
   "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces",
 ];
 

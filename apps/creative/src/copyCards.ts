@@ -2,7 +2,7 @@
 // and the name of who wrote it, and with its notes, checklist and cover, which say nobody. Votes, answers and their order by votes stay behind. The other session is opened for a moment with
 // presence off, so nobody is shown in it, and once more to take them back.
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
-import { copiedDetails, NO_DETAILS, type Details, type DetailItem } from "./cardDetails";
+import { copiedDetails, NO_DETAILS, type Details, type DetailItem } from "./cardDetailRules";
 import { LANES, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type CardView, type Item, type Kind, type Person, type SessionInfo } from "./model";
 import { roomSettled } from "./trail";
 

@@ -96,8 +96,8 @@ export function clearMiddle(at: { x: number; y: number }, { w, h }: { w: number;
 }
 
 /** What a part says about its words and cells, as a shape keeps it. */
-function look({ textSize, textMarks, textAlign, textPlace, textFont, table }: Part): Partial<BoxShape> {
-  return { ...(textSize ? { textSize } : {}), ...(textMarks ? { textMarks } : {}), ...(textAlign ? { textAlign } : {}), ...(textPlace ? { textPlace } : {}), ...(textFont ? { textFont } : {}), ...(table ? { table } : {}) };
+function look({ textSize, textMarks, textAlign, textPlace, textFont, table, corners }: Part): Partial<BoxShape> {
+  return { ...(textSize ? { textSize } : {}), ...(textMarks ? { textMarks } : {}), ...(textAlign ? { textAlign } : {}), ...(textPlace ? { textPlace } : {}), ...(textFont ? { textFont } : {}), ...(table ? { table } : {}), ...(corners ? { corners } : {}) };
 }
 
 /**

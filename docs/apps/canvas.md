@@ -74,6 +74,26 @@ Sticky notes are saved empty unless you tick `Keep the words on sticky notes`, s
 
 They are kept in the room `canvas.layouts` of the workspace or project, one entry per layout: `{v: 1, title, by, at, top, shapes}`.
 
+### Parts: draw once, use everywhere
+
+A part is something you use again and again: a button, a card, a header. One frame is its original, and every linked copy of it follows, on this board and on every other board of the workspace or project.
+
+**Make one.** Select a frame or a few shapes and press `Mod+Alt+K`, or choose `Make a part…` in the command menu, in the right-click menu under `More…`, or in the `Parts` panel. The dialog shows it, asks for a name and says who can use it. A frame becomes the original as it is; loose shapes get a see-through frame round them, which is no slide. Cards that show something of another app, code and timelines stay on the board, and the dialog says how many.
+
+**Find and place one.** `More` > `Parts` opens the library beside the board: each part as a small picture, with its name and how many of it are on this board. With more than four there is a search over names and over the words inside. Press a part to put a copy in the middle of the view, or drag it to where it goes. The arrow keys go from one to the next and `Enter` places it. Duplicate, copy and paste, and dragging with `Alt` make linked copies too, of the original or of a copy. Layers and Parts stand in the same place, so opening one puts the other away.
+
+**Edit the original.** Change anything in it: words, colours, places, sizes, what it holds. Copies on the open board follow a moment later, for everyone; copies on another board follow when somebody who can edit opens it. Following is no step of `Undo`. `Edit original` on a copy goes to its original, on whichever board it is.
+
+**Change one copy.** Double-click its words to type others, or hold `Mod` and click a piece to pick it and give it another colour, outline or text style. `Delete` hides a piece. What you change stays when the original changes; all else keeps following. The bar under a selected copy says how many changes it has and has `Reset` for all of them; the `Parts` panel lists them, each with its own reset. Where things stand in a copy is the original's to say, so dragging a piece or resizing a copy does nothing but tell you so. Nothing is dropped into a copy.
+
+**Detach.** `Detach copy` (in the bar, the panel and the command menu) makes a copy plain shapes, as they look now. `Make this the original` lets a copy take over: the others follow it, and the one before becomes a copy.
+
+On the board a part has its name in the accent colour, with a diamond before it: filled for the original, in outline for a copy. `Rename` in the library and naming the original's frame are the same thing. Deleting a part takes it off the list for everyone, with `Undo`, and leaves the copies as they are. Deleting the original's frame leaves the part in the library: `Edit original` then puts an original on that board again, or, where copies of it stand, `Make this the original` on one of them does. A part inside a part works; one that would end up inside itself is left out.
+
+A place keeps at most 100 parts, each of up to 150 shapes and 30 KB. You need to be online to make, rename or delete one; copies can be placed offline. People who can only look see the library and cannot place.
+
+They are kept in the room `canvas.parts` of the workspace or project, one entry a part: `{v: 1, title, by, at, home: {board, shape}, uses, top, shapes}`. On the board the original's frame carries `part: {v: 1, key, name}`, a copy's `part: {v: 1, key, copy: true}`, and each shape in a copy `piece: {of, b}`: which shape of the original it is, and its words and colours when it last followed. A Canvas that does not know these fields keeps them and shows plain shapes. A board saved to a file leaves them out.
+
 ### More boards
 
 Beside the board of the workspace or project you can have boards of your own: New board in the More menu, or the plus on Canvas's row in Mini's sidebar (`src/boards.ts`, `src/useBoards.ts`). Each has a row there, and a name you change in the header or with Rename… in the row's menu. They are kept on this device and shared with nobody. Delete board offers Undo for ten seconds, then empties the board. A board made with Copy is on the same list. Comments, chat, review and the pin are for the shared board only. At most 100 boards are kept per workspace.
@@ -112,6 +132,22 @@ A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a
 ### Changing a shape's kind
 
 Select one or more shapes and choose `Change shape…` in the right-click menu (behind `More…`), then the new kind; the one they are now is ticked. The command menu has the same as `Change to diamond`, `Change to sticky note` and so on. The words, place, size, colour and connectors stay. Only the outline follows the kind: a sticky note loses it, and a shape that was a sticky note gets one in its own colour. A selection changes together, as one undo step; text, frames, tables, connectors and the cards of a session board in it are left as they are.
+
+### Shape style
+
+Select one or more shapes and press the button with three lines (`Shape style`), beside the colours over the selection. It has:
+
+| Row | Choices |
+| --- | --- |
+| `Fill` | `Solid`; `See-through`, where what is under the shape shows; or `None` |
+| `Outline` | None, thin (1 canvas unit), medium (2), thick (3), extra thick (5) |
+| `Style` | A solid, dashed or dotted outline. Not shown when there is no outline. |
+| `Corners` | Square, rounded or very rounded. For rectangles and sticky notes. |
+| `Shadow` | `None` or `Soft` |
+
+A pick changes every selected shape that can take it, as one undo step. A shape always keeps a fill or an outline: with `None` for its fill, a sticky note gets an outline in its colour, and the outline of a shape with no fill cannot be taken away. When lines and shapes are selected together the picker has the rows of both, under `2 lines` and `3 shapes`. Text, tables, pictures, cards of other apps, web pages and locked shapes have no style of their own to pick. `Copy look` and `Paste look` carry a style, and so do copies, team layouts and board files.
+
+PNG, SVG and slides show the same styles. PowerPoint draws a hollow triangle filled. A Canvas from before there were styles keeps them and draws the nearest thing it can: see Older versions on the same board.
 
 ### Text size
 
@@ -309,7 +345,7 @@ A connector is a line between two things on the board. It is drawn with the `Con
 
 Pick `Connector` in the toolbar (or press `L`) and drag from where the line should start to where it should end. Let go over a shape to attach that end to the shape, or over empty ground to leave the end free, fixed at that point on the board. A connector that has both ends free, or one free end, is valid. After a connector is made the tool returns to `Select`.
 
-A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour. It is placed in front of everything else.
+A new connector is drawn with an elbow route (right-angled segments), no arrowhead at its start, an arrowhead at its end and the accent colour, or in the line style you picked last on this device (see Line style). It is placed in front of everything else.
 
 A connector is not made when:
 
@@ -330,18 +366,22 @@ Select a connector to see a handle at each end. Drag a handle to a shape to atta
 
 Double-click a connector to type a label for it. The label is drawn where you double-clicked the line, or at the middle when that is near. Drag the label to slide it along its line; near the middle it settles there. With a line between two shapes selected the arrow keys slide its label too, by 1 canvas unit or by 10 with `Shift`, and `Put label in the middle` in the right-click menu (behind `More…`) puts it back. A double-click on the label edits it. It has the same 4000-character limit as other text.
 
-The route, the arrowheads and the colour are set in Inspect (the `Inspect` toolbar button, on with the Labs setting `Labs: Review round`). With connectors selected it has a `Line` section. `Route`, `Start` and `End` are shown when exactly one connector is selected; `Line style` is shown for one connector or several:
+### Line style
 
-| Group | Choices |
+Select one or more connectors and press the button with three lines (`Line style`), beside the colours over the selection. `Line style…` in the right-click menu (behind `More…`, and there under `Less used…` when the list is long) and `Line and shape style…` in the command menu open the same picker. It opens beside what is selected, so you see each choice on the board as you make it, and stays open until you press elsewhere or `Escape`.
+
+| Row | Choices |
 | --- | --- |
-| `Route` | `Elbow`, `Straight` |
-| `Start` | `None`, `Arrow` |
-| `End` | `None`, `Arrow` |
-| `Line style` | `Plain`, `Dashed`, `Thick` |
+| `Route` | `Elbow`, `Curved`, `Straight` |
+| `Start`, `End` | Nothing, an arrow, an open arrow, a hollow triangle, a dot, a diamond, a bar or a cross |
+| `Width` | Thin (1 canvas unit), medium (1.5), thick (3), extra thick (5) |
+| `Style` | Solid, dashed or dotted, at any width |
 
-The `Colours` section shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields.
+A curved line leaves each shape straight out of its side and bends in between; to a free end it comes in one bend. Its label slides along the curve, and it is pressed, snapped, exported and followed (Loops, Follow the flow) like any other line. The command menu also has `Make line curved`, `Make line elbow` and `Make line straight`.
 
-`Line style` sets every selected connector at once, as one undo step; boxes in the same selection are left alone. When the selected connectors differ, the group is labelled `Line style, mixed` and no choice is marked until you pick one. A connector is dashed or thick, not both. On a view-only board the group is shown, as `Route` is, but choosing does nothing. Inspect's `Label` field edits the label's text too.
+A pick sets every selected connector at once, as one undo step. Where they differ, nothing is marked in that row until you pick. What you pick is remembered on this device, part by part: the next connector you draw or quick-add has it. The colour is not. Cables between the cards of a session board, the arrows of a map of code and locked connectors keep their own look.
+
+The same rows are in Inspect, under `Style`. The `Colours` section there shows `Outline` for a connector: the line's colour. Choosing `None` leaves a connector's colour as it was, because a line with no colour could not be seen or picked again. A connector has no `Fill`, and no position or size fields. Inspect's `Label` field edits the label's text too. On a view-only board Inspect shows the rows, but choosing does nothing.
 
 ### What happens when things move, are deleted, copied or undone
 
@@ -353,7 +393,7 @@ The `Colours` section shows `Outline` for a connector: the line's colour. Choosi
 | Delete a shape | Every connector attached to it is deleted in the same step. Undo brings back the shape and its connectors together. |
 | Delete a connector | Only the line goes. |
 | Duplicate | Connectors between two copied shapes are copied and joined to the copies. See Duplicating, deleting and ordering. |
-| Undo or redo | Drawing a connector, moving one of its ends, and changing its route, arrowheads or colour are each one step. |
+| Undo or redo | Drawing a connector, moving one of its ends, and changing its style or colour are each one step. |
 
 ### Quick-add
 
@@ -824,8 +864,8 @@ Flowchart text into the board:
 | Labels | Quotes are removed, `<br>` becomes a line break, and HTML entities are decoded. |
 | Direction `TB`, `TD`, `BT`, `LR`, `RL` | Used to lay the diagram out. Positions are chosen by Canvas, not copied from anywhere. `TD` is the same as `TB`. |
 | Connector `-->`, `---`, `==>`, `-.->`, `<-->` and longer versions | Drawn as an elbow connector. Arrowheads at the ends are kept. |
-| Circle (`o`) and cross (`x`) arrowheads | Drawn as ordinary arrows. Counted as `N arrowhead(s) drawn as an arrow`. |
-| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. The style can be changed afterwards in Inspect (`Line style`), and it stays through moving, copying, duplicating and undo. |
+| Circle (`o`) and cross (`x`) arrowheads | Kept, as a dot and a cross. |
+| Dashed and thick lines (`-.->`, `==>`) | Kept. The connector is drawn dashed, or twice as wide, on the board and in PNG and SVG exports. The style can be changed afterwards (see Line style), and it stays through moving, copying, duplicating and undo. |
 | Hidden links `~~~` | Left out. Counted as `N hidden edge(s) left out`. |
 | A node linked to itself | Left out. Counted as `N self-loop(s) left out`. |
 | Connector labels `-->|text|` and `-- text -->` | Kept. |
@@ -855,7 +895,7 @@ Board out to Mermaid:
 |---|---|
 | Rectangle, pill, diamond, hexagon, cylinder, ellipse, sticky note | Written with the matching Mermaid shape. A sticky note is written with the class `sticky`. |
 | Frame | Written as a subgraph with the frame title (`Frame` if it has none). Frames inside frames are kept. |
-| Connector between two written shapes | Written as `-->`, as `---` when it has no arrowhead, or as `<-->` when both ends have arrowheads. The label is kept. |
+| Connector between two written shapes | Written as `-->`, as `---` when it has no arrowhead, or as `<-->` when both ends have arrowheads. A dot is written as a circle (`--o`) and a cross as a cross (`--x`); any other end is written as an arrow. The label is kept. |
 | Fill colour | Written as a colour class only when the fill is one of the six board colours and is not the default for that shape. |
 | Direction of the diagram | Guessed from the way the connectors run. It is `TB` when there is no clear direction. |
 | Text shapes | Left out. Counted in the copy message as text shapes. |
@@ -863,7 +903,7 @@ Board out to Mermaid:
 | Position, size, rotation | Lost without a message. |
 | Connector sides, route and colour | Lost without a message. |
 | Fills that are not one of the six colours, including `none` | Lost without a message. |
-| Line style | Written. A dashed connector is written `-.->` and a thick one `==>`. |
+| Line style | Written as near as Mermaid has it. A dashed or dotted connector is written `-.->`, and a thick or extra thick one `==>`. |
 | Contents of a mind map | Written as plain boxes and connectors. The mind map direction, the sides, branch colours that equal the shape default, and the folded state are not written. Folded branches are copied like any other branch. |
 
 ## Session boards
@@ -1978,6 +2018,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
 - Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
 - Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- The styles of lines and shapes added after that (curves, marks at the ends, widths, dots, corners, see-through fills, shadows) are optional fields too, stored only where they are not plain. Each stands beside the nearest thing an older version knows: there a curved line is an elbow, any mark is an arrow, a dotted line is dashed and an extra thick one is thick, and a shape has a thin solid outline and square corners. The older version keeps the fields, and a head it takes off or a line it straightens is off or straight here too. A line that carries any of these is not shown by a build that shows no dashed line either.
 - Text style is stored in four optional fields (see [Text style](#text-style)). A version without them keeps them through moves, edits, duplication and undo and draws plain words, with a list as it was typed. Words changed there keep their marks on a newer version.
 - Names of versions (0.42) are in a room of their own, `canvas-saved`, which an older Canvas never opens. It shows the same history without the names, and nothing it does can thin or misread a named version.
 - Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
@@ -1989,6 +2030,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Feature | Files |
 |---|---|
 | Shapes, tools, connectors, snapping, align and distribute | `apps/canvas/src/App.tsx`, `tools.ts`, `groupResize.ts`, `layerFlags.ts`, `model.ts`, `connector.ts`, `connectorOps.ts`, `snap.ts`, `align.ts`, `Tidy.tsx` |
+| Line and shape style | `apps/canvas/src/drawStyle.ts` (what is stored and what it means), `styling.ts` (what a pick writes, the style of the next line), `StylePicker.tsx`, `curve.ts`, `marks.ts` |
 | Tables | `apps/canvas/src/table.ts` (stored form, reading, every change), `tableDraw.ts`, `tablePaste.ts`, `useTables.tsx`, `table.css`, `edits.ts` (`besideOthers`) |
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |

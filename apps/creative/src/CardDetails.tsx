@@ -7,7 +7,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, JSX } from "preact";
 import { Avatar, Button, Checkbox, Dialog, Icon, IconButton, LinkButton, modPressed, RadioGroup } from "@mini/kit";
-import { COVER_NAME, COVERS, DETAIL_LIMITS, NO_DETAIL, pastedSteps, progressText, saysMore, type CardDetail, type StepView } from "./cardDetails";
+import { COVER_NAME, COVERS, DETAIL_LIMITS, NO_DETAIL, pastedSteps, progressText, saysMore, type CardDetail, type StepView } from "./cardDetailRules";
 import { CardAnswers } from "./CardAnswers";
 import { CardMedia } from "./CardMedia";
 import { TASK_ICON } from "./addToTask";

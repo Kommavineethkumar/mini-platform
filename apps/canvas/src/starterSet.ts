@@ -12,7 +12,7 @@ import type { TextMarks } from "./wordStyle";
 /** One box of a layout, in the layout's own space; `in` names the frame (by its index in the list) it sits inside. */
 export interface Part {
   kind: BoxKind; x: number; y: number; w: number; h: number; text?: string; fill?: Fill; stroke?: Fill; in?: number;
-  textSize?: TextSize; textMarks?: TextMarks; textAlign?: "left" | "center" | "right"; textPlace?: "top" | "middle" | "bottom"; textFont?: "serif" | "hand" | "mono"; table?: StoredTable;
+  textSize?: TextSize; textMarks?: TextMarks; textAlign?: "left" | "center" | "right"; textPlace?: "top" | "middle" | "bottom"; textFont?: "serif" | "hand" | "mono"; table?: StoredTable; corners?: "soft";
 }
 /** One connector of a layout, between two boxes by index, leaving and entering by the given sides. */
 export interface Link { from: number; to: number; sides: [Side, Side]; text?: string; line?: Line; plain?: boolean }
@@ -43,7 +43,7 @@ function sheet() {
     /** A box to write in: what it is for in bold, and what to say there under it. */
     lead(x: number, y: number, w: number, h: number, head: string, ask: string, fill: Fill = "neutral", more: More = {}) {
       const text = `${head}\n${ask}`;
-      return box("rect", x, y, w, h, text, { fill, stroke: fill, textAlign: "left", textPlace: "top", textMarks: ["words", text, [0, head.length, "b"], [head.length + 1, text.length, "", "muted"]], ...more });
+      return box("rect", x, y, w, h, text, { fill, stroke: fill, corners: "soft", textAlign: "left", textPlace: "top", textMarks: ["words", text, [0, head.length, "b"], [head.length + 1, text.length, "", "muted"]], ...more });
     },
     /** A table of these rows, its columns this wide. `tall` is the least height of its rows, `fills` colours cells by [row, column]. */
     table(x: number, y: number, widths: readonly number[], rows: readonly (readonly string[])[], o: { side?: boolean; tall?: number; fills?: readonly (readonly [number, number, Fill])[] } = {}) {
