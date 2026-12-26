@@ -31,10 +31,10 @@ export function useMenuGroups(menu: string): MenuGroups {
   return { open, toggle: (group) => { const next = open === group ? null : group; write(menu, next); setOpen(next); } };
 }
 
-/** Whether an open group's rows are all past the edge of a menu that scrolls: then closing it would change nothing the person can see. */
+/** Whether most of an open group's rows are past the edge of a menu that scrolls: it looks closed, and closing it changes next to nothing. */
 function outOfSight(box: HTMLElement | null): boolean {
-  const first = box?.firstElementChild?.getBoundingClientRect(), menu = box?.closest(".mini-menu-rows")?.getBoundingClientRect();
-  return !!first && !!menu && menu.height > 0 && first.top + first.height / 2 >= menu.bottom;
+  const rows = box?.getBoundingClientRect(), menu = box?.closest(".mini-menu-rows")?.getBoundingClientRect();
+  return !!rows && !!menu && menu.height > 0 && rows.top + rows.height / 2 >= menu.bottom;
 }
 
 /**
@@ -62,8 +62,9 @@ export function MenuGroup({ id, label, icon, groups, flat, children }: { id: str
   // come into view; the next press closes it. By key it closes at once, as a screen reader was told it is open.
   const onClick = (e: MouseEvent) => {
     if (open && e.detail > 0 && outOfSight(box.current)) {
+      const stood = head.current?.getBoundingClientRect().top;
       intoView();
-      if (!outOfSight(box.current)) return;
+      if (head.current?.getBoundingClientRect().top !== stood) return;
     }
     toggle();
   };
