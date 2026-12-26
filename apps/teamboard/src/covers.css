@@ -1,0 +1,62 @@
+/* Card covers (covers.ts): how a colour, a pattern and a picture are drawn, the band on a card and in an open task, and the panel that
+   sets them (CoverPicker.tsx). Nothing is ever written over a cover but buttons, which bring their own ground. */
+
+/* The drawing fills its box. Its two colours are mixed with the card's own ground, so they are soft in light and in dark. */
+.cv-art { --cv-soft: color-mix(in oklab, var(--cv-hue) 30%, var(--raised)); --cv-ink: color-mix(in oklab, var(--cv-hue) 62%, var(--raised)); display: block; width: 100%; height: 100%; background-color: var(--cv-soft); }
+.cv-art[data-pattern="plain"] { background-color: var(--cv-ink); }
+.cv-art[data-pattern="dots"] { background-image: radial-gradient(circle, var(--cv-ink) 24%, transparent 27%); background-size: 14px 14px; }
+.cv-art[data-pattern="stripes"] { background-image: repeating-linear-gradient(135deg, var(--cv-ink) 0 8px, transparent 8px 20px); }
+.cv-art[data-pattern="grid"] { background-image: linear-gradient(var(--cv-ink) 1.5px, transparent 1.5px), linear-gradient(90deg, var(--cv-ink) 1.5px, transparent 1.5px); background-size: 14px 14px; background-position: -1px -1px; }
+.cv-art[data-pattern="checks"] { background-image: conic-gradient(var(--cv-ink) 25%, transparent 0 50%, var(--cv-ink) 0 75%, transparent 0); background-size: 24px 24px; }
+.cv-art[data-pattern="waves"] { background-image: radial-gradient(circle at 50% 100%, var(--cv-soft) 26%, var(--cv-ink) 28% 42%, var(--cv-soft) 44% 58%, var(--cv-ink) 60% 68%, transparent 70%); background-size: 28px 14px; }
+.cv-art[data-pattern="hills"] { background-image: radial-gradient(ellipse 48% 78% at 16% 112%, var(--cv-ink) 99%, transparent), radial-gradient(ellipse 60% 92% at 82% 122%, color-mix(in oklab, var(--cv-ink) 78%, var(--cv-soft)) 99%, transparent), radial-gradient(ellipse 52% 90% at 50% 118%, color-mix(in oklab, var(--cv-ink) 45%, var(--cv-soft)) 99%, transparent); }
+.cv-art[data-pattern="rays"] { background-image: repeating-conic-gradient(from -90deg at 50% 118%, var(--cv-ink) 0 9deg, transparent 9deg 18deg); }
+img.cv-art { background-color: var(--fill2); object-fit: cover; object-position: 50% 50%; }
+img.cv-art[data-part="top"] { object-position: 50% 0; }
+img.cv-art[data-part="bottom"] { object-position: 50% 100%; }
+.cv-broken { display: flex; align-items: center; justify-content: center; background-color: var(--fill2); color: var(--muted); }
+
+/* On a card: a band across its top, taller on a detailed card, a slim strip on a compact one, where a picture would say nothing. */
+.t-cover { --cv-h: 60px; position: absolute; inset: 0 0 auto; height: var(--cv-h); overflow: hidden; border-radius: var(--c-card-r, var(--r-md)) var(--c-card-r, var(--r-md)) 0 0; pointer-events: none; }
+.task:has(> .t-cover) { --cv-h: 60px; position: relative; padding-top: calc(var(--cv-h) + var(--sp-2)); }
+[data-size="detailed"] :is(.t-cover, .task:has(> .t-cover)) { --cv-h: 112px; }
+[data-size="detailed"] .task:has(> .t-cover) { padding-top: calc(var(--cv-h) + var(--sp-25)); }
+[data-size="compact"] :is(.t-cover, .task:has(> .t-cover)) { --cv-h: 6px; }
+[data-size="compact"] .task:has(> .t-cover) { padding-top: calc(var(--cv-h) + var(--sp-15)); }
+[data-size="compact"] .t-cover > .cv-art { background: var(--cv-ink); }
+[data-size="compact"] .t-cover[data-kind="picture"] { display: none; }
+[data-size="compact"] .task:has(> .t-cover[data-kind="picture"]) { padding-top: var(--sp-15); }
+/* The corner's buttons stand on the cover, so the title has its whole first line. */
+:is([data-size="normal"], [data-size="detailed"]) .task-wrap:has(.t-cover) .t-title::before { content: none; }
+:is([data-size="normal"], [data-size="detailed"]) .task:has(> .t-cover) > .t-from { top: var(--sp-15); right: var(--sp-15); padding: var(--sp-1); border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--pill-shadow); opacity: 1; }
+
+/* At the top of an open task. */
+.cv-band { position: relative; flex: none; height: 132px; border-radius: var(--r-lg); overflow: hidden; }
+.cv-band > .btn { position: absolute; right: var(--sp-2); bottom: var(--sp-2); background-color: var(--pop); color: var(--ink); }
+
+/* The panel. */
+.cv-body { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); }
+.cv-show { position: relative; height: 84px; border-radius: var(--r-md); overflow: hidden; }
+.cv-show[data-none] { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--hair2); color: var(--muted); font-size: var(--fs-sm); }
+.cv-body[data-over] > .cv-show { outline: var(--bw-md) dashed var(--a-drop-edge); outline-offset: calc(-1 * var(--bw-md)); background: var(--a-drop); }
+.cv-veil { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in oklab, var(--pop) 86%, transparent); color: var(--ink); font-size: var(--fs-sm); }
+.cv-set { min-width: 0; margin: 0; padding: 0; border: 0; }
+.cv-set:disabled { opacity: .5; }
+.cv-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-15); }
+.cv-pick { position: relative; display: block; min-width: 0; border-radius: var(--r-md); cursor: pointer; }
+.cv-pick > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.cv-dot, .cv-tile { display: block; height: 30px; overflow: hidden; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair2); }
+.cv-dot { background: color-mix(in oklab, var(--cv-hue) 62%, var(--raised)); }
+.cv-tile > .cv-art { position: relative; z-index: -1; /* style-ok: under the ring of its own tile */ } .cv-tile { position: relative; z-index: 0; /* style-ok: the ring of the tile lies over its own drawing */ }
+/* A ring inside and one outside say which is on, whatever the colour; the inner one stays while the outer one is the keyboard's. */
+.cv-pick > input:checked + * { outline: var(--bw-md) solid var(--ink); outline-offset: 1px; box-shadow: inset 0 0 0 var(--bw-md) var(--raised); }
+.cv-pick > input:focus-visible + * { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cv-pick:hover > input:not(:checked, :disabled) + * { outline: var(--bw-md) solid var(--hair2); outline-offset: 1px; }
+.cv-part .mini-seg { display: flex; }
+.cv-part .mini-seg > button { flex: 1; justify-content: center; }
+.cv-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.cv-note.err { color: var(--danger-ink); }
+.cv-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
+@media (max-width: 480px) { .cv-band { height: 104px; } }
+@media (pointer: coarse) { .cv-row { grid-template-columns: repeat(4, minmax(0, 1fr)); } .cv-dot, .cv-tile { height: 44px; } }
+@media (forced-colors: active) { .cv-art, .cv-dot { forced-color-adjust: none; } .t-cover, .cv-band, .cv-tile { border-bottom: 1px solid CanvasText; } .cv-pick > input:checked + * { outline-color: Highlight; } }
