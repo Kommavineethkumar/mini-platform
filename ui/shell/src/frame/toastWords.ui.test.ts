@@ -49,3 +49,18 @@ it("offers Review when the words do not fit or some were left out", () => {
 it("stays as it was for a request with no words", () => {
   expect(shown(ask())).toEqual({ words: null, buttons: ["Don't allow", "Allow once"] });
 });
+
+it("says why an app asks for its own access, in its words, and leaves the yes to the card, where how long is chosen", () => {
+  const r = ask();
+  const why = "Files says: “To show the files in this workspace's folder”";
+  (r.detail.card as Record<string, unknown>).because = { by: "app", text: why };
+  for (const tide of [false, true]) {
+    pendingRequests.value = [r];
+    const t = must(requestToasts(tide, Date.now(), tide)[0], "toast");
+    const at = document.createElement("div");
+    render(h("div", null, t.detail), at);
+    expect(at.querySelector("[data-toast-why]")?.textContent).toBe(why);
+    expect((t.actions ?? []).map((a) => a.label)).toContain("Review");
+    expect((t.actions ?? []).map((a) => a.label)).not.toContain("Allow once");
+  }
+});

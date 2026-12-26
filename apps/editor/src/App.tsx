@@ -2,6 +2,7 @@ import { Fragment, type JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { accessHeard, accessSays } from "@mini/sdk/access";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useLeaving, useListMotion, useScrollEdges, Tile } from "@mini/kit";
@@ -487,6 +488,7 @@ export function App() {
   const findPlace = useRef<FindMemory | null>(null);
   const walked = useRef<{ at: number; ws: string; within?: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
+  const [askSays, setAskSays] = useState("");
   const mounted = useRef(true);
   /** Counts the times a tab was asked for (a click, an open, a hand-off), so a result that lands late can tell whether it is still the newest wish. */
   const picks = useRef(0);
@@ -2910,8 +2912,8 @@ export function App() {
 
   // The person took the Editor's folder or storage back on Mini's map, or put it back (the shell says so only with What it can
   // touch on, to every window). The Editor follows: it stops watching and reading the folder and holds Save, keeping every open
-  // buffer as it is, and picks up again once it is put back. It never asks for the access itself.
-  useEffect(() => mini.on("access", (c: AccessWord) => {
+  // buffer as it is, and picks up again once it is put back. It asks for the access only when the person presses Allow again.
+  useEffect(() => { const follow = (c: AccessWord) => {
     const prev = takenRef.current, next = nextTaken(prev, c);
     setTaken(next);
     if (prev.includes(FOLDER_CAP) !== next.includes(FOLDER_CAP)) {
@@ -2932,7 +2934,12 @@ export function App() {
     setHeld(null);
     reloadTree(true);
     void recheckOpen();
-  }), [recheckOpen, reloadTree, saver, setTaken]);
+  };
+    const offAccess = mini.on("access", follow);
+    // The host says it too: an access that ended by itself, or was taken back or allowed on the app's page.
+    const offHost = mini.on("app.event", (e) => { const c = accessHeard(e); if (c) follow(c); });
+    return () => { offAccess(); offHost(); };
+  }, [recheckOpen, reloadTree, saver, setTaken]);
 
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
@@ -3227,6 +3234,12 @@ export function App() {
   /** Quick Open's list and Find in Files' results while the folder is taken: one calm line with Open in Library. */
   const viewsHeld = folderTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
+  // Allow again: Mini's own card, with why. A yes takes the banner away by itself (the host says so).
+  const askFolder = async () => {
+    const now = await mini.access.ask(FOLDER_CAP, { reason: "To save the files you have open, and read this workspace's folder" }).catch(() => undefined);
+    if (!mounted.current || now?.state === "allowed") return;
+    setAskSays(now?.state === "once" ? "The Editor needs the folder for as long as it is open. Press Allow again and choose for how long." : now ? accessSays(now) : "Mini could not ask. Allow it in the Library.");
+  };
 
   // The notices above the file, most urgent first: an error from what the person just did (a save failure card takes the
   // focus), then access taken back, changed on disk, per-file recovery problems, an unreadable draft, a restored draft, the
@@ -3249,7 +3262,8 @@ export function App() {
   if (errorNote && !errorWithDisk) notices.push(errorNote);
   if (takenBanner) notices.push(
     <Banner key="taken" class="ed-ext access-taken" layout="bleed" tone="warn" role="status" icon="lock" title={`${takenBanner.title}.`}
-      attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
+      attrs={{ "data-access-taken": "folder" }} action={<><Button size="sm" onClick={() => void askFolder()}>Allow again…</Button><Button size="sm" kind="ghost" onClick={openLibrary}>Open in Library</Button></>}>
+      {askSays && <>{askSays} </>}
       {takenBanner.held ? <>{takenBanner.held} {takenBanner.body}</> : takenBanner.body}
     </Banner>,
   );

@@ -57,7 +57,7 @@ export interface ApprovalCard {
   risk: Risk;
   riskClass?: RiskClass;
   title: string;
-  because?: { text: string; by: "you" | "run" | "agent" | "org" };
+  because?: { text: string; by: "you" | "app" | "run" | "agent" | "org" };
   who: { kind: "agent" | "external" | "harness" | "app"; name: string; harness?: "claude" | "codex" | "acp" };
   what: CardCell; where: CardCell; cost: CardCell; undo: UndoCell;
   preview?: { kind: "text" | "diff" | "command" | "list" | "capabilities"; text: string; more?: number };

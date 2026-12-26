@@ -719,6 +719,9 @@ export interface CatalogWithStatus {
   uncheckedUpdates?: { id: string; name: string }[];
 }
 
+export interface AppAccessUse { capability: string; last: number; agent?: number | null; week: number; month: number; /** One number a day, the last two weeks, the oldest first. */ days: number[] }
+export interface AppAccessReport { uses: AppAccessUse[]; once: { capability: string; until: number }[] }
+
 export const api = {
   status: () => req<HostStatus>("GET", "/api/v1/status"),
   /**
@@ -999,7 +1002,11 @@ export const api = {
    * The person allows an access they had declined or revoked, from the app's page. Only its name goes: the host reads the limits
    * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.
    */
-  allowGrant: (appId: string, capability: string) => req<{ grant: Grant }>("POST", `/api/v1/apps/${appId}/grants`, { capability }),
+  allowGrant: (appId: string, capability: string, how: { forMs?: number; once?: true } = {}) => req<{ grant?: Grant; once?: { capability: string; until: number } }>("POST", `/api/v1/apps/${appId}/grants`, { capability, ...how }),
+  /** What the app really used in the last 30 days, and the yeses for one call that wait for it (docs/CONTRACT.md § 3.22). */
+  appAccess: (appId: string) => req<AppAccessReport>("GET", `/api/v1/apps/${appId}/access`),
+  /** Take back a yes for one call that was not used yet. */
+  forgetOnce: (appId: string, capability: string) => req<{ ended: boolean }>("DELETE", `/api/v1/apps/${appId}/access/${capability}`),
   rules: () => req<Rule[]>("GET", "/api/v1/rules"),
   createRule: (r: Omit<Rule, "id" | "createdAt" | "source">) => req<Rule>("POST", "/api/v1/rules", r),
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),

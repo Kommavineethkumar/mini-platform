@@ -561,6 +561,8 @@ pub struct HostState {
     pub net_asks: crate::net_ask::Queues,
     /// Rows from websites, held for every app that may read them (`webdata.rs`).
     pub webdata: crate::webdata::WebData,
+    /// Yeses for one call, what each app used, and who may not ask again yet (`access.rs`).
+    pub access: crate::access::Access,
     /// What was asked about website APIs a moment ago, and the page that is held to call from (`webapi.rs`).
     pub webapi: crate::webapi::WebApi,
     /// Who watches the data other apps share (`shareddata.rs`).

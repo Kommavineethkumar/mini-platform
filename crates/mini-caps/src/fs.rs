@@ -22,7 +22,7 @@ mod db;
 mod replace;
 mod watch;
 pub use replace::save;
-pub use watch::{folder_files, FolderFile, FolderWatch, Listing, MAX_FOLDER_ENTRIES};
+pub use watch::{stop_owned_by as stop_owned_watches, folder_files, FolderFile, FolderWatch, Listing, MAX_FOLDER_ENTRIES};
 
 /// A folder an app may watch, as [`folder_to_watch`] resolved it.
 #[derive(Debug, Clone, PartialEq, Eq)]

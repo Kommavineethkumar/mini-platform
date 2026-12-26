@@ -15,6 +15,7 @@ activities.md
 background.md
 sdk-reference.md
 capabilities.md
+asking-for-access.md
 actions-and-agents.md
 actions-list.md
 app-actions/

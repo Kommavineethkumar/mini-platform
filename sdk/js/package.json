@@ -274,6 +274,10 @@
       "types": "./src/gravity.ts",
       "default": "./src/gravity.ts"
     },
+    "./access": {
+      "types": "./src/access.ts",
+      "default": "./src/access.ts"
+    },
     "./access-taken": {
       "types": "./src/accessTaken.ts",
       "default": "./src/accessTaken.ts"

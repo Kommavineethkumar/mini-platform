@@ -643,7 +643,7 @@ export function useSummary(areas: readonly TouchArea[], use: AgentUse, since: Re
     : `In the last ${USE_WINDOW_DAYS} days, no agent used anything ${name} can reach.`);
   if (quiet.length) sentences.push(`${andList(quiet)} ${quiet.length === 1 ? "was" : "were"} allowed more than ${USE_WINDOW_DAYS} days ago and no agent used ${quiet.length === 1 ? "it" : "them"} since.`);
   if (fresh.length) sentences.push(`${andList(fresh)} ${fresh.length === 1 ? "was" : "were"} allowed recently and no agent has used ${fresh.length === 1 ? "it" : "them"} yet.`);
-  sentences.push(`Mini records what agents do, not what ${name} does on its own, so check before you revoke.`);
+  sentences.push(`This counts what agents did. What ${name} does on its own is under Used lately, so look there before you revoke.`);
   return { used, quiet, fresh, sentences };
 }
 

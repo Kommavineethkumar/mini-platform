@@ -1571,10 +1571,20 @@ fn decision_grant(app: &InstalledApp, capability: &str, constraints: Value, deci
 /// organisation switched off stays off. A capability the app can already use is left as it is, and the answer's `false` says
 /// nothing changed. Blocking (SQLite).
 pub fn allow_capability(state: &HostState, id: &str, capability: &str) -> MiniResult<(Grant, bool)> {
+    allow_capability_in(state, id, None, capability, None)
+}
+
+/// [`allow_capability`] for one install (`scope`), and only until a time (`until`). A yes with an end is written on top of a no that has
+/// none, so when it ends the app is not allowed, whatever it was given before; an update keeps the no and not the yes.
+pub fn allow_capability_in(state: &HostState, id: &str, scope: Option<&Scope>, capability: &str, until: Option<i64>) -> MiniResult<(Grant, bool)> {
     // The same lock as an install, update, rollback and uninstall: the manifest read here is the one the decision is for.
     let lock = app_lock(id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    let app = match scope {
+        Some(scope) => state.store.app_get(id, scope)?,
+        None => find_app(state, id)?,
+    }
+    .ok_or_else(|| MiniError::not_found("That app is not installed."))?;
     let name = &app.manifest.name;
     let alerts = mini_contract::topbar_activities::CONSENT_ID;
     let constraints = if capability == alerts && mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
@@ -1595,8 +1605,24 @@ pub fn allow_capability(state: &HostState, id: &str, capability: &str) -> MiniRe
     }
     let own = |g: &&Grant| g.capability == capability && g.scope == app.scope && g.granted_by != crate::dispatch::GRANTED_BY_REQUEST;
     let live = state.store.grants_for(&app.id, capability)?;
-    if let Some(g) = live.iter().find(own).filter(|g| g.decision == RuleDecision::Allow) {
+    if let Some(g) = live.iter().find(own).filter(|g| g.decision == RuleDecision::Allow && until.is_none() && g.expires_at.is_none()) {
         return Ok((g.clone(), false));
+    }
+    if let Some(until) = until {
+        // Alerts are one answer, read without an end (`proactive.rs`).
+        if capability == alerts {
+            return Err(MiniError::invalid("This can't be allowed for a while, only until you take it back."));
+        }
+        let now = now_ms();
+        if !(crate::access::SHORTEST_MS / 2..=crate::access::LONGEST_MS + 1000).contains(&(until - now)) {
+            return Err(MiniError::invalid("Choose between a minute and 30 days."));
+        }
+        let mut floor = decision_grant(&app, capability, constraints.clone(), RuleDecision::Deny, "user".into(), None);
+        floor.created_at = now - 1;
+        state.store.grant_replace(&floor, crate::dispatch::GRANTED_BY_REQUEST)?;
+        let grant = decision_grant(&app, capability, constraints, RuleDecision::Allow, "user".into(), Some(until));
+        state.store.grant_insert(&grant)?;
+        return Ok((grant, true));
     }
     let grant = decision_grant(&app, capability, constraints, RuleDecision::Allow, "user".into(), None);
     state.store.grant_replace(&grant, crate::dispatch::GRANTED_BY_REQUEST)?;
@@ -2105,6 +2131,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
 /// schedule/watching.rs). Nothing ends while another install of the app still has the access: work belongs to the app, not to one
 /// install. Returns how many terminals or programs were running. It does not wait for them, so it can be called anywhere.
 pub(crate) fn access_taken(state: &HostState, id: &str, capability: &str) -> MiniResult<usize> {
+    // A yes for one call that waits goes with it.
+    state.access.forget_once(id, capability);
     // Even when the app keeps it: whoever is waiting looks again for itself.
     state.taken.send_modify(|n| *n = n.wrapping_add(1));
     crate::shareddata::taken(state, id);
@@ -2112,7 +2140,10 @@ pub(crate) fn access_taken(state: &HostState, id: &str, capability: &str) -> Min
     if still {
         return Ok(0);
     }
-    Ok(end_work_of(state, id, capability))
+    let ended = end_work_of(state, id, capability);
+    // The app hears of it, so it can stop calmly instead of running into a refusal.
+    crate::access::tell(state, id, capability, false);
+    Ok(ended)
 }
 
 /// End what `capability` keeps running for an app. How many terminals, programs or listeners that was.
@@ -2121,6 +2152,11 @@ pub(crate) fn end_work_of(state: &HostState, id: &str, capability: &str) -> usiz
         "host.pty" => state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0),
         "host.process" => mini_caps::kill_owned_processes(id),
         mini_caps::listen::CAPABILITY => mini_caps::stop_owned_listeners(id),
+        // Its watches on files go too; the person is told of terminals and programs only, so they are not counted.
+        "host.fs" => {
+            mini_caps::fs::stop_owned_watches(id);
+            0
+        }
         _ => 0,
     }
 }

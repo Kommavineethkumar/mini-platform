@@ -30,6 +30,8 @@ import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { AllowAccess, accessLabel } from "./AllowAccess";
+import { howLongAsked } from "./accessUse";
+import { UsedLately, UsedCell } from "./UsedLately";
 import { accessRows, type AccessRow } from "./appAccess";
 import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
@@ -96,12 +98,19 @@ export function AppSettings(props: {
   const [agentsRead, setAgentsRead] = useState(0);
 
   const a = app.data;
+  // What it really used, and yeses for one call that wait (access.rs). An older host has no answer: the page is as it was.
+  // An app that asks for nothing has used nothing: nothing is read for it.
+  const asksAny = !!a?.manifest.capabilities?.length;
+  const lately = useLoad(async () => (asksAny ? api.appAccess(props.appId).catch(() => undefined) : undefined), [asksAny, props.appId, appsSignal.value, a?.grants]);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) { void lately.reload(); if (a?.grants.some((g) => g.expiresAt && g.expiresAt <= Date.now() && g.grantedBy !== "request")) void app.reload(); } }, 15_000); return () => clearInterval(t); }, [props.appId, a?.grants]);
+  const onceFor = (id: string) => lately.data?.once.find((o) => o.capability === id);
   // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust
   // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
   // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
   // A row is one access: Revoke takes back every yes the app holds for it, so the row then says what is true, Not allowed.
   const revokeRow = async (r: AccessRow) => {
     const done = await revoke.run(async () => {
+      if (onceFor(r.id)) await api.forgetOnce(props.appId, r.id);
       let kept = r.held.length > 0;
       let ended: string | undefined;
       const heard = (answer: unknown) => { ended = endedWords(r.id, answer) ?? ended; };
@@ -112,6 +121,7 @@ export function AppSettings(props: {
       return { kept, ended };
     });
     void app.reload();
+    void lately.reload();
     if (done === undefined) return;
     // The app's open views hear it at once, as they do when an area is revoked on the map.
     const told = tellAccess(props.appId, [r.id]);
@@ -119,6 +129,13 @@ export function AppSettings(props: {
   };
   // An access the person declined in a review, or revoked: Allow asks once, with the review's own words (AllowAccess.tsx).
   const [allowing, setAllowing] = useState<string>();
+  // From an app's ask ("Choose for how long…", frame/Overlays.tsx): Allow is up at once.
+  const wanted = howLongAsked.value;
+  useEffect(() => {
+    if (!wanted || wanted.appId !== props.appId) return;
+    howLongAsked.value = null;
+    setAllowing(wanted.id);
+  }, [wanted, props.appId]);
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, again: "You can allow it again any time" });
   // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
@@ -406,6 +423,7 @@ export function AppSettings(props: {
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}
           {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
+          <UsedLately appName={m.name} report={lately.data} asks={access.map((r) => r.id)} />
           <div class="lib-access"><Table
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: "var(--fs-sm)" }}>It asks for nothing you need to allow.</div>}
             rows={access}
@@ -420,15 +438,16 @@ export function AppSettings(props: {
                 return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted" title={only.length ? only.join(", ") : undefined}>{hereWords(only.length ? actionWords(only) : i.sentence)}</span>
                   {only.length > FEW_ACTIONS && <EachAction ids={only} />}</span>;
               } },
-              { key: "dec", title: "Decision", render: (r) => <Pill kind={!r.allowed ? "neutral" : r.grant?.decision === "allow" ? "ok" : "warn"}>{!r.allowed ? "Not allowed" : r.grant?.decision === "allow" ? "Allowed" : "Asks"}</Pill> },
-              // Only a yes given on a request ends by itself.
+              { key: "dec", title: "Decision", render: (r) => onceFor(r.id) && !r.allowed ? <Pill kind="ok">Next time only</Pill> : <Pill kind={!r.allowed ? "neutral" : r.grant?.decision === "allow" ? "ok" : "warn"}>{!r.allowed ? "Not allowed" : r.grant?.decision === "allow" ? "Allowed" : "Asks"}</Pill> },
+              ...(lately.data ? [{ key: "used", title: "Used", render: (r: AccessRow) => <UsedCell use={lately.data?.uses.find((u) => u.capability === r.id)} /> }] : []),
+              // A yes for a while says when it ends.
               ...(access.some((r) => r.allowed && r.grant?.expiresAt) ? [{ key: "until", title: "Until", render: (r: AccessRow) => (r.allowed ? grantUntil(r.grant?.expiresAt) : "") }] : []),
-              { key: "rev", title: "", align: "right", width: 80, render: (r) => (r.allowed
+              { key: "rev", title: "", align: "right", width: 80, render: (r) => (r.allowed || onceFor(r.id)
                 ? <Button size="sm" kind="ghost" label={accessLabel("Revoke", r.id)} disabled={revoke.busy} onClick={() => { void revokeRow(r); }}>Revoke</Button>
                 : r.asked && <Button size="sm" label={accessLabel("Allow", r.id)} disabled={revoke.busy} onClick={() => setAllowing(r.id)}>Allow</Button>) },
             ]} /></div>
           {allowing && <AllowAccess appId={a.id} appName={m.name} id={allowing} asked={m.capabilities.find((c) => c.id === allowing)} toast={props.toast}
-            onAllowed={() => { void app.reload(); }} onClose={() => setAllowing(undefined)} />}
+            onAllowed={() => { void app.reload(); void lately.reload(); }} onClose={() => setAllowing(undefined)} />}
         </Section></div>
 
         <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>

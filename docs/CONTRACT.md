@@ -1562,6 +1562,17 @@ Refusals carry `detail.reason`: `not_offered` (`not_found`: no such app or set, 
 
 Shell only: `GET /api/v1/shared-data` (every set and its readers: `{app, name, since, lastReadAt, live}`) and `POST /api/v1/shared-data/stop {app, set, reader?}`, which revokes the grants as the Trust ledger does.
 
+### 3.22 Access for a while, once, and on an app's ask (implemented in `mini-host/src/access.rs`; developer/asking-for-access.md)
+
+A capability is allowed until the person takes it back, until a time, or for one call. `POST /apps/{id}/grants {capability, forMs? | once?}` (S only) writes it: `forMs` (a minute to 30 days) a grant with `expiresAt` on top of a `deny` without one, so that when it ends the app is refused whatever else it was given. Every call checks the end. When it comes, terminals, programs and watches opened with it end too, and the app gets `app.event {name: "access", data: {capability, allowed: false}}`. `once: true` is no grant: it is held in memory for 10 minutes, taken by the app's own next call of that capability before it starts, and never by an agent or another app; only capabilities that answer and are done have it.
+
+| Endpoint | Who | What |
+| --- | --- | --- |
+| `GET /access?capability=` | an app's own open view | `{state, until?, canAsk, askAgainAt?}` |
+| `POST /access/ask {capability, reason}` | an app's own open view on this computer | Raises a `capability` request (`detail.accessAsk`) whose card quotes `reason` as the app's (`because.by: "app"`) and gives only no or one call, and answers as above, also when it is allowed on the app's page meanwhile, with `answer: "no" \| "none"`. Only what the manifest declares and a card may decide; one at a time; not again for an hour after a no, a day after two. |
+| `GET /apps/{id}/access` | S | `{uses: [{capability, last, agent?, week, month, days}], once: [{capability, until}]}`: counts by day for 30 days, on this device only |
+| `DELETE /apps/{id}/access/{capability}` | S | Takes back a yes for one call that was not used |
+
 ## 4. Actors, invocation and requests
 
 ```jsonc

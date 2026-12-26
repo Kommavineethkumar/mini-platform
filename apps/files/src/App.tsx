@@ -2,6 +2,7 @@ import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
 import { SEND_TO, sendFileText, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
+import { accessHeard, accessSays } from "@mini/sdk/access";
 import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
@@ -758,7 +759,7 @@ export function App() {
   selectionRef.current = selection;
   useEffect(() => {
     let workspace = mini.context?.workspace;
-    const offAccess = mini.on("access", (c: AccessWord) => {
+    const follow = (c: AccessWord) => {
       const prev = takenRef.current;
       setTaken(nextTaken(prev, c));
       if (!folderCameBack(prev, c)) return;
@@ -766,14 +767,17 @@ export function App() {
       // The file on screen is read again too, so nothing shown was read before the revoke. Unsaved changes stay as they are.
       const file = selectionRef.current;
       if (file && !dirtyRef.current && !fileTextComposing()) void openFile(file, true);
-    });
+    };
+    const offAccess = mini.on("access", follow);
+    // The host says it too: an access that ended by itself, or was taken back or allowed on the app's page.
+    const offHost = mini.on("app.event", (e) => { const c = accessHeard(e); if (c) follow(c); });
     const offContext = mini.on("context", () => {
       if (workspace === mini.context?.workspace) return;
       workspace = mini.context?.workspace;
       workspaceVisit.current++;
       setTaken([]);
     });
-    return () => { offAccess(); offContext(); };
+    return () => { offAccess(); offHost(); offContext(); };
   }, [loadFolder, openFile, setTaken, fileTextComposing]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
@@ -2454,13 +2458,26 @@ export function App() {
   const takenView = folderTakenView(taken, dirty || composingInEditor);
   const storageLine = storageTakenLine(taken);
   const openLibrary = () => { if (mounted.current) mini.ui.openView(libraryTarget()); };
+  // Allow again: Mini's own card, with why. A yes clears the panel by itself (the host says so); a no is said in one line.
+  const [askSays, setAskSays] = useState("");
+  const [askingFolder, setAskingFolder] = useState(false);
+  const askFolder = async () => {
+    if (askingFolder) return;
+    setAskingFolder(true); setAskSays("");
+    const now = await mini.access.ask(FOLDER_CAP, { reason: "To show the files in this workspace's folder, and save the changes you make to them" }).catch(() => undefined);
+    if (!mounted.current) return;
+    setAskingFolder(false);
+    if (!now) setAskSays("Mini could not ask. Open Files' page in the Library to allow it.");
+    else if (now.state === "once") setAskSays("Files needs the folder for as long as it shows it. Press Allow again and choose for how long.");
+    else if (!now.ok) setAskSays(accessSays(now));
+  };
   // The banner fold closes again once only one banner is left.
   useEffect(() => { if (bannerCount.current < 2) setBannersOpen(false); });
   if (takenView?.kind === "panel") {
     return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
-      <EmptyPanel fill level={2} announce focusAction icon="lock" title={takenView.title} body={takenView.body}
+      <EmptyPanel fill level={2} announce focusAction icon="lock" title={takenView.title} body={askSays || takenView.body}
         attrs={{ role: "region", "data-access-taken": "folder", "data-mini-region": "access-taken", "data-mini-region-label": "Access taken back" }}
-        action={{ label: "Open in Library", icon: "lock", onClick: openLibrary }} />
+        action={{ label: askingFolder ? "Waiting for your answer…" : "Allow again…", icon: "lock", onClick: () => void askFolder() }} secondary={{ label: "Open in Library", onClick: openLibrary }} />
       {shelf.layer}
     </main>;
   }
