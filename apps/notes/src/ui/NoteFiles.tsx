@@ -16,11 +16,15 @@ import { labSwitchOn } from "../labSwitch";
 import { withoutPaths, type Turned } from "../leave/turn";
 import { useLeave } from "../leave/useLeave";
 import { picturesForPage } from "../pictures/host";
+import { diagramPictures } from "../rich/raster";
+import { plainRich } from "../rich/plain";
 import { usePrint } from "../print/usePrint";
 import { exportNote, type ExportFormat, type WrittenAs } from "../portable";
 import type { Announce, Ref } from "./types";
 
 export interface NoteFiles {
+  /** The note as it leaves for a place that cannot follow a line to another note: the parts it shows are written out (liveparts/). */
+  written: () => string;
   /** Save the open note's text as a file. */
   exportAs: (format: ExportFormat) => void;
   /** Save the open note as a Word document. */
@@ -42,21 +46,24 @@ export interface NoteFiles {
 /** The button on the toast after an import. The shell sends its words back as `command toast.action`. */
 export const TAKE_BACK = "Take them back";
 
-export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared, load, workspace, announce }: {
+export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared, load, workspace, announce, written: writtenOut }: {
   current: NoteView | undefined; draft: string; /** A note is in the editor. */ open: boolean; canImport: boolean;
   /** The notes on screen where a team keeps them and not this device: they are what "all notes" means there. */
   shared: readonly NoteView[] | undefined;
   load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
+  /** `text` with the parts of other notes it shows written out. Absent while there are none to show. */
+  written?: ((text: string) => { text: string }) | undefined;
 }): NoteFiles {
   const [open, setOpen] = useState<{ Window: ComponentType<ImportNotesProps>; workspace: string | undefined; brought?: BroughtFile[] } | null>(null);
   /** Stops waiting for the toast's button. */
   const settled = useRef<(() => void) | undefined>();
   const busy = useRef(false);
 
-  const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
+  const written = () => (draft.includes("![[") ? writtenOut?.(draft).text ?? draft : draft);
+  const pagePictures = async () => { const text = written(); return labSwitchOn("labsPictures") && text.includes("![") ? picturesForPage(text) : undefined; };
   const save = (format: ExportFormat, said?: string, pictures?: ReadonlyMap<string, string>, as?: WrittenAs) => {
     const now = Date.now();
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now, look: current?.look }, format, pictures, as);
+    const file = exportNote({ text: format === "html" ? written() : draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now, look: current?.look }, format, pictures, as);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
     if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
@@ -65,16 +72,16 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const exportAs = async (format: ExportFormat, said?: string) => save(format, said, format === "html" ? await pagePictures() : undefined);
   const saveWord = (t?: Turned) => {
     const title = titleOf(draft);
-    void Promise.all([import("../leave/word"), import("../leave/turn")]).then(([w, { turnSources }]) => {
+    void Promise.all([import("../leave/word"), import("../leave/turn"), diagramPictures(written())]).then(([w, { turnSources }, pictures]) => {
       const name = w.wordName(title);
-      return saveFile(name, w.wordFile(title, t ?? turnSources(draft, { as: "asIs", style: "apa" })), w.WORD_TYPE) ? name : null;
+      return saveFile(name, w.wordFile(title, t ?? turnSources(written(), { as: "asIs", style: "apa" }), pictures), w.WORD_TYPE) ? name : null;
     }).catch(() => null).then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the document here. Try again."); });
   };
-  const leave = useLeave({ draft, noteKey: noteOpen ? current?.id ?? "new" : "", pictures: pagePictures, saveAs: (format, as, said) => save(format, said, undefined, as), saveWord });
-  const print = usePrint({ draft, open: noteOpen, pictures: pagePictures, sources: () => leave.ask("print"), saveInstead: (said) => void exportAs("html", said) });
+  const leave = useLeave({ draft, written, noteKey: noteOpen ? current?.id ?? "new" : "", pictures: pagePictures, saveAs: (format, as, said) => save(format, said, undefined, as), saveWord });
+  const print = usePrint({ draft: written(), open: noteOpen, pictures: pagePictures, sources: () => leave.ask("print"), saveInstead: (said) => void exportAs("html", said) });
 
   const exportSlides = () => {
-    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: withoutPaths(draft), team: mini.team ?? null })).catch(() => null)
+    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: plainRich(withoutPaths(written())), team: mini.team ?? null })).catch(() => null)
       .then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the slides here. Try again."); });
   };
 
@@ -140,5 +147,5 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   };
 
   const view = <>{leave.view}{open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onHighlights={(files) => void pick(files)} onClose={() => setOpen(null)} />}</>;
-  return { exportAs: (format) => { if (!leave.ask(format)) void exportAs(format); }, exportWord: () => { if (!leave.ask("word")) saveWord(); }, copyOut: leave.ask, exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
+  return { written, exportAs: (format) => { if (!leave.ask(format)) void exportAs(format); }, exportWord: () => { if (!leave.ask("word")) saveWord(); }, copyOut: leave.ask, exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
 }

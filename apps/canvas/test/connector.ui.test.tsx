@@ -238,8 +238,8 @@ describe("Connectors on the canvas", () => {
     expect(keys).toEqual(["V", "R", "T", "S", "L"]);
     await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="Pick a shape"]')?.click(); });
     const shapes = menuRows("Shapes").map((b) => b.getAttribute("aria-keyshortcuts"));
-    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "F"]);
-    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(11);
+    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "G", "F"]);
+    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(12);
     await closeMenus();
     expect(lines(await stored())).toEqual([]);
   });

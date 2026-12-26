@@ -272,3 +272,22 @@ it("shows nothing where this Mini has no rooms", async () => {
   await press(byText("Filters")); await press(chip("Blocked"));
   expect(views()).toBeNull();
 });
+
+it("keeps how the table is set up, for a teammate who opens it; one that says nothing of it leaves theirs alone", async () => {
+  await mount();
+  await press(byText("Filters")); await press(byText("Table"));
+  await vi.waitFor(() => expect(root.querySelector(".tv-bar")).toBeTruthy());
+  await press(byText("Group")); await press(row("Assignee"));
+  await press(root.querySelector('thead [data-h="due"] .tv-sort'));
+  await press(views()); await name("By person"); await press(byText("Save view"));
+  expect(stored()).toMatchObject([{ shows: { as: "table", table: { sorts: [{ key: "due", dir: "asc" }], setup: { group: "assignee" } } } }]);
+  await keep({ name: "Stuck", shows: { quick: ["blocked"], as: "table" } }, "view.stuck1");
+  await as(ASHA);
+  await press(byText("Filters")); await pick("By person");
+  await vi.waitFor(() => expect(root.querySelectorAll(".tv-group")).toHaveLength(3));
+  expect(views()?.getAttribute("aria-label")).toBe("Saved view: By person");
+  await press(byText("Grouped by Assignee")); await press(row("Status"));
+  expect(views()?.textContent).toBe("By person· changed");
+  await pick("Stuck");
+  expect([views()?.textContent, byText("Grouped by Status")?.textContent, cards()]).toEqual(["Stuck", "Grouped by Status", "a b"]);
+});
