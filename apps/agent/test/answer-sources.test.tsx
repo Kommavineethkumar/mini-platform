@@ -154,7 +154,10 @@ describe("Put on a board", () => {
       await act(() => render(null, root));
       await act(() => render(<div data-item="i"><MessageMenu c={c} itemId="i" text={md} what="answer" notes={chat} sources={read} board {...p} /></div>, root));
       await act(() => must(root.querySelector<HTMLButtonElement>(".ag-msg-more button")).click());
-      return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Put on a board"));
+      const row = (words: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(words));
+      // A full menu keeps its rarer rows one press away.
+      await act(() => row("More…")?.click());
+      return row("Put on a board");
     };
     expect(await show({ text: "Use a ring." })).toBeUndefined();
     expect(await show({ what: "message" })).toBeUndefined();

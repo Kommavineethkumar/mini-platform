@@ -18,9 +18,9 @@ it("Milestones says what a milestone is, and names its box once", async () => {
 it("offers the weekly check, which only a team project can have, once there is one", async () => {
   await mount(App);
   const tabs = () => [...root.querySelectorAll(".viewbar button, .viewbar [role=radio]")].map(b => b.textContent?.trim());
-  expect(tabs()).toEqual(["Check-ins", "Highlights", "Milestones"]);
+  expect(tabs()).toEqual(["Check-ins", "Calendar", "Highlights", "Milestones"]);
   await reset();
   state.context = SHARED;
   await mount(App);
-  expect(tabs()).toEqual(["Check-ins", "Highlights", "Milestones", "Weekly check"]);
+  expect(tabs()).toEqual(["Check-ins", "Calendar", "Highlights", "Milestones", "Weekly check"]);
 });

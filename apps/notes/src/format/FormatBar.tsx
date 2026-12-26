@@ -18,7 +18,7 @@ import { WordButton, fitting, type MoreButton } from "./WordsBar";
 import "../insert/insert.css";
 import "./format.css";
 
-const EDGE = 8, GAP = 6, MENU = 250, MENU_ROOM = 235, MORE_ROW = 32, FAR = 120, ASK_ROOM = 172;
+const EDGE = 8, GAP = 6, MENU = 250, MENU_ROOM = 310, MORE_ROW = 32, FAR = 120, ASK_ROOM = 172;
 /** Lines changed at once. The browser takes seconds to put more than this into a text box in a way that Undo knows. */
 const MOST = 1000;
 const linesIn = (text: string, from: number, to: number) => { let n = 1; for (let i = text.indexOf("\n", from); i >= 0 && i < to; i = text.indexOf("\n", i + 1)) n++; return n; };

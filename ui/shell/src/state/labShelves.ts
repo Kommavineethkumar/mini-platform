@@ -39,7 +39,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["A livelier board", ["play", "occasions", "doorwaycreative", "faces", "creativeprofile", "sessionlooks", "stickers", "kudos", "warmups", "games", "creativesound", "crmotion"]],
   ],
   [FILES_APP]: [
-    ["Looking at files", ["filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
+    ["Looking at files", ["filestart", "filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
     ["Finding things out", ["quicklook", "filefinder", "askfolder", "filespace", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
     ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "foldersetup", "copyacross"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers", "lookphotos"]],
@@ -48,7 +48,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["With other people", ["foldernote", "sharedfiles"]],
   ],
   [NOTES_APP]: [
-    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates", "livemarks", "reword", "tableask", "circleit", "baton"]],
+    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates", "livemarks", "reword", "tableask", "notelook", "circleit", "baton"]],
     ["Long notes", ["outline", "noteparts", "findnote", "printnote"]],
     ["Every day", ["todaynote", "teamnote", "todos", "followup", "bringback", "gothrough"]],
     ["Finding and sorting", ["asknotes", "readingtable", "relatednotes", "noteconnections", "picknotes", "tidytags", "keptlists", "notecards", "movewords"]],
