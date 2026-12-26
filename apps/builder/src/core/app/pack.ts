@@ -57,7 +57,8 @@ export function unpackPage(packed: PackedPage, base: string | undefined): string
   for (let i = 0; i < packed.parts.length; i += 1) {
     const p = packed.parts[i];
     if (typeof p === "string") { out += p; continue; }
-    const size = packed.parts[i += 1];
+    i += 1;
+    const size = packed.parts[i];
     if (typeof size !== "number" || !Number.isInteger(p) || !Number.isInteger(size) || p < 0 || size < 0 || p + size > base.length) return undefined;
     out += base.slice(p, p + size);
   }
