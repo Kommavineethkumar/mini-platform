@@ -5,11 +5,15 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
+import { launcherSearchOf } from "@mini/types/launcher";
 import { shellAppActions } from "../../state/nativeAppMenu";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { clearFoundWords, foundWords, reloadFoundWords, setFoundWord, type FoundWord } from "../../state/foundWords";
 import { hitOf, keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
+import { clearKept, forgetSearch, keptSearches, keptTitle, reloadKept, type KeptSearch } from "../../state/keptSearches";
 import { nextUpOn, reloadNextUp, showNextUp } from "../../state/nextUp";
+import { placeName } from "../../frame/palette/foundIn";
+import { keptSub } from "../../frame/palette/keptRows";
 import { readWord, type WordFor, type Words } from "../../frame/palette/ownWords";
 import { pinName } from "../../frame/palette/pins";
 import { thingsAppOf } from "../../frame/picker/appThings";
@@ -22,10 +26,10 @@ import { PalettePins } from "./PalettePins";
 import { Setting, SettingGroup } from "./SettingsUi";
 
 const count = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
-/** What was changed, in words: "2 commands, 1 word of your own"; empty when nothing was. `found`: words for found things. */
-export const launcherSummary = (s: LauncherSettings, found = 0): string => [
+/** What was changed, in words: "2 commands, 1 word of your own"; empty when nothing was. `found`: words for found things. `searches`: those that were kept. */
+export const launcherSummary = (s: LauncherSettings, found = 0, searches = 0): string => [
   ...count(s.commands.length, "command"), ...count(Object.keys(s.aliases).length + found, "word of your own", "words of your own"),
-  ...count(s.hidden.length, "hidden row"), ...count(s.shown.filter(thingsAppOf).length, "app that sees what you type", "apps that see what you type"), ...count(s.shown.filter((r) => !thingsAppOf(r)).length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"),
+  ...count(s.hidden.length, "hidden row"), ...count(s.shown.filter(thingsAppOf).length, "app that sees what you type", "apps that see what you type"), ...count(s.shown.filter((r) => !thingsAppOf(r)).length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"), ...count(searches, "search you kept", "searches you kept"),
 ].join(", ");
 
 /** The changes that bring a deleted command back as it was, with its word, its place among the pins and its hiding. */
@@ -60,12 +64,18 @@ function AliasRow({ row, name, alias, save: keep }: { row: string; name: string;
   );
 }
 
+/** The name of the place a kept search looks in; null for an app that is not here now. */
+const keptPlace = (word: string): string | null => {
+  const id = /^app:(.+)$/.exec(word)?.[1], app = id ? appById.value.get(id) : undefined;
+  return id ? (app ? plain(launcherSearchOf(app.manifest)?.title ?? app.manifest.name) : null) : placeName(word, []);
+};
+
 export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins: boolean }) {
   const s = launcherSettings.value;
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); }, []);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); reloadKept(); }, []);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
@@ -78,6 +88,13 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const found = foundWords.value;
   useRowMotion(aliased, [...aliases.map(([row]) => row), ...found.map((o) => `${o.ws}-${o.id}`)]);
   useRowMotion(hidden, s.hidden);
+  const kept = keptSearches.value, searched = useRef<HTMLDivElement>(null);
+  useRowMotion(searched, kept.map((k) => k.id));
+  const drop = (k: KeptSearch) => {
+    const back = forgetSearch(k.id), done = back ? `Removed “${keptTitle(k)}” from your searches.` : "Mini could not save that.";
+    setSaid(done);
+    if (back) toast(done, { label: "Undo", run: () => { setSaid(back() ? `“${keptTitle(k)}” is in your searches again.` : "Mini could not save that."); } });
+  };
   const change = async (done: string, ...c: LauncherChange[]) => { const no = await changeLauncherSettings(...c); setSaid(no ?? done); return no; };
   const ownName = (row: string) => s.commands.find((c) => `own:${c.id}` === row)?.title ?? nameOf(row);
   // Before the launcher's names are here, a row is not called by its id.
@@ -104,11 +121,11 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const reset = async () => {
     setAsking(false);
     const no = await resetLauncherSettings();
-    if (!no) clearFoundWords();
+    if (!no) { clearFoundWords(); clearKept(); }
     setSaid(no ?? "The command bar is as it came.");
     if (!no) toast("The command bar is as it came.");
   };
-  const summary = launcherSummary(s, found.length);
+  const summary = launcherSummary(s, found.length, kept.length);
   return (
     <>
       <SettingGroup id="launcher" title="Your command bar" sub={`What you changed in ${formatShortcut("Mod+K")}. To change more, pick a row there and press ${formatShortcut("Mod+K")} again.`}>
@@ -147,6 +164,16 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
         <SettingGroup boxRef={aliased} id="launcher-aliases" title="Your own words" sub="Type one in the command bar and what it is for comes first.">
           {aliases.map(([row, alias]) => <AliasRow key={row} row={row} name={ownName(row)} alias={alias} save={(w) => saveWord(ownName(row), { row }, w)} />)}
           {found.map(foundRow)}
+        </SettingGroup>
+      )}
+      {kept.length > 0 && (
+        <SettingGroup boxRef={searched} id="launcher-searches" title="Your searches" sub="Searches you kept in the command bar. They stay on this computer.">
+          {kept.map((k) => (
+            <div class="set-row" key={k.id} data-kept-search={k.id} data-flip-key={k.id}>
+              <div class="tx"><div class="ti">{keptTitle(k)}</div><div class="su">{keptSub(k, k.place ? keptPlace(k.place) : null, 0)}</div></div>
+              <Button size="sm" label={`Remove ${keptTitle(k)} from your searches`} onClick={() => drop(k)}>Remove</Button>
+            </div>
+          ))}
         </SettingGroup>
       )}
       {s.hidden.length > 0 && (

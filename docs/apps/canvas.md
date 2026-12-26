@@ -96,7 +96,25 @@ Select one or more shapes and choose `Change shape…` in the right-click menu (
 
 ### Text size
 
-The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text style…` and then `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. A line's label has `Text size…` there at once. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+
+### Text style
+
+The words of a shape can be bold, italic, underlined, struck through or in another colour, all of them or only the ones you pick; they can stand at the left, in the middle or at the right, and at the top, in the middle or at the foot of the shape; and they can be in one of three other fonts, `Serif`, `Handwritten` and `Typewriter`, which use what your computer has of that kind.
+
+- **For whole shapes**, select one or more with words and press `Aa` at the end of the colour row. The panel shows how the words are now, and each press changes the whole selection as one undo step. The same choices are in the right-click menu (`More…`, `Text style…`) and in the command menu (`Bold text`, `Bulleted list`, `Align text: left`, `Font: serif`, `Text colour: red` and so on). `Clear text style` takes them all off and keeps the words, the size and a list.
+- **For chosen words**, open the shape for typing, pick the words, and press a button on the small bar over it or one of the keys. With nothing picked, the choice is for what you type next. `Aa` on that bar has size, place, font and colour. `Mod+Z` goes back through what you typed and chose; once you leave the shape it is all one undo step.
+
+| Keys | What they do |
+| --- | --- |
+| `Mod+B`, `Mod+I`, `Mod+U`, `Mod+Shift+X` | Bold, italic, underline, strikethrough: on, or off when all of it has it. |
+| `Mod+Shift+8`, `Mod+Shift+7` | Bulleted list, numbered list. |
+
+A line that starts with `- ` or `1. ` is drawn with a dot or its number, and what does not fit the line goes on under the words, not under the dot. It takes two such lines, or one that is all the shape says, so a dash before a name under a quote stays a dash. Two spaces in front push a line in. While you type, `Enter` starts the next line of the list, `Enter` on a line with nothing in it ends the list, and `Backspace` right after a dot or a number takes it off. Lists work in every shape with words and go together with the boxes of a [checklist](#checklists) in a sticky note.
+
+A sticky note and a text box grow for wider words, a mind map makes room for them, and any other shape keeps its size. Copies, `Copy look` and `Paste look`, board files, team layouts, PNG, SVG and slides carry the style; on a slide the words can still be edited. The words themselves stay plain: search, `Copy as text`, Mermaid, notes and the Agent read them as they always did, with a list as `- ` and `1. `. Frame names, line labels, captions and the cards of other apps have no text style.
+
+How it is kept: four optional fields on the shape, `textMarks`, `textAlign`, `textPlace` and `textFont`, so two people who change different ones both keep their change. Marks on some of the words keep the text they were made for beside them. When the words are changed by something that knows nothing of marks (an older Canvas, the Agent, a name typed in `Layers`), the two texts are compared when the shape is drawn, and the marks stay on their words. A copy that leaves the board carries only the words of now. A teammate on an older Canvas sees plain words, and the style is kept.
 
 ### Selecting
 
@@ -104,7 +122,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text style…` (for shapes with words; `Text size…` for a table or a line's label), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -260,7 +278,7 @@ Columns and rows are in order of `p`, a fractional index like a shape's own plac
 
 ## Checklists
 
-Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note.
+Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note. Lists with dots and numbers are in [Text style](#text-style).
 
 A frame that holds checklists says how far they are after its name, such as `2 of 5 done`. It counts the frames in it too, leaves out hidden notes, and is not shown where the name would have too little room.
 
@@ -490,6 +508,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
 | `Change to rectangle`, `Change to ellipse`, `Change to diamond`, `Change to pill`, `Change to hexagon`, `Change to cylinder`, `Change to sticky note` | You can edit and the selection has a shape of another of these kinds. |
+| `Bold text`, `Italic text`, `Underline text`, `Strikethrough text`, `Bulleted list`, `Numbered list`, `Align text: …`, `Font: …`, `Text colour: …`, `Clear text style` | You can edit and a selected shape has words of its own. A choice that holds already is left out. |
 | `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
 | `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
 | `Name this frame` | You can edit and exactly one frame is selected. |
@@ -505,6 +524,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Describe a diagram`, `Refine diagram` | The Labs setting `Labs: Describe a diagram` is on and you can edit. |
 | `Suggest children` | The same Labs setting is on, you can edit, and exactly one ordinary shape is selected. |
 | `Board history` | Always (except while presenting). |
+| `Save this version of the board…` | You can edit the board (and are not presenting). |
 
 While a presentation is running the menu can still be opened, but nearly everything above is left out; `Copy as Mermaid` is the one that stays when the board has shapes. While the board history view is open, commands that change the board are left out as if the board were view-only.
 
@@ -1008,7 +1028,7 @@ The `Mind map` button, `New mind map`, `Paste as mind map` and the five grow com
 
 ## Board history
 
-Board history lets you look at the board as it was earlier, play the changes back like a short film, put the whole board back to an earlier state, or take a few shapes out of an earlier state and add them to the board as it is now. A moment is a saved snapshot of the board at one point in time. The history is the list of moments, oldest first.
+Board history shows the board as it was earlier. You can go through its versions on a timeline, give the ones that matter a name, see on the board what was added, moved, changed or removed, play the changes back like a short film, put the whole board back to an earlier version, or put back only the items you pick. On screen a saved snapshot is called a version; in the code and in the rules below it is a moment.
 
 ### How moments are recorded
 
@@ -1036,55 +1056,90 @@ Thinned moments do not come back. If the history is full even after thinning, ne
 
 The history is stored beside the board and shared with the same members, so everyone who can open the board sees the same moments.
 
+A version with a name is never thinned: it is kept in a room of its own (see Naming a version). A board keeps at most 60 named versions.
+
 ### Opening history
 
-Select the history icon in the toolbar, labelled `Board history`. It sits to the right of the `Command menu` button and the `Present frames as slides` button. You can also open the command menu and run `Board history` (it is not offered while presenting). There is no keyboard shortcut for it. The toolbar button is disabled until the board has opened.
+Choose `Board history` in the toolbar's `More` menu (behind `More…`), or run it from the command menu (it is not offered while presenting). `Save this version of the board…` in the command menu opens it with the field for a name ready to type in. There is no keyboard shortcut. It is not available until the board has opened.
 
-History takes over the board area. It shows the moment you are looking at drawn as the board looked then, a header, and a playback bar at the bottom. The board underneath is not editable while history is open, and the editing commands in the command menu are unavailable.
+History takes over the board area: a header, the board as it looked at the version on show, a panel beside it, and a playback bar at the bottom. The board underneath is not editable while history is open, and the editing commands in the command menu are unavailable. It opens where you were looking on the board, then draws back to the whole version when that reaches past the view.
 
-The header shows `Board history`, then a line such as `Moment 3 of 12 · Dec 10, 2026, 2:15 PM · Asha and Ben · 2 added, 1 changed`. The line gives the position, the time, who changed the board before this moment (two names are joined with `and`; with three or more it reads `Asha and 2 others`; a moment recorded before a restore also says `before a restore`), and what changed since the moment before. The change counts are `added`, `changed` and `removed`, or `No changes`. The first moment states its shape count instead, for example `14 shapes`. On the canvas, the shapes that were added or changed since the previous moment are outlined the way a teammate's selection is outlined, with the name `Changed`.
+The header says `Version 3 of 12 · “Before the review” · Dec 10, 2026, 2:15 PM · Asha and Ben · 2 added, 1 moved`: the position, the name when it has one, the time, who changed the board before this version (with three or more people `Asha and 2 others`; a version recorded before a restore also says `before a restore`), and what changed since the version before. The first version states its shape count instead, for example `14 shapes`.
 
-You can drag the canvas to pan and scroll to pan. Hold `Mod` (Cmd on Mac, Ctrl elsewhere) while scrolling to zoom. `Fit` frames everything in the moment. The view starts where you were looking on the board.
+You can drag the canvas or scroll to pan. Hold `Mod` (Cmd on Mac, Ctrl elsewhere) while scrolling to zoom. `Zoom to fit`, in the corner of the board, frames everything in the version. The button with the list, in the header, hides and shows the panel. On a pane up to 760 pixels wide the panel stands under the board.
 
-If the history has no moments yet, the view says `No history yet. Mini records the board every so often while people change it.` While it opens it says `Opening this board's history…`.
+If there are no versions yet, the view says `No history yet`, and you can save the first one yourself. While it opens it says `Opening this board's history…`.
 
 Close history with `Close history` (the x button in the header) or Escape.
 
+### The list of versions
+
+`Versions` in the panel lists every version, newest first, by day. A row has a small picture of the board, the time, who was at it, and what it changed in small figures (added, moved, changed, removed). Press a row, or use the arrow keys, to show that version. On top stands `On the board now`, with what has changed since the last version.
+
+#### Naming a version
+
+- `Save`, on `On the board now`, gives the board as it is this minute a name, such as `Before the client review`, and records it as a version if it is not one yet.
+- The bookmark on any other row names that version. A named version shows its name and a filled dot, and has a mark over the slider. Its row then has `Rename` and a button that takes the name off; a notice offers `Undo` for ten seconds.
+- `Named only`, there once a version has a name, leaves only those in the list.
+- A named version is kept whole for as long as it has its name, also when the history lets go of the moment it was made from. Taking the name off such a version removes it.
+- A name is up to 80 characters on one line, and everyone on the board sees it. People who can only view the board see the names and cannot change them.
+- When the names cannot be loaded, the versions are all there without them, and a line offers `Try again`.
+
+### What changed
+
+What is different is marked on the board: a green outline and a plus for added, a purple one and an arrow for moved (with a dashed box where it was and a line to where it is), an amber one and a pencil for changed, a red one and a minus for removed. Something that is not on the version shown is drawn as a faint copy with a dashed outline. The figures at the foot of the board say how many there are of each; press one to hide or show its marks. A shape that only follows its frame is not marked: the frame is.
+
+`Changes` in the panel lists the same, item by item, with what is different about it (`“Old plan” became “New plan”`, `Colour, size`). Point at a row to light its item, press it to go there. `Compared with` picks what the version is held against:
+
+- `The one before`: what this version changed.
+- `The board now`: what has happened since. This is where you pick what to put back.
+
 ### Playback
 
-The bar at the bottom has `Earlier moment`, `Play` (it becomes `Pause`), `Later moment`, a slider labelled `Moment`, and a count such as `3 / 12`. Dragging the slider or using the arrow buttons jumps to that moment and stops playback.
+The bar at the bottom has `Earlier version`, `Play` (it becomes `Pause`), `Later version`, a slider labelled `Version`, and a count such as `3 / 12`. Dragging the slider or using the arrow buttons jumps to that moment and stops playback.
 
 Playing steps forward one moment every 0.9 seconds and stops by itself at the newest moment. There is one speed and no control to change it. If you press `Play` while the newest moment is showing, playback starts again from the oldest. Playback needs at least two moments. The keys are listed under Keyboard shortcuts, History.
 
-### Restoring a moment
+### Putting back only some items
 
-Press `Restore this moment`. A dialog asks `Restore this moment?` (with the time of the moment under the title) and says: `The board goes back to how it was then, for everyone on it. The board as it is now is kept in the history first, and Undo takes the restore back.` Choose `Restore` to go ahead or `Cancel` to stay in history.
+In `Changes`, choose `The board now` and tick what you want as it was, or press the items on the board; `Tick all` takes a whole group. Then press `Put back 3 items`.
+
+- An item removed since comes back in its own place, a frame with what it held. If the frame it was in is gone, it stands on the board where it was seen.
+- An item moved or changed since is as it was in this version.
+- An item added since is taken off the board.
+- Everything you did not tick stays as it is now. A line whose shape is not there any more keeps its end where it was drawn.
+
+The board as it is now is recorded first, as for a whole restore, and all of it is one step of `Undo`. History closes with the items selected and a notice, `Put back 3 items`, with `Undo`.
+
+### Restoring a whole version
+
+Press `Restore this version`. A dialog asks `Restore this version?` (with its name and time under the title) and says what will change, for example `The board goes back to how it was then, for everyone on it: 2 added, 1 removed. The board as it is now is kept in the history first, and Undo takes the restore back.` Choose `Restore` to go ahead or `Cancel` to stay in history.
 
 What happens:
 
 - The board as it is now is recorded as a moment first, labelled `before a restore`. If that cannot be recorded, nothing is restored and a message says `Nothing was restored: the board as it is now could not be kept first`, followed by the reason.
 - The board then becomes the moment, in one step. Shapes made since are deleted, shapes deleted since come back under their own ids, and changed shapes are set back.
-- History closes, the selection is cleared and the board announces `Board restored. Undo takes it back.`
+- History closes, the selection is cleared and a notice says `Board restored`, with the version it is as in and `Undo`.
 
 Everyone on the board sees it as an ordinary edit: their board changes to match, with no extra notice. Work that teammates did after the moment is removed from the board for everyone, but it stays recoverable from the `before a restore` moment.
 
 To undo a restore, use Undo (the `Undo` button or `Mod+Z`) in the Canvas of the person who restored. It takes back the whole restore at once. Undo history is per person, so other people's Undo does not take it back.
 
-`Restore this moment` is disabled when the board already looks exactly like the moment (its tooltip says `The board is already as it was at this moment.`).
+`Restore this version` is disabled when the board already looks exactly like it (its tooltip says `The board is already as it was in this version.`).
 
-### Copying shapes out of a moment
+### Copying shapes out of a version
 
-To bring back a few shapes without restoring everything, click shapes in the history view to pick them. Shift+click adds a shape to the picks or removes it, and clicking empty space clears the picks. Then press `Copy to board`; once shapes are picked the button reads `Copy 3 to board`. With nothing picked it is disabled and its tooltip says `Click shapes to pick what to copy.`
+To add copies beside what is on the board now, click shapes in the history view to pick them (with `Versions` open, or `Changes` against the one before). Shift+click adds a shape to the picks or removes it, and clicking empty space clears the picks. `Copy 3 to board` appears in the header once something is picked.
 
 The copies are added to the live board as new shapes. They land at the position they had in that moment, in front of everything else, and they are selected when history closes. Picking a frame also brings the shapes inside it. A connector comes along when both of its ends are on shapes that are copied, or when it was picked itself; a connector that would be left attached to a shape that stays behind is not copied. The board announces `1 shape copied to the board.` or `3 shapes copied to the board.` If the board has no room, a message says `This board holds 1999 shapes and connectors: there is no room for N more.`
 
 ### View-only members
 
-People with view-only access (guests and viewers) can open history, scrub and play it back, pick shapes and pan. They cannot restore or copy: both buttons are disabled with the tooltip `You can view this board but not change it.` View-only members do not record moments. For them the history is opened only while they look at it.
+People with view-only access (guests and viewers) can open history, scrub and play it back, pick shapes and pan. They see names and what changed, and cannot name, put back, restore or copy: `Restore this version` is disabled with the tooltip `You can view this board but not change it.`, and the rest is not offered. View-only members do not record moments. For them the history is opened only while they look at it.
 
 ### Duplicated boards
 
-History does not travel with a duplicated board. When a pane is copied to a new board (a board on this device whose name starts `canvas.copy.`), the copy gets the shapes only. It has its own history room, which starts empty, and none of the original's moments are copied.
+History does not travel with a duplicated board. When a pane is copied to a new board (a board on this device whose name starts `canvas.copy.`), the copy gets the shapes only. It has its own history and its own named versions, which start empty, and none of the original's are copied.
 
 ## Describe a diagram
 
@@ -1767,12 +1822,13 @@ While Board history is open, the history view listens for keys before the board 
 
 | Keys | Action | Notes |
 |---|---|---|
-| `Escape` | Close history | Works when a button or the slider has focus. In the `Restore this moment?` dialog, Escape closes the dialog instead (and not while the restore is running). |
+| `Escape` | Close history | Works when a button or the slider has focus. In the `Restore this version?` dialog, Escape closes the dialog instead (and not while the restore is running), and in the field for a name it closes the field. |
 | `Space` | Play or pause | Needs at least two moments. From the newest moment, it starts again at the oldest. When a button, the slider, a link or a select has focus, Space does that control's own job instead (for a button, pressing it). |
 | `Left` | Previous moment | Pauses playback. Does nothing on the oldest moment. |
 | `Right` | Next moment | Pauses playback. Does nothing on the newest moment. |
 | `Home` | Oldest moment | Pauses playback. |
 | `End` | Newest moment | Pauses playback. |
+| `Up`, `Down` | Later or earlier version | While the keys are in the list of versions. `Left`, `Right`, `Home` and `End` move there too: `Home` is the top of the list, the newest. |
 | `Mod+J`, `/` | Open or close the command menu | On purpose: the menu works in history. While history is open it lists no command that edits the board (no tools, `Undo`, `Redo`, delete, duplicate, reorder, new mind map, Mermaid import or diagram commands); what it lists moves the view, opens a panel, copies, starts presenting or closes history. `/` does nothing while a text field has focus. |
 | Any other `Mod` or `Alt` chord (for example `Mod+Z`, `Mod+A`, `Mod+D`) | Nothing | Swallowed so it cannot edit the board underneath. The browser's own action is also blocked unless a button, field, select or link has focus. |
 | Any other key (tool letters, `Delete`, arrows with a field focused, and so on) | Nothing | Swallowed: it does not reach the board's shortcuts. |
@@ -1903,6 +1959,8 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
 - Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
 - Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- Text style is stored in four optional fields (see [Text style](#text-style)). A version without them keeps them through moves, edits, duplication and undo and draws plain words, with a list as it was typed. Words changed there keep their marks on a newer version.
+- Names of versions (0.42) are in a room of their own, `canvas-saved`, which an older Canvas never opens. It shows the same history without the names, and nothing it does can thin or misread a named version.
 - Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
 - A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
 - A table is a kind of its own. A Canvas from before tables shows a plain box in its place, keeps it as it is, and shows the table again once it is updated.
@@ -1923,12 +1981,13 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Save to Files | `apps/canvas/src/useSaveToFiles.tsx`, `SaveToFiles.tsx`, `saveFiles.ts`, `apps/files/src/made/` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
+| Text style | `apps/canvas/src/wordStyle.ts` (the fields), `wordLayout.ts` (where each word goes, lists), `wordOps.ts` (the choices), `WordsBar.tsx`, `WordsField.tsx`, `wordDraft.ts`, `wordCommands.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |
 | Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
 | Export | `apps/canvas/src/ExportMenu.tsx`, `exportScope.ts`, `render.ts` |
 | Command menu, slides, links | `apps/canvas/src/navigation.tsx`, `CommandMenu.tsx`, `PresentMode.tsx`, `slides.ts`, `links.ts` |
 | Mermaid and mind maps | `apps/canvas/src/mermaid.tsx`, `MermaidImport.tsx`, `mindmap.tsx`, `mindOps.ts`, `graph/` |
-| Board history | `apps/canvas/src/useBoardHistory.tsx`, `HistoryMode.tsx`, `history.ts` |
+| Board history | `apps/canvas/src/useBoardHistory.tsx`, `HistoryMode.tsx`, `history.ts`; names in `savedVersions.ts`, what changed in `versionDiff.ts` and `changeDraw.ts`, the panel in `VersionList.tsx` and `ChangeList.tsx`, putting items back in `putBack.ts` |
 | Describe a diagram | `apps/canvas/src/DiagramPanel.tsx`, `diagram.tsx`, `diagramRefine.ts`, `diagramAsk.ts` |
 | Opening a link from the shell | `ui/shell/src/state/openLink.ts`, `ui/shell/src/frame/Palette.tsx` |

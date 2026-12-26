@@ -5,6 +5,8 @@ import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
 import { nextHourWidget, weekWidget } from "./widgets";
 import { addPart, count, lastImport, LISTS, none, undoImport, type Store } from "./backupImport";
+import { isPeriod, lookFacts } from "./months/monthsModel";
+import { isDate } from "./review/reviewModel";
 import { usualActions } from "./usual/act";
 import { deleteReview, listReviews, lookBack, restoreReview, type ReviewStore, saveReview } from "./review/reviewWorker";
 import { addProject, deleteProject, listProjects, projectPatch, type ProjectStore, putIn, readOne, restoreProject, updateProject } from "./projects/projectWorker";
@@ -14,7 +16,7 @@ import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, und
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<keyof ReturnType<typeof usualActions> | "capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | "capital.review.week.v1" | "capital.review.list.v1" | "capital.review.save.v1" | "capital.review.restore.v1" | "capital.review.delete.v1" | "capital.project.list.v1" | "capital.project.read.v1" | "capital.project.add.v1" | "capital.project.update.v1" | "capital.project.put.v1" | "capital.project.delete.v1" | "capital.project.restore.v1", Action>;
+type Actions = Record<keyof ReturnType<typeof usualActions> | "capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | "capital.review.week.v1" | "capital.review.list.v1" | "capital.review.save.v1" | "capital.review.restore.v1" | "capital.review.delete.v1" | "capital.months.look.v1" | "capital.project.list.v1" | "capital.project.read.v1" | "capital.project.add.v1" | "capital.project.update.v1" | "capital.project.put.v1" | "capital.project.delete.v1" | "capital.project.restore.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks" | "reviews" | "usualdays" | "repeats" | "projects";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -273,7 +275,7 @@ export default defineWorker<Actions>({
     await set(c, "hours", hour, i.expectedWorkspace);
     return withUndo({hour}, changedBack("hour", row, hour, here(i, c)));
   },
-  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200).map(shown)}; },
+  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); if (isDate(i.to)) { const to = i.to; hours = hours.filter(h => String(h.date ?? "") <= to); } hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200).map(shown)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
   async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); const values = {title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open", ...await projectPatch(i, {all: list => all(c, list)})}, already = assists(c) ? thereAs(await all(c,"backlog"), values) : undefined; if (already) return {item: already, already: true, undo: null}; const item = await insert(c,"backlog",i,values); return withUndo({item}, undoMade("item", item, here(i,c))); },
@@ -318,6 +320,10 @@ export default defineWorker<Actions>({
     const {hours: _hours, backlog: _backlog, tasks: _tasks, reviews: _reviews, usualdays: _usualdays, repeats: _repeats, projects: _projects, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = none(), skipped = none(); for (const collection of LISTS) for (const row of backup[collection] ?? []) { if (!await inPlace(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); count(imported, collection); } else { count(skipped, collection); } } return {imported, skipped}; },
   async "capital.backup.last.v1"(i,c) { guard(i,c); return { last: await lastImport(backupStore(c, i.expectedWorkspace)) }; },
   async "capital.backup.undo.v1"(i,c) { guard(i,c); return undoImport(backupStore(c, i.expectedWorkspace), required(i, "id")); },
+  async "capital.months.look.v1"(i,c) {
+    if (!isPeriod(i.period)) throw Object.assign(new Error("Give a month as YYYY-MM, such as 2026-03, or a year as YYYY."), { code: "invalid_input" });
+    return lookFacts(await all(c, "hours"), i.period, dayOf(new Date()), i.category === undefined ? "" : oneOf(i, "category", categories));
+  },
   async "capital.review.week.v1"(i,c) { return lookBack(i, reviewStore(i, c)); },
   async "capital.review.list.v1"(i,c) { return listReviews(i, reviewStore(i, c)); },
   async "capital.review.save.v1"(i,c) { return saveReview(i, reviewStore(i, c)); },
