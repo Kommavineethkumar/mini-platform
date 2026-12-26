@@ -228,7 +228,7 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
   try {
     await ctx.cap("notify", "activity", {
       op: "start", id: REMINDER_ACTIVITY_ID, kind: "generic", title: card.title, subtitle: card.subtitle, icon: "cal", priority: far ? "normal" : "high",
-      startedAt: now, ...(card.endsAt === undefined ? {} : { endsAt: card.endsAt }), staleAt: card.staleAt, ...(actions.length ? { actions } : {}), ...detail,
+      ...(card.endsAt === undefined ? {} : { startedAt: now, endsAt: card.endsAt }), staleAt: card.staleAt, ...(actions.length ? { actions } : {}), ...detail,
     });
   } catch {
     await ctx.cap("notify", "island", { state: "working", text: own && (far || due[0]!.start <= now) ? ownLine(own.due, now, me, own.hour12) : reminderText(due, now, me) });

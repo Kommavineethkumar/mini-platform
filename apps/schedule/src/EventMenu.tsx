@@ -72,15 +72,18 @@ export interface EventMenuProps {
   /** Left out for an event that repeats (a drag changes every time of it, and asks) and for one this person cannot change. */
   onMove?: ((to: ScheduleEvent) => void) | undefined;
   onDelete?: (() => void) | undefined;
+  /** Picks it, to move, copy or delete it together with others (PickEvents.tsx). */
+  onPick?: (() => void) | undefined;
   onClose: () => void;
 }
 
-export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete, onClose }: EventMenuProps) {
+export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete, onPick, onClose }: EventMenuProps) {
   const then = (run: () => void) => () => { onClose(); run(); };
   return (
     <Popover x={at.x} y={at.y} width={WIDTH} label={occ.value.title} onClose={onClose}>
       <MenuItem icon="cal" shortcut="Enter" onClick={then(onOpen)}>Open</MenuItem>
       {onDuplicate && <MenuItem icon="copy" onClick={then(onDuplicate)}>Duplicate</MenuItem>}
+      {onPick && <MenuItem icon="check" shortcut="X" onClick={then(onPick)}>Select</MenuItem>}
       {onMove && <><MenuSep />
         {movesFor(occ.value, now).map((m) => <MenuItem key={m.label} icon="right" sub={dayOf(m.day)} onClick={then(() => onMove(m.to))}>{m.label}</MenuItem>)}</>}
       {onDelete && <><MenuSep /><MenuItem icon="trash" danger shortcut="Delete" onClick={then(onDelete)}>{occ.repeating ? "Delete this day only" : "Delete"}</MenuItem></>}

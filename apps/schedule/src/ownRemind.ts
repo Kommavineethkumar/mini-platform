@@ -261,7 +261,8 @@ export const stillOff = (list: readonly Again[], now: number): Again[] => list.f
 export function againButtons(due: readonly OwnDue[], now: number, room: number): { id: string; label: string; action: string; input: unknown; done: string }[] {
   const first = due[0];
   if (!first || room < 1) return [];
-  const events = due.slice(0, 10).map((d) => ({ id: d.o.id, start: d.start })), left = first.start - now;
+  // A few: the host takes 4 KB for a whole card.
+  const events = due.slice(0, 5).map((d) => ({ id: d.o.id, start: d.start })), left = first.start - now;
   const button = (when: AgainWhen, id: string, label: string, done: string) => ({ id, label, action: AGAIN_ACTION, input: { when, events }, done });
   const soon = button("5m", "again.5m", "Again in 5 minutes", "Mini reminds you again in 5 minutes"), start = button("start", "again.start", "When it starts", "Mini reminds you when it starts");
   const list = first.far ? [button("1h", "again.1h", "Again in 1 hour", "Mini reminds you again in 1 hour"), ...(isWholeDays(first.o.value) ? [] : [start])]

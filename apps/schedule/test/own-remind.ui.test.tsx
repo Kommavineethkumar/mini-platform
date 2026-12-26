@@ -72,3 +72,16 @@ it("while reminders are off it says so, and can turn them on for chosen events a
   expect(readMinds(lab.kv.get(MINDS_KEY)).usual).toEqual({ timed: [], whole: [] });
   expect(document.querySelector(".remind-off")).toBeNull();
 });
+
+it("someone who can only look at a team's event still chooses when to be reminded of it, at once and for them alone", async () => {
+  lab.shared.rows = [team({ attendees: [] })];
+  lab.shared.readOnly = true;
+  await start();
+  await openEvent("Planning");
+  expect(head().textContent).toContain("None");
+  await open(); await radio("Choose times"); await time("1 hour before");
+  await vi.waitFor(() => expect(kept()).toEqual({ t1: { times: [60, 10] } }));
+  expect(lab.shared.update).not.toHaveBeenCalled();
+  await press("Close", document.querySelector(".mini-dialog, [role=dialog]") ?? document);
+  expect(document.querySelector(".event-form")).toBeNull();
+});

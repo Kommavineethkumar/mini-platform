@@ -99,7 +99,7 @@ function desk(events: Record<string, Partial<ScheduleEvent>>, m: Minds) {
   const tick = async (now: number) => { vi.spyOn(Date, "now").mockReturnValue(now); await worker["schedule.reminder.tick.v1"](undefined, ctx); };
   const press = async (now: number, label: string) => {
     vi.spyOn(Date, "now").mockReturnValue(now);
-    const card = cards.filter((c) => c.op === "start").at(-1), b = (card?.actions as { label: string; action: string; input: never }[]).find((x) => x.label === label);
+    const card = cards.filter((c) => c.op === "start").at(-1), b = ((card?.actions ?? []) as { label: string; action: string; input: never }[]).find((x) => x.label === label);
     if (b?.action !== AGAIN_ACTION) throw new Error(`no button ${label}`);
     return worker["schedule.reminder.again.v1"](b.input, ctx);
   };
@@ -114,6 +114,7 @@ describe("the check", () => {
     await d.tick(at(5, 10));
     expect(d.started()).toMatchObject([{ title: "A private event", subtitle: "Tomorrow at 10 AM", priority: "normal" }]);
     expect(d.started()[0]).not.toHaveProperty("endsAt");
+    expect(d.started()[0]).not.toHaveProperty("startedAt");
     expect(labels(d.started()[0])).toEqual(["Again in 1 hour", "When it starts"]);
     await d.tick(at(5, 10, 1));
     await d.tick(at(5, 10, 31));
@@ -182,7 +183,8 @@ describe("calendar files", () => {
     expect(read(file([]))).not.toHaveProperty("remind");
   });
   it("writes them so that they come back the same, never on the event", () => {
-    for (const [value, remind] of [[event(), { times: [1530, 10, 0] }], [event({ start: at(6), end: at(7) }), { times: [360, -540], whole: true as const }]] as const) {
+    const both: [ScheduleEvent, Own][] = [[event(), { times: [1530, 10, 0] }], [event({ start: at(6), end: at(7) }), { times: [360, -540], whole: true }]];
+    for (const [value, remind] of both) {
       const back = read(toIcs([{ id: "a", value, remind }], { now: at(1) }));
       expect(back?.remind).toEqual(remind);
       expect(back?.value).toEqual(value);

@@ -76,6 +76,8 @@ import { homeDates } from "@mini/types/region";
 import { FIRST_USUAL, dateKey, ownFromText, ownOf, ownText, ownFor, timesSaid, usualOf as usualTimes } from "./ownRemind";
 import { keepOwn, keepUsual, useMinds } from "./ownRemindStore";
 import { UsualDialog } from "./RemindLine";
+import { PickBar, PickDialog, usePicked, type PickAct } from "./PickEvents";
+import { nOf, planCopies, planDelete, planMove, reach, type PickPlan, type Row } from "./pickPlan";
 import { REMIND_ASK, useRemindOffer } from "./remindOffer";
 import { StartLine, readsEnglish } from "./StartLine";
 import { begunId, begunNow, isBegun } from "./begun";
@@ -1173,6 +1175,7 @@ export function App() {
     return () => bindStarter(null);
   }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
+  const [pickAct, setPickAct] = useState<PickAct | null>(null);
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
     const listen = (e: KeyboardEvent) => {
@@ -1472,7 +1475,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
+  onShortcut.current = open || moving || usualOpen || pickAct || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else if (s === "date") setDating(true);
@@ -2649,6 +2652,75 @@ export function App() {
     }), (e) => setNotice(explain(e)));
   };
   const eventMenu = useEventMenu(page, onShortcut.current !== null, deleteHere);
+  // Several events at once (PickEvents.tsx): picked in the week, the month or the agenda, then moved, copied or deleted together.
+  const picked = usePicked(page, shown, onShortcut.current !== null && !eventMenu.at && view !== "river");
+  const pickedDays = (days: number) => { const { first, last } = reach(picked.items, days), day = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); return dayKey(first) === dayKey(last) ? day(first) : `${day(first)} to ${day(last)}`; };
+  /** Everything of the plan or nothing: what went through before a refusal is taken back. */
+  const writePicked = async (p: PickPlan, said: string) => {
+    if (p.changes.length === 0) throw new Error(p.cannot.join(" ") || "There is nothing to change.");
+    const parts = [false, true].map((own) => ({ own, target: roomFor(own), list: p.changes.filter((c) => c.private === own) })).filter((x) => x.list.length > 0);
+    for (const { target } of parts) { if (!target) throw new Error("That schedule is not available right now."); wantsOnline(target, "You can change several events at once"); }
+    const undo: Undoable<Room>[] = [];
+    let failure: unknown;
+    for (const { own, target, list } of parts) {
+      if (!target || failure !== undefined) continue;
+      const { written, error } = await write(target, list);
+      undo.push(...written.map((w): Undoable<Room> => ({ ...dayUndo(target, own, w), noun: p.made.length ? "weekday" : "event" })));
+      if (error !== undefined || written.length < list.length) failure = error ?? new Error("The change is queued for syncing and has not been confirmed.");
+    }
+    const [first, ...others] = undo, all = first && { ...first, also: others };
+    if (failure !== undefined) {
+      const back = all ? await takeBackAll({ ...all, noun: "event" }) : null;
+      throw new Error(back && (back.rest || back.changed || back.queued) ? `Only some of them were changed. Look at each of them. ${explain(failure)}` : `${explain(failure)} Nothing was changed.`);
+    }
+    if (all) offerUndo(all, said, `${said}.`);
+    // What is kept beside a date that is an event by itself now goes along; it is changed either way.
+    for (const { from, id } of p.made) {
+      const of = { id: from.eventId, day: from.day }, own = minds ? ownOf(minds, of.id, of.day) : undefined, series = p.changes.find((c) => c.before && c.id === from.eventId && c.private === from.private)?.before;
+      if (own) keepOwn([[id, own]]).catch(() => { /* the usual reminders come */ });
+      if (project.has({ eventId: from.eventId, private: from.private })) project.made({ id, private: from.private, title: from.value.title });
+      await bring.follow(bringTo(from.eventId, from.private, false, "").event, bringTo(id, from.private, false, "").event, { day: from.day, onwards: false }).catch(() => { /* it is still with the series */ });
+      const there = { event: from.eventId, day: from.day };
+      if (!from.private && series && (talk.points(there).length > 0 || !isEmpty(talk.left(there)))) await talk.follow({ event: from.eventId, start: from.value.start, of: series.start }, id).catch(() => { /* it is still with the series */ });
+    }
+    if (p.cannot.length) setInfo(p.cannot.join(" "));
+  };
+  const doPicked = async (act: PickAct, days: number, keep: boolean) => {
+    setNotice(null); setInfo(null); setSpoken(""); offerOnly(null);
+    const items = act === "copy" ? picked.items : picked.items.filter((o) => !o.readOnly), newId = () => crypto.randomUUID();
+    if (act === "copy") {
+      const { asks, cannot } = planCopies(items, days, { me, keep, goes: (own) => (own ? ownCopies : sharedCopies), allMine: scope.kind === "personal", newId });
+      if (asks.length === 0) throw new Error(cannot.join(" "));
+      const answer = await addAll(asks, "the events", (n) => `Copied ${nOf(n)} to ${pickedDays(days)}`), there = new Set([...answer.added, ...answer.queued]);
+      const own = minds ? asks.flatMap((a) => { const o = there.has(a.id) ? ownOf(minds, a.from.eventId, a.from.repeating ? a.from.day : undefined) : undefined; return o ? [[a.id, o] as const] : []; }) : [];
+      if (own.length) keepOwn(own).catch(() => { /* the usual reminders come */ });
+      if (answer.why || there.size < asks.length) throw new Error(`${there.size} of ${nOf(asks.length)} were copied. ${answer.why}`);
+      if (cannot.length) setInfo(cannot.join(" "));
+    } else {
+      const rows = stored.flatMap((s): Row[] => { const e = (s.private ? ps : rs).entries.find((x) => x.id === s.id); return e && !roomFor(s.private)?.get(s.id)?.pending ? [{ ...s, seq: e.seq }] : []; });
+      if (act === "delete") {
+        const plan = planDelete(items, rows);
+        // A date that has begun had its leader: without a word about it, everyone after it would move up.
+        for (const o of items) if (!o.private && turns.series(o.eventId)?.kept) await turns.held(o.eventId, o.day).catch(() => { /* whoever leads after it may move up by one */ });
+        await writePicked(plan, `Deleted ${nOf(items.length - plan.cannot.length)}`);
+        if (scope.kind !== "personal") for (const c of plan.changes) if (!c.private && !c.after) eventGone(c.id);
+      } else {
+        // Whose turn it is goes by the dates of the series, which one date at a time can settle and several at once cannot.
+        const turning = items.filter((o) => o.repeating && !o.private && turns.series(o.eventId)?.kept), plan = planMove(items.filter((o) => !turning.includes(o)), rows, days, newId);
+        for (const title of new Set(turning.map((o) => o.value.title))) plan.cannot.push(`People take turns leading “${title}”. Open the date to move it.`);
+        await writePicked(plan, `Moved ${nOf(items.length - plan.cannot.length)} to ${pickedDays(days)}`);
+        portfolio.close();
+        setAnchor(reach(items, days).first);
+      }
+    }
+    picked.clear();
+    setPickAct(null);
+  };
+  const actPicked = (act: PickAct, days?: number) => {
+    // Straight away where a drag would do it too, or where they are nobody else's; an Undo takes it back.
+    const alone = act === "delete" && picked.items.every((o) => o.readOnly || o.private || scope.kind === "personal");
+    if (days !== undefined || alone) void doPicked(act, days ?? 0, false).catch((e) => setNotice(explain(e))); else setPickAct(act);
+  };
   const menuOn = eventMenu.at ? occurrences.find((o) => o.id === eventMenu.at?.id) : undefined;
   // An event that somebody else deletes takes its menu with it.
   useEffect(() => { if (eventMenu.at && !menuOn) eventMenu.close(); }, [eventMenu, menuOn]);
@@ -3394,6 +3466,7 @@ export function App() {
           {stored.length > 0 && q && shown.length === 0 && away.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <KeptMonth times={kept.times} hour12={hour12} onOpen={openKeptTimes} />
           <MonthGrid
+            remindSaid={bellOf}
             rootRef={viewRoot}
             search={q}
             weeks={weeks}
@@ -3493,7 +3566,8 @@ export function App() {
         <EventMenu at={eventMenu.at} occ={menuOn} now={now} onOpen={() => openOccurrence(menuOn)} onClose={eventMenu.close}
           onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(draftOf(withFrom(s), s.private ? "me" : "everyone")); } } : undefined}
           onMove={menuOn.readOnly || menuOn.repeating ? undefined : (to) => change(menuOn.id, to)}
-          onDelete={mayDelete(menuOn) ? () => deleteHere(menuOn.id) : undefined} />
+          onDelete={mayDelete(menuOn) ? () => deleteHere(menuOn.id) : undefined}
+          onPick={view === "river" ? undefined : () => picked.toggle(menuOn.id)} />
       )}
       {awayAt && awayOpen && <AwayCard item={awayOpen} at={awayAt} hour12={hour12} clash={clash.get(awayOpen.key)} onClose={() => setAwayAt(null)} onOpen={() => { setAwayAt(null); others.open(awayOpen); }} />}
       {clockDialog}
@@ -3551,6 +3625,11 @@ export function App() {
       )}
       <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack} show={(day) => { portfolio.close(); setAnchor(startOfDay(day)); }}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
+      {picked.items.length > 0 && <PickBar items={picked.items} canCopy={canCreate} onAct={actPicked} onClear={picked.clear} />}
+      {pickAct && picked.items.length > 0 && <PickDialog key={pickAct} act={pickAct} items={picked.items} now={now} hour12={hour12}
+        hasPeople={scope.kind !== "personal" && sharedCopies === "everyone" && picked.items.some((o) => !o.private && o.value.attendees.length > 0)}
+        audience={scope.kind !== "personal" && picked.items.some((o) => !o.private && !o.readOnly) ? everyone : null}
+        onDo={(days, keep) => doPicked(pickAct, days, keep)} onClose={() => setPickAct(null)} />}
       {usualOpen && minds && <UsualDialog minds={minds} hour12={hour12} onUsual={setUsual} onClose={() => setUsualOpen(false)} />}
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (
