@@ -410,6 +410,17 @@ describe("a teammate", () => {
     await act(async () => { shell.sent?.({ intent: "share.text", data: { text: "Internet ₹60" } }); });
     await says("Make one, and the cost comes next.");
   });
+  it("who may only look sees the budget, there and in the insights, and cannot change it", async () => {
+    await ashaShares();
+    await asha.groups.run((ctx) => (worker["sharedcosts.group.update.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, budget: 1000, budgetEach: true }, ctx));
+    await open(team.person("u4", "Vic", "viewer"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha. You can look, not change.");
+    await says("budget spent");
+    await press("Insights");
+    await says("for each of");
+    expect(names().filter((n) => /budget/i.test(n))).toEqual([]);
+  });
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
     await open(team.person("u4", "Vic", "viewer"));

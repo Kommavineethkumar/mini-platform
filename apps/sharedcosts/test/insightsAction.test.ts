@@ -52,6 +52,14 @@ describe("sharedcosts.insights.v1", () => {
     expect(now.text).toBe("December: ₹750 for 2 costs. About ₹38 a day. ₹150 less than in the same days of November.");
     expect(await run("sharedcosts.insights.v1", { from: "2026-12-01", to: "2026-12-10" })).toMatchObject({ label: "1 to 10 December", total: 300, by: "day" });
   });
+  it("says nothing of a usual month when most have no cost, and nothing twice", async () => {
+    await goa();
+    await run("sharedcosts.cost.add.v1", { what: "Hotel", amount: 900, date: "2026-06-10" });
+    await run("sharedcosts.cost.add.v1", { what: "Dinner", amount: 300, date: "2026-12-02" });
+    expect((await run("sharedcosts.insights.v1", {})).text).toBe("In all: ₹1,200 for 2 costs.");
+    expect((await run("sharedcosts.insights.v1", { period: "last-month" })).text).toBe("November: no costs.");
+    expect((await run("sharedcosts.insights.v1", { period: "this-month" })).text).toMatch(/Nothing was spent in the same days of November\.$/);
+  });
   it("says that there is nothing yet, and refuses what it cannot answer", async () => {
     expect(await no({})).toMatch(/group/i);
     await goa();

@@ -14,8 +14,8 @@ const SCREEN_ROWS = 200, TEAM_SCREEN_ROWS = 100;
 /** How late something is, in the words every widget uses (developer/widgets.md): "Overdue 3 days", "Overdue 2 weeks". */
 const overdue = (days: number): string => { const [n, one] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"]; return `Overdue ${n} ${one}${n === 1 ? "" : "s"}`; };
 
-/** `team`: the list of the team in front, when there is one. */
-export function upcomingWidget(o: Overview, say: Say, team?: TeamCopy | null): WidgetData {
+/** `team`: the list of the team in front, when there is one. `payday`: what is due before it, once the person said when they are paid. */
+export function upcomingWidget(o: Overview, say: Say, team?: TeamCopy | null, payday?: string): WidgetData {
   const waits = team ? teamWaiting(team, new Set(o.bills.map((b) => b.id)), o.today).slice(0, TEAM_ROWS) : [];
   const rows = groups(o.bills).flatMap((g) => g.bills), pay = rows.filter((b) => b.group === "to-pay").length, week = pay + rows.filter((b) => b.group === "soon").length;
   // No amount and no name here: it may stand in the menu bar or on a locked screen.
@@ -29,7 +29,7 @@ export function upcomingWidget(o: Overview, say: Say, team?: TeamCopy | null): W
       open: { app: APP, view: "main", params: { bill: b.id } },
       ...(b.group === "to-pay" && b.next ? { action: paidButton(b.id, b.next, b.waiting) } : {}),
     }))],
-    footer: { text: toComeText(o, say), open: { app: APP, view: "main" } }, ...(more > 0 ? { value: count } : {}),
+    footer: { text: payday && rows.length ? payday : toComeText(o, say), open: { app: APP, view: "main" } }, ...(more > 0 ? { value: count } : {}),
   };
 }
 

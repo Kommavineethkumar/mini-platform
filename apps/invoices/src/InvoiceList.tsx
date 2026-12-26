@@ -38,13 +38,13 @@ const STATE_LOOK: Record<State, Partial<KindPicture> & { glyph: string }> = {
   paid: { glyph: fileCheckGlyph, tone: "green" }, cancelled: { glyph: receiptGlyph }, replaced: { glyph: receiptGlyph },
 };
 
-function Row({ row, onOpen, onPaid }: { row: RowOut; onOpen: (id: string) => void; onPaid: (r: RowOut) => void }) {
+function Row({ row, one, onOpen, onPaid }: { row: RowOut; one: boolean; onOpen: (id: string) => void; onPaid: (r: RowOut) => void }) {
   const it = rowIn(row), open = isOpen(row.state), money = w.say(open ? it.total - (it.payments[0]?.amount ?? 0) : it.total, row.currency);
   const today = dayOf(new Date()), partly = open && row.paid > 0, name = row.client || "No client yet", over = row.state === "cancelled" || row.state === "replaced";
   return (
     <li data-id={row.id} data-flip-key={row.id}>
-      <ListRow size="lg" wrap lead={<KindTile {...STATE_LOOK[row.state]} />} title={name} data-col="open" onClick={() => onOpen(row.id)} aria-label={`${name}, ${row.number}, ${money}${open ? " to pay" : ""}, ${standsText(it, today, w)}`}
-        sub={<><span class="fact">{row.number} ·</span> <span class="fact" data-late={row.state === "overdue" ? "" : undefined}>{whenText(it, today)}{partly && ","}</span>{partly && <> <span class="fact">partly paid</span></>}</>}
+      <ListRow size="lg" wrap lead={<KindTile {...STATE_LOOK[row.state]} />} title={one ? row.number : name} data-col="open" onClick={() => onOpen(row.id)} aria-label={`${one ? "" : `${name}, `}${row.number}, ${money}${open ? " to pay" : ""}, ${standsText(it, today, w)}`}
+        sub={<>{!one && <><span class="fact">{row.number} ·</span> </>}<span class="fact" data-late={row.state === "overdue" ? "" : undefined}>{whenText(it, today)}{partly && ","}</span>{partly && <> <span class="fact">partly paid</span></>}</>}
         actions={<>
           {open && <span data-col="paid"><Button size="sm" haspopup="dialog" label={`Mark ${row.number} as paid`} onClick={() => onPaid(row)}>Paid</Button></span>}
           <span class="money" data-over={over ? "" : undefined} aria-hidden="true">{money}</span>
@@ -53,8 +53,8 @@ function Row({ row, onOpen, onPaid }: { row: RowOut; onOpen: (id: string) => voi
   );
 }
 
-export function InvoiceList({ rows, more, onOpen, onPaid, onMore }: { rows: readonly RowOut[]; more: number; onOpen: (id: string) => void; onPaid: (r: RowOut) => void; onMore: () => void }) {
-  const box = useRef<HTMLDivElement>(null), groups = groupsOf(rows);
+export function InvoiceList({ rows, more, one = false, onOpen, onPaid, onMore }: { rows: readonly RowOut[]; more: number; /** They are all of one client, whose name stands above. */ one?: boolean; onOpen: (id: string) => void; onPaid: (r: RowOut) => void; onMore: () => void }) {
+  const box = useRef<HTMLDivElement>(null), groups = groupsOf(rows), Title = one ? "h3" : "h2";
   useKeepFocus(box);
   useListMotion(box, groups.flatMap((g) => [g.id, ...g.rows.map((r) => r.id)]));
   return (
@@ -62,9 +62,9 @@ export function InvoiceList({ rows, more, onOpen, onPaid, onMore }: { rows: read
     <div ref={box} class="groups" onKeyDown={moveRows}>
       {groups.map((g) => (
         <section key={g.id} aria-labelledby={`g-${g.id}`}>
-          <h2 id={`g-${g.id}`} class="group mini-home-label" data-flip-key={g.id} data-now={g.id === "overdue" ? "" : undefined}>{g.title}</h2>
+          <Title id={`g-${g.id}`} class="group mini-home-label" data-flip-key={g.id} data-now={g.id === "overdue" ? "" : undefined}>{g.title}</Title>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="card mini-home-list" role="list">{g.rows.map((r) => <Row key={r.id} row={r} onOpen={onOpen} onPaid={onPaid} />)}</ul>
+          <ul class="card mini-home-list" role="list">{g.rows.map((r) => <Row key={r.id} row={r} one={one} onOpen={onOpen} onPaid={onPaid} />)}</ul>
         </section>
       ))}
       {more > 0 && <Button kind="ghost" onClick={onMore}>{`Show more (${more})`}</Button>}

@@ -32,7 +32,7 @@ export interface Port { shape: ShapeId; side: Side; at: Pt }
 export function portsOf(layout: Layout, id: ShapeId): Port[] {
   const s = layout.doc.get(id), b = layout.boxAt(id);
   if (!isBox(s) || s.kind === "frame" || !b) return [];
-  return SIDES.map((side) => ({ shape: id, side, at: sideAnchor(b.m, b.shape.w, b.shape.h, side).p }));
+  return SIDES.map((side) => ({ shape: id, side, at: sideAnchor(b.m, b.shape.w, b.shape.h, side, b.shape.kind).p }));
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);

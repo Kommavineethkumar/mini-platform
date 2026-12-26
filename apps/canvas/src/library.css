@@ -1,0 +1,37 @@
+/* The library (LibraryPanel.tsx): a panel over the left of the board. It lets go of the board's own presses and wheel. */
+.canvas-app .library { position: absolute; left: var(--sp-3); top: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 5; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); width: 292px; max-width: calc(100% - 2 * var(--sp-3)); max-height: 640px; padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--mat-regular, var(--pop)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); animation: canvas-library-in var(--dur-layout, 140ms) var(--ease, ease-out); } /* style-ok: over the colour bar (3) and the annotation marks (4), under the pills (7) */
+@keyframes canvas-library-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+.library > header { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.library h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semi, 600); }
+.library h3 { margin: 0; padding: var(--sp-1) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.library .lib-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); overscroll-behavior: contain; scrollbar-gutter: stable; }
+.library .lib-group + .lib-group { margin-top: var(--sp-2); }
+.library .lib-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-05); }
+.library .lib-piece { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: grab; touch-action: pan-y; transition: background var(--dur-fast, 80ms); }
+.library .lib-piece:hover { background: var(--hover); }
+.library .lib-piece:active { background: var(--press); }
+.library .lib-piece:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.library .lib-piece > svg { flex: none; pointer-events: none; transition: transform var(--dur-fast, 80ms) var(--ease, ease-out); }
+.library .lib-piece[data-kind="stickers"]:hover > svg { transform: scale(1.12) rotate(-4deg); }
+.library .lib-none { margin: var(--sp-3) 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); text-wrap: balance; }
+.library > footer { color: var(--muted); font-size: var(--fs-meta); text-align: center; }
+.library[data-dragging] { cursor: grabbing; }
+.library[data-dragging] .lib-piece { cursor: grabbing; }
+.library .lib-ghost { position: fixed; z-index: 9; display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%); opacity: .55; pointer-events: none; } /* style-ok: what is in hand is over everything on the board */
+.library .lib-ghost[data-out] { opacity: 1; filter: drop-shadow(0 6px 12px rgb(0 0 0 / .22)); } /* style-ok: the shade under a piece in hand, as the board's own drag has */
+.library .lib-shape { overflow: visible; stroke-width: 1.5; stroke-linejoin: round; fill: var(--raised); stroke: var(--faint); }
+.library .lib-shape[data-fill="accent"] { stroke: var(--accent); }
+.library .lib-shape[data-fill="ok"] { fill: var(--ok-wash); stroke: var(--ok); }
+.library .lib-shape[data-fill="progress"] { fill: var(--progress-wash); stroke: var(--progress); }
+.library .lib-shape[data-fill="danger"] { fill: var(--danger-wash); stroke: var(--danger); }
+.library .lib-shape[data-fill="private"] { fill: var(--private-wash); stroke: var(--private); }
+
+/* On a narrow board it is a sheet at the foot, so the board stays in sight above it. */
+@media (max-width: 560px) {
+  .canvas-app .library { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; height: 46%; min-height: 240px; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); }
+  .library > footer { display: none; }
+}
+@media (pointer: coarse) { :root:not([data-pointer="fine"]) .library .lib-piece { min-height: var(--hit); } }
+:root[data-motion="reduced"] .canvas-app .library { animation: none; }
+:root[data-motion="reduced"] .library .lib-piece[data-kind="stickers"]:hover > svg { transform: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .library { animation: none; } .library .lib-piece[data-kind="stickers"]:hover > svg { transform: none; } }

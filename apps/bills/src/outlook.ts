@@ -146,7 +146,7 @@ export function priceChanges(bills: readonly Bill[], cash: Cash, today: string):
 }
 
 export interface Sum { amount: number; count: number; estimated: boolean }
-const sumOf = (payments: readonly Payment[], cash: Cash): Sum => ({ amount: toDecimal(payments.reduce((n, p) => n + p.amount, 0), cash), count: payments.length, estimated: payments.some((p) => p.estimated) });
+export const sumOf = (payments: readonly Payment[], cash: Cash): Sum => ({ amount: toDecimal(payments.reduce((n, p) => n + p.amount, 0), cash), count: payments.length, estimated: payments.some((p) => p.estimated) });
 
 /** What waits to be paid and what still comes before the month is over. */
 export const stillToCome = (bills: readonly Bill[], cash: Cash, today: string): Sum =>
