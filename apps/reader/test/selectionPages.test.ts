@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The words selected in the open PDF and the pages they run over (selectionPages.ts), and how the Reader cites them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { extendLine, pagesWords, rangeText, selectedPages, selectionOn, selectParagraph, selectWholeWords, wholeWords } from "../src/selectionPages";
+import { extendLine, pagesWords, rangeText, selectedPages, selectionOn, selectParagraph, selectWholeWords, wholeWords, wordsToFind } from "../src/selectionPages";
 import { citation } from "../src/reading/queries";
 import { passageSource } from "../src/notesHandoff";
 import { modelOf, must } from "./labs-kit";
@@ -104,6 +104,17 @@ describe("whole words", () => {
   });
 });
 
+describe("wordsToFind", () => {
+  it("gives the selected words on one line, and nothing for a long passage or no selection", () => {
+    expect(wordsToFind(stage)).toBeNull();
+    select(textIn(page(2)), 0, textIn(page(2)), 8);
+    expect(wordsToFind(stage)).toBe("Start of");
+    const node = textIn(page(2)); node.nodeValue = "word ".repeat(40);
+    select(node, 0, node, 150);
+    expect(wordsToFind(stage)).toBeNull();
+  });
+});
+
 describe("selectParagraph", () => {
   beforeEach(() => { stage.innerHTML = '<h2 data-block-id="a">Title</h2><p data-block-id="b">One <em>two</em></p><p data-block-id="c"> </p><p data-block-id="d">Three</p>'; });
   it("takes the first one in sight, then the next, from its first letter to its last", () => {
@@ -132,6 +143,19 @@ describe("selectParagraph", () => {
     while (selectParagraph(stage, 60) && taken.length < 9) taken.push(String(window.getSelection()).replace(/\n/g, " "));
     rect.mockRestore();
     expect(taken.map((t) => t.replace(/\s+/g, ""))).toEqual(["Title", "Firstline,stillitandthenext.", "Asecondoneovertwo.", "Othercolumn."]);
+  });
+  it("on a drawn page, passes over the page's own number, drawn first or last", () => {
+    const at: Record<string, number> = { "- 12 -": 580, "The first paragraph.": 120, "In 1999.": 200, "iv": 90 };
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const y = at[this.textContent ?? ""]; return y ? new DOMRect(0, y, 90, 12) : new DOMRect(0, 0, 400, 600); });
+    stage.innerHTML = `<div class="page" data-page="1"><div class="textLayer">${Object.keys(at).map((t) => `<span>${t}</span>`).join("<br>")}</div></div>`;
+    const taken: string[] = [];
+    while (selectParagraph(stage, 60) && taken.length < 9) taken.push(String(window.getSelection()));
+    expect(taken).toEqual(["The first paragraph.", "In 1999."]);
+    // A page that holds nothing else still gives what it has.
+    window.getSelection()?.removeAllRanges();
+    stage.innerHTML = '<div class="page" data-page="1"><div class="textLayer"><span>iv</span><br><span>- 12 -</span></div></div>';
+    expect(selectParagraph(stage, 60)).toBe(true);
+    rect.mockRestore();
   });
   it("on a drawn page, Shift with up or down goes line by line, and the reading view is left to the browser", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return this.dataset.at ? new DOMRect(0, Number(this.dataset.at), 90, 12) : new DOMRect(0, 0, 400, 600); });
