@@ -167,6 +167,8 @@ export class Strip implements PluginValue {
   // -------------------------------------------------------------- the picture of the file
 
   private later(ms: number) { clearTimeout(this.shapeTimer); this.shapeTimer = setTimeout(() => { this.shapeTimer = undefined; this.drawShape(); }, ms); }
+  /** The same colours as the page writes them, for what is drawn with a pen. */
+  private said = new Map<string, string>();
   /** A colour of the look the Editor has now, as three numbers. */
   private ink(name: string): Rgb {
     const had = this.inks.get(name);
@@ -181,6 +183,7 @@ export class Strip implements PluginValue {
     let rgb: Rgb = [128, 128, 128];
     if (g) { g.fillStyle = said; g.fillRect(0, 0, 1, 1); const [r = 0, gr = 0, b = 0, a = 255] = g.getImageData(0, 0, 1, 1).data; rgb = a ? [r, gr, b] : rgb; }
     this.inks.set(name, rgb);
+    this.said.set(name, said);
     return rgb;
   }
   private size(c: HTMLCanvasElement): CanvasRenderingContext2D | null {
@@ -273,7 +276,7 @@ export class Strip implements PluginValue {
     const dpr = this.over.width / this.width, w = this.width, { h } = this, narrow = w === NARROW;
     g.save();
     g.scale(dpr, dpr);
-    const paint = (name: string, a = 1) => { const [r, gr, b] = this.ink(name); g.fillStyle = `rgba(${r},${gr},${b},${a})`; };
+    const paint = (name: string, a = 1) => { this.ink(name); g.fillStyle = this.said.get(name) ?? ""; g.globalAlpha = a; };
     const caret = this.view.state.doc.lineAt(this.view.state.selection.main.head).number;
     paint("--ink", 0.34); g.fillRect(narrow ? 3 : LEFT - 3, (caret - 1) * h, w, Math.max(1, Math.min(h, 1.5)));
     // Several on one dot are drawn once: a long file with everything changed is one bar, not ten thousand.

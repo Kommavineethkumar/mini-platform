@@ -55,20 +55,22 @@
 
 /* ---- bookmarks in the margin */
 .ed .cm-editor .cm-bookmarks { width: 16px; cursor: pointer; }
-.ed .cm-bookmarks .cm-gutterElement { display: flex; justify-content: center; padding: calc((1.7em - 11px) / 2) 0 0 var(--sp-05); }
+.ed .cm-bookmarks .cm-gutterElement { display: flex; justify-content: center; padding-left: var(--sp-05); }
+/* On the first row of a line that wraps. */
+.ed .cm-bookmarks :is(.cm-bm-flag, .cm-gutterElement::before) { position: relative; top: calc((1.7em - 11px) / 2); }
 .ed .cm-bookmarks .cm-gutterElement:not(:has(.cm-bm-flag)):hover::before { content: ""; width: 8px; height: 11px; background: color-mix(in srgb, var(--way-mark) 42%, transparent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
 .ed .cm-bm-flag { animation: way-flag var(--dur-enter) var(--ease-pop); transform-origin: top; }
 .ed .cm-bookmarks .cm-gutterElement:hover .cm-bm-flag { opacity: .72; }
 @keyframes way-flag { from { transform: scaleY(.2); opacity: 0; } }
 .ed .cm-lineNumbers .cm-bm-line { color: var(--way-mark); font-weight: var(--fw-semibold); }
-.ed .cm-bm-name { display: inline-flex; margin-left: 2ch; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: color-mix(in srgb, var(--way-mark) 12%, transparent); color: var(--way-mark); font: var(--fw-medium) var(--fs-meta)/1.5 var(--sans, inherit); white-space: nowrap; user-select: none; }
+.ed .cm-bm-name { display: inline-flex; margin-left: var(--sp-4); padding: 0 var(--sp-15); border-radius: var(--r-xs); background: color-mix(in srgb, var(--way-mark) 12%, transparent); color: var(--way-mark); font: var(--fw-medium) var(--fs-meta)/1.5 var(--sans, inherit); white-space: nowrap; user-select: none; }
 
 /* ---- the lines that stay */
 .ed .cm-kept { position: absolute; left: 0; z-index: 3 /* style-ok: over the text and its cursor layers, under the panels */; overflow: hidden; background: var(--ed-surface, var(--ground-solid)); box-shadow: 0 -1px 0 var(--ed-surface, var(--ground-solid)), 0 1px 0 var(--hair), 0 6px 10px -8px color-mix(in srgb, var(--ink) 34%, transparent); font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); font-feature-settings: var(--mono-features, normal); }
 .ed .cm-kept[hidden] { display: none; }
 .ed .cm-kept-line { position: relative; display: flex; align-items: center; width: 100%; padding: 0; border: 0; background: var(--ed-surface, var(--ground-solid)); color: var(--ink); font: inherit; line-height: 1.7; text-align: left; white-space: pre; cursor: pointer; }
 .ed .cm-kept-line .n { flex: none; box-sizing: border-box; padding-right: var(--sp-1); color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; }
-.ed .cm-kept-line .c { flex: 1; min-width: 0; padding-left: 6px; overflow: hidden; }
+.ed .cm-kept-line .c { flex: 1; min-width: 0; padding-left: var(--sp-15); overflow: hidden; }
 .ed .cm-kept-line .c > span { display: inline-block; }
 .ed .cm-kept-line:hover { background: linear-gradient(var(--hover), var(--hover)), var(--ed-surface, var(--ground-solid)); }
 .ed .cm-kept-line:hover .n { color: var(--ink); }
@@ -94,7 +96,7 @@
 .ed .cm-lens-line { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .ed .cm-lens-code { padding: var(--sp-1) 0; font: calc(11.5px * var(--text-scale))/1.65 var(--mono); /* style-ok: a step smaller than the code it shows */ white-space: pre; }
 .ed .cm-lens-row { overflow: hidden; padding: 0 var(--sp-3); opacity: .62; }
-.ed .cm-lens-row.on { background: var(--sel); opacity: 1; box-shadow: inset 3px 0 0 var(--accent); }
+.ed .cm-lens-row.on { background: linear-gradient(90deg, var(--accent) 3px, var(--sel) 3px); opacity: 1; }
 .ed .cm-lens-foot { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ed .cm-lens-is { --k: var(--warn); display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .ed .cm-lens-is::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--k); }
@@ -106,8 +108,8 @@
 .ed .cm-lens-is.bookmark::before { height: 10px; border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
 
 /* The bar for a selection stands clear of it. */
-.ed .cm-host:has(.cm-over:not([hidden])) ~ .sel-actions { margin-right: 16px; }
-.ed .cm-host:has(.cm-over:not([hidden], .narrow)) ~ .sel-actions { margin-right: 78px; }
+.ed .cm-host:has(.cm-over:not([hidden])) ~ .sel-actions { margin-right: var(--sp-4); }
+.ed .cm-host:has(.cm-over:not([hidden], .narrow)) ~ .sel-actions { margin-right: calc(var(--sp-4) * 5); }
 
 /* ---- every bookmark, by file */
 .ed .qo.bm { width: min(620px, calc(100% - 24px)); }
