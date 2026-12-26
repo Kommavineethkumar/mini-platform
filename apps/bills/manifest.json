@@ -46,22 +46,7 @@
     {
       "id": "actions.invoke",
       "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, have the Browser watch a price page you linked, and tell Recipes when you add a bill, for a routine you set to run then",
-      "sharedData": [
-    {
-      "id": "upcoming",
-      "title": "Bills to come",
-      "description": "The payments that wait and those of the next 30 days: name, day and amount.",
-      "fields": [
-        { "id": "name", "name": "Name", "kind": "text" },
-        { "id": "date", "name": "Day", "kind": "date" },
-        { "id": "amount", "name": "Amount", "kind": "number" },
-        { "id": "currency", "name": "Currency", "kind": "text" },
-        { "id": "estimated", "name": "Whether the amount is a guess", "kind": "flag" },
-        { "id": "waiting", "name": "Whether it waits to be paid", "kind": "flag" }
-      ]
-    }
-  ],
-  "actions": [
+      "actions": [
         "spending.add.v1",
         "spending.linked.v1",
         "spending.linked.update.v1",
@@ -117,6 +102,21 @@
       "intent": "create.bill",
       "title": "Add to Bills",
       "view": "main"
+    }
+  ],
+  "sharedData": [
+    {
+      "id": "upcoming",
+      "title": "Bills to come",
+      "description": "The payments that wait and those of the next 30 days: name, day and amount.",
+      "fields": [
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "date", "name": "Day", "kind": "date" },
+        { "id": "amount", "name": "Amount", "kind": "number" },
+        { "id": "currency", "name": "Currency", "kind": "text" },
+        { "id": "estimated", "name": "Whether the amount is a guess", "kind": "flag" },
+        { "id": "waiting", "name": "Whether it waits to be paid", "kind": "flag" }
+      ]
     }
   ],
   "actions": [
