@@ -112,6 +112,10 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 
+/* Holds a banner, a form or a question while there is one, and stays on the page so that what is under it can make room (motion.ts). */
+.room { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.room:empty { display: none; }
+
 /* A deleted item that can still be kept: one quiet line where the list begins. */
 .held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
 .form-ask { flex-wrap: wrap; margin-top: var(--sp-3); }
@@ -665,7 +669,7 @@ h1, h2, h3, p { margin: 0; }
 .changed-note small { display: block; color: var(--muted); font-size: var(--fs-meta); text-wrap: pretty; }
 /* What to do next, on the way to the site and back. */
 .beside-note { margin: 0 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
-.totp-card + .beside-note { margin-top: var(--sp-25); }
+.totp-card + .copied > .beside-note { margin-top: var(--sp-25); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .change-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .change-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
