@@ -88,7 +88,8 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
 | Browser | Tabs, pages, fill, watch | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
-| Remote, Vault | Status only | Pairing and passwords stay with the person | stays |
+| Remote | Status, and the button pages by name | Pairing stays with the person | stays |
+| Vault | Status only | Passwords stay with the person | stays |
 
 "Being added" is the plan of 24 December for this audit; other rows are free to take. Look at open pull requests for the app first.
 
