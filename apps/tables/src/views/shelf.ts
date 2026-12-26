@@ -112,6 +112,17 @@ export class Shelf {
     this.change(f, (l) => heldNow(l, on.id, h));
     this.d.toast(`Updated “${on.name}”`, "Undo", () => this.change(f, (l) => heldNow(l, on.id, heldOf(on))));
   }
+  /**
+   * A view writes down what it found by itself (its column, the order of the values), because a card is about to be moved. That is no
+   * change of how the person sees it, so a saved view that is on as it was saved holds it from now on too.
+   */
+  pinned(f: OpenFile, act: () => void): void {
+    const v = this.desk.view(f), on = this.on(f, v), same = !!v && !!on && !this.moved(v, on), was = v?.look;
+    act();
+    if (!v || !on || !same || v.look === was) return;
+    const h = pack(v.shown, v);
+    if (packed(h)) this.change(f, (l) => heldNow(l, on.id, h), true);
+  }
   rename(f: OpenFile, id: string, name: string): void { this.change(f, (l) => changed(l, id, { name: cleanName(name) })); }
   /** Says which one the new one is. */
   duplicate(f: OpenFile, id: string): string | undefined {
@@ -146,7 +157,15 @@ export class Shelf {
     const line = leftOut(one.name, fit);
     if (line) this.d.toast(line);
   }
-  /** The table with every row, in the order of the file: no saved view. */
-  plain(): void { const v = this.desk.view(); if (v) this.desk.seeAs({ look: { ...v.look, kind: TABLE }, sort: null, only: [], words: "" }); }
+  /**
+   * The table with every row, in the order of the file: no saved view. A layout that came with a saved table goes with it, all but the
+   * widths; one the person gave the table stays, without the groups, which put rows in another order and may have some closed.
+   */
+  plain(): void {
+    const f = this.desk.front, v = this.desk.view();
+    if (!f || !v) return;
+    const { groups: _, shut: __, ...own } = v.look.sets[TABLE] ?? {}, set = this.on(f, v)?.kind === TABLE ? (own.widths ? { widths: own.widths } : {}) : own;
+    this.desk.seeAs({ look: { kind: TABLE, sets: { ...v.look.sets, [TABLE]: set } }, sort: null, only: [], words: "" });
+  }
 }
 const heldOf = ({ kind, set, sort, only, words }: SavedView): Held => ({ kind, set, only, words, ...(sort ? { sort } : {}) });

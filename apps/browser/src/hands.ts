@@ -13,6 +13,7 @@ export const handsOn = computed(() => settings.value.labsHands === true);
 export const handsTracks = signal<Record<string, HandsTrack>>({});
 /** When the person last grabbed the cursor, per tab id: the hint by the cursor shows for a moment after it. */
 export const grabbedAt = signal<Record<string, number>>({});
+const grabRetirements = new Map<string, () => void>();
 
 let handsOffHandler: ((tracked: string[]) => void) | undefined;
 /** overlay.ts takes down what the engine draws of the hands when the switch goes off. */
@@ -26,6 +27,7 @@ effect(() => {
   if (wasOn && !on) {
     handsOffHandler?.(Object.keys(handsTracks.peek()));
     handsTracks.value = {};
+    grabRetirements.clear();
     grabbedAt.value = {};
   }
   wasOn = on;
@@ -45,12 +47,18 @@ export function clearHands(wvId: string): void {
   handsTracks.value = rest;
 }
 
-/** Remember the grab for the hint. */
-export function markGrabbed(tabId: string, at = Date.now()): void {
+/** Remember the grab for the hint. Its retirement belongs only to this press, even if a newer one shares its timestamp. */
+export function markGrabbed(tabId: string, at = Date.now()): () => void {
+  const retire = () => {
+    if (grabRetirements.get(tabId) === retire && grabbedAt.peek()[tabId] === at) forgetGrab(tabId);
+  };
+  grabRetirements.set(tabId, retire);
   grabbedAt.value = { ...grabbedAt.value, [tabId]: at };
+  return retire;
 }
 
 export function forgetGrab(tabId: string): void {
+  grabRetirements.delete(tabId);
   if (!(tabId in grabbedAt.value)) return;
   const { [tabId]: _gone, ...rest } = grabbedAt.value;
   grabbedAt.value = rest;

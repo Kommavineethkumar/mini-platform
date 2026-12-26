@@ -75,6 +75,31 @@ describe("From sentence to app in Builder", () => {
     expect(button("From a sentence")).toBeUndefined();
   });
 
+  it.each(["Enter", "Escape"])("leaves %s to the input method while composing a sentence", async (key) => {
+    const ask = vi.fn(async () => "not json");
+    await open({ ...on, ask });
+    await press("From a sentence");
+    await vi.waitFor(() => expect(root.querySelector("#sa-in")).toBeTruthy());
+    const field = at(root.querySelector<HTMLTextAreaElement>("#sa-in"));
+    await act(() => { field.value = "A focus timer"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...composition });
+      await act(() => { field.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(root.querySelector("#sa-in")).toBe(field);
+      expect(field.value).toBe("A focus timer");
+      expect(ask).not.toHaveBeenCalled();
+    }
+    await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    if (key === "Enter") {
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask).toHaveBeenCalledWith(agentPrompt("A focus timer"));
+    } else {
+      expect(root.querySelector("#sa-in")).toBeNull();
+      expect(ask).not.toHaveBeenCalled();
+    }
+  });
+
   it("forms the app beside the sentence, and words and parts light each other", async () => {
     await formTimer();
     expect((root.querySelector("#sa-in") as HTMLTextAreaElement).value).toBe(at(EXAMPLES[0]).text);

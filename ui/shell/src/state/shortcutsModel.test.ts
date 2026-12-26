@@ -69,7 +69,7 @@ describe("bindings and dispatch", () => {
     expect(dispatchFor("Mod+K", list, "mac")).toEqual({ kind: "pass" });
     expect(dispatchFor("Mod+W", list, "mac")).toEqual({ kind: "default" });
     expect(dispatchFor("Hyper+2", list, "mac")).toEqual({ kind: "run", cmd: "pane.focus.2" });
-    expect(dispatchFor("Mod+Shift+Y", list, "mac")).toEqual({ kind: "default" });
+    expect(dispatchFor("Mod+Shift+J", list, "mac")).toEqual({ kind: "default" });
     expect(dispatchFor(null, list, "mac")).toEqual({ kind: "default" });
   });
 

@@ -10,6 +10,7 @@ import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
 import { NoticePill } from "./NoticePill";
+import { useAsked, type AskHost } from "../pages/keys/useAsked";
 import { usePages } from "../pages/usePages";
 import { watchPointParts } from "../pointParts";
 import { lazyComponent } from "./lazy";
@@ -20,6 +21,7 @@ import { TouchBar } from "./TouchBar";
 const Deck = lazyComponent(() => import("./Deck").then((m) => m.Deck));
 const Mobile = lazyComponent(() => import("./Mobile").then((m) => m.Mobile));
 const PairEntry = lazyComponent(() => import("./PairEntry").then((m) => m.PairEntry));
+const RunAsk = lazyComponent(() => import("../pages/keys/RunAsk").then((m) => m.RunAsk));
 const PairingModal = lazyComponent(() => import("./PairingModal").then((m) => m.PairingModal));
 
 export type MiniHost = MiniApi & Pick<Mini, "handle" | "kv" | "status" | "ready" | "ui">;
@@ -92,6 +94,9 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const setStripPref = (on: boolean) => { setStripPrefState(on); try { globalThis.localStorage?.setItem(STRIP_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
 
+  // A button picked in Mini's command bar. A phone has no command bar, and takes no params.
+  const ask = useAsked({ ctl, pages, mini: mini as AskHost | undefined, on: !!mini && !link, seen: layout === "deck" });
+
   // Send to my phone (intents `share.url` and `share.text`): only the view inside Mini is ever handed one.
   const sent = useSentToPhone(ctl, mini);
 
@@ -142,6 +147,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
   if (link && ctl.conn === "unpaired") return <PairEntry source={source as LinkSource} error={ctl.connError} />;
 
   const inMini = !!mini && !link;
+  const lookFirst = ask.asked && <RunAsk ctl={ctl} ask={ask} runs={pages.runs} strip={layout === "strip"} />;
   const openWindow = () => mini?.ui.openView({ view: "main", slot: "window" });
   // The bar at the bottom of the window is too low for the code a phone reads, so it opens the full Remote for it.
   const onPair = !inMini || !source.pairing ? undefined : () => {
@@ -172,7 +178,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
   return (
     <Root class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
       {layout !== "mobile" && <h1 class="sr-only">Remote</h1>}
-      {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} top={toPhone} pages={pages} /> : layout === "strip" && inMini && sent.arrival ? <SentStrip s={sent} onPair={onPair} /> : (
+      {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} top={toPhone} pages={pages} /> : layout === "strip" && inMini && lookFirst ? lookFirst : layout === "strip" && inMini && sent.arrival ? <SentStrip s={sent} onPair={onPair} /> : (
         <>
           <TouchBar ctl={ctl} layout={layout} onPair={onPair} onExpand={onExpand} expandLabel={expandLabel} onDetach={onDetach} pages={pages} />
           {layout === "deck" && <Deck ctl={ctl} top={toPhone} pages={pages} />}
@@ -180,6 +186,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       )}
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
+      {layout !== "strip" && lookFirst}
       {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
       <p class="sr-only" role="status">{done ? "Done." : own?.state === "done" ? `${own.button.label}: Done.` : ""}</p>
       <NoticePill notice={ctl.notice} />

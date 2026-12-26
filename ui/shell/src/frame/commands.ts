@@ -52,6 +52,7 @@ import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 import { runWidgetShow, WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGET_SHOW_PREFIX, widgetPaletteCommands } from "./widgetGlanceCommands";
 import { KEEP_PREFIX, keptPaletteCommands, runKeptCommand, UNKEEP_PREFIX } from "./keptCommands";
+import { PROFILE_PREFIX, profilePaletteCommands, runProfileCommand } from "./profileCommands";
 import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
@@ -421,7 +422,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...TOUR_COMMANDS,
   // Bring something in: a file from this computer, to the app it belongs in (frame/bringIn/).
   ...BRING_COMMANDS,
-  // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
+  // Spoken commands: the command bar's spoken mode (frame/sayItCommands.ts).
   ...SAYIT_COMMANDS,
   // Recipes by doing: Record, Stop and the draft (labs.recdo; frame/recdoCommands.ts).
   ...RECDO_COMMANDS,
@@ -619,6 +620,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...spacePaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
     ...widgetSetPaletteCommands(),
+    // Settings profiles (frame/profileCommands.ts): switch to one by its name, the next one, undo, and make one.
+    ...profilePaletteCommands(),
     // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
     ...widgetPaletteCommands(),
     // Keep a widget on screen (labs.keepwidget; frame/keptCommands.ts).
@@ -712,6 +715,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
   if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
   if (name.startsWith(SPACE_PREFIX)) return runSpaceCommand(name);
+  // Settings profiles (frame/profileCommands.ts).
+  if (name.startsWith(PROFILE_PREFIX)) return runProfileCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
@@ -845,7 +850,7 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
 
 /**
  * Run an app action the way a palette dispatch does: through the host's ordinary path (its rules and approvals apply), told to
- * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Say it, see it runs its
+ * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Spoken commands run their
  * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
  * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
  */

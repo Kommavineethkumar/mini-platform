@@ -24,6 +24,9 @@ export interface ColumnsHost {
   /** What a row needs to be dragged. */
   drag: (path: string) => JSX.HTMLAttributes<HTMLButtonElement>;
   marks: (entry: FileEntry) => ComponentChildren;
+  /** The sign on a folder that sorts itself, for the corner of its icon, and the same in words (rules/). */
+  sign: (folder: string) => ComponentChildren;
+  signWords: (folder: string) => ComponentChildren;
   toList: () => void;
   /** The menu of one of `rows`, as in the list. */
   menu: (event: MouseEvent, rows: readonly FileEntry[]) => void;
@@ -58,15 +61,15 @@ function Column({ host, folder, chosen, last }: { host: ColumnsHost; folder: str
   useLayoutEffect(() => { if (at < 0) return; if (win.long) win.show(at); else list.current?.querySelector(".on-way")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [at < 0, chosen]);
   const drop = host.drop(folder);
   return <section class={`views-column${last ? " ahead" : ""}`} aria-label={leaf(folder)}>
-    <header {...drop} class={`views-column-head ${drop.class ?? ""}`}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} /></span><button type="button" title={folder || "Workspace"} onClick={() => host.enter(folder)}>{leaf(folder)}</button></header>
+    <header {...drop} class={`views-column-head ${drop.class ?? ""}`}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} />{host.sign(folder)}</span><button type="button" title={folder || "Workspace"} onClick={() => host.enter(folder)}>{leaf(folder)}{host.signWords(folder)}</button></header>
     <div ref={list} class="views-column-list mini-scroll-fade" data-drop-folder={folder} onContextMenu={(e) => host.menu(e, rows)} onKeyDown={(e) => { if (e.key === "ArrowRight" && !last) { e.preventDefault(); host.toList(); } else keys.onKeyDown?.(e); }}>
       {!read ? <p class="views-column-note"><Spinner size={12} label="" /> Reading…</p> : "failed" in read ? <p class="views-column-note" role="status">{read.failed}</p> : !rows.length ? <p class="views-column-note">Empty</p>
         : runs.flatMap((run, n) => [win.long && <div key={`skip:${run.key}`} aria-hidden="true" style={{ height: `${win.room(run.skip, n > 0)}px` }} />, ...rows.slice(run.from, run.to).map((row) => {
           const dir = row.kind === "dir", [head, tail] = splitName(row.name), into = dir && !row.blocked ? host.drop(row.path) : undefined;
           return <button type="button" key={row.path} data-flip-key={row.path === chosen ? undefined : row.path} {...(row.blocked || row.path === chosen ? undefined : host.drag(row.path))} {...into} class={`file-row${row.path === chosen ? " on-way" : ""}${row.blocked ? " blocked" : ""}${into?.class ? " add-over" : ""}`} aria-current={row.path === chosen ? "true" : undefined} disabled={row.blocked} title={row.blocked ? row.blockReason : row.name}
             onClick={() => { if (dir) host.enter(row.path); else host.file(row.path); }}>
-            <span class={`ficon tone-${row.blocked ? "blocked" : fileTone(row)}`} aria-hidden="true"><Icon name={row.blocked ? "lock" : fileIcon(row)} size={14} /></span>
-            <bdi class="views-name"><span>{head}</span>{tail && <span>{tail}</span>}</bdi>{host.marks(row)}
+            <span class={`ficon tone-${row.blocked ? "blocked" : fileTone(row)}`} aria-hidden="true"><Icon name={row.blocked ? "lock" : fileIcon(row)} size={14} />{dir && host.sign(row.path)}</span>
+            <bdi class="views-name"><span>{head}</span>{tail && <span>{tail}</span>}</bdi>{dir && host.signWords(row.path)}{host.marks(row)}
             {dir && <span class="views-more" aria-hidden="true"><Icon name="right" size={12} /></span>}
           </button>;
         })])}

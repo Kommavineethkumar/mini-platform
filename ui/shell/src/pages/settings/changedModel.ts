@@ -1,6 +1,8 @@
 // Settings › General › Changed from default: which settings differ from how Mini came, what each is now and was, and the setter that
 // puts it back. Read and written through the same signals and setters as the settings' own rows, so nothing here keeps a copy.
 // Only settings with one known default are here: NOT_LISTED says in plain words what is not.
+import { SPOKEN_COMMANDS_KEY } from "../../state/labSignals";
+import { voiceAvailable } from "../../frame/voice/start";
 import { fontOptions, getTextFont, setTextFont, type TextFont } from "@mini/kit";
 import { DEFAULT_SHORTCUT, detectPlatform, shortcutLabel } from "@mini/sdk/shortcut";
 import { api } from "../../api/client";
@@ -32,8 +34,8 @@ import { BROWSER_APP } from "./engineLogic";
 import { STRIP_CHOICES, TAB_DEFAULTS, tabValues, type TabKey } from "./tabsModel";
 import { VOICE_APP_ID, mergeVoiceSettings, readVoicePrefs, type VoicePrefs } from "./voiceModel";
 
-type Value = string | number | boolean;
-interface Known {
+export type Value = string | number | boolean;
+export interface Known {
   id: string; section: string; row: string; title: string;
   /** Null while it is not known, or where this computer has no such row. */
   value: () => Value | null;
@@ -92,6 +94,7 @@ const SHELL: readonly Known[] = [
   { id: "sidebar-color", section: "appearance", row: "sidebar-color", title: "Sidebar colour", value: () => sidebarTint.value, dflt: () => "clear", text: (v) => `${String(v).charAt(0).toUpperCase()}${String(v).slice(1)}`, set: (v) => setSidebarTint(v as typeof sidebarTint.value), takes: among(["clear", "orange", "green", "blue"]) },
   { id: "detached-sidebar", section: "appearance", row: "detached-sidebar", title: "Sidebar in separate windows", value: () => detachedSidebarScope.value, dflt: () => "app", text: (v) => (v === "app" ? "Current app only" : "Full workspace"), set: (v) => setDetachedSidebarScope(v as DetachedSidebarScope), takes: among(["app", "workspace"]) },
   { id: "tips", section: "general", row: "tips", title: "Show tips", value: () => !tipsOff.value, dflt: () => true, text: onOff, set: (v) => setTipsOff(v !== true) },
+  core("spoken-commands", "general", "Spoken commands", SPOKEN_COMMANDS_KEY, true, voiceAvailable),
   core("start-in-strip", "general", "Start with the sidebar only", START_IN_STRIP_KEY, false),
   { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode), takes: (v) => LAYOUT_MODES.some((m) => m.id === v) },
   core("notification-details", "notifications", "Show details in notifications", DETAILS_KEY, false, isDesktop),
@@ -212,6 +215,11 @@ export function settingsNow(facts: AppFacts): ReadonlyMap<string, SettingNow> {
   }));
 }
 
+/** Every setting known here, and the keys somebody changed, for the history of changes (settingsHistory.ts). */
+export function knownSettings(facts: AppFacts): readonly Known[] { void backgroundNow.value; return all(facts); }
+/** One of them by its id: a key that is back to its own is no longer in the list, and still has a name and a setter. */
+export const knownSetting = (id: string, facts: AppFacts): Known | undefined => (id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id));
+
 /** A setting as a settings file keeps it: what it is now, and how to say, check and set another value for it. */
 export interface SettingToKeep { id: string; section: string; title: string; value: Value; text: (v: Value) => string; takes: (v: Value) => boolean; set: (v: Value) => Promise<boolean> }
 const COUNT_MOST = 100_000;
@@ -230,7 +238,7 @@ export const keyOf = (id: string): string | undefined => (id.startsWith(KEY) ? i
 
 /** Sets one setting to `v` by its own setter. False: it was not kept. */
 export async function putSetting(id: string, v: Value, facts: AppFacts): Promise<boolean> {
-  const known = id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id);
+  const known = knownSetting(id, facts);
   return !!known && (await known.set(v)) !== false;
 }
 

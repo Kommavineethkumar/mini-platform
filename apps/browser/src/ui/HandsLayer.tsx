@@ -3,8 +3,9 @@
 // cursor's last three targets, and after a grab a small hint by the cursor. The engine still draws the cursor, outline and label
 // in the page (overlay.ts); this layer adds only what the person can press and the trail. Native pages sit above the Browser's
 // own document, so nothing here would show there; Main only mounts it over off-screen pages. With `labsHands` off it is empty.
-import { useEffect, useState } from "preact/hooks";
-import { onMotion, reducedMotion } from "@mini/kit";
+import type { RefObject } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { frameHidden, onMotion, reducedMotion } from "@mini/kit";
 import { pauseAgent } from "../agent";
 import { HINT_MS, HINT_TEXT, TRAIL_FADE, grabOutcome, hintShown, trailShown, type HandsTarget } from "../core/hands";
 import type { Tab } from "../core/types";
@@ -33,28 +34,47 @@ function TrailMark({ t, i }: { t: HandsTarget; i: number }) {
 }
 
 /** Grab: pause the run the way the control bar's Pause does, then say so by the cursor. */
-export async function grabCursor(tab: Tab, labsOn = handsOn.value): Promise<boolean> {
-  if (grabOutcome({ labsOn, agent: tab.agent, control: tab.control, paused: tab.paused }) !== "pause") return false;
-  markGrabbed(tab.id);
+async function grabWithRetirement(tab: Tab, labsOn = handsOn.value): Promise<(() => void) | undefined> {
+  if (grabOutcome({ labsOn, agent: tab.agent, control: tab.control, paused: tab.paused }) !== "pause") return undefined;
+  const retire = markGrabbed(tab.id);
   await pauseAgent(tab.id);
-  return true;
+  return retire;
+}
+
+export async function grabCursor(tab: Tab, labsOn = handsOn.value): Promise<boolean> {
+  return (await grabWithRetirement(tab, labsOn)) !== undefined;
 }
 
 // A press on the cursor of a page the engine draws in place (native pages, `overlayGrab`) grabs the same way; the engine draws
-// the hint there, so the record of the grab goes after the same moment.
+// the hint there, so the record of this grab goes after the same moment, never a newer grab's record.
 setGrabHandler(async (tab) => {
-  const done = await grabCursor(tab);
-  if (done) setTimeout(() => forgetGrab(tab.id), HINT_MS);
-  return done;
+  const retire = await grabWithRetirement(tab);
+  if (retire) setTimeout(retire, HINT_MS);
+  return retire !== undefined;
 });
 
-export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
+export function HandsLayer({ tab, wvId, pauseActions }: { tab: Tab; wvId: string; pauseActions?: RefObject<HTMLDivElement> }) {
   const on = handsOn.value;
   const reduced = useReducedMotion();
   const track = handsTracks.value[wvId];
   const at = grabbedAt.value[tab.id];
   const paused = !!tab.paused && tab.control === "person";
-  const hint = on && hintShown(at, paused);
+  const visibleReceipt = useRef<{ tabId: string; viewId: string; at: number; shown: boolean; retired: boolean }>();
+  const receipt = visibleReceipt.current;
+  const sameReceipt = receipt?.tabId === tab.id && receipt.viewId === wvId && receipt.at === at;
+  const hint = on && hintShown(at, paused) && !(sameReceipt && receipt.retired);
+  useLayoutEffect(() => {
+    if (!on || !tab.agent || at === undefined) {
+      visibleReceipt.current = undefined;
+    } else if (!sameReceipt) {
+      visibleReceipt.current = { tabId: tab.id, viewId: wvId, at, shown: hint, retired: false };
+    } else if (hint) {
+      receipt.shown = true;
+    } else if (!paused && receipt.shown) {
+      // Only a hint already shown for this pause retires. A fresh grab can still wait for the first paused snapshot.
+      receipt.retired = true;
+    }
+  }, [at, hint, on, paused, receipt, sameReceipt, tab.agent, tab.id, wvId]);
   // The hint goes on its own after a moment, and with it the record of the grab. The pause lands a moment after the press (the
   // control state is saved first), so the record is kept for the whole moment, not dropped while the tab still reads as driving.
   useEffect(() => {
@@ -64,8 +84,24 @@ export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
     const t = setTimeout(() => forgetGrab(tab.id), left);
     return () => clearTimeout(t);
   }, [at, tab.id]);
-  if (!on || !tab.agent) return null;
   const driving = tab.control !== "person" && !tab.paused;
+  const cursorButton = useRef<HTMLButtonElement>(null);
+  const committedVisit = useRef<string>();
+  const visit = JSON.stringify([tab.id, tab.openedAt, tab.url, tab.profile, tab.private, wvId]);
+  const anchor = pauseActions?.current;
+  const from = cursorButton.current;
+  const doc = from?.ownerDocument;
+  // Only the cursor this Lab switch is removing can give focus back to the same tab's existing Pause.
+  const target = !on && driving && tab.agent && committedVisit.current === visit && from &&
+    doc?.activeElement === from ? anchor?.querySelector<HTMLButtonElement>("button.ab-pause") : undefined;
+  useLayoutEffect(() => {
+    committedVisit.current = on && driving && tab.agent ? visit : undefined;
+    if (!target || !from || from.isConnected || !anchor?.isConnected || pauseActions?.current !== anchor ||
+        !target.isConnected || !anchor.contains(target) || target.disabled || target.ownerDocument !== doc ||
+        target.closest('[hidden], [inert], [aria-hidden="true"]') || !doc?.hasFocus() || frameHidden(doc)) return;
+    if (doc.activeElement === doc.body) target.focus({ preventScroll: true });
+  });
+  if (!on || !tab.agent) return null;
   const cursor = track?.cursor;
   const trail = driving && trailShown(on, reduced) ? track?.trail ?? [] : [];
   if (!trail.length && !(driving && cursor) && !hint) return null;
@@ -75,6 +111,7 @@ export function HandsLayer({ tab, wvId }: { tab: Tab; wvId: string }) {
       {driving && cursor && (
         <button
           type="button"
+          ref={cursorButton}
           class="hands-grab"
           style={{ left: px(cursor.x - 6), top: px(cursor.y - 6) }}
           aria-label="The agent's cursor. Press to pause the agent."

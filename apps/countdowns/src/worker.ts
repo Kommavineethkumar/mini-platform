@@ -1,35 +1,38 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import type { HistoryActions } from "@mini/sdk/history";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { allFields, findByName, fromStore, MAX, newCountdown, problem, restarted, rowOf, rowsOf, stepTicked, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
+import { GONE, HERE, past, type Deleted } from "./past";
 import { choicesOf, findScreen, nextWidget, oneWidget } from "./glances";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
-export interface Changed { countdown: Row; undo: Undo }
+export interface Changed { countdown: Row; undo: Undo; /** This change in its history, for Undo and Redo (@mini/past). */ version?: string }
 /** What a call that adds answers: `already` when it was there, and nothing was added. */
 export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 interface Which { id?: string; name?: string }
 
 export type Actions = {
-  "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[] } };
+  "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[]; /** How many deleted ones can still be brought back. */ deleted: number } };
   "countdowns.add.v1": { input: Fields & { text?: string }; output: Added };
   "countdowns.update.v1": { input: Fields & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "countdowns.restart.v1": { input: Which & { on?: string; note?: string }; output: Changed };
   "countdowns.step.tick.v1": { input: Which & { step: string; done?: boolean }; output: Changed };
-  "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo } };
+  "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo; version?: string } };
+  "countdowns.deleted.v1": { input: Record<string, never>; output: { deleted: Gone[] } };
   "countdowns.restore.v1": { input: Which; output: Changed };
   "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "countdowns.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "countdowns.widget.one.v1": { input: { countdown?: string }; output: WidgetData };
   "countdowns.widget.choices.v1": { input: { countdown?: string; find?: string }; output: ReturnType<typeof choicesOf> };
   "countdowns.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
-};
+} & { [K in keyof HistoryActions<"countdowns">]: { input: Parameters<HistoryActions<"countdowns">[K]>[0]; output: Awaited<ReturnType<HistoryActions<"countdowns">[K]>> } };
 
-const HERE = "count:", GONE = "gone:";
-interface Deleted { day: string; countdown: Countdown }
+/** One that was deleted, as a person is told of it. */
+export interface Gone { id: string; name: string; when: string }
 
 const values = async (ctx: WorkerCtx, prefix: string): Promise<unknown[]> => (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 1000 })).entries.map((e) => e.value);
 const readAll = async (ctx: WorkerCtx): Promise<Countdown[]> => (await values(ctx, HERE)).flatMap((v) => fromStore(v) ?? []);
@@ -43,7 +46,7 @@ const PHOTO = "photo:", PHOTO_KEEP_MS = 7 * 86_400_000;
 async function sweep(ctx: WorkerCtx): Promise<void> {
   const { keys } = await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: PHOTO });
   if (!keys.length) return;
-  const used = new Set([...(await readAll(ctx)), ...(await readGone(ctx)).map((d) => d.countdown)].map((c) => PHOTO + c.photo));
+  const used = new Set([...(await readAll(ctx)), ...(await readGone(ctx)).map((d) => d.countdown), ...(await past.states(ctx, HERE)) as Countdown[]].map((c) => PHOTO + c.photo));
   const gone = keys.filter((k) => !used.has(k) && Date.now() - Number.parseInt(k.slice(PHOTO.length, PHOTO.length + 8), 36) > PHOTO_KEEP_MS).slice(0, 100);
   if (gone.length) await ctx.cap("storage.kv", "deleteMany", { keys: gone });
 }
@@ -57,28 +60,33 @@ async function one(ctx: WorkerCtx, i: Which | undefined): Promise<Countdown> {
   return hit;
 }
 /** What was changed, and the way back: only what this changed goes back, so that what is changed later stays. */
-function changed(was: Countdown, c: Countdown): Changed {
+function changed(was: Countdown, c: Countdown, version: string): Changed {
   const now = allFields(c), before = allFields(was);
   const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k]) => JSON.stringify(now[k as keyof Fields]) !== JSON.stringify(before[k as keyof Fields])));
-  return { countdown: rowOf(c, Date.now()), undo: { action: "countdowns.update.v1", input: { id: c.id, ...only(before), expected: leftAs(only(now)) }, title: `Change “${was.name}” back` } };
+  return { countdown: rowOf(c, Date.now()), ...(version ? { version } : {}), undo: { action: "countdowns.update.v1", input: { id: c.id, ...only(before), expected: leftAs(only(now)) }, title: `Change “${was.name}” back` } };
 }
-/** Keeps it, and nothing else of it. */
-const put = (ctx: WorkerCtx, c: Countdown) => ctx.cap("storage.kv", "set", { key: HERE + c.id, value: c });
+/** Writes it over what is stored, with what it was in its history. `was` is what this change was made from: somebody quicker is never written over. */
+async function put(ctx: WorkerCtx, was: Countdown | null, c: Countdown | null): Promise<string> {
+  const key = HERE + (c ?? was)?.id, raw = (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value ?? null;
+  if (JSON.stringify(fromStore(raw)) !== JSON.stringify(was)) throw problem("This was changed somewhere else just now. Try again.", "conflict");
+  return (await past.change(ctx, [{ key, was: raw, now: c }])).versions[0] ?? "";
+}
 const remove = (c: Countdown): Undo => ({ action: "countdowns.delete.v1", input: { id: c.id }, title: `Remove “${c.name}” again` });
 const room = (n: number): void => { if (n >= MAX) throw problem(`There is room for ${MAX} countdowns. Delete one that has passed first.`); };
 
 export default defineWorker<Actions>({
+  ...past.actions("countdowns"),
   async "countdowns.list.v1"(_input, ctx) {
-    const now = Date.now();
-    return { today: localDay(now), countdowns: rowsOf(await readAll(ctx), now) };
+    const now = Date.now(), today = localDay(now), [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
+    return { today, countdowns: rowsOf(all, now), deleted: gone.filter((d) => !tooOld(d.day, today)).length };
   },
   async "countdowns.add.v1"(input, ctx) {
     const now = Date.now(), c = newCountdown(newId(), input ?? {}, localDay(now)), all = await readAll(ctx);
     const there = assists(ctx) ? all.find((x) => JSON.stringify(allFields(x)) === JSON.stringify(allFields(c))) : undefined;
     if (there) return { countdown: rowOf(there, now), already: true, undo: null };
     room(all.length);
-    await put(ctx, c);
-    return { countdown: rowOf(c, now), undo: remove(c) };
+    const version = await put(ctx, null, c);
+    return { countdown: rowOf(c, now), version, undo: remove(c) };
   },
   async "countdowns.update.v1"(input, ctx) {
     const { id, expected, ...fields } = input ?? {};
@@ -86,40 +94,42 @@ export default defineWorker<Actions>({
     const was = await one(ctx, { id }), given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     if (!isStill(expected, allFields(was))) throw problem(`“${was.name}” was changed again since, so it was left as it is.`, "conflict");
     const c = withFields(was, given);
-    await put(ctx, c);
+    const version = await put(ctx, was, c);
     if (c.photo !== was.photo) await sweep(ctx);
-    return changed(was, c);
+    return changed(was, c, version);
   },
   async "countdowns.restart.v1"(input, ctx) {
     const was = await one(ctx, input), c = restarted(was, input?.on, input?.note, Date.now());
-    await put(ctx, c);
-    return changed(was, c);
+    return changed(was, c, await put(ctx, was, c));
   },
   async "countdowns.step.tick.v1"(input, ctx) {
     const was = await one(ctx, input), c = stepTicked(was, input?.step, input?.done !== false);
-    await put(ctx, c);
-    return changed(was, c);
+    return changed(was, c, await put(ctx, was, c));
   },
   async "countdowns.delete.v1"(input, ctx) {
     const c = await one(ctx, input), today = localDay(Date.now()), old = (await readGone(ctx)).filter((d) => tooOld(d.day, today));
-    await ctx.cap("storage.kv", "set", { key: GONE + c.id, value: { day: today, countdown: c } satisfies Deleted });
-    await ctx.cap("storage.kv", "deleteMany", { keys: [HERE + c.id, ...old.map((d) => GONE + d.countdown.id)] });
+    const version = await put(ctx, c, null);
+    if (old.length) await ctx.cap("storage.kv", "deleteMany", { keys: old.map((d) => GONE + d.countdown.id) });
     if (c.photo || old.some((d) => d.countdown.photo)) await sweep(ctx);
-    return { deleted: { id: c.id, name: c.name }, undo: { action: "countdowns.restore.v1", input: { id: c.id }, title: `Bring back “${c.name}”` } };
+    return { deleted: { id: c.id, name: c.name }, version, undo: { action: "countdowns.restore.v1", input: { id: c.id }, title: `Bring back “${c.name}”` } };
+  },
+  async "countdowns.deleted.v1"(_input, ctx) {
+    const today = localDay(Date.now()), all = (await readGone(ctx)).filter((d) => !tooOld(d.day, today)).sort((a, b) => b.day.localeCompare(a.day) || a.countdown.name.localeCompare(b.countdown.name));
+    return { deleted: all.map(({ day, countdown: { id, name } }) => ({ id, name, when: `Deleted ${day === today ? "today" : dateText(day, today)}` })) };
   },
   async "countdowns.restore.v1"(input, ctx) {
     const today = localDay(Date.now()), gone = (await readGone(ctx)).filter((d) => !tooOld(d.day, today)).map((d) => d.countdown);
     const c = input?.id ? gone.find((x) => x.id === input.id) : findByName(gone, input?.name ?? "");
     if (!c) throw problem("That countdown was deleted too long ago to bring back.", "not_found");
     room((await readAll(ctx)).length);
-    await put(ctx, c);
-    await ctx.cap("storage.kv", "deleteMany", { keys: [GONE + c.id] });
-    return { countdown: rowOf(c, Date.now()), undo: remove(c) };
+    const version = await put(ctx, null, c);
+    return { countdown: rowOf(c, Date.now()), version, undo: remove(c) };
   },
   async "countdowns.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const now = Date.now(), today = localDay(now);
-    return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today) })));
+    return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today),
+      state: { label: r.unit ? `${r.count} ${r.unit}` : r.count, tone: r.group === "coming" ? "progress" as const : "neutral" as const } })));
   },
   "countdowns.widget.next.v1": async (_input, ctx) => nextWidget(rowsOf(await readAll(ctx), Date.now())),
   async "countdowns.widget.one.v1"(input, ctx) {

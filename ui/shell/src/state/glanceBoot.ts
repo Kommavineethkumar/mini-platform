@@ -25,6 +25,7 @@ import { canUnfold, pressedAction, rowTarget, unfoldOf, type UnfoldInput } from 
 import { createTalker, type GlanceSaid, type GlanceTalk } from "./glanceTalk";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
+import { shownLegacy, shownState } from "./inProgress";
 import { wireHandedRoutines } from "./handedRoutines";
 import { broker, wireIsland } from "./islandWire";
 import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
@@ -229,7 +230,7 @@ export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? 
 const activitiesNow = computed(() => {
   const hidden = menubarPrefs.value.hideActivities;
   // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
-  return buildPresented(withoutShellActivities(activityState.value), islandEntries.value, nameOf, activityNow.value, audienceContext.value)
+  return buildPresented(withoutShellActivities(shownState.value), shownLegacy.value, nameOf, activityNow.value, audienceContext.value)
     // A talk in this window is on the window itself: its entry would say it twice.
     .filter((a) => !(glanceTalk.value && a.key === VOICE_ENTRY))
     .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
@@ -294,6 +295,7 @@ function open(target: GlanceTarget) {
   }
   if (target === "requests") routeEnv.openRequests();
   else if (target === "apps") openLauncher();
+  else if (target === "progress") navigate("progress");
   else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else if ("library" in target) openCore("library", `app/${target.library}`, takenLibraryParams(target.library, target.areas)); // rounds 136, 145

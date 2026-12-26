@@ -11,9 +11,9 @@ import { readPrice, toDecimal, toKept } from "./money";
 import { sayMoney } from "./viewMoney";
 
 type Input = Record<string, unknown>;
-interface FormProps { title: string; sub?: string; typed: unknown; saveLabel: string; /** What to send, or a sentence that says what is missing. */ read: () => Input | string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void; children: ComponentChildren }
+interface FormProps { title: string; sub?: string; typed: unknown; saveLabel: string; /** What to send, or a sentence that says what is missing. */ read: () => Input | string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; /** What changed in it, and the way back. */ onHistory?: () => void; onClose: () => void; children: ComponentChildren }
 
-function Form({ title, sub, typed, saveLabel, read, onSave, onDelete, onClose, children }: FormProps) {
+function Form({ title, sub, typed, saveLabel, read, onSave, onDelete, onHistory, onClose, children }: FormProps) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), errorId = useFieldId("vh-error");
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -23,7 +23,7 @@ function Form({ title, sub, typed, saveLabel, read, onSave, onDelete, onClose, c
   const save = () => { const i = read(); if (typeof i === "string") setError(i); else void run(() => onSave(i)); };
   return (
     <Dialog title={title} sub={sub} width={440} typed={typed} onClose={onClose}
-      footer={<>{onDelete && <span class="vh-foot-start"><Button kind="ghost" disabled={busy} onClick={() => void run(onDelete)}>Delete</Button></span>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{saveLabel}</BusyButton></>}>
+      footer={<>{onDelete && <span class="vh-foot-start"><Button kind="ghost" disabled={busy} onClick={() => void run(onDelete)}>Delete</Button>{onHistory && <Button kind="ghost" disabled={busy} haspopup="dialog" onClick={onHistory}>History</Button>}</span>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{saveLabel}</BusyButton></>}>
       <form class="vh-form" aria-describedby={error ? errorId : undefined} onSubmit={(e) => { e.preventDefault(); save(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && !e.isComposing && e.target instanceof HTMLInputElement && e.target.type !== "checkbox") { e.preventDefault(); save(); } }}>
         {children}
@@ -48,7 +48,7 @@ function typedCost(text: string, was: number | undefined, code: string): { minor
 const shownNumber = (n: number | undefined): string => (n === undefined ? "" : String(n));
 const costLabel = (v: VehicleRow): string => { const c = CURRENCIES.find((x) => x.code === v.currency); return `Cost (${c?.symbol ?? v.currency})`; };
 
-interface Common { book: Book; today: string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }
+interface Common { book: Book; today: string; onSave: (i: Input) => Promise<void>; onDelete?: () => Promise<void>; onHistory?: () => void; onClose: () => void }
 
 export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow }) {
   const v = book.vehicle, words = fuelWords(v.fuel);

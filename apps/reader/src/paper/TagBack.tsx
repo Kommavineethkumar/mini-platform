@@ -3,7 +3,7 @@
 // them. Nothing is sent before the one button is pressed.
 import type { JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Segmented, Toggle } from "@mini/kit";
+import { Button, DateInput, Icon, Segmented, Toggle } from "@mini/kit";
 import { read } from "../neighbours/client";
 import { dockFor, type Dock, type Rect } from "./hang";
 import type { Paper } from "./kinds";
@@ -96,7 +96,8 @@ function Row({ f, value, wrong, unit, onChange, onFocus }: { f: Field; value: st
   if (f.kind === "switch") control = <Toggle label={f.label} on={value === "yes"} onChange={(on) => onChange(on ? "yes" : "")} />;
   else if (f.kind === "choice") control = <select {...common} onChange={(e) => onChange(e.currentTarget.value)}>{f.options?.map((o) => <option key={o.value} value={o.value} selected={o.value === value}>{o.label}</option>)}</select>;
   else if (f.kind === "lines") control = <textarea {...common} rows={1} onInput={(e) => onChange(e.currentTarget.value)} />;
-  else control = <input {...common} type={f.kind === "date" ? "date" : "text"} inputMode={f.kind === "money" ? "decimal" : f.kind === "number" ? "numeric" : undefined} maxLength={f.max} autoComplete="off" spellcheck={false} onInput={(e) => onChange(e.currentTarget.value)} />;
+  else if (f.kind === "date") control = <DateInput {...common} onInput={onChange} />;
+  else control = <input {...common} type="text" inputMode={f.kind === "money" ? "decimal" : f.kind === "number" ? "numeric" : undefined} maxLength={f.max} autoComplete="off" spellcheck={false} onInput={(e) => onChange(e.currentTarget.value)} />;
   return (
     <div class="paper-row" data-field={f.id} data-lines={f.kind === "lines" ? "" : undefined} data-read={f.at ? "" : undefined} onFocusIn={onFocus}>
       {f.kind === "switch" ? <span aria-hidden="true">{f.label}</span> : <label for={id}>{f.label}{lines > 0 && <span class="paper-unit"> {lines} {lines === 1 ? "line" : "lines"}</span>}</label>}

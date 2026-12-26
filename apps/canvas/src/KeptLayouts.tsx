@@ -65,13 +65,17 @@ function RenameField({ was, onDone }: { was: string; onDone: (title: string | nu
   );
 }
 
-/** The list under the built-in layouts. */
-function LayoutList({ store, onPlace, onRename, onRemove }: { store: LayoutsStore; onPlace: (l: TeamLayout) => void; onRename: (id: string, title: string) => void; onRemove: (l: TeamLayout) => void }) {
+/** The ones with all of these words in their name. */
+const named = (list: readonly TeamLayout[], query: string): readonly TeamLayout[] => { const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean); return words.length ? list.filter((l) => words.every((w) => l.title.toLowerCase().includes(w))) : list; };
+
+/** The list beside the built-in layouts. */
+function LayoutList({ store, query = "", alone = true, onPlace, onRename, onRemove }: { store: LayoutsStore; /** Only the ones with these words in their name. */ query?: string; /** They are all that shows: then it says so when there are none. */ alone?: boolean; onPlace: (l: TeamLayout) => void; onRename: (id: string, title: string) => void; onRemove: (l: TeamLayout) => void }) {
   const [all, setAll] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; of: TeamLayout } | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const list = useRef<HTMLElement>(null);
-  const { team } = store, shown = all ? store.list : store.list.slice(0, LAYOUTS_SHOWN);
+  const { team } = store, words = query.trim(), found = named(store.list, words);
+  const shown = all ? found : found.slice(0, LAYOUTS_SHOWN);
   const back = (id: string) => requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-layout="${id}"]`)?.focus());
   // The row that had the keyboard was removed: the first one takes it, or the list itself, so it does not fall out of the dialog.
   const count = useRef(store.list.length);
@@ -83,6 +87,7 @@ function LayoutList({ store, onPlace, onRename, onRemove }: { store: LayoutsStor
   const by = (l: TeamLayout) => (team ? `${l.by.id === store.me ? "You" : l.by.name.trim() || "Someone"} · ${ago(l.at)}` : ago(l.at));
   if (store.state === "failed") return <p class="layouts-note">{listName(team)} could not be read here.</p>;
   if (store.state === "ready" && !store.list.length && !store.mayWrite) return null;
+  if (words.length && !found.length) return alone ? <p class="layouts-note">None of them has these words in its name.</p> : null;
   return (
     <section ref={list} class="layouts" tabIndex={-1} aria-label={listName(team)}>
       <h3 class="layouts-title">{listName(team)}</h3>
@@ -102,7 +107,7 @@ function LayoutList({ store, onPlace, onRename, onRemove }: { store: LayoutsStor
           ))}
         </ul>
       )}
-      {!all && store.list.length > LAYOUTS_SHOWN && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {String(store.list.length)}</Button>}
+      {!all && found.length > LAYOUTS_SHOWN && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {String(found.length)}</Button>}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={200} label={`More for ${menu.of.title}`} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); setNaming(menu.of.id); }}>Rename</MenuItem>
@@ -119,7 +124,7 @@ export interface TeamLayouts {
   /** The dialog that names a new one, while it is open. */
   dialog: JSX.Element | null;
   /** The list, for "Start from a layout…"; `close` shuts that dialog. */
-  list: (close: () => void) => JSX.Element;
+  list: (close: () => void) => { name: string; count: number; offered: boolean; found(query: string): number; list(query: string, alone: boolean): JSX.Element };
   /** On an empty board: opens them, once there are some. */
   start: { label: string; open: () => void } | null;
 }
@@ -182,7 +187,7 @@ export function useLayoutParts(o: {
   return {
     row: can ? { label: saveLabel(store.team), icon: "grid", run: ask } : null,
     dialog: asking && can ? <SaveLayoutDialog ask={asking} team={store.team} where={store.where} busy={busy || store.state !== "ready"} failed={store.state === "failed"} onSave={(t, d) => void save(t, d)} onClose={close} /> : null,
-    list: (shut) => <LayoutList store={store} onPlace={(l) => { shut(); o.place(l); }} onRename={(id, t) => quietly(store.rename(id, t))} onRemove={(l) => quietly(remove(l))} />,
+    list: (shut) => ({ name: listName(store.team), count: store.list.length, offered: store.list.length > 0 || store.mayWrite || store.state === "failed", found: (query) => named(store.list, query).length, list: (query, alone) => <LayoutList store={store} query={query} alone={alone} onPlace={(l) => { shut(); o.place(l); }} onRename={(id, t) => quietly(store.rename(id, t))} onRemove={(l) => quietly(remove(l))} /> }),
     start: store.list.length ? { label: `${listName(store.team)}…`, open: o.openPicker } : null,
   };
 }

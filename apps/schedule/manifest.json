@@ -39,7 +39,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it, the busy times people share, the days they say they are away, the times they offer and the time your team keeps free of meetings, your Only me events, your event templates, the events you deleted in the last 30 days, which other apps' dates you show, which of your other workspaces you hide, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it, the busy times people share, the days they say they are away, the times they offer and the time your team keeps free of meetings, your Only me events, your event templates, the events you deleted in the last 30 days, your own line for a day, which other apps' dates you show, which of your other workspaces you hide, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
@@ -2363,7 +2363,9 @@
                 },
                 "detail": {
                   "type": "string"
-                }
+                },
+                "state": { "type": "object", "description": "How it stands, in a word or two.", "properties": { "label": { "type": "string" }, "tone": { "type": "string", "enum": ["neutral", "ok", "progress", "warn"] } }, "required": ["label"] },
+                "facts": { "type": "array", "maxItems": 4, "description": "A few plain things about it, for its preview.", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } }, "required": ["label", "value"] } }
               },
               "required": [
                 "key",

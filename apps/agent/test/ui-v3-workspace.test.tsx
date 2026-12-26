@@ -365,9 +365,9 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
 
   it("turnBranches finds the versions of a message at the point the chat forked", () => {
     const conv = branched();
-    expect(turnBranches(conv, "m1b", 0)).toEqual({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: "b2", label: "Branch 2" }], index: 1 });
-    expect(turnBranches(conv, "i2", 1)).toBeUndefined();
-    expect(turnBranches(chat(), "m1", 0)).toBeUndefined();
+    expect(turnBranches(conv, "m1b")).toMatchObject({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: "b2", label: "Branch 2" }], index: 1 });
+    expect(turnBranches(conv, "i2")).toBeUndefined();
+    expect(turnBranches(chat(), "m1")).toBeUndefined();
   });
 
   it("the message shows ◀ 2/2 ▶ and steps to the other version", async () => {
@@ -1468,7 +1468,7 @@ it("keeps the selected Agent comparison and says so when its fork disappears, un
   expect(compare).toHaveBeenCalledExactlyOnceWith(former.key);
   await showChoices([remaining]);
   // The exact selected key is kept: no silent fall back to the remaining branch.
-  expect(root.querySelector('[role="alert"]')?.textContent).toContain("The selected branch or fork is no longer available to compare.");
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("The selected direction or fork is no longer available to compare.");
   await act(async () => { finish(initial); await held; });
   expect(root.textContent).not.toContain("Content from the former fork");
   expect(root.textContent).not.toContain("Content from the remaining branch");

@@ -44,6 +44,8 @@ import { laterReadyActions } from "./laterReadyRun";
 import { answerActions } from "./pageAnswer/worker";
 import { dataActionsForAll } from "./siteData/agents";
 import { hostCall } from "./siteData/worker";
+import { apiActionsForAll } from "./siteApi/agents";
+import { apiHostCall } from "./siteApi/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { phoneUpdates } from "./watch/phone";
 import { watchChoices } from "./watch/recipes";
@@ -298,6 +300,9 @@ export default {
   /** Data from websites (docs/design/website-data.md). `hostCall` is what the host asks for other apps; it runs from src/data-worker.ts where that file is known. */
   ...dataActionsForAll,
   ...hostCall,
+  /** Websites as APIs (docs/design/website-apis.md), and what the host asks for other apps. */
+  ...apiActionsForAll,
+  ...apiHostCall,
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
   /** A few pages of Read later, ready at a time the person set: src/laterReadyRun.ts, documented in docs/design/reading-ready.md. */

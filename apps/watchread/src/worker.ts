@@ -1,14 +1,14 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { addDays, dateText, isDay, localDay, yearOf } from "./days";
 import { findScreen, goalWidget, placeKey, underwayWidget } from "./glances";
 import { GOAL_KINDS, type GoalKind, goalName, type Goals, type GoalStand, goalWords, readGoals, standsOf, withGoals } from "./goals";
 import type { Given } from "./listFile";
-import { asWritten, compareRows, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, type Year, yearsOf } from "./rows";
+import { asWritten, compareRows, KIND_WORD, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, upNextOf, type Year, yearsOf } from "./rows";
 import {
-  asGiven, fieldsBack, findByName, fold, KINDS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
-} from "./title";
+  asGiven, fieldsBack, findByName, fold, KINDS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields, upNext } from "./title";
 import { holds, latestFirst, readThoughts, type Thought, type ThoughtFields, thoughtFields, THOUGHTS_MAX, withThought } from "./thoughts";
 import { understandLines } from "./understand";
 import { type Fact, reviewYears, yearReview } from "./year";
@@ -21,7 +21,7 @@ export interface LastImport { id: string; name: string; on: string; count: numbe
 interface Which { id?: string; name?: string }
 /** What a title is given with. An empty text or 0 takes a detail away. */
 export interface Details {
-  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** The day it comes out. */ out?: string; /** The last day they have it. */ until?: string; /** The whole list of the lists it is on. */ lists?: string[];
+  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** Its place in "Up next", as Undo gives it back. */ next?: number; /** The day it comes out. */ out?: string; /** The last day they have it. */ until?: string; /** The whole list of the lists it is on. */ lists?: string[];
   season?: number; episode?: number; episodes?: number; chapter?: number; chapters?: number; page?: number; pages?: number;
 }
 export interface Dates { state?: State; added?: string; began?: string; ended?: string; stopped?: boolean; verdict?: Verdict | ""; before?: string[] }
@@ -36,6 +36,7 @@ export type Actions = {
   "watchread.pick.v1": { input: Omit<Wanted, "state" | "year" | "soon"> & { not?: string[] }; output: { title: Row | null; of: number } };
   "watchread.move.v1": { input: Which & { to: State; on?: string; stopped?: boolean; verdict?: Verdict | ""; notes?: string }; output: Changed };
   "watchread.next.v1": { input: Which & { season?: boolean; /** For a button: the place it showed. */ at?: string }; output: Changed };
+  "watchread.upnext.v1": { input: Which & { to: "first" | "last" | "off" }; output: Changed };
   "watchread.update.v1": { input: Details & Dates & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "watchread.delete.v1": { input: Which & { ids?: string[] }; output: { names: string[]; undo: Undo } };
   "watchread.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
@@ -52,6 +53,7 @@ export type Actions = {
   "watchread.thoughts.delete.v1": { input: { id: string; thought: string }; output: { undo: Undo } };
   "watchread.widget.goal.v1": { input: Record<string, never>; output: WidgetData };
   "watchread.widget.underway.v1": { input: Record<string, never>; output: WidgetData };
+  "watchread.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "watchread.launcher.find.v1": { input: { query?: string; filter?: string }; output: LauncherAnswer };
 };
 
@@ -65,8 +67,6 @@ const SWAP = 160;
 /** Titles in one call. */
 const PART_MAX = 400;
 const TRIES = 5;
-/** Titles looked at for the idea of the day. */
-const IDEAS = 12;
 
 const today = () => localDay(Date.now());
 const notThere = () => problem("That title is not in your list any more.", "not_found");
@@ -251,6 +251,11 @@ export default defineWorker<Actions>({
     return changed(before, after, `Move ${quoted(after.name)} back`);
   },
 
+  async "watchread.upnext.v1"(input, ctx) {
+    const id = await idOf(ctx, input), all = await readState(ctx, "waiting"), { before, after } = await change(ctx, id, (t) => upNext(t, input?.to, all, Date.now()));
+    return changed(before, after, after.next ? `Put ${quoted(after.name)} back where it was` : `Put ${quoted(after.name)} up next again`);
+  },
+
   async "watchread.update.v1"(input, ctx) {
     const { id, expected, ...fields } = input ?? {};
     if (Array.isArray(fields.lists) && fields.lists.length) fields.lists = asWritten(fields.lists, listsOf(await readAll(ctx))) as string[];
@@ -405,15 +410,22 @@ export default defineWorker<Actions>({
   async "watchread.widget.underway.v1"(_input, ctx) {
     const day = today(), underway = (await readState(ctx, "underway")).map((t) => rowOf(t, day));
     if (underway.length) return underwayWidget(underway, null, true, day);
-    // Only a few of the many that wait are read: the same one is the idea all day.
-    const waiting = await keysAt(ctx, AT.waiting), first = [...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
-    // What is not out yet is no idea for tonight: then the ones after it, a few at most.
-    const keys = Array.from({ length: Math.min(IDEAS, waiting.length) }, (_, i) => waiting[(first + i) % waiting.length] ?? "");
-    const { values } = keys.length ? await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys }) : { values: {} };
-    const idea = keys.map((k) => readTitle(values[k], "waiting")).find((t) => t && !notOut(t, day)) ?? null;
-    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0, day);
+    // What the person put up next, or one that is the idea all day.
+    const waiting = (await readState(ctx, "waiting")).filter((t) => !notOut(t, day)), [chosen] = upNextOf(waiting), first = [...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
+    const idea = chosen ?? waiting[first % Math.max(1, waiting.length)] ?? null;
+    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await Promise.all([AT.waiting, AT.finished].map((at) => keysAt(ctx, at)))).some((k) => k.length > 0), day);
   },
 
+  // What it is, who made it and how far the person is, never their notes, their verdict or who told them of it.
+  async "watchread.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today();
+    return linkedItems(input, (await readAll(ctx)).map((t) => rowOf(t, day)).sort(compareRows).map((r) => ({
+      key: mineKey(r.id), title: r.name, kind: KIND_WORD[r.kind].one, ...(r.by || r.year ? { detail: r.by ? `By ${r.by}` : String(r.year) } : {}),
+      state: { label: r.soon ? "Not out yet" : STATE_WORD[r.state], tone: r.state === "finished" ? "ok" as const : r.state === "underway" ? "progress" as const : "neutral" as const },
+      facts: [...(r.at ? [{ label: "You are at", value: r.at }] : []), ...(r.where ? [{ label: "Where", value: r.where }] : []), ...(r.by && r.year ? [{ label: "Year", value: String(r.year) }] : [])],
+    })));
+  },
   async "watchread.launcher.find.v1"(input, ctx) {
     const day = today();
     return findScreen((await readAll(ctx)).map((t) => rowOf(t, day)), String(input?.query ?? ""), KINDS.find((k) => k === input?.filter), day);
