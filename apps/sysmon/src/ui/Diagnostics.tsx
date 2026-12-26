@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { tidyAppId } from "@mini/types/appNames";
-import type { MetricsDiskCategory, MetricsGroup, MetricsSnapshot } from "../core/types";
+import type { MetricsDisk, MetricsDiskCategory, MetricsGroup, MetricsSnapshot } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from "../core/format";
 import { groupName, recent, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
@@ -17,6 +17,7 @@ import type { Live } from "../live";
 import { type MiniPage, partAdvice } from "../core/advice";
 import { folderAdvice } from "../core/folderAdvice";
 import { niceBytes } from "../core/chart";
+import { SpacePage } from "../space/later";
 import { Bars, type BarRow } from "./Bars";
 import { BusyBanner, useBusyNote } from "./BusyBanner";
 import { Legend, LineChart } from "./LineChart";
@@ -33,7 +34,10 @@ export interface Actions {
   /** Puts text on the clipboard; false when the browser refused, so the page shows the text to copy by hand. */
   copy(text: string): Promise<boolean>;
   openCacheFolder(): Promise<void>;
-  clearCaches(): Promise<{ freedBytes: number; folders: number; skippedRunning: string[] }>;
+  /** `kinds`: only these kinds of cache, for a Mini that tells them apart (space/model.ts). */
+  clearCaches(kinds?: string[]): Promise<{ freedBytes: number; folders: number; skippedRunning: string[] }>;
+  /** Counts Mini's folders now and answers when that is done. */
+  measureDisk?(): Promise<MetricsDisk>;
   /** Opens one of Mini's own pages (Settings, Library), where what the advice names is done. */
   openPage?(page: MiniPage): void;
   /** Hands Recipes the routine that tells the person when Mini takes too much (core/watch.ts). */
@@ -235,6 +239,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     diskCard.current?.scrollIntoView?.({ block: "center" });
   }, [cachesAsk, snap, shown]);
   const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button:not(.bar-ask)")?.focus(); };
+  // The disk space map (space/) takes the page's place while it is open; a hand-off for this page brings this page back.
+  const [space, setSpace] = useState(false);
+  useEffect(() => { if (cachesAsk || addOns) setSpace(false); }, [cachesAsk, addOns]);
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
@@ -333,6 +340,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
     return live.error ? <main class="sm page"><ReadError live={live} onGone={toMore} /></main> : <Waiting />;
   }
+  if (space) return <SpacePage live={live} actions={actions} openLibrary={openLibrary} onBack={() => { setSpace(false); setTimeout(() => diskCard.current?.querySelector<HTMLElement>("[data-space-open]")?.focus(), 0); }} />;
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows, cpuTop, memTop } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
   const note = focus ? focusNote(focus, marked.size) : null;
@@ -427,6 +435,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <section ref={diskCard} tabIndex={-1} class="card" aria-label="Disk">
         <header class="card-h">
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
+          <button type="button" class="btn sm" data-space-open="" onClick={() => setSpace(true)}>Open space map</button>
         </header>
         {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" rolls openPage={actions.openPage} /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && !taken && (
