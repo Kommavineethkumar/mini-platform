@@ -612,7 +612,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
           {d.kind === "timeline" && typeof it.time === "number" && <span class="wv-when num wv-accent"><Icon name="clock" size={11} />{wgWhen(it.time, now)}</span>}
           {act?.open && it.open
             ? <button type="button" class="wv-row wv-first" onClick={() => act.open!(it.open!)}><Bullet it={it} /><span class="wv-title">{it.title}</span></button>
-            : <div class="wv-row wv-first"><Bullet it={it} /><span class="wv-title">{it.title}</span>{next?.badge && <span class="wv-badge num">{next.badge}</span>}</div>}
+            : <div class="wv-row wv-first" data-badged={next?.badge ? "" : undefined}><Bullet it={it} /><span class="wv-title">{it.title}</span>{next?.badge && <span class="wv-badge num">{next.badge}</span>}</div>}
         </div>
       );
       break;
@@ -638,7 +638,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   }
   // No row of a small card shows its own days, so the strip for all of them is drawn whenever there is one.
-  return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}<DayStrip days={d.days} stop={!!act} /></div><Acts d={d} act={act} small /></Wv>;
+  return <Wv kind={d.kind} look="wv-s"><div class="wv-main" data-strip={dayCells(d.days).length ? "" : undefined}>{body}<DayStrip days={d.days} stop={!!act} /></div><Acts d={d} act={act} small /></Wv>;
 }
 
 /** Where the glass pane stands: across the top of a large card, so its rows have the whole width; beside the rows at m and xl. */
