@@ -285,7 +285,7 @@ export function Launcher() {
             role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" />
           {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
-        <section class="lc-body" id="lc-body" style={g.results && held.current ? { flexBasis: `${held.current}px` } : undefined} aria-label={g.results ? "Matching apps" : "Apps"}>
+        <section class="lc-body" id="lc-body" style={g.results && held.current ? { boxSizing: "border-box", flexBasis: `${held.current}px` } : undefined} aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
               : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
