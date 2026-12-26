@@ -1176,7 +1176,7 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 /* ---- widget stacks (ui/Stack.tsx): several widgets in one spot. The card keeps its whole height; the edge of the one behind
    shows under it, and the strip sits on the card's lower edge, half in the gap: a dot for each widget, the arrows and the pin. */
 .w[data-stack]::before { content: ""; position: absolute; left: var(--sp-4); right: var(--sp-4); bottom: -5px; height: 24px; z-index: -1; border-radius: 0 0 16px 16px; background-color: var(--wg-fill, var(--raised)); box-shadow: var(--pill-shadow), inset 0 0 0 .5px var(--hair2); opacity: .8; pointer-events: none; } /* style-ok: the edge of the card behind, a step in from the 20px card */
-.stk { position: absolute; left: 0; right: 0; bottom: -9px; z-index: 5; height: 18px; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-05); cursor: default; }
+.stk { position: absolute; left: 0; right: 0; bottom: -9px; height: 18px; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-05); cursor: default; }
 .stk > * { pointer-events: auto; }
 .stk-dots { display: inline-flex; align-items: center; gap: 1px; padding: 0 var(--sp-1); height: 16px; border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); }
 .stk-dot { width: 14px; height: 16px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; border-radius: var(--r-pill); cursor: pointer; }
