@@ -1907,6 +1907,7 @@ pub async fn publish(
     scope_id: Option<&str>,
     availability: Option<&str>,
     people: Option<&[String]>,
+    vibe: Option<&Value>,
 ) -> MiniResult<Value> {
     let pkg = apps::parse_package(bytes)?;
     let acct = account(state, account_id)?;
@@ -1924,6 +1925,10 @@ pub async fn publish(
     }
     if let Some(p) = people {
         field("people", &p.join(","));
+    }
+    // The vibe check of this package, with the person's word that they read it. JSON on one line, so it cannot end the field.
+    if let Some(v) = vibe {
+        field("vibe", &v.to_string());
     }
     body.extend_from_slice(
         format!(
