@@ -42,6 +42,34 @@ body { margin: 0; overflow: hidden; }
 .bl-more { margin-top: var(--sp-1); }
 .bl-sentinel { height: 1px; }
 
+/* ---------------------------------------------------------------- by place */
+.bl-places { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bl-place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: var(--sp-3); }
+.bl-place-grid > li { display: grid; min-width: 0; }
+.bl-place { display: flex; flex-direction: column; align-items: stretch; min-width: 0; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.bl-place:hover { background: linear-gradient(var(--hover), var(--hover)), var(--c-card-c, var(--raised)); }
+.bl-place:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.bl-place > :not(.bl-faces, .sr-only) { padding-inline: var(--sp-15); overflow-wrap: anywhere; }
+/* A few of the things that are in it. One fills the picture, two share it, three and four stand in quarters. */
+.bl-faces { display: grid; box-sizing: border-box; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--sp-1); aspect-ratio: 4 / 3; margin-bottom: var(--sp-2); padding: var(--sp-1); overflow: hidden; border-radius: var(--r-xl, var(--r-lg)); background: var(--fill2); }
+.bl-faces[data-count="1"] { grid-template-columns: 1fr; }
+.bl-place .bl-faces > * { position: relative; width: auto; height: auto; min-width: 0; min-height: 0; border-radius: var(--r-lg); }
+.bl-faces img { position: absolute; inset: 0; }
+.bl-faces[data-count="1"] svg { scale: 1.6; }
+.bl-faces[data-count="3"] > :first-child { grid-row: span 2; }
+.bl-place-name { font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.bl-place-line, .bl-place-note { font-size: var(--fs-sm); }
+.bl-place-line { margin-top: var(--sp-05); color: var(--muted); font-variant-numeric: tabular-nums; }
+.bl-place-note { margin-top: var(--sp-05); color: var(--ink2); }
+.bl-room { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
+.bl-room > :not(.bl-room-words) { flex: none; }
+.bl-room-words { flex: 1 1 160px; min-width: 0; padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
+.bl-room-words h2 { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.bl-room-words h2:focus { outline: none; }
+.bl-room-words > p { margin-top: var(--sp-05); font-variant-numeric: tabular-nums; }
+.bl-all { padding-block: var(--sp-1); }
+.bl-move { gap: var(--sp-2); }
+
 /* ---------------------------------------------------------------- one thing */
 .bl-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
 .bl-beside-card { padding: var(--sp-4); }
@@ -142,5 +170,5 @@ body { margin: 0; overflow: hidden; }
 
 /* Forced colours drop shadows and fills: the cards keep an edge. */
 @media (forced-colors: active) {
-  .bl-card, .bl-beside-card { border: 1px solid CanvasText; }
+  .bl-card, .bl-beside-card, .bl-place { border: 1px solid CanvasText; }
 }
