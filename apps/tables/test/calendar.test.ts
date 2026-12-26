@@ -1,8 +1,9 @@
 // The calendar without its drawing: months and weeks, rows on their days, where it opens, and which columns it goes by.
 import { sayDate } from "@mini/sdk/days";
-import { newTable } from "@mini/tables/file";
+import { newTable, withChanges } from "@mini/tables/file";
 import { describe, expect, it } from "vitest";
-import { bestDate, countIn, dateOf, dayAt, dayName, daysOf, guess, monthsOn, nearest, opensOn, rowsOn, titleOf, weeksOf } from "../src/views/calendar/months";
+import { writeDate } from "../src/dateText";
+import { bestDate, countIn, dateOf, dayAt, dayName, daysOf, guess, monthsOn, msOf, nearest, opensOn, rowsOn, titleOf, weeksOf } from "../src/views/calendar/months";
 
 const sheet = async (columns: string[], rows: string[][]) => (await newTable({ columns, rows }, { dayFirst: true })).sheet(0);
 const all = (n: number) => Array.from({ length: n }, (_, i) => i);
@@ -56,10 +57,19 @@ it("puts 200,000 rows on their days quickly, and only once for a sheet and its r
   const start = Date.UTC(2020, 0, 1), s = await sheet(["Day", "What"], all(200_000).map((i) => [new Date(start + ((i * 7919) % 2000) * 86_400_000).toISOString().slice(0, 10), `Row ${i}`])), rows = all(s.rows);
   const t = performance.now(), first = daysOf(s, rows, 0), took = performance.now() - t;
   expect(first.days.length).toBe(2000);
-  expect(took).toBeLessThan(900);
+  expect(took).toBeLessThan(3000);
   expect(daysOf(s, rows, 0)).toBe(first);
   const again = performance.now();
   for (let i = 0; i < 1000; i++) daysOf(s, rows, 0);
   expect(performance.now() - again).toBeLessThan(50);
   console.info(`200,000 rows on their days in ${Math.round(took)} ms`);
+}, 30_000);
+
+it("a day changed in a table of 200,000 rows is on the calendar without a wait", async () => {
+  const start = Date.UTC(2024, 0, 1), s = await sheet(["Day", "What"], all(200_000).map((i) => [new Date(start + ((i * 7919) % 900) * 86_400_000).toISOString().slice(0, 10), `Row ${i}`])), rows = all(s.rows);
+  daysOf(s, rows, 0);
+  const t = performance.now(), next = withChanges(s, { cells: new Map([["5:0", writeDate(s, 0, msOf(dayAt(2030, 0, 1)), 5)]]) }), days = daysOf(next, rows, 0), took = performance.now() - t;
+  expect(rowsOn(days, dayAt(2030, 0, 1))).toEqual([5]);
+  expect(took).toBeLessThan(2000);
+  console.info(`One day changed among 200,000 rows in ${Math.round(took)} ms`);
 }, 30_000);

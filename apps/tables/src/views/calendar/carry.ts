@@ -2,7 +2,7 @@
 // follows the pointer, the place under it is marked, and letting go puts it there. Escape puts it back. Lists scroll by themselves near
 // their edge, and a button that turns the page is pressed when the card waits on it. What a place means is up to the caller.
 //   [data-row]     a card            [data-drop="…"]   a place, by its name
-//   [data-scrolls] a box to scroll   [data-flip]       a button that a waiting card presses
+//   [data-scrolls] a box to scroll   [data-flip]       holds a button that a waiting card presses
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
@@ -32,7 +32,7 @@ export function useCarry(root: RefObject<HTMLElement>, how: How): number | null 
           list.scrollLeft += at.x < r.left + EDGE ? -STEP : at.x > r.right - EDGE ? STEP : 0;
         }
         const turn = under("[data-flip]");
-        if (!turn) flip = null; else if (flip?.el !== turn) flip = { el: turn, since: t }; else if (t - flip.since > WAIT) { turn.click(); flip.since = t; }
+        if (!turn) flip = null; else if (flip?.el !== turn) flip = { el: turn, since: t }; else if (t - flip.since > WAIT) { (turn.querySelector("button") ?? turn).click(); flip.since = t; }
         mark(under("[data-drop]"));
         frame = requestAnimationFrame(tick);
       };
@@ -73,6 +73,8 @@ export function useCarry(root: RefObject<HTMLElement>, how: How): number | null 
         if (where !== undefined) now.current.drop(row, where);
       };
       const key = (k: KeyboardEvent) => { if (k.key !== "Escape" || !ghost) return; k.preventDefault(); k.stopPropagation(); end(); };
+      // A finger that stays on a card asks for its menu too; it is carrying by then.
+      const quiet = (c: Event) => { if (ghost) { c.preventDefault(); c.stopPropagation(); } };
       const still = (t: TouchEvent) => { if (ghost) t.preventDefault(); };
       const cancel = (c: PointerEvent) => { if (c.pointerId === e.pointerId) end(); };
       const end = () => {
@@ -87,6 +89,7 @@ export function useCarry(root: RefObject<HTMLElement>, how: How): number | null 
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", cancel);
         window.removeEventListener("keydown", key, true);
+        window.removeEventListener("contextmenu", quiet, true);
         window.removeEventListener("touchmove", still);
         setCarried(null);
       };
@@ -95,6 +98,7 @@ export function useCarry(root: RefObject<HTMLElement>, how: How): number | null 
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", cancel);
       window.addEventListener("keydown", key, true);
+      window.addEventListener("contextmenu", quiet, true);
       window.addEventListener("touchmove", still, { passive: false });
     };
     // The browser's own dragging of a button's words or a picture would end ours.

@@ -43,7 +43,7 @@ export function CalendarView(p: Props) {
   const date = useMemo(() => { const chosen = colOf(shown, set.date), found = chosen < 0 ? colOf(shown, b.date) : chosen; return found >= 0 ? found : bestDate(shown); }, [shown, set.date]);
   if (date < 0) return <NoDates {...p} />;
   b.date = refOf(shown, date);
-  return <Dated key={shown.columns[date].name} {...p} date={date} been={b} />;
+  return <Dated key={`${date}\n${shown.columns[date].name}`} {...p} date={date} been={b} />;
 }
 
 function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
@@ -79,7 +79,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
     if (!movable(row)) { cannot(); return; }
     if (onDay(row) !== to) { pin(); desk.type(row, date, writeDate(shown, date, msOf(to), row)); setTold(`${titleOfRow(deck, row).slice(0, 80)} is on ${dayName(to)} now.`); }
     setHeld(row);
-    if (follow) { want.current = { row, day: to }; setDay(to); draw(0); } else if (small || spanOf(day, mode).every((x, i) => (i ? to <= x : to >= x))) setDay(to);
+    if (follow) { want.current = { row, day: to }; setDay(to); draw(0); } else if (!small && spanOf(day, mode).every((x, i) => (i ? to <= x : to >= x))) setDay(to);
   };
   const takeOff = (row: number) => {
     if (!movable(row)) { cannot(); return; }
@@ -118,29 +118,29 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   useEffect(() => { if (mine.current) mine.current = false; else setHeld(undefined); }, [rows]);
 
   // ---- drawing -------------------------------------------------------------------------------------------------
-  const tray = days.none.length > 0 && !small && (typeof set.tray === "boolean" ? set.tray : room.w >= TRAY_FROM), here = countIn(days, day, mode), near = here ? null : nearest(days, day), choicesAt = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return { x: Math.max(8, r.right - 280), y: r.bottom + 4 }; };
+  const tray = days.none.length > 0 && !small && (typeof set.tray === "boolean" ? set.tray : room.w >= TRAY_FROM), here = countIn(days, day, mode), [from, to] = spanOf(day, mode), near = here ? null : nearest(days, day), choicesAt = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return { x: Math.max(8, r.right - 280), y: r.bottom + 4 }; };
   const parts = { days, deck, acts, day, today, mode, held, movable };
   return (
     <div ref={root} class="cal" data-small={small || undefined} data-mode={mode} onKeyDown={keys}>
       <div class="cal-bar">
-        <Button size="sm" onClick={() => setDay(today)}>Today</Button>
+        {(!small || today < from || today > to) && <Button size="sm" onClick={() => setDay(today)}>Today</Button>}
         <span class="cal-turn"><span data-flip=""><IconButton icon="left" label={mode === "week" ? "Previous week" : "Previous month"} onClick={() => turn(-1)} /></span><span data-flip=""><IconButton icon="right" label={mode === "week" ? "Next week" : "Next month"} onClick={() => turn(1)} /></span></span>
         <h2 class="cal-title" aria-live="polite">{titleOf(day, mode)}</h2>
         <span class="cal-n">{here ? count(here, "row") : ""}</span>
         <span class="grow" />
         {days.none.length > 0 && !small && <Button size="sm" kind="ghost" pressed={tray} onClick={() => onSet({ tray: !tray })}>{days.none.length.toLocaleString("en-US")} without a date</Button>}
         <Segmented kind="choice" label="Show" items={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }]} value={mode} onChange={(m) => onSet({ mode: m === "week" ? "week" : undefined })} />
-        <button type="button" class="cal-by" aria-haspopup="dialog" aria-expanded={!!choosing} title="Choose what the calendar shows" onClick={(e) => setChoosing(choosing ? undefined : choicesAt(e.currentTarget))}><Icon name="sliders" size={14} /><span>By {column.name}</span></button>
+        <button type="button" class="cal-by" aria-haspopup="dialog" aria-expanded={!!choosing} aria-label={`By ${column.name}. Choose what the calendar shows`} title="Choose what the calendar shows" onClick={(e) => setChoosing(choosing ? undefined : choicesAt(e.currentTarget))}><Icon name="sliders" size={14} /><span>By {column.name}</span></button>
       </div>
       {still === "say" ? <div class="cal-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so its dates can't be moved here.` : "A formula works this date out, so it can't be moved here."}</span><button type="button" class="cal-link" onClick={() => setStill("said")}>OK</button></div>
-        : near !== null ? <div class="cal-say"><span>No rows here. The nearest {rowsOn(days, near).length === 1 ? "is" : "are"} on {dayName(near)}.</span><button type="button" class="cal-link" onClick={() => setDay(near)}>Go there</button></div>
-          : !days.days.length && days.none.length > 0 ? <div class="cal-say"><span>{adds ? "No row has a date yet. Move one onto its day, or press the plus on a day to add one." : "No row has a date yet."}</span></div> : null}
+        : !days.days.length && days.none.length > 0 ? <div class="cal-say"><span>{adds ? "No row has a date yet. Move one onto its day, or press the plus on a day to add one." : "No row has a date yet."}</span></div> : null}
       <div class="cal-body">
         {small ? <Small {...parts} onAdd={adds ? add : undefined} onDay={setDay} /> : <Wide {...parts} onAdd={adds ? add : undefined} onDay={setDay} onFull={(d, el) => { const r = el.getBoundingClientRect(); setFull({ day: d, at: { x: r.left, y: r.top } }); }} />}
         {tray && <aside class="cal-tray" aria-label="Rows without a date" data-drop={NONE} data-of={NONE}>
           <div class="cal-tray-h"><b>Without a date</b><span class="cal-n">{days.none.length.toLocaleString("en-US")}</span><span class="grow" /><IconButton icon="x" size={14} label="Close the list of rows without a date" onClick={() => onSet({ tray: false })} /></div>
           <div class="cal-tray-list" data-scrolls=""><Cards rows={days.none} first={held} deck={deck} acts={acts} tab movable={adds} /></div>
         </aside>}
+        {near !== null && carried === null && <div class="cal-near" data-tray={tray || undefined}><span>No rows in this {mode}. The nearest {rowsOn(days, near).length === 1 ? "is" : "are"} on {dayName(near)}.</span><button type="button" class="cal-link" onClick={() => setDay(near)}>Go there</button></div>}
         {!tray && carried !== null && onDay(carried) !== null && <div class="cal-off" data-drop={NONE}><Icon name="cal" size={16} /><span>Drop here to take the date off</span></div>}
       </div>
       <span id="cal-keys" class="sr-only">Alt with an arrow key moves it a day or a week. Shift+F10 has more.</span>

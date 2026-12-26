@@ -32,10 +32,12 @@ export const marks = (d: number, p: Parts) => ({ "data-out": (p.mode === "month"
 
 /** Lines of a card and of a day, in px at the usual text size, as calendar.css draws them. */
 const LINE = { head: 30, line: 25, two: 41, more: 22, least: 108, names: 27 };
+/** A finger needs taller cards. */
+const taller = (): number => (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 8 : 0);
 /** How much of a day fits: whether its cards may have two lines, and how many of them there are room for. */
 function fits(room: { h: number }, weeks: number, meta: boolean): { two: boolean; most: (n: number) => number } {
-  const scale = (typeof document !== "undefined" && Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale"))) || 1, height = Math.max(LINE.least * scale, ((room.h || 700) - LINE.names * scale) / weeks);
-  const inside = height - LINE.head * scale, two = meta && inside >= (LINE.two * 2 + LINE.more) * scale, one = (two ? LINE.two : LINE.line) * scale, all = Math.floor(inside / one), some = Math.max(1, Math.floor((inside - LINE.more * scale) / one));
+  const more = taller(), scale = (typeof document !== "undefined" && Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--text-scale"))) || 1, height = Math.max(LINE.least * scale, ((room.h || 700) - LINE.names * scale) / weeks);
+  const inside = height - LINE.head * scale, two = meta && inside >= ((LINE.two + more) * 2 + LINE.more + more) * scale, one = ((two ? LINE.two : LINE.line) + more) * scale, all = Math.floor(inside / one), some = Math.max(1, Math.floor((inside - (LINE.more + more) * scale) / one));
   return { two, most: (n) => (n <= all ? n : some) };
 }
 
