@@ -55,7 +55,8 @@ export function FirstCard({ store }: { store: Store }) {
   // What it can open, and whether there is a model; read again when an app came or went. A hidden card reads nothing.
   const decls = store.decls.value;
   useEffect(() => { if (on) void store.loadFirst(); }, [store, on, decls]);
-  const ready = on && !!store.doc.value && store.firstRead.value;
+  // While the widgets are being arranged it steps aside, as the other cards above them do.
+  const ready = on && !store.editing.value && !!store.doc.value && store.firstRead.value;
   const pulse = store.pulse.value;
   const seen = { flags: flags ?? { asked: false, explored: false, dismissed: false, goals: [] }, runs: pulse?.runs ?? null, activity: pulse?.activity ?? null };
   const steps = setupSteps({ ...seen, inOrg: store.orgWorkspace(), model: store.agentModel.value });

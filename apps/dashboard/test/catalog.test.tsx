@@ -8,7 +8,7 @@ import { WG_TOKENS } from "@mini/kit";
 import { Store } from "../src/store";
 import { App, catalogOpen } from "../src/ui/App";
 import { Builder } from "../src/ui/Builder";
-import { catalogEntries, filterCatalog } from "../src/ui/Catalog";
+import { catalogEntries, filterCatalog, bestFirst, type CatEntry } from "../src/ui/Catalog";
 import { StoreCtx, catalogDrag, editing, modal } from "../src/ui/ctx";
 import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
 import { DOC_KEY } from "../src/core/doc";
@@ -136,6 +136,13 @@ describe("the Catalog panel", () => {
     await act(async () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Show widgets from"] button')].find((b) => b.textContent === "notes")!.click(); });
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.notes:pinned"]);
+  });
+
+  it("puts what is called that first, then what only mentions it", () => {
+    const e = (title: string, description = "", appName = "Dashboard") => ({ key: title, kind: "builtin", title, description, appId: "x", appName, sizes: ["m"], defaultSize: "m", placements: [] }) as CatEntry;
+    const list = [e("Write it down", "a note or a task"), e("My open tasks"), e("Today", "due tasks"), e("Tasks this week"), e("Board", "", "Task board")];
+    expect(bestFirst(list, " Task").map((x) => x.title)).toEqual(["Tasks this week", "My open tasks", "Board", "Write it down", "Today"]);
+    expect(bestFirst(list, "")).toBe(list);
   });
 
   it("goes from the search box to the first widget found with Enter, and adds it with the next one", async () => {

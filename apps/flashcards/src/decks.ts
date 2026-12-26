@@ -114,7 +114,7 @@ export function sameFront<T extends Pair>(cards: readonly T[], front: string): T
 }
 
 /** Words without accents and capitals, for finding. */
-const folded = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+export const folded = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** The cards that hold every word of `query`, on either side. */
 export function findCards<T extends Pair>(cards: readonly T[], query: string): T[] {
   const words = folded(query).split(/\s+/).filter(Boolean);

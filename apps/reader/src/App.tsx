@@ -24,7 +24,7 @@ import { cardsFromPassage, cardsFromPdf } from "./makeCardsFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
 import { FindAll } from "./findall/FindAll";
-import { useFindAll, type FindAllApi } from "./findall/useFindAll";
+import { listPdfs, useFindAll, type FindAllApi } from "./findall/useFindAll";
 import { ProjectShelf, type MarksList } from "./shelf/Shelf";
 import { useKeepPages } from "./shelf/keep";
 import { linkedPath, useLinkable } from "./linked";
@@ -36,7 +36,7 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
-import { type SelectedPages, extendLine, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords } from "./selectionPages";
+import { type SelectedPages, extendLine, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords, wordsToFind } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
@@ -85,6 +85,7 @@ import { useStudyReading } from "./study/ReadingMarks";
 import { readingExcerpt } from "./study/readingExcerpt";
 import { arrivedFrom } from "./home/home";
 import { FindPdf } from "./home/FindPdf";
+import { FolderList, type FolderLeft, type ListFolder } from "./home/FolderList";
 import { useHome, workspacePathOf } from "./home/useHome";
 import { useCite } from "./cite/useCite";
 import { useWebPdf } from "./home/useWebPdf";
@@ -675,6 +676,10 @@ export function App() {
       const start = session.state.status === "idle" && rootRef.current?.querySelector<HTMLInputElement>(".find-all input");
       if (start) { start.focus(); start.select(); return; }
       const generation = session.state.generation;
+      // The words selected on the pages are what is looked for; else, on opening, the words looked for last in this PDF. Either way
+      // the pages stay where they are until the person moves on.
+      const words = wordsToFind(scroller.current) ?? (L.findOpen || lastFind.current?.generation !== generation ? null : lastFind.current.text);
+      if (words) { typeFind(words); findHeld.current = true; }
       L.findOpen = true; setFindOpen(true);
       if (widthRef.current >= 760) { if (!L.sidebar) findBroughtSide.current = true; if (tabNow.current !== "results") tabBeforeFind.current = tabNow.current; setTab("results"); L.sidebar = true; setSidebar(true); }
       setTimeout(() => {
@@ -1365,6 +1370,15 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  // The words looked for last, for the next time Find opens in this PDF; emptying the field forgets them.
+  const lastFind = useRef<{ generation: number; text: string } | null>(null);
+  // The words came back by themselves: the match they start at is shown as the first, and gone to only on Enter or a step.
+  const findHeld = useRef(false);
+  const typeFind = (text: string) => {
+    findHeld.current = false;
+    lastFind.current = text.trim() ? { generation: session.state.generation, text } : null;
+    setFindText(text);
+  };
   const closeFind = () => {
     const root = rootRef.current;
     const bar = findRef.current?.closest(".findbar");
@@ -1408,7 +1422,7 @@ export function App() {
   const newSearch = useRef(false);
   useLayoutEffect(() => {
     const next = found.hits.findIndex((h) => h.page >= session.state.page), at = next >= 0 ? next : found.truncated ? found.hits.length - 1 : 0;
-    newSearch.current = found.hits.length > 0;
+    newSearch.current = found.hits.length > 0 && !findHeld.current;
     liveCursor.current = at; setCursor(at);
   }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
@@ -1425,6 +1439,7 @@ export function App() {
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
     if (!hit) return false;
+    findHeld.current = false;
     liveCursor.current = index;
     setCursor(index); jumpHit(hit);
     say(`Match ${index + 1} of ${reflowMatchCount}, page ${hit.label}`);
@@ -1449,7 +1464,7 @@ export function App() {
   const pageFindOn = ready && view === "page" && findOpen;
   const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
   useEffect(() => { if (query) labs.unlight(); }, [query]);
-  const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
+  const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page, stay: findHeld });
   const findOpts = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
   const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
   const scrollerFind = useMemo<ScrollerFind | null>(() => (pageFindOn && query ? { query, opts: findOpts, hit: hitAt } : null),
@@ -1459,6 +1474,7 @@ export function App() {
   useEffect(() => {
     const g = pf.go;
     if (!g || !pageFindOn) return;
+    findHeld.current = false;
     jump.leave(g.page, "find");
     pagesHandle.current?.showMark?.(g.page);
     observePage(g.page);
@@ -1467,8 +1483,11 @@ export function App() {
     findRef.current?.value.trim() === query && session.state.status === "ready" && s.generation === session.state.generation;
   const stepFind = (dir: 1 | -1) => {
     if (!currentFindResult()) return;
-    if (view !== "page") { stepHit(dir); return; }
-    const r = pf.step(dir);
+    // The first press goes to the match that is already counted as the first.
+    const held = findHeld.current;
+    findHeld.current = false;
+    if (view !== "page") { if (held) chooseReflowHit(liveCursor.current); else stepHit(dir); return; }
+    const r = held && pf.current ? pf.pick(pf.current) : pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${pageLabels?.[r.hit.page - 1] || r.hit.page}`);
   };
 
@@ -1822,6 +1841,9 @@ export function App() {
     lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
+    // With Find closed they open it, at the words looked for last.
+    findNext: () => { if (layers.current.findOpen && findText.trim()) stepFind(1); else ui.current.focusFind(); },
+    findPrev: () => { if (layers.current.findOpen && findText.trim()) stepFind(-1); else ui.current.focusFind(); },
     present: () => present("key"),
     // The bar lies over the top of the page.
     selectText: () => { if (selectParagraph(scroller.current, 60)) scroller.current?.focus({ preventScroll: true }); },
@@ -1962,6 +1984,7 @@ export function App() {
       rows={bookmarks.pages.map((page) => ({ page, label: pageLabels?.[page - 1] || String(page), words: bookmarkWords(page, s.outline, model) }))} />,
   };
   // The workspace folder's other PDFs are one press away, under what there is to go on reading. Not one just taken off that list.
+  const folderLeft = useRef<FolderLeft>({});
   const folderFinds = useFolderPdfs(s.status === "idle" && currentRecent() && !!recentRead?.documents && !session.folder.closed, activeContext()?.workspace, [...recent.map((d) => d.path), ...takenOff]);
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
@@ -1973,7 +1996,7 @@ export function App() {
       return <Empty key={seed?.generation} initialPath={seed?.text} focusInitialPath={seed?.focus || focusClosedPath} recent={recent} recentLoading={recentLoading}
         onRetryRecent={retryRecent} notice={notice} onRetryReview={retryReview} onPick={() => fileInput.current?.click()}
         onOpen={(path) => void openByPath(path, true)} onOpenRecent={openRecent} onRemoveRecent={removal.remove} onShortcuts={openShortcuts} onGet={webPdf.get} webCard={webCard}
-        coming={dates?.coming} find={session.folder.closed ? undefined : findAll} inFolder={folderFinds} onSample={() => void openSample()}
+        coming={dates?.coming} find={session.folder.closed ? undefined : findAll} inFolder={folderFinds} folder={{ list: session.folder.closed ? undefined : listPdfs, left: folderLeft.current, workspace: activeContext()?.workspace }} onSample={() => void openSample()}
         marked={{ open: marksOpen, toggle: () => { allExcerpts.setScope(marksOpen ? "this" : "project"); study.setOpen(!marksOpen); } }}
         reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
@@ -2025,7 +2048,7 @@ export function App() {
   // The control with the keyboard went away with what it was in: a closed sidebar gives it to its bar button, and the start
   // screen (a PDF was chosen) or a notice to the document, where the arrows, Space and Page Down scroll.
   useKeepFocus(rootRef, (region) => {
-    if (region.startsWith("review")) return; // the review panel places its own
+    if (region.startsWith("review") || (region.startsWith("study") && rootRef.current?.querySelector(".side.study"))) return; // the review and the Study panel place their own
     const button = region.startsWith("sidebar") ? rootRef.current?.querySelector<HTMLElement>('[role="toolbar"] button[aria-label="Contents and search results"]') : null;
     (button ?? scroller.current)?.focus({ preventScroll: true });
   });
@@ -2041,7 +2064,7 @@ export function App() {
           zoomOpen={popover === "zoom"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
           onChange={change} canReflow={!s.textless} onPage={jumpTo} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
-          onSizeStep={sizeStep} pageInput={pageInput}
+          onSizeStep={sizeStep} pageInput={pageInput} labels={pageLabels}
           onLeavePageField={() => scroller.current?.focus({ preventScroll: true })} />
       )}
       {ready && !presenting && findOpen && (
@@ -2052,7 +2075,7 @@ export function App() {
               onCompositionStart={() => markFindComposition(true)}
               onCompositionEnd={(e) => {
                 if (!findComposition.current) return;
-                setFindText(e.currentTarget.value);
+                typeFind(e.currentTarget.value);
                 markFindComposition(false);
               }}
               onBlur={() => {
@@ -2060,7 +2083,7 @@ export function App() {
                 setFindText(settledFind);
                 markFindComposition(false);
               }}
-              onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => typeFind((e.currentTarget as HTMLInputElement).value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || findComposition.current || e.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
@@ -2341,6 +2364,7 @@ export function App() {
 }
 
 const APP_NAME = "Reader";
+const noFolderLeft: FolderLeft = {};
 /** What a hand-off said, naming its file by `path`. */
 const atPath = (p: unknown, path: string): unknown => {
   const o = p as { path?: unknown; data?: object };
@@ -2353,7 +2377,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], onSample, reviews, coming, find, onGet, webCard, marked }: { /** What is marked in the project (Labs), under its shelf. */ marked?: MarksList; /** The next date of the week ahead (Labs, dates/), above the PDFs. */ coming?: ComponentChildren; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren; /** Find in all PDFs (findall/); absent while the folder is taken back. */ find?: FindAllApi; /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
+export function Empty({ recent, recentLoading, initialPath = "", focusInitialPath = false, notice, onPick, onOpen, onOpenRecent, onRemoveRecent, onShortcuts, onRetryRecent, onRetryReview, inFolder = [], folder, onSample, reviews, coming, find, onGet, webCard, marked }: { /** Lists the whole folder on a press, and where that list was left (home/FolderList.tsx). */ folder?: { list?: ListFolder; left: FolderLeft; workspace?: string }; /** What is marked in the project (Labs), under its shelf. */ marked?: MarksList; /** The next date of the week ahead (Labs, dates/), above the PDFs. */ coming?: ComponentChildren; /** Get the PDF at a web address. */ onGet?: (url: string) => void; webCard?: ComponentChildren; /** Find in all PDFs (findall/); absent while the folder is taken back. */ find?: FindAllApi; /** The project's reviews (Labs), above the PDFs. */ reviews?: ComponentChildren; recent: DocRecord[]; recentLoading?: boolean; initialPath?: string; focusInitialPath?: boolean; notice: string; onPick: () => void; onOpen: (path: string) => void; onOpenRecent?: (path: string) => void; onRemoveRecent?: (doc: DocRecord) => void; onShortcuts?: () => void; onRetryRecent?: () => boolean; onRetryReview?: () => void; inFolder?: string[]; onSample?: () => void }) {
   const [path, setPath] = useState(initialPath);
   const web = onGet ? webAddress(path) : null;
   usePastedAddress(onGet && !webCard ? setPath : undefined);
@@ -2403,12 +2427,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
         <h2>Continue reading</h2>
         <RecentList docs={rest} fold={5} onOpen={onOpenRecent ?? onOpen} onRemove={onRemoveRecent} />
       </section>}
-      {!finding && inFolder.length > 0 && (
-        <section aria-label="In your workspace folder">
-          <h2>{recent.length ? "Also in your folder" : "In your workspace folder"}</h2>
-          <ul class="recent">{inFolder.map((file) => <li key={file}><button type="button" class="ropen" title={file} onClick={() => onOpen(file)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span><span class="rbody"><span class="rt">{basename(file).replace(/\.pdf$/i, "")}</span>{file.includes("/") && <span class="rm">{file.slice(0, file.lastIndexOf("/"))}</span>}</span></button></li>)}</ul>
-        </section>
-      )}
+      {!finding && <FolderList title={recent.length ? "Also in your folder" : "In your workspace folder"} first={inFolder} known={recent.map((d) => d.path)} list={folder?.list} left={folder?.left ?? noFolderLeft} workspace={folder?.workspace} onOpen={onOpen} />}
       {!finding && <CompareRow docs={[...recent, ...inFolder.map((path) => ({ path, title: basename(path).replace(/\.pdf$/i, "") }))]} />}
       {!finding && <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>

@@ -1,0 +1,4 @@
+/* RenameCard.tsx: the box for a new name, over the title of its card and set like it. */
+.t-rename { position: absolute; z-index: 2; inset: var(--sp-05) var(--sp-05) auto; box-sizing: border-box; width: calc(100% - 2 * var(--sp-05)); margin: 0; padding: 7px 9px; /* style-ok: the title does not move: the card's own 9 and 11 less the inset */ resize: none; overflow: hidden; border: 0; border-radius: var(--c-card-r, var(--r-md)); outline: 2px solid var(--focus-ring); outline-offset: -1px; background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body); }
+.task-wrap:has(> .t-rename) > :is(.card-more, .t-run) { display: none; }
+.task-wrap:has(> .t-rename) .t-title { visibility: hidden; }
