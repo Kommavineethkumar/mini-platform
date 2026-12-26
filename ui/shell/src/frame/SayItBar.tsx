@@ -143,7 +143,7 @@ function Check() {
   if (!c) return null;
   const at = sayAt.value, all = sayPlans.value.length;
   return (
-    <section ref={box} class="si-check" data-risk={c.risk.kind} role="group" tabIndex={-1} aria-labelledby="si-check-h" aria-describedby="si-check-why">
+    <section ref={box} class="si-check" data-risk={c.risk.kind} tabIndex={-1} aria-labelledby="si-check-h" aria-describedby="si-check-why">
       <div class="si-check-top"><Icon name="shield" size={16} /><span>Check before it happens{all > 1 ? `, step ${at + 1} of ${all}` : ""}</span></div>
       <h2 class="si-check-h" id="si-check-h">{c.title}</h2>
       <dl class="si-lines">

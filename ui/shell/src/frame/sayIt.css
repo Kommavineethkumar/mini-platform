@@ -3,7 +3,7 @@
    drawn with a wavy underline, so they never depend on colour alone. The plan is a dashed panel while it forms and solid once final. */
 .si-head { gap: var(--sp-25); }
 .si-mic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-pill); color: var(--muted); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
-.si-mic[data-on] { color: var(--accent-text); box-shadow: inset 0 0 0 2px var(--sys-accent); animation: si-breathe 1.6s var(--ease) infinite; } /* style-ok: the ring breathes at a speaking pace while Voice listens */
+.si-mic[data-on] { color: var(--accent-text); background: color-mix(in srgb, var(--sys-accent) 12%, transparent); box-shadow: inset 0 0 0 2px var(--sys-accent); animation: si-breathe 1.6s var(--ease) infinite; } /* style-ok: the ring breathes at a speaking pace while Voice listens */
 @keyframes si-breathe { 50% { box-shadow: inset 0 0 0 1px var(--sys-accent); } }
 :root[data-motion="reduced"] .si-mic[data-on] { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .si-mic[data-on] { animation: none; } }
@@ -38,7 +38,6 @@
 .si { --si-n: var(--sp-6); }
 .si-h { margin: 0; }
 .si-mic { width: var(--hit); height: var(--hit); transition: color var(--dur-ui) var(--ease), background var(--dur-ui) var(--ease); }
-.si-mic[data-on] { background: color-mix(in srgb, var(--sys-accent) 12%, transparent); }
 .si-mic[data-work] { color: var(--accent-text); animation: si-breathe 0.9s var(--ease) infinite; } /* style-ok: quicker than listening, so it reads as working */
 .si-mic[data-error] { color: var(--warn-ink); }
 .si-mark { color: var(--accent-text); background: var(--sel); border-radius: var(--r-sm); padding: 0 var(--sp-05); }
@@ -64,7 +63,7 @@
 .si-choices, .si-help { display: flex; flex-direction: column; gap: var(--sp-15); }
 .si-choice { width: 100%; box-sizing: border-box; font: inherit; text-align: left; color: var(--ink); background: transparent; border: 1px solid var(--hair); cursor: pointer; transition: background var(--dur-ui) var(--ease); }
 .si-choice:hover { background: var(--hover); }
-.si-choice .si-n { color: var(--accent-text); background: var(--sel); }
+.si .si-choice .si-n { color: var(--accent-text); background: var(--sel); }
 .si-examples { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .si-example { font: inherit; font-size: var(--fs-sm); color: var(--ink); background: var(--hover); border: 0; border-radius: var(--r-pill); min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-3); cursor: pointer; text-align: left; }
 .si-example:hover { background: var(--sel); color: var(--accent-text); }

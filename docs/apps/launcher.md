@@ -98,7 +98,7 @@ Some of the tools: `uppercase`, `title case`, `sort lines`, `remove duplicates`,
 
 ## Say it instead
 
-With the Voice app, press ⇧⌘. (Ctrl+Shift+. on Windows and Linux) or the microphone in the bar, and say what you want: "open my calendar", "create a note saying buy milk", "lunch with Sam tomorrow at 1". Mini shows the words it heard and what it understood. You can edit the words, change any part, or type the command.
+With the Voice app, press ⇧⌘Y (Ctrl+Shift+Y on Windows and Linux) or the microphone in the bar, and say what you want: "open my calendar", "create a note saying buy milk", "lunch with Sam tomorrow at 1". Mini shows the words it heard and what it understood. You can edit the words, change any part, or type the command.
 
 - **Opening something** happens after a moment. Press Wait or say "cancel" to stop it.
 - **Changing something on this device** waits until you say "do it", press Return or press the button.

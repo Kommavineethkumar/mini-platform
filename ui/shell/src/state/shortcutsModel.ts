@@ -263,7 +263,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [TOAST_GO]: "Mod+Shift+,",
     [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
-    [SAY_COMMAND_KEY]: "Mod+Shift+.",
+    [SAY_COMMAND_KEY]: "Mod+Shift+Y",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }

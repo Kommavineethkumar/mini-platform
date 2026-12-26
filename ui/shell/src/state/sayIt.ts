@@ -2,7 +2,7 @@
 // buy milk"), with the parts it filled in as slots the person can change, and the step that confirming it would take. Matching is word
 // rules against Mini's own lists (apps, pages, commands, every app's actions) on this device: no model and nothing sent.
 // A plan that would reach another person, spend, delete or share is never a step a voice can run: `stepOf` only ever gives `review`
-// for it, and `pressedStepOf`, which the store calls for a press on the question alone, gives the real one.
+// for it, and `checkOf`, which the store calls for a press on the question alone, gives the real one.
 // Several steps in one sentence and two or three readings of it are sayItRead.ts; what an action needs is sayItFields.ts; what asks
 // first is sayItRisk.ts; the runtime is sayItStore.ts; the bar is frame/SayItBar.tsx.
 import { enterWord } from "@mini/kit";

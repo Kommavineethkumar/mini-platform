@@ -703,9 +703,6 @@ export const TEAMBOARD_APP = MINI.teamboard;
 export const CHECKIN_APP = MINI.checkin;
 export const DASHBOARD_APP = MINI.dashboard;
 
-// The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
-const MAC = isApplePlatform();
-
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
