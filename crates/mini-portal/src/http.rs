@@ -1061,6 +1061,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
         .merge(workspace_access::routes())
+        .merge(profiles::routes())
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
@@ -1689,10 +1690,15 @@ tx_handlers! {
 #[derive(Debug, Deserialize, Default)]
 struct ProjectUpdatesQ {
     limit: Option<i64>,
+    /// Only those from before this time (ms).
+    before: Option<i64>,
+    /// With `before`: the update of that very time to go on after, so that none posted in the same moment is passed over.
+    #[serde(rename = "beforeId")]
+    before_id: Option<String>,
 }
 
 tx_handlers! {
-    read list_project_updates(Path(p): Path<String>, Q(q): Q<ProjectUpdatesQ>) |tx, u| service::project_management::list_project_updates(tx, u, &p, q.limit);
+    read list_project_updates(Path(p): Path<String>, Q(q): Q<ProjectUpdatesQ>) |tx, u| service::project_management::list_project_updates(tx, u, &p, q.limit, q.before.map(|at| (at, q.before_id.as_deref().unwrap_or(""))));
 }
 async fn create_project_update(
     State(s): State<PortalState>,
@@ -3956,6 +3962,7 @@ mod p32_document_review;
 mod p34_check_digests;
 mod webhook_inbox;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
 mod p59_blocked_escalation;
 

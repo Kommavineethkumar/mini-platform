@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { keyNow } from "@mini/kit";
 import { isSheetKey, isTyping, sectionIndexFor, SHORTCUTS } from "./shortcuts";
 import "./shortcuts.css";
+
+/** A row's keys, or the one key the person gave it in Settings › Shortcuts. */
+const keysNow = (keys: readonly string[]): readonly string[] => { const own = keys.join("+"), now = keyNow(own); return now === own ? keys : [now]; };
 
 /** Listens for Alt+1–5 and "?" on the window; returns whether the sheet is open and a way to close it. */
 export function useShortcutKeys(tabs: readonly string[], setTab: (tab: string) => void) {
@@ -41,7 +45,7 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
     <dl class="shortcuts-list">
       {SHORTCUTS.map(s => <div class="shortcuts-row" key={s.label}>
         <dt>{s.label}</dt>
-        <dd>{s.keys.map(k => <kbd key={k} class="shortcuts-kbd">{k}</kbd>)}</dd>
+        <dd>{keysNow(s.keys).map(k => <kbd key={k} class="shortcuts-kbd">{k}</kbd>)}</dd>
       </div>)}
     </dl>
   </dialog>;

@@ -8,6 +8,7 @@ import { agreedDays, blockersIn, byPerson, cellsOf, dateOf, dayFrom, dayIn, isFi
 import { MonthGrid, TeamGrid, type Picked } from "./CalendarGrid";
 import { CalendarSave } from "./CalendarSave";
 import { DayView, HistoryView, SideHead, StepButtons, type Steps } from "./CalendarSide";
+import { DecideButton } from "./DecideButton";
 import { zoneName, type DaysEntry, type Plan } from "./checkinDays";
 import { healthLabel, type Context, type Health, type Update } from "./core";
 import { plusDays } from "./days";
@@ -15,6 +16,7 @@ import type { RoomEntry } from "./openBlockers";
 import { FEED_FIRST, FEED_MOST, type Client } from "./service";
 import { useCalendarAway } from "./useCalendarAway";
 import { myZone } from "./useCheckinDays";
+import { useOlderCheckins, type Older } from "./useOlderCheckins";
 import { usePeople } from "./usePeople";
 import { zoneOffsetMinutes } from "./zone";
 import "./calendar.css";
@@ -24,7 +26,7 @@ const SPANS = [{ value: "week", label: "1 week" }, { value: "fortnight", label: 
 /** How far ahead a team can look: who will be away is known for about this long. */
 const AHEAD = 21, HOUR = 3_600_000, ALONE = "only-me", KEPT = 200;
 /** Where the person was, kept while another view shows. */
-export interface Place { span?: "week" | "fortnight"; day?: string; picked?: Picked | null; filter?: Filter }
+export interface Place { span?: "week" | "fortnight"; day?: string; picked?: Picked | null; filter?: Filter; older?: Older }
 
 const BESIDE = "(min-width: 900px)";
 /** Whether there is room for the day beside the calendar. */
@@ -46,7 +48,9 @@ interface Props {
   /** How many were read when there may be more, else 0; and whether the earlier ones were asked for. */
   readTo: number; asked: boolean; onEarlier(): void;
   error: string | null; retrying: boolean; onRetry(): void;
-  place: { current: Place }; talk(u: Update): ComponentChildren; onList(id: string): void; onWrite: (() => void) | null;
+  place: { current: Place };
+  /** A check-in to go to, and whether it was there. */ sought: { id: string; at: number } | null; onSought(there: boolean): void; onNotice(text: string): void;
+  /** `past`: it is older than the ones in the list, so what is under it can only be read. */ talk(u: Update, past: boolean): ComponentChildren; onList(id: string): void; onWrite: (() => void) | null;
 }
 
 export function CalendarPage(p: Props) {
@@ -57,16 +61,17 @@ export function CalendarPage(p: Props) {
   return <Calendar {...p} feed={feed} />;
 }
 
-function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayEntries, wayEntries, readTo, asked, onEarlier, error, retrying, onRetry, place, talk, onList, onWrite }: Props & { feed: Update[] }) {
+function Calendar({ ctx, client, feed: newest, shared, me, canWrite, offline, plan, dayEntries, wayEntries, readTo, asked, onEarlier, error, retrying, onRetry, place, sought, onSought, onNotice, talk, onList, onWrite }: Props & { feed: Update[] }) {
   const here = myZone(), zone = shared && plan ? plan.zone : here, now = useNow(zone), today = dayIn(now, zone), beside = useBeside();
   const [span, setSpan] = useState(place.current.span ?? "fortnight"), [day, setDay] = useState(place.current.day ?? today);
   const [picked, setPicked] = useState<Picked | null>(place.current.picked ?? null), [filter, setFilter] = useState(place.current.filter ?? NO_FILTER), [saving, setSaving] = useState(false);
-  useEffect(() => { place.current = { span, day, picked, filter }; }, [span, day, picked, filter]);
+  useEffect(() => { place.current = { ...place.current, span, day, picked, filter }; }, [span, day, picked, filter]);
   const page = useMemo(() => pageOf(shared ? span : "month", day), [shared, span, day]), key = `${page.span}:${page.from}`;
 
+  const older = useOlderCheckins({ client, ctx, feed: newest, cut: shared && readTo >= FEED_MOST, kept: place }), feed = older.all;
   const posts = useMemo(() => byPerson(feed, !shared), [feed, shared]), oldest = useMemo(() => Math.min(...feed.map(u => u.createdAt)), [feed]);
   // A project sends its newest check-ins first, and this device keeps as many as KEPT of a person's own.
-  const more = shared ? readTo > 0 : feed.length >= KEPT, since = more ? oldest : -Infinity;
+  const more = shared ? readTo > 0 && !(readTo >= FEED_MOST && older.end) : feed.length >= KEPT, since = more ? oldest : -Infinity;
   const people = usePeople(ctx, client, feed, shared), out = useCalendarAway({ on: shared, ctx, client, feed, people, me, from: page.days[0] ?? page.from, to: page.days.at(-1) ?? page.to });
   const base: Look = { zone, now, today, since, plan: shared ? plan : null, entries: dayEntries, out, filter: NO_FILTER }, planKey = JSON.stringify(base.plan);
   const days = useMemo(() => shared ? shownDays(page.days, posts, base) : page.days, [shared, page, posts, zone, today, planKey]);
@@ -80,15 +85,28 @@ function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayE
   const kinds = HEALTHS.map(health => ({ health, count: within.filter(u => u.health === health).length })).filter(k => k.count || filter.health === k.health), blocked = within.filter(u => blockersIn(u) > 0).length;
 
   // Going back past what is loaded asks for the earlier ones by itself.
-  const reading = shared && asked && readTo === FEED_FIRST && !error, behind = more && dayFrom(page.from, zone) < oldest;
+  const reading = shared && ((asked && readTo === FEED_FIRST && !error) || older.reading), behind = more && dayFrom(page.from, zone) < oldest;
+  // The page that saves some days may ask for days before the ones that show.
+  const [back, setBack] = useState<string | null>(null), wanted = behind || (more && !!back && dayFrom(back, zone) < oldest);
   // A history is told from all of them, so opening one does the same.
   const told = !!picked && !picked.day;
-  useEffect(() => { if (shared && more && (behind || told) && !asked && readTo < FEED_MOST) onEarlier(); }, [shared, more, behind, told, asked, readTo]);
-  const canBack = page.from > dayIn(oldest, zone) || (shared && readTo === FEED_FIRST), canOn = page.to < (shared ? plusDays(today, AHEAD) : today);
+  useEffect(() => { if (shared && more && (wanted || told) && !asked && readTo < FEED_MOST) onEarlier(); }, [shared, more, wanted, told, asked, readTo]);
+  // And before those a page at a time, until the days that show are there.
+  useEffect(() => { if (wanted && older.more && !older.problem) older.read(); }, [wanted, older.more, older.problem, older.reading]);
+  const canBack = page.from > dayIn(oldest, zone) || (shared && (readTo === FEED_FIRST || older.more)), canOn = page.to < (shared ? plusDays(today, AHEAD) : today);
   const turn = (by: 1 | -1): boolean => { if (by < 0 ? !canBack : !canOn) return false; setDay(stepDay(page, by)); return true; };
 
   // ---------------------------------------------------------------- the day or the history that is open
   const box = useRef<HTMLDivElement>(null), side = useRef<HTMLElement>(null), into = useRef(false), [heard, setHeard] = useState("");
+  // Somebody comes from a discussion or a decision: to the day first, and to the check-in once that is read.
+  useEffect(() => { if (sought) { setFilter(NO_FILTER); setPicked(null); setDay(dayIn(sought.at, zone)); } }, [sought, zone]);
+  useEffect(() => {
+    if (!sought) return;
+    const found = feed.find(u => u.id === sought.id), who = found && [...posts].find(([, list]) => list.includes(found))?.[0];
+    if (found && who) { setPicked({ who, day: dayIn(found.createdAt, zone) }); onSought(true); }
+    else if (!(more && sought.at <= oldest) || (readTo >= FEED_MOST && !older.more && !older.reading)) onSought(false);
+  }, [sought, feed, posts, zone, more, oldest, readTo, older.more, older.reading]);
+  const inList = useMemo(() => new Set(newest.map(u => u.id)), [newest]);
   const row = picked ? rows.find(r => r.id === picked.who) ?? null : null;
   const cell: Cell | null = row && picked?.day ? row.cells.find(c => c.day === picked.day) ?? cellsOf(row.id, posts.get(row.id) ?? [], [picked.day], { ...base, filter })[0] ?? null : null;
   const show = (next: Picked, keys = false) => { into.current = keys && beside; setPicked(next); };
@@ -122,8 +140,8 @@ function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayE
     },
     ...(shared ? { person: (by: 1 | -1) => { const to = at < 0 ? undefined : seen[at + by]; return to && picked ? () => setPicked({ who: to.id, day: picked.day }) : null; } } : {}),
   };
-  const body = row && (cell ? <DayView key={`${row.id}:${cell.day}`} row={row} cell={cell} today={today} shared={shared} plan={agreed.size > 0} talk={talk} onList={onList} onWrite={onWrite} onOpen={go} />
-    : <HistoryView key={row.id} row={row} posts={posts.get(row.id) ?? []} zone={zone} today={today} entries={wayEntries} all={!more} shared={shared} onOpen={go} />);
+  const body = row && (cell ? <DayView key={`${row.id}:${cell.day}`} row={row} cell={cell} today={today} shared={shared} plan={agreed.size > 0} talk={u => <>{talk(u, !inList.has(u.id))}{shared && canWrite && <DecideButton u={u} title={`${u.author?.name.trim() || "A"}${u.author?.name.trim() ? "’s" : ""} check-in, ${dateOf(dayIn(u.createdAt, zone), today)}`} onNotice={onNotice} />}</>} onList={id => inList.has(id) ? () => onList(id) : null} onWrite={onWrite} onOpen={go} />
+    : <HistoryView key={row.id} row={row} posts={posts.get(row.id) ?? []} zone={zone} today={today} entries={wayEntries} all={!more} shared={shared} onOpen={go} earlier={older.more && readTo >= FEED_MOST ? { reading: older.reading, read: older.read } : null} />);
   const tools = row && <div class="cal-side-tools">{cell && <StepButtons steps={steps} />}{cell ? <Button size="sm" kind="ghost" onClick={() => setPicked({ who: row.id, day: null })}>{shared && !row.me ? "Their history" : "Your history"}</Button> : null}</div>;
 
   const settles = useRef<HTMLDivElement>(null);
@@ -151,6 +169,7 @@ function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayE
       </ChipGroup>}
     </div>
     {error && <div class="actions"><ErrorNote error={`Showing what was read before. ${error}`} /><Button size="sm" disabled={retrying} onClick={onRetry}>{retrying ? "Reading the check-ins…" : "Try again"}</Button></div>}
+    {older.problem && !error && <div class="actions"><ErrorNote error={`The earlier check-ins could not be read. ${older.problem}`} /><Button size="sm" disabled={older.reading} onClick={older.read}>Try again</Button></div>}
     {offline && !error && <p class="muted" role="status">You are offline. This is what Mini had read before.</p>}
     <p class="cal-line" role="status">{reading && behind ? "Reading earlier check-ins…" : none ? "" : line || (behind ? "" : "No check-ins on these days.")}</p>
     <div class="cal-main">
@@ -161,7 +180,7 @@ function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayE
           {flags && !none && <p><Icon name="flag" size={11} /> <span>Something was in the way, and how many things.</span></p>}
           {hidden > 0 && <p>{hidden > 1 && !days.some(d => weekday(d) === 6 || weekday(d) === 0) ? "Saturday and Sunday are left out, as nobody checked in on them." : `${days.some(d => weekday(d) === 6) ? "Sunday" : "Saturday"} is left out, as nobody checked in on it.`}</p>}
           {away && <p>{`Days go by the clock in ${zoneName(zone)}, where the check-in days were agreed. Times are yours.`}</p>}
-          {behind && !reading && (!shared || readTo >= FEED_MOST) && <p>{`Only the newest ${shared ? FEED_MOST : KEPT} check-ins are here. The first is from ${dateOf(dayIn(oldest, zone), today)}.`}</p>}
+          {behind && !reading && (!shared || (readTo >= FEED_MOST && !older.more)) && <p>{`Only the newest ${shared ? feed.length : KEPT} check-ins are here. The first is from ${dateOf(dayIn(oldest, zone), today)}.`}</p>}
         </div>
       </div>
       {row && beside && <section class="cal-side" ref={side} aria-labelledby="cal-side-title" onKeyDown={e => { if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return; e.preventDefault(); close(); }}>
@@ -171,6 +190,6 @@ function Calendar({ ctx, client, feed, shared, me, canWrite, offline, plan, dayE
     </div>
     <span class="sr-only" role="status">{heard}</span>
     {row && !beside && <Dialog title={<SideHead row={row} day={picked?.day ?? null} today={today} shared={shared} />} label={heading} width={520} onClose={close}><div class="cal-side-in">{tools}{body}</div></Dialog>}
-    {saving && <CalendarSave first={{ from: page.from, to: page.to }} posts={posts} nameOf={id => rows.find(r => r.id === id)?.name ?? (posts.get(id)?.at(-1)?.author?.name || "Someone")} zone={zone} filter={filter} alone={!shared} since={since} today={today} onClose={() => setSaving(false)} />}
+    {saving && <CalendarSave first={{ from: page.from, to: page.to }} posts={posts} nameOf={id => rows.find(r => r.id === id)?.name ?? (posts.get(id)?.at(-1)?.author?.name || "Someone")} zone={zone} filter={filter} alone={!shared} since={since} today={today} reading={reading && wanted} onBack={shared ? setBack : undefined} onClose={() => { setSaving(false); setBack(null); }} />}
   </div>;
 }
