@@ -14,6 +14,7 @@ import { Controller, REMOTE_PROMPT_EVENT, STREAM_NOTIFY_MS } from "../src/ui/con
 import { templateChoices } from "../src/ui/bots/draft";
 import { BLUEPRINTS, LOCK_QUIET_MS, accessLine, configOf, quietLine, recoveryView, routinesFor, whenText } from "../src/ui/bot";
 import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible } from "../src/ui/livesync";
+import { makeFromList } from "./headerMore";
 
 // Some tests start from a chat with no conversation yet and set only its items.
 type Conv = NonNullable<Controller["state"]["conv"]>;
@@ -106,7 +107,7 @@ describe("Bot Studio: blueprints", () => {
   it("New bot opens a modal sheet; a template fills role, instructions, mode and scopes; the bot is saved with them", async () => {
     const { c, data } = await setup();
     await show(c);
-    await act(() => { btn("New bot")!.click(); });
+    await makeFromList("New bot");
     const sheet = root.querySelector<HTMLElement>(".mini-sheet")!;
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(sheet.getAttribute("aria-modal")).toBe("true");
@@ -167,7 +168,7 @@ describe("Bot Studio: blueprints", () => {
   it("a name is required and Escape closes the sheet", async () => {
     const { c } = await setup();
     await show(c);
-    await act(() => { btn("New bot")!.click(); });
+    await makeFromList("New bot");
     await step("Identity");
     await act(async () => { btn("Create bot")!.click(); await Promise.resolve(); });
     expect(root.querySelector('.mini-sheet [role="alert"]')!.textContent).toBe("Give your bot a name.");
