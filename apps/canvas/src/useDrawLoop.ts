@@ -110,6 +110,8 @@ export interface DrawLoopHost {
   dirty: { current: boolean };
   /** The node a dragged mind map node would hang from if let go at `at`. */
   mindOver: (ids: ShapeId[], at: Pt) => ShapeId | null;
+  /** The table a person types in (useTables.tsx): drawn without resize handles. */
+  inTable?: () => ShapeId | null;
   /** Called after each paint of the board, with nothing to say what changed: the overview (Overview.tsx) checks that itself. */
   afterPaint?: () => void;
   /** What the markers depend on besides the picture: they are placed again, before they show, when any of it changes. */
@@ -858,7 +860,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
         : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && isLocked(doc.get(picked[0]))),
+      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && (isLocked(doc.get(picked[0])) || host.inTable?.() === picked[0])),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
       grid: !host.plain?.(),

@@ -140,6 +140,8 @@ export interface PointerHost {
   mind: ReturnType<typeof useMindMap>;
   /** Side dots (Labs, ports.ts): a line's end aimed at a side's dot pins to that side. */
   portsRef?: { readonly current: boolean };
+  /** The table a person types in (useTables.tsx): it has no resize handles then. */
+  inTable?: { readonly current: ShapeId | null };
   /** Sprout (Labs, sprout.ts): a press on a "+" round the one selected shape grows a joined copy that way. */
   sproutRef?: { readonly current: boolean };
   sproutHot?: { current: Dir | null };
@@ -525,7 +527,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
         if (s.kind !== "text") {
           const h = s.kind === "sticky" ? tall() : 0;
           // Any other shape makes room over and under alike, so what is joined to its middle stays straight.
-          const round = isBox(s) && !grows(s.kind) && s.kind !== "frame" && pictureOf(s) === null ? shapeHeightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
+          const round = isBox(s) && !grows(s.kind) && s.kind !== "frame" && s.kind !== "table" && pictureOf(s) === null ? shapeHeightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
           // A line's label stands where it was asked for; taken off the line, the next one starts in the middle again.
           const label = !isConnector(s) ? {} : !text.trim() ? (s.labelAt === undefined ? {} : { labelAt: undefined }) : labelAim(id) === undefined ? {} : { labelAt: labelAim(id) };
           if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : isBox(s) && round > s.h ? { text, y: s.y - (round - s.h) / 2, h: round } : { text, ...label });
@@ -653,7 +655,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { store, selRef, roomRef, vpRef } = hostRef.current;
     const layout = store.current, sel = selRef.current;
     const id = sel.length === 1 ? sel[0] : undefined;
-    if (!roomRef.current || roomRef.current.readOnly) return null;
+    if (!roomRef.current || roomRef.current.readOnly || (id && hostRef.current.inTable?.current === id)) return null;
     // Several shapes: the corners and sides of the dashed box round them all.
     if (sel.length > 1) {
       const group = groupNow(layout, sel), z = vpRef.current.zoom, handle = group ? groupHandleAt(group.box, at, slop / z, z) : null;

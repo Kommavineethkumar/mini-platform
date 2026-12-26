@@ -32,6 +32,7 @@ import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placed
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
+import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -289,7 +290,7 @@ export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box,
+  rect: box, text: box, frame: box, sticky: box, table: box,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -604,6 +605,18 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (drawn) return;
   }
   const plain = isTranslation(m);
+  const parts = s.kind === "table" && Math.max(s.w, s.h) * zoom >= 16 ? tableParts(s) : null;
+  if (parts) {
+    g.save();
+    if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const at = plain ? { x: m[4], y: m[5] } : { x: 0, y: 0 }, line = crispWidth(hairline(1, zoom, dpr));
+    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+      g.save(); castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr); g.fillStyle = pal.ground; g.beginPath(); g.roundRect(at.x, at.y, s.w, s.h, TABLE_ROUND); g.fill(); g.restore();
+    }
+    drawTable(g, s, parts, at, pal, zoom, { line, x: (v) => (plain ? crispAt(v, "x", line) : v), y: (v) => (plain ? crispAt(v, "y", line) : v), within: (t, room) => nameWithin(t, room, (x) => cachedTextWidth(g, x)) });
+    g.restore();
+    return;
+  }
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
   // Tiny-LOD fast path: when an unrotated shape is < 16px on screen, skip save/restore, rounded paths, clipping, and illegible text.
@@ -1349,7 +1362,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();

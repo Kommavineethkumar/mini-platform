@@ -2,7 +2,8 @@
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
-import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type BoxShape, type Doc, type Shape, type ShapeId } from "./model";
+import { sizedTable } from "./table";
 import type { LiveView } from "./follow";
 import type { LiveLaser } from "./laser";
 import type { PresentState } from "./slides";
@@ -44,7 +45,7 @@ type Source = Pick<CanvasRoom, "entries" | "arrangement">;
  */
 export function readRoom(room: Source): { doc: Map<ShapeId, Shape>; stale: Map<ShapeId, Shape>; coords: Coords | null } {
   const entries = room.entries(), coords = coordsOf(room.arrangement());
-  const stored: Doc = new Map(entries.map((e) => [e.id as ShapeId, e.value]));
+  const stored: Doc = new Map(entries.map((e) => [e.id as ShapeId, sizedTable(e.value)]));
   const absolute = new Set(entries.filter((e) => isAbsolute(e, coords)).map((e) => e.id));
   const tree = buildTree(stored), world = new Map<ShapeId, Mat>();
   const doc = new Map<ShapeId, Shape>(), stale = new Map<ShapeId, Shape>();
@@ -92,7 +93,9 @@ export function conversion(room: Source): CanvasOp[] {
 /** Compare only the properties an inverse would touch, or the entire shape for a deletion. */
 export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boolean {
   if (a === b) return true;
-  const keys = Object.keys(fields ?? { ...a, ...b }) as (keyof Shape)[];
+  // A table's size is not written, it follows from its cells (table.ts): what the room holds of it says nothing.
+  const sized = a.kind === "table" && b.kind === "table";
+  const keys = (Object.keys(fields ?? { ...a, ...b }) as (keyof Shape | "w" | "h")[]).filter((k) => !(sized && (k === "w" || k === "h"))) as (keyof Shape)[];
   return keys.every((k) => k === "parent" ? a.parent.id === b.parent.id && a.parent.pos === b.parent.pos : sameValue(a[k], b[k]));
 }
 
@@ -106,6 +109,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   return ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
+/** A changed table as it is written: with the size the room already has, on both sides, so two people who each made it larger never clash over it. */
+function unsized(now: Shape, was: Shape, held: Shape | undefined): { value: Shape; base: Shape } {
+  const { w, h } = (held?.kind === "table" ? held : was) as BoxShape;
+  return { value: { ...now, w, h } as Shape, base: { ...was, w, h } as Shape };
+}
+
 /** Capture a delete's revision before any writes start. A restore, like a create, must never replace
  *  a live entry. Ordinary edits retain three-way merging for changes to independent fields. */
 export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: Pick<CanvasRoom, "get"> | false): CanvasWrite[] {
@@ -113,7 +122,7 @@ export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: 
   for (const id of new Set(ids)) {
     const was = before.get(id), now = after.get(id);
     if (now && !was) ops.push({ op: "set", id, value: now, ifSeq: 0 });
-    else if (now && was && now !== was) ops.push({ op: "set", id, value: now, base: was });
+    else if (now && was && now !== was) ops.push({ op: "set", id, ...(now.kind === "table" && was.kind === "table" ? unsized(now, was, room ? room.get(id)?.value : undefined) : { value: now, base: was }) });
     else if (!now && was) {
       const seen = room ? room.get(id) : undefined;
       if (seen?.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
