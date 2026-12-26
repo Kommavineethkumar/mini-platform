@@ -15,6 +15,9 @@ body { margin: 0; overflow: hidden; }
 @container (max-width: 560px) { .qr-maker { grid-template-columns: minmax(0, 1fr); } }
 .qr-form, .qr-out { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .qr-out { align-items: center; }
+/* The words of an offer and its button start at one line when they stand under each other. */
+.qr-form > .qr-note:has(> .btn) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-25); }
+.qr-form > .qr-note > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 .qr-svg, .qr-empty { box-sizing: border-box; width: 100%; max-width: 300px; aspect-ratio: 1; border-radius: var(--r-md); }
 .qr-svg { display: block; border: 1px solid var(--hair-0); }
 .qr-light { fill: white; } /* style-ok: a camera needs black on white in every theme */
