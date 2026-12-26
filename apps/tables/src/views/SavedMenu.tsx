@@ -10,6 +10,9 @@ export type KindOf = (id: string) => { name: string; icon: string };
 /** The box that asks for a name: for a new view, or for one that is there. */
 export type Naming = { is: "new" } | { is: "rename"; id: string };
 
+/** Whether its views are there the next time: a file of this computer has no place to know it by. */
+const stays = (f: OpenFile): boolean => !!f.path || !!f.made;
+
 interface ListProps {
   desk: Desk; file: OpenFile; view: SheetView; kindOf: KindOf;
   /** The row the keyboard comes back to from its page. */
@@ -78,7 +81,7 @@ export function SavedPage({ desk, file, one, kindOf, onBack, onRename, onCopy, o
     <MenuSep />
     <MenuItem icon="edit" onClick={onRename}>Rename…</MenuItem>
     <MenuItem icon="copy" disabled={list.views.length >= MOST_VIEWS} onClick={onCopy}>Duplicate</MenuItem>
-    <MenuItem icon="pin" check={first} onClick={() => saved.first(file, first ? undefined : one.id)}>Open the file with this view</MenuItem>
+    {stays(file) && <MenuItem icon="pin" check={first} onClick={() => saved.first(file, first ? undefined : one.id)}>Open the file with this view</MenuItem>}
     <MenuSep />
     <MenuItem icon="trash" danger onClick={onDelete}>Delete</MenuItem>
   </>;
@@ -102,8 +105,8 @@ export function NameView({ desk, file, view, naming, kindOf, onClose }: { desk: 
       <div ref={box}><Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, LONGEST_NAME)); setError(""); }} onEnter={go} error={error || undefined} autoFocus /></div>
       {!id && <>
         <div class="sv-card sv-keeps"><span class="sv-ic"><Icon name={kind.icon} size={15} /></span><div class="sv-card-t"><b>{kind.name}</b>{all.length ? all.map((t, i) => <span key={i}>{t}</span>) : <span>Every row, in the order of the file</span>}</div></div>
-        <Checkbox checked={first} onChange={setFirst} label="Open the file with this view" />
-        <p class="hint">Views stay on this device. The file itself does not change.</p>
+        {stays(file) && <Checkbox checked={first} onChange={setFirst} label="Open the file with this view" />}
+        <p class="hint">{stays(file) ? "Views stay on this device. The file itself does not change." : "This file is outside your workspace, so its views are here for as long as it is open. They go along when you save a copy."}</p>
       </>}
     </Dialog>
   );

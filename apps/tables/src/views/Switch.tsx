@@ -77,7 +77,8 @@ export function ViewSwitch({ kind, onKind, views = VIEWS, desk, file, onPut }: S
     {at && <Popover x={at.x} y={at.y} width={WIDTH} label="Views" onClose={close}>
       <div ref={box} class="view-menu" role="none">
         {one && desk && file ? <SavedPage key={one.id} desk={desk} file={file} one={one} kindOf={kindOf} onBack={() => toList()} onRename={pick(() => setNaming({ is: "rename", id: one.id }))} onCopy={() => toList(desk.saved.duplicate(file, one.id))} onDelete={pick(() => desk.saved.remove(file, one.id))} /> : <>
-          <div class="view-tiles" role="none">
+          {/* biome-ignore lint/a11y/useSemanticElements: a group of menu rows, which no element of HTML is */}
+          <div class="view-tiles" role="group" aria-label="See the table as">
             {[TABLE_KIND, ...views].map((v) => (
               <button key={v.id} type="button" role="menuitemradio" aria-checked={v.id === now.id} class="view-tile" onClick={() => { close(); if (v.id !== now.id) onKind(v.id); }}>
                 <span class="view-sketch">{v.sketch()}</span>

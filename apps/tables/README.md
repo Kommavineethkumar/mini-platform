@@ -28,6 +28,8 @@ src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, a
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/views/saved.ts what a saved view holds, whether it still fits and what is changed since; shelf.ts the lists of the open files and their writing,
+                  SavedMenu.tsx the rows, the page of one and the box for its name, tiles.ts the arrow keys over the tiles
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -100,6 +102,13 @@ time of day of the cell; an empty one gets what most of its column has. Which of
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
 The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
 last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
+
+**A saved view is a name for how one sheet is seen**: the view in front with its choices, the order, the conditions and the words in Find. It lies on
+this device under a key for each file (`tables:views:`), never in the file, 30 at most. Columns are named in it, so it follows a new name and Undo
+of that. A column that is gone, or that holds something else by now, is left out when the view opens and said in one line; the saved view
+itself keeps it for when the column is back, and that is no change of the person's. Every change is made on the list as storage has it by then, so two
+windows add to one list. Views go along when a new table becomes a file and when the person goes on in a copy. "Changed since" is worked out from
+what is on screen (`differs`), never noted by whoever changes it, so a new kind of view needs nothing for it but to keep its choices in `look.sets`.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

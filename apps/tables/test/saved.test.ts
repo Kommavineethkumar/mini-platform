@@ -1,10 +1,15 @@
 // Saved views: what is kept of one, how it comes back to a file whose columns changed, and what happens to the list of a file: with
 // another window writing, a table that becomes a file, and a copy the person goes on in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { book, openBook } from "./book";
 import { FakeHost } from "./host";
 
 const fx = vi.hoisted(() => ({ host: null as unknown as FakeHost }));
 vi.mock("@mini/sdk", () => ({ get mini() { return fx.host.mini; } }));
+vi.mock("../src/parts", async (load) => {
+  const real = await load<typeof import("../src/parts")>();
+  return { ...real, openTable: (b: Uint8Array, n: string, o?: object) => (n.endsWith(".xlsx") ? openBook(b) : real.openTable(b, n, o)) };
+});
 const { Desk } = await import("../src/desk");
 const { hostDisk } = await import("../src/hostDisk");
 const { Keep, pathKey, VIEWS_PREFIX } = await import("../src/keep");
@@ -195,6 +200,19 @@ describe("the list of a file", () => {
     desk = fresh();
     await desk.open("a.csv");
     expect([on(), view().sort]).toEqual([["Open orders", true], null]);
+  });
+
+  it("is of one sheet of a workbook, and leads there from another", async () => {
+    host.put("c.xlsx", book({ One: [["x", "y"], ["1", "2"]], Two: [["p", "q"], ["5", "6"], ["9", "1"]] }));
+    await desk.open("c.xlsx");
+    await desk.setSheet(1);
+    desk.setSort({ column: 0, down: true });
+    desk.saved.save("Big first");
+    await desk.setSheet(0);
+    expect([on(), list()[0].sheet]).toEqual([null, { at: 1, name: "Two" }]);
+    await desk.renameColumn(0, "p");
+    await desk.saved.open(id("Big first"));
+    expect([desk.front?.sheet, view().rows, on()]).toEqual([1, [1, 0], ["Big first", false]]);
   });
 
   it("goes along with a new table that is kept, then saved, and leaves nothing under the old key", async () => {
