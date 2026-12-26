@@ -18,14 +18,14 @@ export type NowGroup = (typeof NOW_GROUPS)[number];
 export type NowTone = "orange" | "blue" | "green" | "pink" | "amber" | "teal" | "violet" | "red";
 /** `sub`: what the group is, in the list where the person chooses what the bar shows. */
 export const GROUP_INFO: Record<NowGroup, { label: string; sub: string; icon: string; tone: NowTone }> = {
-  needs: { label: "Needs you", sub: "Questions and approvals. The bell shows these too", icon: "hand", tone: "red" },
+  needs: { label: "Needs you", sub: "Questions and approvals, as on the bell", icon: "hand", tone: "red" },
   calls: { label: "Calls and recording", sub: "While you talk or something records", icon: "mic", tone: "pink" },
   timers: { label: "Timers", sub: "Timers, the stopwatch and focus time", icon: "clock", tone: "amber" },
   agents: { label: "Agents", sub: "Chats and tasks at work", icon: "agent", tone: "orange" },
   downloads: { label: "Downloads", sub: "Files on their way", icon: "download", tone: "blue" },
   playing: { label: "Playing", sub: "Music, video and reading aloud", icon: "play", tone: "violet" },
   work: { label: "Other work", sub: "Recipes, syncing and alerts from apps", icon: "refresh", tone: "teal" },
-  next: { label: "Coming up", sub: "Your next event, reminder or routine, shortly before it starts", icon: "cal", tone: "green" },
+  next: { label: "Coming up", sub: "Your next event, reminder or routine", icon: "cal", tone: "green" },
   apps: { label: "App status", sub: "What an app keeps in the bar itself", icon: "grid", tone: "blue" },
 };
 
@@ -237,7 +237,7 @@ export const keepInBar = (p: NowPrefs, key: string, on: boolean): NowPrefs => ({
  * entry each before any has a second, so three downloads never push out the timer. `island`: the entry the island in the middle of the
  * bar says already. `room`: how many of the places something more pressing has taken (offline, an update).
  */
-export function barItems(sections: readonly NowSection[], p: NowPrefs, now: number, { island, taken = 0 }: { island?: string; taken?: number } = {}): NowItem[] {
+export function barItems(sections: readonly NowSection[], p: NowPrefs, now: number, { island, taken = 0, fits: room = BAR_MOST }: { island?: string; taken?: number; /** How many the bar has room for. */ fits?: number } = {}): NowItem[] {
   const all = sections.flatMap((s) => s.items);
   const kept = p.pins.flatMap((k) => all.find((x) => x.key === k) ?? []);
   const fits = (x: NowItem) => !kept.includes(x) && x.key !== island && !x.stale && !p.hide.includes(x.appId)
@@ -245,8 +245,10 @@ export function barItems(sections: readonly NowSection[], p: NowPrefs, now: numb
   const lines = p.order.filter((g) => !p.off.includes(g)).map((g) => (sections.find((s) => s.group === g)?.items ?? []).filter(fits));
   const turns: NowItem[] = [];
   for (let n = 0; lines.some((l) => l.length > n); n++) for (const l of lines) if (l[n]) turns.push(l[n]);
-  return [...kept, ...turns].slice(0, Math.max(kept.length ? 1 : 0, p.most - taken));
+  return [...kept, ...turns].slice(0, Math.max(kept.length ? 1 : 0, Math.min(p.most, room) - taken));
 }
+/** How many entries a bar this wide has room for beside the island in its middle, whatever was chosen. */
+export const barFits = (width: number): number => (width < 880 ? 1 : width < 1120 ? 2 : BAR_MOST);
 
 // ---------------------------------------------------------------- what ended
 
@@ -256,6 +258,19 @@ export const ENDED_MOST = 6, ENDED_MS = 6 * 60 * MIN;
 export function withEnded(list: readonly NowEnded[], add: readonly NowEnded[], now: number): NowEnded[] {
   const keys = new Set(add.map((e) => e.key));
   return [...add, ...list.filter((e) => !keys.has(e.key))].filter((e) => now - e.at < ENDED_MS).sort((a, b) => b.at - a.at).slice(0, ENDED_MOST);
+}
+
+/** What is written down of one. An agent's run is named after its chat, and those words stay in the chat: only whose run it was is kept. */
+export const endedKept = (e: NowEnded): NowEnded => (e.agent ? { ...e, title: e.appName } : e);
+const HOWS: readonly unknown[] = ["done", "failed", "stopped"], text = (v: unknown, most: number): v is string => typeof v === "string" && !!v && v.length <= most;
+/** What was written down, as far as it reads and is not from hours ago. */
+export function endedFrom(v: unknown, now: number): NowEnded[] {
+  const good = (Array.isArray(v) ? v : []).flatMap((x: unknown): NowEnded[] => {
+    const e = (x && typeof x === "object" ? x : {}) as Partial<NowEnded>;
+    if (!text(e.key, 300) || !text(e.appId, 200) || !text(e.appName, 200) || !text(e.title, 300) || !text(e.icon, 60) || !HOWS.includes(e.how) || typeof e.at !== "number" || !(e.at <= now + MIN)) return [];
+    return [{ key: e.key, appId: e.appId, appName: e.appName, title: e.title, icon: e.icon, how: e.how as NowEnded["how"], at: e.at, ...(e.agent === true ? { agent: true as const } : {}) }];
+  });
+  return withEnded([], good, now);
 }
 
 // ---------------------------------------------------------------- words

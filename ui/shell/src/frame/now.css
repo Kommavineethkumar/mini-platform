@@ -9,20 +9,23 @@
 
 /* ---- in the bar ---- */
 .tb-now-it .now-ring { margin-inline: calc(-1 * var(--sp-05)) 0; }
-.tb-now-it[data-now="next"] .tb-st-t { max-width: 18ch; }
+/* Names are cut early: the island in the middle has the room that is left between the two sides of the bar. */
+.tb-status .tb-now-it .tb-st-t { max-width: 14ch; }
+.tb-status .tb-now-it[data-now="next"] .tb-st-t { max-width: 11ch; }
 .tb-now-when { color: var(--muted); }
 /* What waits for the person has a dot as well as its words. */
 .tb-now-it[data-waits]::after { content: ""; inline-size: 6px; block-size: 6px; flex: none; border-radius: var(--r-round); background: var(--agent); }
 .tb-status > .tb-now { flex: none; color: var(--tb-ink2, var(--muted)); }
 .tb-status > .tb-now:is(:hover, [aria-expanded="true"]) { background: var(--tb-fill, var(--hover)); color: var(--tb-ink, var(--ink)); }
 /* The words go first in a narrow window; the ring, the tip and the panel say the rest. */
-@media (max-width: 1100px) { .tb-now-it .tb-st-t { max-width: 10ch; } }
+@media (max-width: 1280px) { .tb-now-it[data-now="next"] .tb-st-t { display: none; } }
+@media (max-width: 1100px) { .tb-status .tb-now-it .tb-st-t { max-width: 9ch; } }
 @media (max-width: 820px) { .tb-now-it:not([data-now="timers"]) .tb-st-t { display: none; } }
 
 /* ---- the panel ---- */
 .now-box { max-width: calc(100vw - var(--sp-4)); animation: now-in var(--dur-enter) var(--ease); }
 @keyframes now-in { from { opacity: 0; transform: translateY(4px); } }
-.now { display: flex; flex-direction: column; max-height: min(calc(78 * var(--dvh)), 640px); }
+.now { display: flex; flex-direction: column; max-height: min(calc(100 * var(--dvh) - 72px), 720px); user-select: none; }
 .now-head { flex: none; display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4); }
 .now-head:has(> .ib:first-child) { padding-inline-start: var(--sp-2); }
 .now-title { flex: 1; min-width: 0; }
@@ -79,7 +82,7 @@
 .now-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .now-tell { display: flex; gap: var(--sp-15); }
 .now-tell > .inp { flex: 1; min-width: 0; }
-.now-body { min-width: 0; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.now-body { min-width: 0; padding-inline-start: var(--sp-05); user-select: text; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
 p.now-body { margin-bottom: 0; }
 .now-body > p { margin: 0 0 var(--sp-1); }
 .now-kv { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-05) 0; }
