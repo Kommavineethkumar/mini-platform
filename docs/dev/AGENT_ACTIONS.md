@@ -65,7 +65,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
-| Chores | A person's own chores, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
+| Chores | A person's own chores and how often each was done in a year, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line; read goals, say where one's own goal is | Answer the team's questions. Thanks, marks and what is said of a goal in a team's project stay with the person, and so do adding, finishing and deleting a goal | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |
