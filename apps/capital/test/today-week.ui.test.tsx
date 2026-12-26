@@ -117,7 +117,7 @@ it("moves an hour to another day from its menu, at its own time, with Undo", asy
   seed("a", TODAY, "14:00", "Draft");
   await week();
   await press("More for Draft");
-  expect(items()).toEqual(["Close out", "Edit", "Move to tomorrow", "Move to Sat, Dec 26", "Move to Sun, Dec 27", "Move to Thu, Dec 31", "Repeat, On the weekdays you pick", "Remove from plan"]);
+  expect(items()).toEqual(["Close out", "Edit", "Move to tomorrow", "Move to Sat, Dec 26", "Move to Sun, Dec 27", "Move to Thu, Dec 31", "Repeat", "Remove from plan"]);
   await press("Move to Sat");
   expect(names(SAT)).toEqual(["Draft"]);
   expect(toast()).toContain("Moved “Draft” to Sat, Dec 26 at 2:00 PM");
