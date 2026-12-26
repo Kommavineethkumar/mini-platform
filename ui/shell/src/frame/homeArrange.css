@@ -15,9 +15,9 @@
 
 /* A part, or an app: the grip, a drawing, the words, and what can be done with it. */
 .harr-list { list-style: none; margin: 0; padding: 0; }
-.harr-row { position: relative; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(var(--sp-12) + var(--sp-3)); box-sizing: border-box; padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; border-radius: var(--r-lg); background: var(--pop); }
-.harr-row:hover, .harr-row:focus-within { background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
-.harr-row[data-dragging] { z-index: 1; /* style-ok: over the rows it passes, inside the list */ background: var(--pop); box-shadow: var(--card-lift); cursor: grabbing; }
+.harr-row { position: relative; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(var(--sp-12) + var(--sp-3)); box-sizing: border-box; padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; border-radius: var(--r-lg); --harr-under: var(--pop); background: var(--harr-under); }
+.harr-row:hover, .harr-row:focus-within { --harr-under: color-mix(in srgb, var(--ink) 4%, var(--pop)); }
+.harr-row[data-dragging] { z-index: 1; /* style-ok: over the rows it passes, inside the list */ --harr-under: var(--pop); box-shadow: var(--card-lift); cursor: grabbing; }
 .harr-app { min-height: calc(var(--hit) + var(--sp-3)); }
 .harr-grip { flex: none; display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: var(--hit-sm); margin-inline-end: calc(-1 * var(--sp-15)); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--faint); cursor: grab; touch-action: none; }
 .harr-grip:hover { color: var(--ink); }
@@ -32,9 +32,11 @@
 .harr-stays { flex: none; display: inline-flex; justify-content: center; width: var(--sp-8); color: var(--muted); }
 /* The two buttons come over the end of the words while the row is in use, so the words have the whole width the rest of the time. */
 .harr-arrows { display: inline-flex; flex: none; border-radius: var(--r-md); }
-:root[data-pointer="fine"] .harr-arrows { position: absolute; inset-inline-end: calc(var(--sp-12) + var(--sp-05)); inset-block: 0; align-items: center; padding-inline-start: var(--sp-5); background: linear-gradient(to right, transparent, var(--pop) var(--sp-4)); }
+:root[data-pointer="fine"] .harr-arrows { position: absolute; inset-inline-end: calc(var(--sp-12) + var(--sp-05)); inset-block: 0; align-items: center; padding-inline-start: var(--sp-5); background: linear-gradient(to right, transparent, var(--harr-under) var(--sp-4)); }
 :root[data-pointer="fine"] .harr-app .harr-arrows { inset-inline-end: calc(var(--icon-hit) + var(--sp-25)); }
-[dir="rtl"][data-pointer="fine"] .harr-arrows { background: linear-gradient(to left, transparent, var(--pop) var(--sp-4)); }
+[dir="rtl"][data-pointer="fine"] .harr-arrows { background: linear-gradient(to left, transparent, var(--harr-under) var(--sp-4)); }
+
+.harr-list:has([data-dragging]) .harr-arrows { visibility: hidden; }
 
 /* The small drawings */
 .hpm { flex: none; width: calc(var(--sp-12) + var(--sp-2)); height: var(--sp-10); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 var(--bw) var(--hair-0); }
@@ -87,7 +89,7 @@
   .home-main:has(> .home-side:first-child > .home-sec):has(> .home-side[data-second] > .home-sec) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 @container home-slot (max-width: 720px) {
-  .home-slot > .home { width: 100%; height: 46%; }
+  .home-slot:has(> .harr) > .home { width: 100%; height: 46%; }
   .harr { inset: 46% var(--sp-15) var(--sp-15); width: auto; animation-name: harr-up; }
 }
 @container home (max-width: 460px) {

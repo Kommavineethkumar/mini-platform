@@ -14,6 +14,6 @@ export function arrangeHome(): void {
 export const ARRANGE_COMMANDS: Record<string, () => void> = { "home.arrange": arrangeHome };
 
 export const ARRANGE_PALETTE_COMMANDS = [
-  { name: "home.arrange", title: "Arrange Home", sub: "Choose what Home shows, in which order, its cover and its apps", icon: "sliders", available: () => !isRuntimeWindow,
+  { name: "home.arrange", title: "Arrange Home", sub: "Choose what Home shows, in which order, its cover and its apps", icon: "edit", available: () => !isRuntimeWindow,
     keywords: ["home", "home page", "start page", "customise", "customize", "sections", "hide a section", "reorder", "move", "cover", "banner", "header picture", "background", "apps on home"] },
 ];

@@ -47,7 +47,7 @@ beforeEach(async () => {
   stored = {};
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "coreSettings").mockImplementation(async () => stored);
-  vi.spyOn(api, "saveCoreSettings").mockImplementation(async (s) => { stored = { ...stored, ...s }; return {} as never; });
+  vi.spyOn(api, "saveCoreSettings").mockImplementation(async (s) => { stored = JSON.parse(JSON.stringify({ ...stored, ...s }), (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)); return {} as never; }); // the host gives fields back sorted
   now.value = NOW; winW.value = 1600; layoutMode.value = "shell"; layout.value = emptyLayout(); pendingRequests.value = []; recents.value = []; toasts.value = [];
   apps.value = [app(AGENT, "Agent"), app(NOTES, "Notes"), app("dev.mini.board", "Board")];
   contexts.value = tree("local:me");

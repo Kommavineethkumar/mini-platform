@@ -8,7 +8,7 @@ import { computed, effect, signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "./announce";
-import { asSetUp, dropGone, HOME_ARRANGE_KEY, isArranged, readFile, recordOf, showPart, viewOf, withRecord, type ArrangeFile, type ArrangeRecord } from "./homeArrange";
+import { asSetUp, dropGone, HOME_ARRANGE_KEY, isArranged, readFile, recordOf, sameFile, showPart, viewOf, withRecord, type ArrangeFile, type ArrangeRecord } from "./homeArrange";
 import { homePart } from "./homeParts";
 import { UNDO_MS } from "./projectsStore";
 import { activeContext, boot, contexts, eventTaps, failToast, readSetting, toast } from "./store";
@@ -32,7 +32,6 @@ export const homeArranged = computed(() => isArranged(recordOf(file.value, activ
 // ---------------------------------------------------------------- the setting
 
 let reads = 0, saves = 0, queue: Promise<unknown> = Promise.resolve();
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export async function loadHomeArrange(): Promise<void> {
   const mine = ++reads;
@@ -41,7 +40,7 @@ export async function loadHomeArrange(): Promise<void> {
     if (mine !== reads || saves) return; // a change was made meanwhile
     known.value = true;
     arrangeUnread.value = false;
-    if (same(next, file.peek())) return;
+    if (sameFile(next, file.peek())) return;
     // Changed in another window: going back would undo what was done there.
     steps.value = [];
     file.value = next;

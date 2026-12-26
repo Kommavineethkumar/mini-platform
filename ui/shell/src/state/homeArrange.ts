@@ -39,6 +39,14 @@ export interface HomeView {
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x !== ""))] : []);
 
+/** The same thing, in whatever order its fields come: the host gives them back sorted. */
+export const sameFile = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameFile(x, b[i]));
+  if (!isObj(a) || !isObj(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && sameFile(a[k], b[k]));
+};
 export const readFile = (v: unknown): ArrangeFile => (isObj(v) ? v : {});
 export const recordOf = (file: ArrangeFile, ws: string): ArrangeRecord => { const r = Object.hasOwn(file, ws) ? file[ws] : undefined; return isObj(r) ? r : {}; };
 
@@ -74,7 +82,7 @@ export function viewOf(r: ArrangeRecord): HomeView {
 function put(r: ArrangeRecord, fields: Record<string, unknown>): ArrangeRecord {
   const next: Record<string, unknown> = { ...r, ...fields };
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
-  return JSON.stringify(next) === JSON.stringify(r) ? r : next;
+  return sameFile(next, r) ? r : next;
 }
 
 export function showPart(r: ArrangeRecord, id: string, on: boolean): ArrangeRecord {

@@ -17,7 +17,7 @@ export function HomePartMenu({ m, drawn, onClose }: { m: PartMenuAt; /** The par
       {can && at >= 0 && at < drawn.length - 1 && <MenuItem icon="down" onClick={move(1)}>Move down</MenuItem>}
       {can && part && !part.stays && <MenuItem icon="eyeoff" onClick={pick(() => hidePart(m.part))}>Hide from Home</MenuItem>}
       {can && drawn.length > 1 && <MenuSep />}
-      <MenuItem icon="sliders" onClick={pick(() => openArrange(m.part === "apps" ? "apps" : "parts", m.part))}>Arrange Home…</MenuItem>
+      <MenuItem icon="edit" onClick={pick(() => openArrange(m.part === "apps" ? "apps" : "parts", m.part))}>Arrange Home…</MenuItem>
     </Popover>
   );
 }

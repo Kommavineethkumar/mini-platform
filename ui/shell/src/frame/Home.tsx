@@ -340,7 +340,7 @@ function Apps({ column, first = [], own = false }: { column: number; /** Apps th
           {can && at >= 0 && at < lead.length - 1 && <MenuItem icon="right" shortcut={formatShortcut("Alt+ArrowRight")} onClick={pick(() => step(m.id, 1))}>Move right</MenuItem>}
           {can && (at < 0 ? lead.length < FIRST_MAX && <MenuItem icon="pin" onClick={pick(() => { refocus.current = m.id; arrange((r) => setFirstApps(r, [m.id, ...view.first]), `${m.manifest.name} comes first`); })}>Put first</MenuItem>
             : <MenuItem icon="x" onClick={pick(() => { refocus.current = m.id; arrange((r) => setFirstApps(r, view.first.filter((id) => id !== m.id)), `${m.manifest.name} no longer comes first`); })}>Don't put first</MenuItem>)}
-          <MenuItem icon="sliders" onClick={pick(() => openArrange("apps"))}>Arrange Home…</MenuItem>
+          <MenuItem icon="edit" onClick={pick(() => openArrange("apps"))}>Arrange Home…</MenuItem>
         </Popover>
       )}
     </>
@@ -384,6 +384,9 @@ export function EmptyPaneApps({ column, note }: { column: number; note?: Compone
     </div>
   );
 }
+
+/** Home pages on screen in this window. */
+let homes = 0;
 
 export function Home({ column, note }: { column: number; /** A line about this pane itself, above everything (ForkBranch.tsx). */ note?: ComponentChildren }) {
   // The rows are the sidebar's, which a narrow or popped-out window does not mount.
@@ -432,7 +435,8 @@ export function Home({ column, note }: { column: number; /** A line about this p
   // Sections that change place slide there, and one that is hidden fades: an answer to a press, here or in the panel.
   useRowMotion(col, view.order.filter((id) => !view.hidden.has(id)), { selector: '[data-flip-key^="part:"]' });
   const arranging = !p && !!arrangingHome.value, tune = useRef<HTMLSpanElement>(null);
-  useEffect(() => () => { arrangingHome.value = null; }, []);
+  // The panel goes with the page. The page may be drawn anew (another workspace, a pane that was just put away): then it stays.
+  useEffect(() => { homes++; return () => { homes--; setTimeout(() => { if (!homes) arrangingHome.value = null; }); }; }, []);
   useEffect(() => { if (p) arrangingHome.value = null; }, [!!p]);
   const closeArrange = () => { arrangingHome.value = null; tune.current?.querySelector("button")?.focus(); };
   const openPartMenu = (part: string, title: string, x: number, y: number) =>
@@ -477,7 +481,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
               <p class="home-date"><time>{dateOf(t)}</time></p>
             </div>
             {desk && <HourArc />}
-            <span ref={tune} class="home-tune"><IconButton icon="sliders" size={15} label="Arrange Home" expanded={arranging} onClick={() => { if (arranging) closeArrange(); else openArrange(); }} /></span>
+            <span ref={tune} class="home-tune"><IconButton icon="edit" size={15} label="Arrange Home" expanded={arranging} onClick={() => { if (arranging) closeArrange(); else openArrange(); }} /></span>
           </header>
         )}
         {note}
