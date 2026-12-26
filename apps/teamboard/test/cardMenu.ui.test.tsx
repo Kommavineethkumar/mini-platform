@@ -81,7 +81,43 @@ describe("the menu of a task", () => {
     await press(row("Move to Done"));
     expect(saved("b").column).toBe("done");
     await right(card("b"));
-    expect(rows().map((r) => r.textContent)).toEqual(["Move to To do", "Move to Doing"]);
+    expect(rows().map((r) => r.textContent)).toEqual(["Move to To do", "Move to Doing", "Move to the top", "Duplicate", "Delete"]);
+  });
+
+  it("sends a card to the top of its column, and the first one is not offered it", async () => {
+    await mount([task("a", "todo", 0), task("b", "todo", 1), task("c", "todo", 2)]);
+    const order = () => [...root.querySelectorAll<HTMLElement>('[data-col="todo"] [data-task]')].map((n) => n.dataset.task);
+    await right(card("a"));
+    expect(row("Move to the top")).toBeUndefined();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await right(card("c"));
+    await press(row("Move to the top"));
+    expect(order()).toEqual(["c", "a", "b"]);
+    await press(undo());
+    expect(order()).toEqual(["a", "b", "c"]);
+  });
+
+  it("makes a copy that has the keyboard, and Undo takes it away", async () => {
+    await mount([task("a", "todo", 0, { labels: ["Docs"], notes: "Twice" })]);
+    await right(card("a"));
+    await press(row("Duplicate"));
+    await vi.waitFor(() => expect((h.kv.get(KEY) as PersonalState).tasks).toHaveLength(2));
+    const copy = must((h.kv.get(KEY) as PersonalState).tasks.find((t) => t.id !== "a"));
+    expect(copy).toMatchObject({ title: "Task a", labels: ["Docs"], notes: "Twice", column: "todo" });
+    expect((document.activeElement as HTMLElement).dataset.task).toBe(copy.id);
+    await press(undo());
+    expect((h.kv.get(KEY) as PersonalState).tasks.map((t) => t.id)).toEqual(["a"]);
+  });
+
+  it("deletes a task of your own board at once, and Undo puts it back where it was", async () => {
+    await mount([task("a", "todo", 0), task("b", "todo", 1), task("c", "todo", 2)]);
+    const order = () => [...root.querySelectorAll<HTMLElement>('[data-col="todo"] [data-task]')].map((n) => n.dataset.task);
+    await right(card("b"));
+    await press(row("Delete"));
+    expect(order()).toEqual(["a", "c"]);
+    expect(root.querySelector(".tb-undo-msg")?.textContent).toBe("Deleted · Task b");
+    await press(undo());
+    expect(order()).toEqual(["a", "b", "c"]);
   });
 
   it("opens with M on the task that has the keyboard, not while something is typed", async () => {
@@ -131,6 +167,9 @@ describe("a task that nobody has", () => {
   it("is taken from its menu, and Undo gives it back", async () => {
     await team();
     await right(card("a"));
+    // A team's deletion is looked over first, in the task.
+    expect(row("Delete")).toBeUndefined();
+    expect(row("Duplicate")).toBeTruthy();
     await press(row("Assign to me"));
     expect(tasks[0]?.assignee).toBe("user:ana");
     expect(root.querySelector(".tb-undo-msg")?.textContent).toBe("Assigned to you · Task a");
