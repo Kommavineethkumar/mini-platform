@@ -9,6 +9,7 @@ import { keptSpans, type KeptTime } from "./kept";
 import { PRIVATE_TITLE, clean } from "./reminders";
 import { hasOthers, turnoutOf, type Answer, type Said } from "./replies";
 import type { SharedBusy } from "./busy";
+import { whereOf } from "./where";
 import type { Turns } from "./turns";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 
@@ -45,6 +46,7 @@ const MAX_LIMIT = 100;
 const TITLE_MAX = 120;
 const NAME_MAX = 64;
 const NOTES_MAX = 1000;
+const WHERE_MAX = 200;
 
 export interface AgentEvent {
   /** The stored event's id (what Join takes). Left out for a busy block. */
@@ -59,6 +61,8 @@ export interface AgentEvent {
   repeats?: string;
   host?: string;
   people?: string[];
+  /** Where it is. */
+  where?: string;
   notes?: string;
   link?: string;
   live?: true;
@@ -199,7 +203,7 @@ function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
   const host = clean(e.host.name, NAME_MAX);
-  const notes = clean(e.notes, NOTES_MAX);
+  const notes = clean(e.notes, NOTES_MAX), where = clean(whereOf(e), WHERE_MAX);
   return {
     id: o.eventId,
     title: clean(e.title, TITLE_MAX) || "An event",
@@ -207,6 +211,7 @@ function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
     ...(o.repeating && e.repeat && e.repeat !== "none" ? { repeats: e.repeat } : {}),
     ...(host ? { host } : {}),
     ...(people.length ? { people } : {}),
+    ...(where ? { where } : {}),
     ...(notes ? { notes } : {}),
     ...(isJoinLink(e.link) ? { link: e.link } : {}),
     ...(!o.private && e.live ? { live: true as const } : {}),

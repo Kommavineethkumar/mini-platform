@@ -15,6 +15,7 @@ import { waitForScreen } from "./joinAction";
 import { appId, readOrigin, type Origin } from "./origin";
 import { planTarget } from "./river";
 import { clean } from "./reminders";
+import { cleanWhere } from "./where";
 import { TypedLine, eventFromLine } from "./typedAsk";
 import { projectIn, type Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
@@ -147,6 +148,7 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
   const notes = typeof input.notes === "string" ? cleanNotes(input.notes) : input.notes === undefined || input.notes === null ? "" : null;
   if (notes === null) return { message: `Keep the notes under ${LIMITS.notes} characters.` };
   const link = input.link === undefined || input.link === null || input.link === "" ? "" : input.link;
+  const where = typeof input.where === "string" ? cleanWhere(input.where) : "";
   const about = askedAbout(input), from = askedFrom(input);
   if (about === null) return { message: NOT_ABOUT };
   if (from === null) return { message: NOT_FROM };
@@ -155,6 +157,7 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
     title, kind: about ? "build" : "meeting", ...when, host: me, attendees: [],
     ...(notes ? { notes } : {}),
     ...(link ? { link: link as string } : {}),
+    ...(where ? { where } : {}),
     ...(about ? { about } : {}),
     ...(from ? { from } : {}),
   };

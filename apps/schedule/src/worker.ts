@@ -52,6 +52,7 @@ import { eventsWith, mayAskWith, type WithPerson } from "./withPerson";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
 import { FOCUS_ACTION, START_LABEL, focusActionId } from "./focusCard";
+import { TRAVEL_KEY, readWays } from "./travel";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
@@ -118,6 +119,9 @@ async function readKv(ctx: WorkerCtx, key: string): Promise<unknown> {
   return (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
 }
 const writeKv = (ctx: WorkerCtx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+
+/** How long the way to the person's events takes (travel.ts). Only ever used to leave a time out; it is in no answer to a team. */
+const readTravel = async (ctx: WorkerCtx) => readWays(await readKv(ctx, TRAVEL_KEY).catch(() => null));
 
 async function readMe(ctx: WorkerCtx): Promise<string[]> {
   const v = await readKv(ctx, ME_KEY);
@@ -552,10 +556,10 @@ export default defineWorker<ScheduleActions>({
 
   // Where the person's tasks would go on a day (dayPlan.ts), for the Agent. It writes nothing: schedule.day.save.v1 does, once they agree.
   async "schedule.day.plan.v1"(input, ctx) {
-    const [{ events, capped }, me, kept, sources] = await Promise.all([
-      readEvents(ctx, { cap: ALL_CAP }), personHere(ctx).catch(() => null), readKv(ctx, LENGTHS_KEY).catch(() => null), readPlanSources(ctx, input),
+    const [{ events, capped }, me, kept, sources, ways] = await Promise.all([
+      readEvents(ctx, { cap: ALL_CAP }), personHere(ctx).catch(() => null), readKv(ctx, LENGTHS_KEY).catch(() => null), readPlanSources(ctx, input), readTravel(ctx),
     ]);
-    return planDay({ ...sources, input, events, now: Date.now(), me, hours: hoursOf(ctx.settings), lengths: parseLengths(kept), includePrivate: mayReadPrivate(ctx, input), incomplete: capped });
+    return planDay({ ...sources, input, events, now: Date.now(), me, hours: hoursOf(ctx.settings), lengths: parseLengths(kept), ways, includePrivate: mayReadPrivate(ctx, input), incomplete: capped });
   },
 
   // Everything about one meeting for a short brief (meetingBrief.ts), and what the Agent makes of its notes as a list to look over
@@ -578,9 +582,9 @@ export default defineWorker<ScheduleActions>({
 
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
   async "schedule.time.open.v1"(input, ctx) {
-    const [{ events, capped }, me] = await Promise.all([readEvents(ctx), personHere(ctx)]);
+    const [{ events, capped }, me, ways] = await Promise.all([readEvents(ctx), personHere(ctx), readTravel(ctx)]);
     const hours = asksForOwnTimes(ctx.actor, ctx.task) ? hoursOf(ctx.settings) : null;
-    return openTimesFor(events, input, Date.now(), me, capped, hours ?? undefined);
+    return openTimesFor(events, input, Date.now(), me, capped, hours ?? undefined, ways);
   },
 
   // The person's own working hours, for the apps that offer them their own time (workHours.ts). When someone works is theirs to

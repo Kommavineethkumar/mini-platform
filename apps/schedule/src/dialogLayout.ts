@@ -41,7 +41,7 @@ export const questionOf = (here: readonly QuestionId[]): QuestionId | null => QU
 
 /** Whether a draft has anything in the fields under "More options". */
 export const hasExtras = (d: Draft, notesInSight = false): boolean =>
-  d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || (!notesInSight && !!d.notes.trim());
+  d.repeat !== "none" || !!d.people.trim() || !!d.where?.trim() || !!d.link.trim() || d.live || (!notesInSight && !!d.notes.trim());
 /**
  * "More options" starts open when it holds something. For a meeting that is there already it holds something nearly always, and
  * open it would push everything about the meeting out of sight: there its closed line says what is in it (`extrasSaid`). Someone
@@ -53,13 +53,13 @@ export const opensMore = (d: Draft, o: { notesInSight: boolean; meeting: boolean
 const NAMES = 2;
 /** What the closed line of "More options" says: what is filled in, or what can be. */
 export function extrasSaid(d: Draft, o: { notesInSight: boolean; oneDate: boolean }): string {
-  if (!hasExtras(d, o.notesInSight)) return `${o.oneDate ? "People" : "Repeat, people"}, join link, live session${o.notesInSight ? "" : ", notes"}`;
+  if (!hasExtras(d, o.notesInSight)) return `${o.oneDate ? "People" : "Repeat, people"}, place, join link, live session${o.notesInSight ? "" : ", notes"}`;
   const unit = REPEAT_UNIT[d.repeat], every = Number(d.every) || 1;
   const names = d.people.split(",").map((n) => n.trim()).filter(Boolean), more = names.length - NAMES;
   const said = [
     d.repeat !== "none" && (weekdaysOf(d).length > 1 ? everySaid(weekdaysOf(d), every) : unit && every > 1 ? `Every ${every} ${unit}s` : REPEAT_LABEL[d.repeat]),
     names.length > 0 && `${names.slice(0, NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
-    d.link.trim() && "join link", d.live && "live session", !o.notesInSight && d.notes.trim() && "notes",
+    d.where?.trim() && "place", d.link.trim() && "join link", d.live && "live session", !o.notesInSight && d.notes.trim() && "notes",
   ].filter((x): x is string => typeof x === "string" && !!x).join(" · ");
   return said.slice(0, 1).toUpperCase() + said.slice(1);
 }

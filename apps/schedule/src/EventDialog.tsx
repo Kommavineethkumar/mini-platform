@@ -24,6 +24,9 @@ import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
 import { useParts } from "./partsMotion";
 import { TitleTime } from "./TitleTime";
+import { isWay, sameWay, type Way } from "./travel";
+import { mapLink, type Used } from "./where";
+import { PlacesBefore, TravelFields, WhereLine, WhereLink } from "./WhereView";
 import { PeopleHere } from "./teammates";
 import { escapeIsDialogs } from "./TalkView";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
@@ -48,6 +51,11 @@ export interface EventDialogProps {
   host: Person;
   /** People a typed name may match: teammates here now and people on other events. */
   known: Person[];
+  /** The places of the events here, to offer under Place (where.ts). */
+  places?: readonly Used<Way>[] | undefined;
+  /** The person's own travel time (travel.ts). `asked`: what the form says, right before it is saved, null when that was not changed. `keep`: keeps it
+   *  at once, for an event the person may only look at. Left out, it is not asked for. */
+  travel?: { asked: (way: Way | null) => void; keep: (way: Way) => void } | undefined;
   /** The people of this place, to offer under People (teammates.tsx). */
   team?: Person[] | undefined;
   /** The People field is on screen to be filled in. */
@@ -105,9 +113,9 @@ export interface EventDialogProps {
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end; `onlyMe`: it is this person's alone. */
-  finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean, onlyMe: boolean) => ComponentChildren) | undefined;
+  finder?: ((value: ScheduleEvent, pick: (span: Span) => void, series: boolean, onlyMe: boolean, way?: Way | null) => ComponentChildren) | undefined;
   /** What the person already has at the chosen time (SameTimeLine.tsx), for an event that is new or was given another time. */
-  alongside?: ((value: ScheduleEvent, pick: (span: Span) => void) => ComponentChildren) | undefined;
+  alongside?: ((value: ScheduleEvent, pick: (span: Span) => void, way?: Way | null) => ComponentChildren) | undefined;
   /** "Second clock" (Labs): the chosen time, in words, in another zone. */
   elsewhere?: ((span: Span) => string) | undefined;
   /** What the person has in their other workspaces at that time (Labs, AwayEvents.tsx). For a whole series, the date that was opened. Only drawn. */
@@ -169,7 +177,7 @@ export interface Doing {
 }
 /** The dialog's More menu, in pixels. */
 /** The fields where Enter saves the event. In "People" it may mean the next name, so it does nothing there. */
-const ENTER_SAVES = new Set(["title", "date", "last", "start", "end", "every", "until", "count", "link"].map((n) => `schedule-${n}`));
+const ENTER_SAVES = new Set(["title", "date", "last", "start", "end", "every", "until", "count", "where", "link"].map((n) => `schedule-${n}`));
 const MORE_WIDTH = 220;
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k, label: <span class="kind-item"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span> }));
@@ -199,9 +207,11 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 /** Whether two drafts say the same. A field that is left out is an empty one. */
 const sameDraft = (a: Draft, b: Draft): boolean => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => (a[k as keyof Draft] || undefined) === (b[k as keyof Draft] || undefined));
 
+const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
+
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -418,10 +428,11 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
   // Once a save was refused for the day or the times, those fields point at the message under the form.
   const minutes = value ? (value.end - value.start) / MINUTE : null;
-  const showProblem = tried && !!problem && !lastError && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError;
+  const whereLong = (draft.where ?? "").trim().length > LIMITS.where;
+  const showProblem = tried && !!problem && !whereLong && !lastError && !titleProblem && !linkProblem && !repeatProblem && !everyError && !countError;
   const timesRefused = showProblem && (minutes === null || !!clockError || minutes < LIMITS.minMinutes || minutes > LIMITS.maxDays * DAY_MINUTES);
   // A message about a field under "More options" opens it, so the field is seen; a refused save does the same in save().
-  const needsMore = !!(repeatProblem || everyError || countError || linkProblem || leavesSkippedDates);
+  const needsMore = !!(repeatProblem || everyError || countError || linkProblem || whereLong || leavesSkippedDates);
   useEffect(() => { if (needsMore) setMoreOpen(true); }, [needsMore]);
 
   // Why a save came to nothing stands at the end of the fields, which may be scrolled out of sight.
@@ -467,6 +478,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     const exact = meant(currentDraft.current);
     const event = eventFor(exact);
     if (event && (exact.lastDay !== undefined || !clockProblem(exact, event)) && !eventProblem(event)) {
+      travel?.asked(mode === "new" || !sameWay(wayOf(exact), wayOf(openingDraft.current)) ? wayOf(exact) : null);
       const on = weekdaysOf(exact), several = on.length > 1 ? [on] as const : [];
       void submit("save", () => (oneDate && onSaveOne ? onSaveOne(event) : later && onSaveLater ? onSaveLater(event, ...several) : onSave(event, exact.visibility, ...several)));
     }
@@ -504,15 +516,20 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     }
   };
 
+  /** When to leave stands under the times from the start, or once More options is closed: never coming in above a field that is being used. */
+  const wayUp = isWay(wayOf(openingDraft.current));
+  /** The way the form holds, when the event has hours. */
+  const wayNow = travel && !allDay && isWay(wayOf(draft)) ? wayOf(draft) : null;
+  const setWay = (way: Way) => { patch(way); if (readOnly) travel?.keep(way); };
   const pickTime = (span: Span) => {
     patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) });
     realStart.current = timeInput(span.start);
   };
   // Once someone is on the event: under People while its fields are open, else by the times, so typing a name never moves its own field.
   const finding = finder && !readOnly && value && value.attendees.length > 0
-    ? finder(value, pickTime, series && draft.repeat !== "none", draft.visibility === "me") : null;
+    ? finder(value, pickTime, series && draft.repeat !== "none", draft.visibility === "me", wayNow) : null;
   // An event that is only looked at, or whose words change, says nothing: the grid shows what is beside it.
-  const beside = alongside && !readOnly && !allDay && value && !clockError && draft.repeat === "none" && (mode === "new" || !keepsTimes(draft)) ? alongside(value, pickTime) : null;
+  const beside = alongside && !readOnly && !allDay && value && !clockError && draft.repeat === "none" && (mode === "new" || !keepsTimes(draft) || !sameWay(wayOf(draft), wayOf(openingDraft.current))) ? alongside(value, pickTime, wayNow) : null;
 
   // More: what can be done with an event that is already there. It closes back onto its button.
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
@@ -655,6 +672,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             if (input.name === "schedule-title") patch({ title: input.value });
             else if (input.name === "schedule-people") patch({ people: input.value });
             else if (input.name === "schedule-link") patch({ link: input.value });
+            else if (input.name === "schedule-where") patch({ where: input.value });
           }
         }}
         onKeyDown={(e) => {
@@ -711,6 +729,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               <button type="button" key={m} aria-pressed={minutes === m} aria-label={shortLength(m * MINUTE)} onClick={() => { ending.settle(); patch({ end: endAfter(currentDraft.current.start, m) ?? currentDraft.current.end }); }}>{lengthShort(m)}</button>)}</span>}
             {when && value && !allDay && elsewhere && <p class="when-said">{elsewhere(value)}{draft.repeat !== "none" ? ", on its first day" : ""}</p>}
           </div>
+          {(!moreOpen || readOnly || wayUp) && <WhereLine where={moreOpen && !readOnly ? "" : (draft.where ?? "").trim()} at={value && !clockError ? seenAt(value) : null} way={wayNow} hour12={hour12} />}
           {stillSaid && <p class="when-said">{stillSaid}</p>}
           {beside}
           {when && value && alsoThen?.(value, seenAt(value))}
@@ -769,6 +788,14 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             {!readOnly && draft.visibility !== "me" && <PeopleHere typed={draft.people} team={team} host={host}
               onPick={(people) => { patch({ people }); form.current?.querySelector<HTMLElement>('[name="schedule-people"]')?.focus(); }} />}
             {moreOpen && finding}
+            <Field label="Place" name="schedule-where" value={draft.where ?? ""} onInput={(where) => patch({ where })} placeholder="A room, or an address" disabled={readOnly}
+              error={whereLong ? `Keep the place under ${LIMITS.where} characters.` : undefined} trailing={mapLink(draft.where ?? "") && <WhereLink where={draft.where ?? ""} small />} />
+            {!readOnly && <PlacesBefore typed={draft.where ?? ""} used={places} onPick={(u) => {
+              // The way there is most likely what it was the last time. One that was said already stays.
+              patch({ where: u.where, ...(travel && !allDay && u.way && !isWay(wayOf(currentDraft.current)) ? u.way : {}) });
+              form.current?.querySelector<HTMLElement>('[name="schedule-where"]')?.focus();
+            }} />}
+            {travel && !allDay && (!!draft.where?.trim() || isWay(wayOf(draft))) && <TravelFields way={wayOf(draft)} at={value && !clockError && !wayUp ? seenAt(value) : null} shared={!audience.startsWith("Only")} hour12={hour12} onChange={setWay} />}
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">
               <Checkbox

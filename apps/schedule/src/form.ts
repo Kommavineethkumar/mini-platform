@@ -3,6 +3,7 @@
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
 import { onMoved, onOf, daysIn, weekdayOf } from "./onDays";
 import { readOrigin, type Origin } from "./origin";
+import { cleanWhere, splitWhere } from "./where";
 import { isWholeDays, lastDayOf } from "./wholeDays";
 
 /** Who can see an event. "me" is the personal room: it never leaves this device. */
@@ -21,6 +22,11 @@ export interface Draft {
   /** Names separated by commas. */
   people: string;
   link: string;
+  /** Where it is (where.ts). */
+  where?: string | undefined;
+  /** How long the person's own way there and back takes, in minutes (travel.ts). Never part of the event: App.tsx keeps it on this device. */
+  there?: number | undefined;
+  back?: number | undefined;
   notes: string;
   repeat: Repeat;
   /** The weekdays of a weekly event that is on several, as digits (onDays.ts); empty or left out when it is on the day of its date only. */
@@ -66,10 +72,10 @@ const attendeeNames = (people: Person[]) => people.map((p) => p.name).join(", ")
  * could have written) is shown ending at the same clock time and would be shortened to under a day on save.
  */
 export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): Draft {
-  const from = readOrigin(e.from), whole = isWholeDays(e);
+  const from = readOrigin(e.from), whole = isWholeDays(e), { where, notes } = splitWhere(e);
   return {
     title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
-    people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
+    people: attendeeNames(e.attendees), link: e.link ?? "", ...(where ? { where } : {}), notes,
     repeat: e.repeat ?? "none", every: String(e.every ?? 1), until: e.until ?? "", count: e.count === undefined ? "" : String(e.count), live: e.live === true, visibility,
     lastDay: whole ? dateInput(lastDayOf(e)) : undefined, ...(from ? { from } : {}),
   };
@@ -197,7 +203,10 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   if (day === null || last === null || (last === undefined ? from === null || to === null : last < day)) return null;
   const start = atMinute(day, last === undefined ? from ?? 0 : 0);
   const end = last !== undefined ? addDays(last, 1) : (to ?? 0) > (from ?? 0) ? atMinute(day, to ?? 0) : atMinute(addDays(day, 1), to ?? 0);
-  const [link, notes] = [d.link.trim(), d.notes.trim()];
+  const [link, place] = [d.link.trim(), (d.where ?? "").trim()];
+  // A place that is still in the notes, and was not touched, stays there: an event that nobody changed is saved as it was.
+  const was = base && base.where === undefined ? splitWhere(base) : null, untouched = !!was?.where && was.where === place && was.notes.trim() === d.notes.trim();
+  const notes = untouched ? base?.notes : d.notes.trim(), where = untouched ? "" : place.length > LIMITS.where ? place : cleanWhere(place);
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
   // What was typed is kept even when it is not a usable number, so the event is refused rather than quietly changed.
@@ -216,7 +225,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   return {
     title: d.title.trim(), kind: d.kind, start, end, host,
     attendees: attendees.filter((p) => p.id !== host.id),
-    ...(notes ? { notes } : {}), ...(link ? { link } : {}),
+    ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}),
     ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}),
     ...(d.live && d.visibility !== "me" ? { live: true } : {}), ...(base?.about ? { about: base.about } : {}), ...(base?.plan !== undefined ? { plan: base.plan } : {}),
     ...(d.from ? { from: d.from } : {}),

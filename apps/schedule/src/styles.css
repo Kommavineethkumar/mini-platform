@@ -1423,3 +1423,61 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .look-faces { display: inline-flex; flex: none; }
 .look-faces > * + * { margin-inline-start: calc(-1 * var(--sp-15)); }
 .look-notes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; margin: var(--sp-05) 0 0; padding-top: var(--sp-15); border-top: 1px solid var(--hair); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+/* ---------------------------------------------------------------- where an event is, and the way there and back (WhereView.tsx)
+   The way is the event's own colour, lighter and hatched, with a dashed edge: it reads as time that is taken and not as the event. */
+.where-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-3); min-width: 0; margin-top: calc(-1 * var(--sp-15)); color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.where-line > span { display: inline-flex; align-items: baseline; gap: var(--sp-1); min-width: 0; }
+.where-line svg { flex: none; align-self: center; color: var(--muted); }
+.where-t { min-width: 0; overflow-wrap: anywhere; }
+a.where-t { color: var(--ink); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; border-radius: var(--r-sm); }
+a.where-t:hover { text-decoration-color: currentColor; }
+a.where-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.where-leave { color: var(--ink); font-weight: var(--fw-medium); }
+a.where-map { flex: none; display: inline-flex; align-items: center; color: var(--muted); text-decoration: none; }
+a.where-map:hover { color: var(--ink); }
+/* In a narrow list the map stands at the end of its row, and does not take a line of its own. */
+.schedule-app .agenda .row:has(> .where-map) > .row-open { flex: 1 1 0; min-width: 0; }
+.event-form .places-before { min-width: 0; margin: calc(-1 * var(--sp-15)) 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05); }
+.event-form .places-before .btn { min-width: 0; max-width: 100%; }
+.places-before .places-t { min-width: 0; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.places-before .places-way { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.event-form .travel { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.event-form .travel-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.event-form .travel .when-said { margin: 0; }
+.event-form .travel .when-said:empty { display: none; }
+.schedule-app .mark-where { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.schedule-app .mark-where svg { flex: none; }
+.schedule-app .mark-leave { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.schedule-app .ev-where { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.schedule-app .ev-where svg { flex: none; }
+.schedule-app .ev:is(.sm, .md) .ev-body .ev-where .t { display: block; white-space: nowrap; }
+.schedule-app .ev-way .short { display: none; }
+@container sched-ev (max-width: 112px) { .schedule-app .ev-way .t { display: none; } .schedule-app .ev-way .short { display: block; } }
+@container sched-ev (max-width: 60px) { .schedule-app .ev-way .short { display: none; } }
+.schedule-app .ev-way { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; display: flex; min-width: 0; padding: 0 var(--sp-15); overflow: hidden; border: 1px dashed color-mix(in srgb, var(--k) 45%, transparent); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k) 12%, transparent) 0 1px, transparent 1px 6px), color-mix(in srgb, var(--k-wash) 45%, var(--ground)); color: var(--ink2); font-size: var(--fs-micro); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; cursor: pointer; }
+.schedule-app .ev-way.there { bottom: 100%; align-items: flex-start; border-bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.schedule-app .ev-way.back { top: 100%; align-items: flex-end; border-top: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); }
+.schedule-app .ev-way:hover { background-color: color-mix(in srgb, var(--k-wash) 75%, var(--ground)); }
+.schedule-app .ev.past .ev-way { color: var(--muted); border-color: color-mix(in srgb, var(--k) 25%, transparent); }
+.schedule-app .ev:has(> .ev-way.there) > .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
+.schedule-app .ev:has(> .ev-way.back) > .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+@media (forced-colors: active) { .schedule-app .ev-way { border-color: CanvasText; } }
+/* ---------------------------------------------------------------- clashes in the coming weeks (ClashesDialog.tsx) */
+.clash-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.clash-list ul { margin: 0; padding: 0; list-style: none; }
+.clash-list .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.clash-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) 0; }
+.clash-row + .clash-row { border-top: 1px solid var(--hair); }
+.clash-row:first-child { padding-top: 0; }
+.clash-when { margin: 0; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.clash-ev { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.clash-ev:hover { background: var(--fill2); }
+.clash-ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.clash-ev svg { flex: none; color: var(--ink2); }
+.clash-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.clash-time { flex: none; color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.clash-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
+.clash-acts .btn { max-width: 100%; height: auto; min-height: var(--hit-sm); white-space: normal; text-align: start; }
+.clash-done { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); font-size: var(--fs-sm); }
+.clash-done:empty { display: none; }
+.clash-done span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

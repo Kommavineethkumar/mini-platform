@@ -7,13 +7,14 @@ import { localStamp, UNTRUSTED_NOTICE } from "./agentEvents";
 import { dayWords } from "./eventsText";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, dayFromKey, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 import { clean } from "./reminders";
+import { splitWhere } from "./where";
 
 export const BEFORE = { "1 hour": 60, "2 hours": 120, "1 day": DAY_MINUTES, "2 days": 2 * DAY_MINUTES, "1 week": 7 * DAY_MINUTES } as const;
 export interface EventAsk { id: string; before?: keyof typeof BEFORE; /** The Agent says so of a run nobody is in. */ unattended?: boolean }
 
 export interface OneEvent {
   id: string; title: string; day: string; /** "Fri 25 Dec". */ date: string; start: string; end: string; when: string;
-  people: string[]; who: string; notes: string; noteKey: string;
+  people: string[]; who: string; /** Where it is. Empty when nobody said. */ where: string; notes: string; noteKey: string;
   link?: string; remindAt?: string; private?: true; /** The person's own label for it (labels.ts). */ label?: string;
   untrusted: { source: string; notice: string };
   text: string; count: number;
@@ -77,15 +78,15 @@ export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined,
   const e = at.value;
   // An Only me event is the person's own: its host is them, and is not somebody to greet or to list as coming.
   const people = [...new Set([...(s.private ? [] : [e.host]), ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
-  const title = clean(e.title, 120) || "An event", when = whenWords(e.start, e.end), notes = linesOf(e.notes);
+  const title = clean(e.title, 120) || "An event", when = whenWords(e.start, e.end), notes = linesOf(e.notes), kept = splitWhere(e), where = clean(kept.where, 200);
   const link = isJoinLink(e.link) ? e.link : undefined;
   const label = clean(o.labels?.(s.id), 64);
   const remind = before ? e.start - BEFORE[before] * MINUTE : 0;
   return {
     id: key, title, day: at.day, date: dayWords(at.day), start: localStamp(e.start), end: localStamp(e.end), when,
-    people, who: people.length ? andList(people) : "everyone", notes, noteKey: key,
+    people, who: people.length ? andList(people) : "everyone", where, notes, noteKey: key,
     ...(link ? { link } : {}), ...(remind > now ? { remindAt: withOffset(remind) } : {}), ...(s.private || label ? { private: true as const } : {}), ...(label ? { label } : {}),
     untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE },
-    text: [`When: ${when}`, ...(people.length ? [`Who: ${andList(people)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (notes ? `\n\n${notes}` : ""), count: 1,
+    text: [`When: ${when}`, ...(where ? [`Where: ${where}`] : []), ...(people.length ? [`Who: ${andList(people)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (kept.notes.trim() ? `\n\n${linesOf(kept.notes)}` : ""), count: 1,
   };
 }
