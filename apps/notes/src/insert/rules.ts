@@ -2,7 +2,9 @@
 // the edit a choice makes; and what a paste becomes (spreadsheet cells as a table, a web address over words as a link).
 // Every edit is one stretch of the text replaced by another, so one Undo takes it back.
 
-export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source";
+import { OFFERED } from "../rich/box";
+
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "box" | "fold" | "formula" | "diagram" | "inline" | "messages" | "pie" | `box-${string}`;
 export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string }
 
 export const ADD_CHOICES: readonly AddChoice[] = [
@@ -13,11 +15,23 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "numbers", label: "Numbered list", glyph: "1.", hint: "1.", words: "ordered steps" },
   { id: "table", label: "Table", icon: "grid", hint: "| |", words: "columns rows cells" },
   { id: "quote", label: "Quote", glyph: "“", hint: ">", words: "blockquote citation" },
+  { id: "box", label: "Box", icon: "info", hint: "> [!note]", words: "callout note coloured colored highlight admonition panel" },
+  { id: "fold", label: "Part that folds", icon: "right", hint: "> [!details]", words: "toggle details collapse accordion hide open close" },
   { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
   { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block" },
+  { id: "formula", label: "Formula", glyph: "∑", hint: "$$", words: "math maths equation tex latex" },
+  { id: "diagram", label: "Diagram", icon: "branch", hint: "```mermaid", words: "flow flowchart chart graph process steps mermaid" },
   { id: "divider", label: "Divider", icon: "minus", hint: "---", words: "line rule separator" },
   { id: "date", label: "Today's date", icon: "cal", words: "date day calendar" },
   { id: "note", label: "Link to a note", icon: "link", hint: "[[", words: "wiki page reference" },
+];
+
+/** Offered once a word is typed that asks for them: the menu before that stays short. */
+export const MORE_CHOICES: readonly AddChoice[] = [
+  ...OFFERED.filter((k) => k.id !== "note").map((k): AddChoice => ({ id: `box-${k.id}`, label: `${k.label} box`, icon: "info", hint: `> [!${k.id}]`, words: k.words })),
+  { id: "inline", label: "Formula in the line", glyph: "x²", hint: "$ $", words: "math maths equation tex latex inline" },
+  { id: "messages", label: "Diagram of messages", icon: "chat", hint: "```mermaid", words: "sequence mermaid conversation" },
+  { id: "pie", label: "Pie chart", icon: "chart", hint: "```mermaid", words: "diagram mermaid share parts" },
 ];
 
 /** `at`: where the "/", "[[" or "@" starts. The token runs from there to the caret. */
@@ -147,12 +161,28 @@ export function gaps(left: string, right: string): [before: string, after: strin
 const BLOCKS = {
   table: { text: "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |", sel: [2, 10] },
   code: { text: "```\n\n```", sel: [4, 4] },
+  formula: { text: "$$\n\n$$", sel: [3, 3] },
+  diagram: { text: "```mermaid\nflowchart TD\n  A[Start] --> B{Question?}\n  B -- Yes --> C[Do this]\n  B -- No --> D[Do that]\n```", sel: [28, 33] },
+  messages: { text: "```mermaid\nsequenceDiagram\n  Anna->>Ben: Question?\n  Ben-->>Anna: Answer\n```", sel: [29, 33] },
+  pie: { text: "```mermaid\npie title Title\n  \"First\" : 60\n  \"Second\" : 40\n```", sel: [21, 26] },
 } as const;
+
+const blockOf = (id: AddId): { text: string; sel: readonly [number, number] } => BLOCKS[id as keyof typeof BLOCKS] ?? BLOCKS.code;
+
+/** A box where the "/" stands: the words already on the line go in it, or are the title of a part that folds. */
+function boxFor(id: AddId, text: string, ls: number, le: number, head: string, tail: string): Edit {
+  const quote = /^(?:\s{0,3}>\s?)*/.exec(head)?.[0] ?? "", words = `${head.slice(quote.length).trimStart()}${tail}`.replace(LINE_MARK, "").trim(), fold = id === "fold";
+  const mark = `${quote}${quote && !quote.endsWith(" ") ? " " : ""}> `, first = fold ? `${mark}[!details]- ${words || "Title"}` : `${mark}[!${id === "box" ? "note" : id.slice(4)}]`;
+  const [before, after] = quote ? ["", ""] : gaps(text.slice(0, ls), text.slice(le)), insert = `${before}${first}\n${mark}${fold ? "" : words}${after}`, at = ls + before.length;
+  // The title is typed first where there is none; else what is in it.
+  return fold && !words ? edit(ls, le, insert, at + first.length - 5, at + first.length) : edit(ls, le, insert, ls + insert.length - after.length);
+}
 
 /** The edit choosing `id` makes, for the "/" token at `at`..`caret`. `today` is today's date in words. */
 export function editFor(id: AddId, text: string, at: number, caret: number, today: string): Edit {
   if (id === "date") return edit(at, caret, today);
   if (id === "note") return edit(at, caret, "[[");
+  if (id === "inline") return edit(at, caret, "$x$", at + 1, at + 2);
   // Only the "/" goes: the list of sources (gather/) puts the quote in.
   if (id === "source") return edit(at, caret, "");
   const ls = lineFrom(text, at), le = lineTo(text, caret);
@@ -166,6 +196,14 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
     const start = indent + mark + words;
     return edit(ls, le, start + tail, ls + start.length);
   }
+  if (id === "box" || id === "fold" || id.startsWith("box-")) return boxFor(id, text, ls, le, head, tail);
+  // In a quote or a box a block of its own is quoted too, or it would end it.
+  const quote = /^(?:\s{0,3}>\s?)+/.exec(head)?.[0];
+  if (quote && id !== "divider") {
+    const block = blockOf(id), mark = quote.endsWith(" ") ? quote : `${quote} `, own = head.slice(quote.length).trim(), after = tail.trim();
+    const lead = own ? `${head.trimEnd()}\n${mark.trimEnd()}\n` : "", put = (n: number) => ls + lead.length + n + mark.length * block.text.slice(0, n).split("\n").length;
+    return edit(ls, le, `${lead}${block.text.split("\n").map((l) => (mark + l).trimEnd()).join("\n")}${after ? `\n${mark.trimEnd()}\n${mark}${after}` : ""}`, put(block.sel[0]), put(block.sel[1]));
+  }
   // A block of its own: under what is already on the line, clear of the lines around it.
   const words = head.trimEnd();
   const from = words ? ls + words.length : ls;
@@ -177,7 +215,7 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
     const insert = `${before}---${more}`;
     return edit(from, to, insert, from + insert.length + (more ? 0 : 1));
   }
-  const block = BLOCKS[id === "table" ? "table" : "code"];
+  const block = blockOf(id);
   const start = from + before.length;
   return edit(from, to, before + block.text + after, start + block.sel[0], start + block.sel[1]);
 }

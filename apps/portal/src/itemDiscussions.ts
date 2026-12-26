@@ -69,7 +69,8 @@ export const nameOfItem = (title: string): string | null => (conversationWords(t
 
 /** What an app is called in a workspace or project, and why nothing opens in it there; `off` is null when it can, or when that is not known yet. */
 export function appAt(appId: string, apps: ReadonlyMap<string, AppHere> | null | undefined, where: Place["kind"]): { app: string; off: string | null } {
-  const here = apps?.get(appId), app = here?.name || appWords(appId);
+  // Mini's own board is called Board wherever it is; its id says "teamboard".
+  const here = apps?.get(appId), app = here?.name || (appId === "dev.mini.teamboard" ? "Board" : appWords(appId));
   return { app, off: apps && !here ? `${app} is not installed in this ${where}` : here && !here.on ? `${app} is turned off in this ${where}` : null };
 }
 

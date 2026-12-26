@@ -33,7 +33,7 @@
 .wp-line[data-tone="news"] { color: var(--ink); }
 .wp-line[data-tone="note"] { white-space: normal; }
 .wp-line[data-tone="warn"] { color: var(--warn-ink); white-space: normal; }
-@container read-later (max-width: 520px) {
+@container read-later (max-width: 40em) {
   .hist-row.wp-row .lnk { display: flex; }
   .wp-row .lnk .ho, .wp-line { white-space: normal; }
 }

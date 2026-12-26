@@ -1212,6 +1212,20 @@ describe("where one of these meets another", () => {
     await until("Start without the team", () => !ben.root.querySelector(".bd-team") && !ben.root.textContent?.includes("Getting your team's apps"));
     expect(ben.root.querySelector(".bd-team-shelf")).toBeNull();
   });
+  it("keeps a comment being written when its writer may only look from now on, and sends it once they may write again", async () => {
+    const team = fakeTeam(), asha = await member(team, "ua", "Asha");
+    await asha.show({ projectId: "0f0f", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await fromShelf(ben);
+    await type(ben.root.querySelector("textarea"), "Bigger title");
+    await act(async () => { team.become("ub", false); }); await settle();
+    expect(ben.root.querySelector("textarea")?.value).toBe("Bigger title"); expect(ben.button("Comment")).toBeUndefined();
+    expect(ben.root.textContent).toContain("You can only look at this now, so your comment can't be sent. Copy your words if you still need them.");
+    await act(async () => { team.become("ub", true); }); await settle();
+    await press(ben.button("Comment"));
+    await until("the comment", () => ben.root.querySelector(".bd-say-text")?.textContent === "Bigger title");
+  });
   it("keeps what is typed on while a comment is being sent", async () => {
     const team = fakeTeam(), asha = await member(team, "ua", "Asha");
     await asha.show({ projectId: "0f0f", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });

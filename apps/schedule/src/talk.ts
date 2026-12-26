@@ -45,7 +45,7 @@ export interface Tick { done: true }
 export interface Rank { at: number }
 export type TalkValue = Point | Tick | Rank | Place | Link;
 export interface TalkEntry { id: string; value: unknown; by: string; seq: number; /** When the Portal stored it. */ at?: number; pending?: true | undefined }
-export type TalkOp = { op: "set"; id: string; value: TalkValue; ifSeq?: number } | { op: "del"; id: string };
+export type TalkOp = { op: "set"; id: string; value: TalkValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 200;

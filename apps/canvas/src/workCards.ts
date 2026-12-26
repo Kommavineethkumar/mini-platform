@@ -22,7 +22,7 @@ const line = (text: string, more: Partial<InsideLine> = {}): InsideLine => ({ as
 const head = (text: string): InsideLine => ({ as: "head", text, gap: true });
 const items = (list: readonly string[]): InsideLine[] => list.map((text) => ({ as: "item", text }));
 
-const targetLines = (w: WorkRow): InsideLine[] => w.targets.flatMap((t, i) => [line(t.text, { right: t.word, tone: t.tone, ...(t.way !== undefined ? { way: t.way } : {}), ...(i ? { gap: true as const } : {}) }), ...(t.line ? [line(t.line, { quiet: true })] : [])]);
+const targetLines = (w: WorkRow): InsideLine[] => w.targets.flatMap((t, i) => [line(t.text, { right: t.reads ?? t.word, tone: t.tone, ...(t.way !== undefined ? { way: t.way } : {}), ...(i ? { gap: true as const } : {}) }), ...(t.line ? [line(t.line, { quiet: true })] : [])]);
 const signLines = (w: WorkRow): InsideLine[] => w.signs.map((s) => line(s.label, { right: s.value, tone: s.tone }));
 const askLines = (w: WorkRow): InsideLine[] => (w.ask ? [line(w.ask.by ? `${w.ask.by} asks: ${w.ask.prompt}` : w.ask.prompt), ...items(w.ask.choices.map((c) => c.label))]
   : w.review ? [line(`It needs your OK: ${w.review.title}`)] : w.stands === "asks" ? [line("It waits for you in the chat.")] : []);
@@ -48,10 +48,15 @@ const EMPTY: Readonly<Record<WorkPart, string>> = {
 export const partsOf = (w: WorkRow): WorkPart[] => (["ask", "targets", "watch", "choices", "found", "result", "fill", "time"] as const).filter((p) => partLines(p, w).length > 0);
 
 const words = (lines: InsideLine[]): InsideWords => ({ is: "words", lines });
+/** Where on its way the work is: the part, which of how many, and a bar. */
+const trackLines = (w: WorkRow): InsideLine[] => { const i = w.track.findIndex((t) => t.state !== "done" && t.state !== "next"); return i < 0 ? [] : [line(w.track[i]!.label, { right: `${i + 1} of ${w.track.length}`, way: (i + 1) / w.track.length })]; };
+/** On the card a question is its first sentence: all of it stands where it is answered. */
+const short = (p: string): string => { const at = p.search(/[?？؟]\s+\S/u); return at < 0 ? p : p.slice(0, at + 1); };
 /** The whole of one work on its card: what waits, then how it goes, then what came of it. */
 function bodyOf(w: WorkRow): InsideLine[] {
-  const ask = askLines(w), rest = w.result ? partLines("result", w) : w.found.length ? [head("Found"), ...items(w.found.slice(-3))] : [];
-  const parts = [ask, targetLines(w), signLines(w), rest].filter((p) => p.length);
+  const ask = w.ask ? [line(short(askLines(w)[0]!.text)), ...askLines(w).slice(1)] : askLines(w), rest = w.result ? partLines("result", w) : w.found.length ? [head("Found"), ...items(w.found.slice(-3))] : [];
+  const signs = w.signs.filter((s) => s.tone === "warn" || s.tone === "bad").map((s) => line(s.label, { right: s.value, tone: s.tone }));
+  const parts = [trackLines(w), ask, targetLines(w), rest, signs].filter((p) => p.length);
   return parts.flatMap((p, i) => (i && p[0] ? [{ ...p[0], gap: true as const }, ...p.slice(1)] : p));
 }
 
@@ -75,7 +80,7 @@ export function workNow(t: WorkThing, w: WorkRow): KnownThing {
 export function setupNow(t: SetupThing, s: SetupRow): KnownThing {
   if (t.part === "learned") return known("Learned", s.learned.length ? s.name : `Nothing yet · ${s.name}`, items(s.learned), { setup: s });
   const from = typeof s.from === "object" ? `From ${s.from.app}` : "", used = s.used ? `Used ${s.used} ${s.used === 1 ? "time" : "times"}` : from || "Not used yet";
-  const body = [...(s.fill.length ? [head("Asks you for"), line(s.fill.join(", "))] : []), ...(s.watches.length ? [head("Watches"), line(s.watches.join(", "))] : []), ...(s.learned.length ? [head("Learned"), ...items(s.learned)] : [])];
+  const body = [...(s.stages.length ? [head("The way it works"), ...items(s.stages)] : s.fill.length ? [head("Asks you for"), line(s.fill.join(", "))] : []), ...(s.learned.length ? [head("Learned"), ...items(s.learned)] : [])];
   return known(s.name, s.about, body, { when: used, setup: s });
 }
 
@@ -119,9 +124,9 @@ export const sendWords = (b: readonly Brought[]): string => { const n = b.length
 // ---------------------------------------------------------------- all of it on a board
 
 export const WORK_BOARD = "Agent work";
-const ABOUT = "Each card shows how its work is now. Move, group and colour them as you like. Press a card to answer, pause or tell it something. Draw an arrow from a note to a card to send it the note.";
+const ABOUT = "Press a card to answer or steer it. Draw an arrow from a note to a card to send it the note.";
 const GAP = { card: THING_CARD.apart, pad: THING_CARD.apart, frame: 56 } as const, ACROSS = 4, WIDE = 2 * (ACROSS * (WORK_CARD.w + GAP.card) - GAP.card + 2 * GAP.pad) + GAP.frame;
-const LOOK = { frame: { fill: "accent", stroke: "none" }, head: { fill: "accent", stroke: "none" } } as const;
+const LOOK = { frame: { fill: "accent", stroke: "none" }, head: { fill: "none", stroke: "none" } } as const;
 const across = (n: number): number => 2 * GAP.pad + n * (WORK_CARD.w + GAP.card) - GAP.card, down = (n: number): number => 2 * GAP.pad + n * (WORK_CARD.h + GAP.card) - GAP.card;
 const spot = (i: number, columns: number): { x: number; y: number } => ({ x: GAP.pad + (i % columns) * (WORK_CARD.w + GAP.card), y: GAP.pad + Math.floor(i / columns) * (WORK_CARD.h + GAP.card) });
 
@@ -147,7 +152,7 @@ export function layWork(o: AgentOverview, nextId: () => ShapeId, from?: ThingPla
   ].filter((g) => g.cards.length);
   // One place more than there are cards, so that the next one has somewhere to go.
   const sized = groups.map((g) => { const n = g.cards.length + (g.id === IDLE.id ? 0 : 1), columns = Math.min(ACROSS, n); return { ...g, columns, w: across(columns), h: down(Math.ceil(n / columns)) }; });
-  const top = 128, rows: Rect[] = [];
+  const top = 72, rows: Rect[] = [];
   let x = 0, y = top + GAP.frame, tall = 0;
   for (const g of sized) {
     if (x && x + g.w > WIDE) { x = 0; y += tall + GAP.frame; tall = 0; }
@@ -155,7 +160,10 @@ export function layWork(o: AgentOverview, nextId: () => ShapeId, from?: ThingPla
     x += g.w + GAP.frame; tall = Math.max(tall, g.h);
   }
   let pos = between(null, null);
-  doc.set(nextId(), { kind: "rect", parent: { id: "root", pos }, x: 0, y: 0, w: Math.max(across(3), ...rows.map((r) => r.x + r.w)), h: top, rot: 0, ...LOOK.head, text: `${WORK_BOARD}\n${ABOUT}`, textSize: "large" });
+  // Two lines of text at the left, over the first frame: a banner as wide as the board would run off the screen.
+  doc.set(nextId(), { kind: "text", parent: { id: "root", pos }, x: 0, y: 0, w: across(3), h: 40, rot: 0, ...LOOK.head, text: WORK_BOARD, textSize: "large" });
+  pos = between(pos, null);
+  doc.set(nextId(), { kind: "text", parent: { id: "root", pos }, x: 0, y: 44, w: across(3), h: 28, rot: 0, ...LOOK.head, text: ABOUT });
   for (const [i, g] of sized.entries()) {
     const id = nextId();
     pos = between(pos, null);
