@@ -10,6 +10,8 @@
 .bd-try-under { display: flex; align-items: center; gap: var(--sp-2); }
 .bd-try-under > p { flex: 1; min-width: 0; margin: 0; }
 .bd-starter-side { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+.bd-starter-about { margin: 0; overflow-wrap: anywhere; }
+.bd-starter-mine { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .bd-own { display: flex; flex-direction: column; gap: var(--sp-4); padding-top: var(--sp-5); border-top: 1px solid var(--hair); }
 .bd-own-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--sp-6); }
 .bd-own-head > h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
