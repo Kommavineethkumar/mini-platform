@@ -518,3 +518,23 @@ it("reveals loaded cross-project dependencies past six without expanding the por
     expect(pin).not.toHaveBeenCalled();
   } finally { await act(() => render(null, root)); root.remove(); read.mockReset(); }
 });
+
+it("a list that shows its first few has the way to the rest under it", async () => {
+  const [row] = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "member", projects: [{ id: "p", name: "Project", role: "member" }] }], tasks: [], meId: ME, today: TODAY, orgAdmin: false,
+  });
+  const tasks = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, workspaceId: "ws", projectId: "p", title: `Task ${i}` })) as unknown as OrgTask[];
+  const root = document.body.appendChild(document.createElement("div"));
+  read.mockResolvedValue([]);
+  if (!row) throw new Error("Missing project fixture");
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: tasks(7), today: TODAY, onTab: () => {} }), root));
+    expect(root.textContent).toContain("See all 7 on the board");
+    expect(root.textContent).not.toContain("Waiting for review");
+    await act(() => render(h(ProjectHome, { row, tasks: tasks(5), today: TODAY, onTab: () => {} }), root));
+    expect(root.textContent).not.toContain("on the board");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -1,7 +1,8 @@
 // "See your notes as cards" (labs, `labsCards`): what a card shows of a note, how the cards are grouped, and where each one
 // stands. Pure: no SDK, no DOM, so the place of every card is known before any of them is drawn and nothing jumps on a scroll.
 import { homeWeek } from "@mini/types/region";
-import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, words, type NoteKind, type NoteView } from "../core";
+import { folded, searchTerms } from "../accents";
+import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, type NoteKind, type NoteView } from "../core";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
 import { picturesOf } from "../pictures/model";
@@ -91,13 +92,13 @@ function lineAt(text: string, pos: number): string {
 const said = (line: string): string => (ONLY_TAGS.test(line) ? "" : line.replace(LAST_TAGS, ""));
 /** The first line past the title that holds a word of the search, or -1. */
 function matchLine(lines: readonly string[], from: number, looked: readonly string[]): number {
-  for (let i = from; i < lines.length; i++) { const l = said(lines[i] ?? "").toLowerCase(); if (looked.some((w) => l.includes(w))) return i; }
+  for (let i = from; i < lines.length; i++) { const l = folded(said(lines[i] ?? "")); if (looked.some((w) => l.includes(w))) return i; }
   return -1;
 }
 /** `line` from a little before the first word that was looked for, when that stands too far in for a card to reach. */
 function nearMatch(line: string, looked: readonly string[]): string {
   if (!looked.length || line.length < 120) return line;
-  const low = said(line).toLowerCase(), at = Math.min(...looked.map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  const low = folded(said(line)), at = Math.min(...looked.map((w) => low.indexOf(w)).filter((i) => i >= 0));
   if (!Number.isFinite(at) || at < 90) return line;
   const from = line.indexOf(" ", at - 40);
   return `…${line.slice(from > 0 && from < at ? from + 1 : at)}`;
@@ -166,7 +167,7 @@ const cache = new WeakMap<NoteView, { looked: string; card: Card }>();
 export function cardOf(note: NoteView, query = ""): Card {
   const had = cache.get(note);
   if (had?.looked === query) return had.card;
-  const blocks = blocksOf(note.text, query ? words(query) : []);
+  const blocks = blocksOf(note.text, query ? searchTerms(query) : []);
   const picture = note.text.includes("![") ? picturesOf(note.text)[0]?.path ?? null : null;
   const card: Card = {
     title: note.title.replace(/^\[[ xX]\]\s+/, "") || "Untitled", short: !blocks.length && !picture, kind: kindOf(note), tags: extractTags(note.text), blocks, picture,

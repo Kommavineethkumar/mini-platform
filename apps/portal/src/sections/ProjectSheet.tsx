@@ -4,6 +4,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PageText } from "../pageText";
 import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago, useTeamWords } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
+import { NewerNote, SAVED_FIRST } from "../newer";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
@@ -28,7 +30,7 @@ import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { useLinkOnce } from "./linkOnce";
-import { Progress, openBoard } from "./Projects";
+import { Progress, TargetDate, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
 import { StartProject } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
@@ -80,7 +82,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
   useEffect(() => { if (visibleTab !== "updates") setCheckIn(false); }, [visibleTab]);
 
   return (
-    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? `${row.workspaceName} · ${row.roleLabel}` : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
+    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? <>{row.workspaceName}{row.targetDate && <> · <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} /></>} · {row.roleLabel}</> : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
@@ -99,7 +101,8 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
         </>}
-        {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
+        {/* A project is going on unless it says otherwise, as on its card. */}
+        {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>}
       {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
@@ -190,11 +193,14 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
 // ---------------------------------------------------------------- header editor (owner decision 3)
 
 const AUTO = "";
+const NOW_WORDS = { description: "Description", status: "Status", health: "Health", targetDate: "Target date", leadUserId: "Lead" };
 function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () => void; onSaved: () => Promise<void> }) {
   const s = useSession();
   const directHealth = row.healthFrom === "portal" ? row.health : null;
   // Compare edits to what the editor opened with, not a refreshed row another teammate changed.
-  const before = useRef({ description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId }).current;
+  // A teammate's value takes its place there once it was shown.
+  const [before, setBefore] = useState({ description: row.description, status: row.status, health: directHealth, targetDate: row.targetDate, leadUserId: row.leadUserId });
+  const [newer, setNewer] = useState<(keyof typeof before)[]>([]);
   const [draft, paintDraft] = useState({
     description: row.description ?? "", status: row.status ?? "" as ProjectStatus | "",
     health: directHealth ?? AUTO as ProjectHealth | "", targetDate: row.targetDate ?? "", leadUserId: row.leadUserId ?? "",
@@ -215,6 +221,10 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
   const [busy, wrap] = useBusy();
   const changed = Object.keys(projectPatch(before, draft)).length > 0;
   const people = s.people.filter((p) => p.status === "active");
+  const nowOf = (key: keyof typeof before) => key === "status" ? before.status ? STATUS_LABEL[before.status] : "Not set"
+    : key === "health" ? before.health ? HEALTH_LABEL[before.health] : "Automatic"
+    : key === "targetDate" ? before.targetDate ? day(before.targetDate) : "none"
+    : key === "leadUserId" ? before.leadUserId ? s.nameOf(before.leadUserId) : "No lead" : before.description || "empty";
   const close = () => {
     if (!live.current || writing.current) return;
     live.current = false;
@@ -237,7 +247,14 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
     writing.current = true;
     const project = row.projectId;
     try {
-      const ok = await wrap(() => run({ done: `Saved ${row.name}` }, () => api.patchProject(project, patch),
+      const base = Object.fromEntries((Object.keys(patch) as (keyof typeof before)[]).map(key => [key, before[key]]));
+      const ok = await wrap(() => run({ done: `Saved ${row.name}`, fail: e => {
+        const now = newerValues(e) as Partial<typeof before> | null;
+        if (!now || !live.current) return undefined;
+        setBefore(was => ({ ...was, ...now, ...("description" in now ? { description: now.description || null } : {}) }));
+        setNewer(Object.keys(now) as (keyof typeof before)[]);
+        return SAVED_FIRST;
+      } }, () => api.patchProject(project, patch, base),
         () => live.current ? onSaved() : undefined));
       if (ok && live.current) { live.current = false; onClose(); }
     } finally { writing.current = false; }
@@ -247,6 +264,7 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
     <Dialog title={`Edit ${row.name}`} sub="Everyone who can see the project sees these." width={500} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || !changed} onClick={save}>Save project</Button></>}>
       <div role="status">{dismissBlocked && "Unsaved project changes. Choose Save project or Cancel."}</div>
+      <NewerNote rows={newer.flatMap(key => NOW_WORDS[key] ? [{ label: NOW_WORDS[key], now: nowOf(key) }] : [])} />
       <div onCompositionStart={event => {
         if (!live.current || writing.current || !(event.target instanceof HTMLTextAreaElement)) return;
         composingDescription.current = event.target;
@@ -673,7 +691,9 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
 
 function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Milestone; onClose: () => void; onSaved: () => Promise<void> }) {
   const [draft, paintDraft] = useState({ title: m?.title ?? "", description: m?.description ?? "", dueDate: m?.dueDate ?? "" });
-  const openingDraft = useRef(draft).current;
+  // What the edits are compared with: the milestone as it opened, or a teammate's newer value once it was shown.
+  const [openingDraft, setOpeningDraft] = useState(draft);
+  const [newer, setNewer] = useState<(keyof typeof draft)[]>([]);
   const currentDraft = useRef(draft);
   const changedFields = (next: typeof draft): Parameters<typeof api.patchMilestone>[1] => ({
     ...(next.title.trim() !== openingDraft.title.trim() ? { title: next.title.trim() } : {}),
@@ -721,8 +741,15 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     const project = row.projectId;
     writing.current = true;
     try {
-      await wrap(() => run({ done: m ? `Saved ${title}` : `Added ${title}` },
-        () => m && patch ? api.patchMilestone(m.id, patch)
+      await wrap(() => run({ done: m ? `Saved ${title}` : `Added ${title}`, fail: e => {
+        const now = newerValues(e);
+        if (!now || !live.current) return undefined;
+        const keys = (["title", "description", "dueDate"] as const).filter(key => key in now);
+        setOpeningDraft(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, String(now[key] ?? "")])) }));
+        setNewer(keys);
+        return SAVED_FIRST;
+      } },
+        () => m && patch ? api.patchMilestone(m.id, patch, Object.fromEntries(Object.keys(patch).map(key => [key, openingDraft[key as keyof typeof draft] || null])))
                 : api.createMilestone(project, { title, ...(description ? { description } : {}), ...(dueDate ? { dueDate } : {}) }),
         () => {
           if (!live.current) return;
@@ -736,6 +763,8 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
     <Dialog title={m ? `Edit ${m.title}` : `New milestone in ${row.name}`} width={460} onClose={dismiss}
       footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || descriptionUnfinished || (!!m && !Object.keys(changedFields(draft)).length)} onClick={save}>{m ? "Save milestone" : "Add milestone"}</Button></>}>
       <div role="status">{dismissBlocked && `Unsaved milestone changes. Choose ${m ? "Save milestone" : "Add milestone"} or Cancel.`}</div>
+      <NewerNote rows={newer.map(key => ({ label: { title: "Name", description: "Description", dueDate: "Due date" }[key],
+        now: (key === "dueDate" && openingDraft.dueDate ? day(openingDraft.dueDate) : openingDraft[key]) || "empty" }))} />
       <Field label="Name" required value={draft.title} autoFocus disabled={busy} onInput={title => edit({ title })}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={title => { edit({ title }); composingName.current = false; }}

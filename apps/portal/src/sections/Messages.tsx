@@ -18,6 +18,7 @@ import { messagesFor } from "../messagesClient";
 import { bare, plural, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
+import { goesOn } from "../messageRuns";
 import { cameSince, firstNew, linesOver, newIsFurtherBack } from "../whereInLog";
 import { OverLine, ToFirstNew, ToNewest } from "./PlaceInLog";
 import "./messages.css";
@@ -37,6 +38,7 @@ import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem } from "./MessageItems";
 import { AddFromMessage, moveBetweenAdds, type AddTools, type PlaceOption } from "./FromMessage";
 import { Answering, Answers, ReplyButton } from "./AnswerTo";
+import { MessageText } from "./MessageText";
 import { MarkChips, ReactButton } from "./MessageMarks";
 import { canAnswer } from "../answering";
 import { mayStart, mayWriteIn } from "../answerHere";
@@ -96,11 +98,6 @@ function bringTo(log: HTMLElement, row: HTMLElement, where: "middle" | "nearest"
 }
 
 const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-function when(at: number, now = Date.now()): string {
-  const d = new Date(at), today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return clock(at);
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
 
 /** What to call a conversation of this kind; a channel Mini keeps for an item is its discussion. */
 const kindWord = (c: Pick<Conversation, "kind">, about: About | null | undefined): string => (about ? "Discussion" : KIND_LABEL[c.kind]);
@@ -718,7 +715,7 @@ export function Messages() {
             <span class="msg-row-top">
               <span class="msg-row-title ell">{about ? about.name ?? "Discussion" : c.kind === "channel" ? `# ${title}` : title}</span>
               {remote && <Icon name="globe" size={12} color="var(--muted)" />}
-              <span class="msg-row-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>
+              <span class="msg-row-time num">{c.head > 0 ? shortWhen(c.lastAt) : ""}</span>
             </span>
             {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
             {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{mine && DRAFT}{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
@@ -1444,7 +1441,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
             const line = over?.get(i);
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Fragment key={rowKey(m)}>{line && <OverLine over={line} />}<Row m={m} came={placed.current} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
-              highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
+              goesOn={!line && kind !== "mail" && goesOn(items[i - 1], m)} highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
               marks={m.pending ? [] : marksOn(m.id)} poll={pollOf(m)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(writes && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} /></Fragment>;
@@ -1497,8 +1494,8 @@ const JUST_SENT_MS = 10_000;
 /** What its writer can do about a message. */
 interface Change { /** Its words can be changed. */ correct: boolean; onPress: () => void; /** Its words in a box, while they are being changed. */ editor?: ComponentChildren }
 
-function Row({ m, came, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, marks, poll, change, onMark, onReply, onShowOriginal }: {
-  m: ChatMessage; /** The conversation was on screen already when this was first drawn. */ came: boolean; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
+function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false, highlight, onDm, sent, add, addStop, answers, marks, poll, change, onMark, onReply, onShowOriginal }: {
+  m: ChatMessage; /** The conversation was on screen already when this was first drawn. */ came: boolean; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; /** The one above is by the same person, a moment before: its name stands for both. */ goesOn?: boolean; highlight: boolean;
   onDm?: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; /** The poll it asks, in place of its words. */ poll?: ComponentChildren; change?: Change; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log. One that comes in by itself does not move: it fades in where it stands.
@@ -1530,7 +1527,7 @@ function Row({ m, came, conversationId, me, names, kind, failed, highlight, onDm
     </li>;
   }
   return (
-    <li ref={item} class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
+    <li ref={item} class="msg-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-goes-on={goesOn ? "" : undefined} data-highlight={highlight ? "" : undefined} data-id={id} tabIndex={-1}>
       <div class="msg-meta">
         <span class="msg-who">{author?.host
           ? <>{author.name}<span class="msg-host" title="On another portal">@{author.host}</span>{author.bot && ` (${author.owner ? `${author.owner}'s` : "a"} bot)`}</>
@@ -1547,7 +1544,7 @@ function Row({ m, came, conversationId, me, names, kind, failed, highlight, onDm
       </div>
       {answers}
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
-      {change?.editor ?? poll ?? ((text || !cards.length) && <p class="msg-body"><Words text={cards.length ? text : asRead(m).body} names={names} me={me} onDm={onDm} mention="msg-mention" /></p>)}
+      {change?.editor ?? poll ?? ((text || !cards.length) && <MessageText text={cards.length ? text : asRead(m).body} whole={highlight} names={names} me={me} onDm={onDm} />)}
       <MessageCards items={cards} />
       {sent}
       {!m.pending && <ShareRef text={m.body} />}
