@@ -587,6 +587,22 @@ const ADDED_RULES: readonly string[] = [
   ".btn.ghost.sm.flush{margin-inline-start:-9px}",
   // A window's group with a name is as tall as what it holds, on Linux too (controls.css).
   ":where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))){max-height: max-content;}",
+  // The heading over a group of rows in a side list (parts/sideHead.css).
+  ".mini-sh{display: flex;flex: none;align-items: center;gap: var(--sp-15);box-sizing: border-box;width: 100%;min-width: 0;min-height: var(--hit-sm);margin: var(--sp-25) 0 0;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-md);background: transparent;color: var(--muted);font: inherit;font-size: var(--fs-meta);font-weight: var(--fw-semibold);line-height: var(--lh-tight);letter-spacing: .01em;text-align: start;cursor: default;user-select: none;-webkit-user-select: none;}",
+  ".mini-sh:first-child{margin-top: 0;}",
+  ".mini-sh-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-sh-icon{display: flex;flex: none;}",
+  ".mini-sh-n{margin-inline-start: auto;font-weight: var(--fw-medium);font-variant-numeric: tabular-nums;}",
+  ".mini-sh-chev{display: flex;flex: none;margin-inline-start: calc(-1 * var(--sp-05));transition: transform var(--dur-base) var(--ease), opacity var(--dur-fast) var(--ease);}",
+  '[dir="rtl"] .mini-sh-chev{transform: scaleX(-1);}',
+  '.mini-sh[aria-expanded="true"] .mini-sh-chev{transform: rotate(90deg);}',
+  '@media (hover: hover) and (pointer: fine){.mini-sh[aria-expanded="true"]:not(:hover, :focus-visible) .mini-sh-chev{opacity: 0;}}',
+  "button.mini-sh:hover{background: var(--hover);color: var(--ink2);}",
+  "button.mini-sh:active{background: var(--press);}",
+  "button.mini-sh:focus-visible{outline-offset: calc(-1 * var(--bw-strong));}",
+  '.mini-sh[data-tone="attention"]{color: var(--agent-ink);}',
+  ':root[data-motion="reduced"] .mini-sh-chev{transition: none;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-sh-chev{transition: none;}}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

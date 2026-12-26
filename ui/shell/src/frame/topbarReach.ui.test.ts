@@ -11,7 +11,7 @@ import { apps, focusedId, layout, peerWindows, sidebarCollapsed, sidebarSheet, w
 import { presenting } from "../state/audience";
 import { statusItems, type ShownStatus } from "../state/status";
 import { savedLayouts, type SavedLayout } from "../state/savedLayouts";
-import { rankStatus, slotStatus } from "./TopBand";
+import { controlsTip, rankStatus, slotStatus } from "./TopBand";
 import { must } from "../testSupport";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, startSoloMove: () => {} }));
@@ -22,11 +22,13 @@ const ACTIONS = [
   { id: "notes.new.v1", title: "New note", sideEffect: "local", handler: "worker" },
   { id: "notes.pin.v1", title: "Pin", sideEffect: "local", handler: "worker" },
   { id: "notes.share.v1", title: "Share", sideEffect: "local", handler: "worker" },
+  { id: "notes.export.v1", title: "Export", sideEffect: "local", handler: "worker" },
 ];
 const TOPBAR = [
   { id: "new", title: "New note", icon: "plus", action: "notes.new.v1" },
   { id: "pin", title: "Pin", icon: "pin", action: "notes.pin.v1" },
   { id: "share", title: "Share", icon: "send", action: "notes.share.v1" },
+  { id: "export", title: "Export", icon: "download", action: "notes.export.v1" },
 ];
 const app = (id: string, name: string, extra: Record<string, unknown> = {}) =>
   ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, surface: "pane" }], ...extra } });
@@ -101,9 +103,51 @@ describe("the top bar at rest", () => {
     const b = band();
     expect(b.querySelector(".tb-right .tb-view")).toBeNull();
     expect(b.querySelector(".tb-lead .tb-view")).not.toBeNull();
-    // Two app actions in a wide window; the third waits behind More actions, with quiet words beside it.
+    // Two app actions in a wide window; the others wait behind More actions, with quiet words beside it.
     expect(b.querySelectorAll(".tb-acts button[data-tbact]:not([data-tbact='more'])")).toHaveLength(2);
-    expect(b.querySelector(".tb-acts .quiet-n")?.textContent).toBe("1 more");
+    expect(b.querySelector(".tb-acts .quiet-n")?.textContent).toBe("2 more");
+  });
+
+  it("shows a last action instead of a wider “1 more” that hides only it", () => {
+    apps.value = [app(APP, "Notes", { actions: ACTIONS, topbar: { actions: TOPBAR.slice(0, 3) } })] as never;
+    mount();
+    const names = () => [...band().querySelectorAll(".tb-acts button[data-tbact]")].map((x) => x.getAttribute("aria-label"));
+    expect(names()).toEqual(["New note", "Pin", "Share"]);
+    expect(band().querySelector(".tb-acts .quiet-n")).toBeNull();
+    act(() => { winW.value = 1000; });
+    expect(names()).toEqual(["New note", "More actions"]);
+  });
+
+  it("opens the view's own menu on a right click on its name, with the ▾ as its button", () => {
+    mount();
+    const b = band();
+    const crumb = must(b.querySelector<HTMLElement>(".tb-title.solo"), "title").appendChild(document.createElement("div"));
+    crumb.className = "tb-crumb"; // the header itself is stubbed here
+    act(() => { crumb.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 90, clientY: 20 })); });
+    const m = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="View options"]'), "View options");
+    expect(m.textContent).toContain("Close view");
+    expect(b.querySelector('.tb-view button[aria-label="View options"]')?.getAttribute("aria-expanded")).toBe("true");
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("offers the bar's own buttons on a right click on its bare ground, and not on a button", () => {
+    mount();
+    const b = band();
+    const right = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 500, clientY: 20 })); });
+    const bar = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Top bar"]');
+    right(must(b.querySelector('[data-testid="topbar-controls"]'), "Controls"));
+    expect(bar()).toBeNull();
+    const ground = must(b.querySelector(".window-drag-space"), "bare ground");
+    right(ground);
+    const row = (words: string) => must([...must(bar(), "Top bar menu").querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent === words), words);
+    expect(bar()?.textContent).not.toContain("remote access"); // it was never used here
+    expect(row("Top bar settings")).toBeTruthy();
+    act(() => row("Show search button").click());
+    expect(b.querySelector('[data-testid="band-search"]')).not.toBeNull();
+    right(ground);
+    act(() => row("Hide search button").click());
+    expect(b.querySelector('[data-testid="band-search"]')).toBeNull();
   });
 
   it("keeps the focused More actions button as the tab stop when the toolbar widens", () => {
@@ -218,6 +262,13 @@ describe("the status slot", () => {
 });
 
 describe("Controls", () => {
+  it("says in its tip what is on, and until when", () => {
+    expect(controlsTip(["Do Not Disturb"], "until 6:00 PM")).toBe("Do Not Disturb is on until 6:00 PM");
+    expect(controlsTip(["Presenting"], "until 6:00 PM")).toBe("Presenting is on");
+    expect(controlsTip(["Presenting", "Do Not Disturb"], "until 6:00 PM")).toBe("Presenting and Do Not Disturb are on");
+    expect(controlsTip(["Presenting", "Do Not Disturb", "Quiet hour"], "")).toBe("Presenting, Do Not Disturb and Quiet hour are on");
+  });
+
   it("says what is on in its name, with a dot", () => {
     mount();
     const c = () => must(band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]'), "Controls");

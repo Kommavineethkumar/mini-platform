@@ -24,7 +24,7 @@ import {
   Table, Tabs, TextArea, Thinking, Ticks, Tile, Toast, ToastStack, Toggle, WidgetBody, WidgetCard, WidgetDetail,
   WidgetSkeleton, WidgetStateLine, WidgetSummary, Who,
   ApprovalCard, Banner, BecauseLine, ButtonLink, Chip, ChipGroup, EmptyPanel, FailureCard, LinkButton, ListRow, PaneMark,
-  PermissionMark, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
+  PermissionMark, SideHead, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
   formatShortcut, setTooltipMode,
   type CollabPeerLike, type CollabScopeLike, type LiveSessionLike, type WgData,
 } from "@mini/kit";
@@ -440,6 +440,13 @@ function App() {
         <Cell id="kit-parts-empty--compact" half col><EmptyPanel size="compact" title="Nothing matches" body="Try another word." /></Cell>
         <Cell id="kit-parts-empty--inline" half col><EmptyPanel size="inline" title="No items" /></Cell>
         <Cell id="kit-parts-empty--error" half col><EmptyPanel kind="error" title="Couldn't load" body="Check your connection." /></Cell>
+      </Sec>
+
+      <Sec id="parts-side-head" title="SideHead">
+        <Cell id="kit-parts-side-head--plain"><SideHead title="Pinned" /></Cell>
+        <Cell id="kit-parts-side-head--open"><SideHead title="Billing" icon="folder" count={3} open onToggle={noop} /></Cell>
+        <Cell id="kit-parts-side-head--folded"><SideHead title="Billing" icon="folder" count={3} open={false} onToggle={noop} /></Cell>
+        <Cell id="kit-parts-side-head--attention"><SideHead title="Needs you" count={2} tone="attention" /></Cell>
       </Sec>
 
       <Sec id="parts-link" title="LinkButton, ButtonLink">

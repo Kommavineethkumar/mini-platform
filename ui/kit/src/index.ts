@@ -115,6 +115,7 @@ export * from "./parts/linkButton";
 export * from "./parts/listRow";
 export * from "./parts/paneMark";
 export * from "./parts/permissionMark";
+export * from "./parts/sideHead";
 export * from "./parts/toolbar";
 export * from "./parts/wentTo";
 export * from "./gravityPlace";

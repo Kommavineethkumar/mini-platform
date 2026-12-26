@@ -30,6 +30,7 @@ import { GivenGroup } from "./InboxGiven";
 import { EveryoneGroup } from "./InboxEveryone";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
+import { TipButton } from "./TipButton";
 import { FramePeopleHere, PresenceStack, wireTeamHere } from "./PresenceStack";
 import "./inbox.css";
 import "./toastRow.css";
@@ -71,11 +72,11 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
 
   return (
     <>
-      <button ref={btn} type="button" class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
+      <TipButton btnRef={(el) => { btn.current = el; }} class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} tip="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
         {badge && !quiet && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
-      </button>
+      </TipButton>
       {badge && quiet && (asks > 0
         ? <span ref={mark} class="quiet-dot" data-tone="needs" aria-hidden="true" />
         : <span ref={mark} class="quiet-n" aria-hidden="true">{badge}</span>)}

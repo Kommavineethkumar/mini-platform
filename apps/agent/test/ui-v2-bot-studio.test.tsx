@@ -503,7 +503,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
 });
 
 describe("agent.css", () => {
-  const css = readFileSync("src/ui/agent.css", "utf8");
+  const css = ["agent", "chatList"].map((f) => readFileSync(`src/ui/${f}.css`, "utf8")).join("\n");
   it("has no literal hex colours", () => {
     // Literal colours live only in the backdrop artwork's own palette (`--art-*`, `--orb-*`: dark in both themes).
     expect(css.replace(/--(?:art|orb)-[a-z0-9-]+:\s*#[0-9a-fA-F]{3,8};/g, "").match(/#[0-9a-fA-F]{3,8}\b/g)).toBeNull();

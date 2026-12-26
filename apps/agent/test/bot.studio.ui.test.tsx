@@ -2177,7 +2177,7 @@ describe("Bot · home", () => {
   }
 
   describe("the Bots page with no bot yet", () => {
-    it("is offered in the header's More menu before any bot exists", async () => {
+    it("is a row of the chat list before any bot exists", async () => {
       await start();
       expect(await moreOn("Bots")).toBe(false);
       await pickMore("Bots");
@@ -2370,7 +2370,7 @@ describe("Bot · home", () => {
       expect(await moreOn("Bots")).toBe(false);
     });
 
-    it("goes back to the chat when its More row is picked again", async () => {
+    it("goes back to the chat when its row is picked again", async () => {
       const c = await start();
       await make(c, "Scout");
       await pickMore("Bots");
