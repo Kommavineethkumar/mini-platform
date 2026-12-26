@@ -8,15 +8,22 @@ import { useOcclusion } from "../tabActions";
 import { renameSuggestions } from "./renameSuggestions";
 import "./RenameTabDialog.css";
 
+/** The count shows only once a name nears its limit; before that it is a number nobody asked for. */
+const COUNT_FROM = MAX_TAB_NAME - 15;
+
 export function RenameTabDialog(props: {
   /** The title shown on the tab now. */
   current: string;
+  /** The page the tab shows: its site is offered as a name too. */
+  url?: string;
   /** Whether the person has already named this tab (offers Reset name). */
   hasName: boolean;
   onSave: (name: string) => Promise<string | null>;
   onReset: () => Promise<string | null>;
   onClose: () => void;
   onDismissWithFocus?: () => void;
+  /** Whether the tab it was asked from is still the same one, so the keyboard may go back to it. */
+  mayRestore?: () => boolean;
 }) {
   useOcclusion(true, "rename-tab");
   const [name, setName] = useState(props.current);
@@ -53,7 +60,7 @@ export function RenameTabDialog(props: {
   const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
   const typed = Array.from(name.replace(/\s+/gu, " ").trim()).length;
   const over = typed > MAX_TAB_NAME;
-  const [suggestions] = useState(() => renameSuggestions(props.current));
+  const [suggestions] = useState(() => renameSuggestions(props.current, props.url));
   const pick = (next: string) => {
     if (busy) return;
     updateName(next);
@@ -99,10 +106,11 @@ export function RenameTabDialog(props: {
     void send(props.onReset);
   };
   return (
-    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss}
+    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={dismiss} mayRestore={props.mayRestore}
       footer={<>
         {props.hasName && <Button kind="ghost" onClick={reset} disabled={busy}>Reset name</Button>}
-        <Button kind="ghost" onClick={dismiss} disabled={busy}>Cancel</Button>
+        <span style={{ flex: 1 }} />
+        <Button onClick={dismiss} disabled={busy}>Cancel</Button>
         <Button kind="primary" onClick={save} disabled={busy}>Save</Button>
       </>}>
       <div ref={nameBox}>
@@ -111,11 +119,11 @@ export function RenameTabDialog(props: {
       </div>
       <div class="rtd-count" data-over={over || undefined}>
         <span aria-live="polite">{over ? `Only the first ${MAX_TAB_NAME} characters are kept.` : ""}</span>
-        <span class="rtd-count-num">{Math.min(typed, MAX_TAB_NAME)} / {MAX_TAB_NAME}</span>
+        {typed > COUNT_FROM && <span class="rtd-count-num">{Math.min(typed, MAX_TAB_NAME)} / {MAX_TAB_NAME}</span>}
       </div>
       {suggestions.length > 0 && <div class="rtd-suggest">
-        <span class="rtd-suggest-label" aria-hidden="true">Suggestions from the title</span>
-        <ChipGroup label="Suggestions from the title">
+        <span class="rtd-suggest-label" aria-hidden="true">Suggestions</span>
+        <ChipGroup label="Suggestions">
           {suggestions.map((s) => <Chip key={s} size="sm" pressed={tabName(name) === s} disabled={busy} onClick={() => pick(s)}>{s}</Chip>)}
         </ChipGroup>
       </div>}

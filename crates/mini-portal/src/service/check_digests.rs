@@ -40,7 +40,7 @@ fn publication_json(p: &CheckPublication) -> Value {
 }
 
 /// `POST /projects/{p}/check-digests {checkKey, period, title?, body, health}` → `{update, publication, created}`.
-pub fn publish(tx: &mut dyn Tx, user: &User, project_id: &str, b: Value, now: i64) -> MiniResult<Value> {
+pub fn publish(tx: &mut Tx<'_>, user: &User, project_id: &str, b: Value, now: i64) -> MiniResult<Value> {
     if let Some(extra) = b.as_object().and_then(|o| o.keys().find(|k| !["checkKey", "period", "title", "body", "health"].contains(&k.as_str()))) {
         return Err(MiniError::invalid(format!("Unknown field '{extra}'.")));
     }
@@ -91,7 +91,7 @@ pub fn publish(tx: &mut dyn Tx, user: &User, project_id: &str, b: Value, now: i6
 
 /// `GET /projects/{p}/check-digests/audience` → `{readers: [{userId, name}]}`: who can read what is published there.
 /// For the publisher (`WriteTasks`), so a check can show its owner the real audience and notice when it grows.
-pub fn audience(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
+pub fn audience(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     let target = Target::Project(project.id.clone());
     perm::require(tx, user, Perm::WriteTasks, &target)?;
@@ -113,14 +113,14 @@ pub fn audience(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Va
     Ok(json!({"readers": readers}))
 }
 
-fn viewable(tx: &mut dyn Tx, user: &User, update_id: &str) -> MiniResult<ProjectUpdate> {
+fn viewable(tx: &mut Tx<'_>, user: &User, update_id: &str) -> MiniResult<ProjectUpdate> {
     let update = tx.project_update_by_id(update_id)?.ok_or_else(|| MiniError::not_found("Project update not found."))?;
     perm::require(tx, user, Perm::ViewProject, &Target::Project(update.project_id.clone()))?;
     Ok(update)
 }
 
 /// `POST /project-updates/{id}/seen` → `{recorded}`. The author opening their own update is not recorded.
-pub fn mark_seen(tx: &mut dyn Tx, user: &User, update_id: &str, now: i64) -> MiniResult<Value> {
+pub fn mark_seen(tx: &mut Tx<'_>, user: &User, update_id: &str, now: i64) -> MiniResult<Value> {
     let update = viewable(tx, user, update_id)?;
     if update.author_id == user.id {
         return Ok(json!({"recorded": false, "reason": "author"}));
@@ -129,7 +129,7 @@ pub fn mark_seen(tx: &mut dyn Tx, user: &User, update_id: &str, now: i64) -> Min
 }
 
 /// `GET /project-updates/{id}/seen` → `{updateId, count, seen: [{userId, name, seenAt}] | null}`.
-pub fn seen(tx: &mut dyn Tx, user: &User, update_id: &str) -> MiniResult<Value> {
+pub fn seen(tx: &mut Tx<'_>, user: &User, update_id: &str) -> MiniResult<Value> {
     let update = viewable(tx, user, update_id)?;
     let views = tx.update_views(&update.id)?;
     let names = update.author_id == user.id || perm::can(tx, user, Perm::ManageProject, &Target::Project(update.project_id.clone()))?;

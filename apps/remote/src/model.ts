@@ -1,6 +1,8 @@
 // Pure logic shared by the Remote UI and its worker: which app the Touch Bar follows, how an app's actions are laid
 // out, the forms generated from action schemas, pins, and the status line / widget the worker returns.
 // No SDK imports here: the worker bundle must stay dependency-free.
+import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
+import { readDays, readRepeats, repeatSaid, type Repeats } from "@mini/types/reminderDays";
 import {
   REMOTE_APP_ID,
   type RemoteActionSchema,
@@ -13,9 +15,20 @@ import {
 import { takeDigest } from "./sayland";
 import { takeHandDigest } from "./remotehand";
 import { takeRunCardDigest } from "./runcard";
+import { takeToPhone } from "./tophone";
+import { takeTodayDigest } from "./today";
+import { takePadDigest } from "./phonepad";
+import { takeStatusDigest } from "./mystatus";
+import { takeCheckinDigest } from "./checkinpad";
+import { takeMatesDigest } from "./mates";
+import { takeChangesDigest } from "./changes";
+import { takeUpdatesDigest } from "./pageupdates";
+import { takeShelfDigest } from "./teamshelf";
+import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
 export const TERMINAL_APP_ID = "dev.mini.terminal";
+export const FILES_APP_ID = "dev.mini.files";
 
 export const PREFS_KEY = "remote.prefs";
 export const RELAY_PREFS_KEY = "remote.prefs.relay";
@@ -41,7 +54,7 @@ export function clip(text: string, n: number): string {
 export function prettyAction(id: string): string {
   const parts = id.replace(/\.v\d+$/i, "").split(/[._-]+/).filter(Boolean);
   const s = parts.join(" ");
-  return s ? s[0]!.toUpperCase() + s.slice(1) : id;
+  return s ? s[0].toUpperCase() + s.slice(1) : id;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
@@ -53,6 +66,95 @@ export function fmtCountdown(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+
+/** What an entry's clock says now, as on the computer: what is left, how long it has run, or where a paused one stands. Null when it has none. */
+export function activityClock(a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">, now: number): string | null {
+  if (a.endsAt) return fmtCountdown(a.endsAt - now);
+  if (a.compact?.text) return a.kind === "timer" ? a.compact.text : null;
+  return countsUp(a) ? fmtCountdown(Math.floor(Math.max(0, now - a.startedAt!) / 1000) * 1000) : null;
+}
+const countsUp = (a: Pick<RemoteLiveActivity, "kind" | "startedAt">): boolean => !!a.startedAt && ["timer", "recording", "call"].includes(a.kind);
+/** Whether that clock moves by itself. */
+export const clockMoves = (a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">): boolean => !!a.endsAt || (countsUp(a) && !a.compact?.text);
+
+export const REMINDER_SET = "platform.reminder.set.v1";
+/** The lengths a phone offers for a timer, in minutes. */
+export const TIMER_MINUTES = [5, 10, 15, 25, 45, 60] as const;
+export const timerLength = (minutes: number): string => (minutes % 60 ? `${minutes} min` : `${minutes / 60} h`);
+/** A timer is a reminder that comes once. One with no name says what it was when it ends, as one set in Mini's search bar does. */
+export function timerInput(minutes: number, name: string, now = Date.now()): { text: string; at: string } {
+  const text = [...name.replace(/\s+/g, " ").trim()].slice(0, 80).join("");
+  return { text: text || `${minutes % 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} timer is up`, at: new Date(now + minutes * 60_000).toISOString() };
+}
+
+export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_REMOVE = "platform.reminder.remove.v1";
+/** A reminder kept on the computer. `repeat`: the computer's words for how it repeats, null for one that comes once. */
+export interface PhoneReminder { id: string; text: string; repeat: string | null; at: number | null; every?: string; daily?: string; days?: number[]; repeats?: Repeats; day?: number; timeZone?: string; about?: ReminderAbout }
+/** The answer of `platform.reminder.list.v1`, soonest first. */
+export function readReminders(out: unknown): PhoneReminder[] {
+  const list = isObj(out) && Array.isArray(out.reminders) ? out.reminders : [];
+  return list.flatMap((r: unknown) => (isObj(r) && typeof r.id === "string" && r.id && typeof r.text === "string"
+    ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
+      ...(typeof r.every === "string" ? { every: r.every } : {}), ...(typeof r.daily === "string" ? { daily: r.daily, ...(readDays(r.days) ? { days: readDays(r.days) } : {}) } : {}),
+      ...(readRepeats(r.repeats) ? { repeats: readRepeats(r.repeats), ...(typeof r.day === "number" ? { day: r.day } : {}), ...(typeof r.timeZone === "string" ? { timeZone: r.timeZone } : {}) } : {}), ...(readAbout(r.about) ? { about: readAbout(r.about) } : {}) }] : []))
+    .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY));
+}
+/** What sets a reminder again as it was, or null when it cannot be. A daily one keeps the zone it was set in, wherever the phone is. */
+export function putBackInput(r: PhoneReminder): Record<string, unknown> | null {
+  const input = whenInput(r);
+  return input && r.about ? { ...input, about: r.about } : input;
+}
+function whenInput(r: PhoneReminder): Record<string, unknown> | null {
+  if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
+  if (r.every) return { id: r.id, text: r.text, every: r.every };
+  if (r.repeats) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString(), repeats: r.repeats, ...(r.day ? { day: r.day } : {}), ...(r.timeZone ? { timeZone: r.timeZone } : {}) };
+  const t = /^(\d\d):(\d\d)$/.exec(r.daily ?? "");
+  if (!t || r.at === null) return null;
+  const next = new Date(r.at), off = Number(t[1]) * 60 + Number(t[2]) - (next.getUTCHours() * 60 + next.getUTCMinutes());
+  return { id: r.id, text: r.text, daily: r.daily, ...(r.days ? { days: r.days } : {}), tzOffsetMinutes: off > 840 ? off - 1440 : off < -720 ? off + 1440 : off };
+}
+const dayOf = (t: number, days = 0, hour = 0): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime(); };
+const clockOf = (t: number): string => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** "Today, 5:00 PM", "Tomorrow, 9:00 AM", "Fri, Mar 6, 5:00 PM". */
+export function momentLabel(at: number, now = Date.now()): string {
+  const day = at < dayOf(now, 1) ? "Today" : at < dayOf(now, 2) ? "Tomorrow" : new Date(at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return `${day}, ${clockOf(at)}`;
+}
+/** When a reminder shows, as the Reminders page on the computer says it. */
+export function reminderWhen(r: PhoneReminder, now = Date.now()): string {
+  if (!r.repeat) return r.at === null ? "" : momentLabel(r.at, now);
+  return r.at === null ? r.repeat : repeatSaid(r, r.at, clockOf) ?? `${r.repeat}, next ${clockOf(r.at)}`;
+}
+export type HowOften = "once" | "day" | "week" | "month" | "year";
+export const HOW_OFTEN: readonly (readonly [HowOften, string])[] = [["once", "Once"], ["day", "Every day"], ["week", "Every week"], ["month", "Every month"], ["year", "Every year"]];
+/** What sets a reminder for a moment picked on the phone, and what the phone says about it. The time stays the phone's own. */
+export function reminderInput(text: string, at: number, often: HowOften): { input: Record<string, unknown>; said: string } {
+  const d = new Date(at), p = (n: number) => String(n).padStart(2, "0"), iso = d.toISOString();
+  if (often === "once") return { input: { text, at: iso }, said: momentLabel(at).replace(/^To/, "to") };
+  if (often === "month" || often === "year") return { input: { text, at: iso, repeats: often, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }, said: (repeatSaid({ repeats: often }, at, clockOf) ?? "").replace(/^E/, "e") };
+  const daily = `${p(d.getHours())}:${p(d.getMinutes())}`, days = often === "week" ? [d.getDay()] : undefined;
+  return { input: { text, daily, ...(days ? { days } : {}), tzOffsetMinutes: -d.getTimezoneOffset() }, said: (repeatSaid({ daily, days }, at, clockOf) ?? "").replace(/^E/, "e") };
+}
+/** The moments offered at one press: this evening while it is still ahead, and tomorrow morning. */
+export function moments(now = Date.now()): { label: string; at: number }[] {
+  const evening = dayOf(now, 0, 18), morning = dayOf(now, 1, 9);
+  return [...(evening - now > 60 * 60_000 ? [{ label: "This evening", at: evening }] : []), { label: "Tomorrow morning", at: morning }];
+}
+/** A date field's own words for a moment, in the phone's zone. */
+export const fieldTime = (t: number): string => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+/** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
+export interface WentOffOne { key: string; title: string; at: number }
+/** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
+export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
+  if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
+  return timerInput(minutes, /^\d+-(?:minute|hour) timer$/.test(w.title) ? "" : w.title, now);
+}
+
+/** What the phone's first screen lists as running: everything live on the computer, less the Agent's runs when each has its own card. */
+export function runningNow(s: RemoteSnapshot, runCards: boolean): RemoteLiveActivity[] {
+  return s.shell.activities.filter((a) => !(runCards && a.appId === AGENT_APP_ID && a.kind === "agent"));
 }
 
 /** Inline SVG as an `<img>` source. Never inserted as markup, so it cannot run script; null when it is not plausibly an SVG. */
@@ -92,7 +194,17 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const said = takeDigest(list<RemoteSnapshot["shell"]["statusItems"][number]>(shell.statusItems));
   const hand = takeHandDigest(said.rest);
   const cards = takeRunCardDigest(hand.rest);
-  const status = { rest: cards.rest, digest: hand.digest, sayland: said.digest, runcard: cards.digest };
+  const pad = takePadDigest(cards.rest);
+  const team = takeTeamDigest(pad.rest);
+  const mystatus = takeStatusDigest(team.rest);
+  const mates = takeMatesDigest(mystatus.rest);
+  const checkin = takeCheckinDigest(mates.rest);
+  const changes = takeChangesDigest(checkin.rest);
+  const shelf = takeShelfDigest(changes.rest);
+  const pages = takeUpdatesDigest(shelf.rest);
+  const held = takeToPhone(pages.rest);
+  const day = takeTodayDigest(held.rest);
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest, pageupdates: pages.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -128,6 +240,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     sayland: status.sayland,
     remotehand: status.digest,
     runcard: status.runcard,
+    tophone: status.tophone,
+    today: status.today,
+    phonepad: status.phonepad,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf, pageupdates: status.pageupdates,
   };
 }
 
@@ -177,8 +293,10 @@ export interface Target {
   source: FollowSource;
 }
 
-/** Controllable apps: everything except Remote itself. */
-export const controllableApps = (s: RemoteSnapshot) => s.apps.filter((a) => a.id !== REMOTE_APP_ID);
+/** Something to control: a screen, an action or a setting. A theme has none of them. */
+const hasControls = (a: RemoteAppDescriptor) => !!(a.views?.length || a.actions?.length || a.topbarActions?.length || a.widgets?.length || a.settingsSchema?.length);
+/** Controllable apps: everything with something to control, except Remote itself. */
+export const controllableApps = (s: RemoteSnapshot) => s.apps.filter((a) => a.id !== REMOTE_APP_ID && hasControls(a));
 
 /**
  * Which app the Touch Bar controls. A locked app wins while it is installed. Otherwise the chosen shell's
@@ -220,13 +338,50 @@ export function hasInputs(schema: unknown): boolean {
   return isObj(schema) && isObj(schema.properties) && Object.keys(schema.properties).length > 0;
 }
 
-/** One tap runs it: nothing is required. */
-export const isZeroInput = (a: Pick<RemoteActionSchema, "input">) => requiredKeys(a.input).length === 0;
+/**
+ * An action made for an agent to fill in, like "Fire a bot trigger": it changes something, every input is optional on paper, and
+ * the app says nothing of what it will do. Pressed with nothing filled in it would fail or do nothing, so it asks first.
+ */
+const wantsDetails = (a: Pick<RemoteActionSchema, "input" | "sideEffect" | "handler" | "previewed">) =>
+  a.previewed === false && a.handler === "worker" && a.sideEffect !== "none" && hasInputs(a.input);
 
-/** Actions Remote does not offer as buttons: widget feeds and status lines are read by the shell, not pressed. */
+/** One tap runs it: there is nothing to fill in first. */
+export const runsAtOnce = (a: Pick<RemoteActionSchema, "input" | "sideEffect" | "handler" | "previewed">) =>
+  requiredKeys(a.input).length === 0 && !wantsDetails(a);
+
+/** Actions Remote does not offer as buttons: widget feeds, launcher lists and status lines are read by the shell, not pressed. */
 export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): boolean {
   if (app.widgets.some((w) => w.action === a.id)) return true;
-  return a.sideEffect === "none" && (/\.widget\./i.test(a.id) || /\.status\.v\d+$/i.test(a.id));
+  return a.sideEffect === "none" && (/\.(widget|launcher)\./i.test(a.id) || /\.status\.v\d+$/i.test(a.id));
+}
+
+/** An action an agent reads from ("List notes", "Read terminal output"). Pressed by a person, it would seem to do nothing. */
+export const isReader = (a: Pick<RemoteActionSchema, "sideEffect" | "handler" | "title">) =>
+  a.sideEffect === "none" && (a.handler === "worker" || /^(list|read) /i.test(a.title));
+
+/** Titles that begin something: "Add a bill", "Start a new note", "Open a new tab". */
+const STARTS = /^(add|ask|create|draw|draft|find|join|log|make|new|open|plan|post|record|save|say|search|set|start|take|write)\b/i;
+/** A required input a person has no way to know or type: an item's id, a list, a whole document. */
+const cannotType = (schema: unknown) => {
+  const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
+  return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
+};
+/** Made for agents or for tidying up, whatever its first word: it reads, takes something back, or is about files and setup. */
+const NOT_FOR_THE_BAR = /^(read|get|list|fetch|import|export|take (back|off|something off)|set how|choose the|change the currency|trigger|set my name|delete|remove|stop keeping|bring back|hand a sub-task|register|fire)\b|\b(import of|workspace file|in its code|bot state)\b|\(.* name\)$/i;
+const NOT_EVERYDAY = 4;
+/**
+ * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
+ * "Read one event" and "Delete a chore" stand among the few things somebody opens an app for.
+ */
+export function everydayRank(a: Pick<RemoteActionSchema, "title" | "input" | "sideEffect" | "handler" | "previewed">): number {
+  if (a.sideEffect === "destructive" || cannotType(a.input) || NOT_FOR_THE_BAR.test(a.title)) return NOT_EVERYDAY;
+  // What only reads is of use on a screen (an app's own "Open search"), not as an answer nobody sees.
+  if (a.sideEffect === "none" && (a.handler !== "ui" || isReader(a))) return NOT_EVERYDAY;
+  // One the app's worker runs with nothing to say is mostly made for a schedule ("Send the morning reminder"): it only fills room.
+  if (a.handler !== "ui" && runsAtOnce(a)) return 3;
+  // The one word people come with goes before the rest: "Ask Mini's agent" before "Create an agent bot".
+  if (/^(add|ask|write|post|say)\b/i.test(a.title)) return 0;
+  return STARTS.test(a.title) ? 0.5 : runsAtOnce(a) ? 1 : 2;
 }
 
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
@@ -238,9 +393,13 @@ export interface ActionLayout {
   pinned: RemoteActionSchema[];
   /** Other actions that need nothing: one tap. */
   quick: RemoteActionSchema[];
+  /** One-tap actions that only hand data to whoever asked, like "List notes": nothing changes on screen, so they come last. */
+  readers: RemoteActionSchema[];
   /** Actions that need input: a form first. */
   inputs: RemoteActionSchema[];
-  /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
+  /** Of the quick and input ones, what a person would press first, best first: it needs no id, deletes nothing, and changes something. */
+  everyday: RemoteActionSchema[];
+  /** Every pressable action (pinned, quick and input ones), for the deck's full list: what a person would start with first. */
   all: RemoteActionSchema[];
 }
 
@@ -255,6 +414,19 @@ export function normalizePins(v: unknown): Pins {
     if (clean.length) out[app] = clean;
   }
   return out;
+}
+
+/**
+ * `next` with what of the stored pins cannot be read, so that a change never takes it away. Throws when that is all of them, or the pins
+ * of an app that is being changed.
+ */
+export function pinsOver(raw: unknown, next: Pins): Pins {
+  if (raw === undefined || raw === null) return next;
+  const unread = () => new Error("Your pinned actions could not be read. Nothing was changed, and what was kept is still there. An update of Mini may bring them back.");
+  if (!isObj(raw)) throw unread();
+  const odd = Object.entries(raw).filter(([, ids]) => ids !== null && !Array.isArray(ids));
+  if (odd.some(([app]) => next[app])) throw unread();
+  return { ...next, ...Object.fromEntries(odd) as Pins };
 }
 
 /** Pin (or unpin) one action. Returns a new map; the newest pin goes last. */
@@ -276,7 +448,7 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
 }
 
 export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
-  if (!app) return { topbar: [], pinned: [], quick: [], inputs: [], all: [] };
+  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], everyday: [], all: [] };
   const byId = new Map(app.actions.map((a) => [a.id, a]));
   const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
   const pinIds = pins[app.id] ?? [];
@@ -285,9 +457,14 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const onBar = new Set(topbar.filter((t) => !t.topbar.input || Object.keys(t.topbar.input).length === 0).map((t) => t.topbar.action));
   const pinnedSet = new Set(pinned.map((a) => a.id));
   const rest = pressable.filter((a) => !pinnedSet.has(a.id));
-  const quick = rest.filter((a) => isZeroInput(a) && !onBar.has(a.id));
-  const inputs = rest.filter((a) => !isZeroInput(a));
-  return { topbar, pinned, quick, inputs, all: [...pinned, ...rest] };
+  const oneTap = rest.filter((a) => runsAtOnce(a) && !onBar.has(a.id));
+  const quick = oneTap.filter((a) => !isReader(a));
+  const readers = oneTap.filter(isReader);
+  const inputs = rest.filter((a) => !runsAtOnce(a));
+  const ranked = rest.filter((a) => everydayRank(a) < NOT_EVERYDAY);
+  const everyday = ranked.filter((a) => quick.includes(a) || inputs.includes(a)).sort((a, b) => everydayRank(a) - everydayRank(b));
+  const later = rest.filter((a) => !everyday.includes(a));
+  return { topbar, pinned, quick, readers, inputs, everyday, all: [...pinned, ...everyday, ...later.filter((a) => a.sideEffect !== "none"), ...later.filter((a) => a.sideEffect === "none")] };
 }
 
 /** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */
@@ -327,6 +504,9 @@ function typeOf(p: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+/** What a program says of the state it saw, so that a write is refused when it changed since. A person has nothing to put there. */
+const FOR_PROGRAMS = /^expected(Workspace|Mark|Revision|Routine|State|Timer|TrashedAt|UpdatedAt|Digest|Presets)$/;
+
 /** The form for an action's input schema: strings, numbers, integers, booleans and enums; objects and arrays as JSON. */
 export function schemaFields(schema: unknown, depth = 0): FormField[] {
   if(depth>8)return [];
@@ -335,6 +515,7 @@ export function schemaFields(schema: unknown, depth = 0): FormField[] {
   const out: FormField[] = [];
   for (const [key, raw] of Object.entries(schema.properties)) {
     if (!isObj(raw) || ["__proto__","prototype","constructor"].includes(key)) continue;
+    if (FOR_PROGRAMS.test(key) && !req.has(key)) continue;
     const t = typeOf(raw);
     if(t === "object" && isObj(raw.properties)) {
       for(const child of schemaFields(raw,depth+1)) out.push({...child,key:`${key}.${child.key}`,path:[key,...(child.path??[child.key])],title:`${typeof raw.title==="string"?raw.title:prettyAction(key)} / ${child.title}`,required:req.has(key)&&child.required});
@@ -436,7 +617,7 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
     const path=f.path??[f.key];
     let target=nested;
     for(const key of path.slice(0,-1)) {if(!isObj(target[key]))target[key]={};target=target[key] as Record<string,unknown>;}
-    target[path[path.length-1]!]=input[f.key];
+    target[path[path.length-1]]=input[f.key];
   }
   return {ok:true,input:nested};
 }
@@ -568,7 +749,7 @@ export function statusLine(summary: RemoteSummary | null, pins: Pins = {}, pref?
   const tooltipBits = [
     name ? `${following ? "Following" : "Pinned to"} ${name}` : "Remote is ready",
     pinCount ? plural(pinCount, "pinned shortcut") : "",
-    devices ? `${plural(devices, "phone")} paired` : "",
+    devices ? `${plural(devices, "phone")} connected` : "",
   ].filter(Boolean);
   if (devices > 0 || summary?.relayConnected) {
     return { text: clip(name ? `Remote · ${name}` : "Remote · Live", STATUS_MAX_CHARS), icon: "qr", tint: "ok", tooltip: tooltipBits.join(" · ") };
@@ -587,12 +768,13 @@ export function shortcutsWidget(pins: Pins, summary: RemoteSummary | null, now =
     for (const id of ids) {
       if (items.length >= 12) break;
       items.push({
-        id: `${appId}/${id}`, title: clip(summary?.titles[`${appId}/${id}`] ?? prettyAction(id), 60), subtitle: summary?.appNames[appId] ?? appId,
-        icon: "star", action: { id, label: "Run" },
+        id: `${appId}/${id}`, title: clip(summary?.titles[`${appId}/${id}`] ?? prettyAction(id), 60), ...(summary?.appNames[appId] ? { subtitle: summary.appNames[appId] } : {}),
+        icon: "pin", action: { id, label: "Run" },
       });
     }
   }
-  const glance = needs > 0 ? { text: clip(`${needs} need${needs === 1 ? "s" : ""} you`, STATUS_MAX_CHARS), icon: "bell", tint: "warn" as const } : { text: "Remote", icon: "keyboard" };
+  const pinned = items.length - (needs > 0 ? 1 : 0);
+  const glance = needs > 0 ? { text: clip(`${needs} need${needs === 1 ? "s" : ""} you`, STATUS_MAX_CHARS), icon: "bell", tint: "warn" as const } : { text: pinned ? `${pinned} shortcut${pinned === 1 ? "" : "s"}` : "No shortcuts", icon: "keyboard" };
   if (!items.length) {
     return {
       kind: "empty" as const, title: "Remote shortcuts", updatedAt: now, glance,
@@ -601,7 +783,7 @@ export function shortcutsWidget(pins: Pins, summary: RemoteSummary | null, now =
   }
   return {
     kind: "list" as const, title: "Remote shortcuts",
-    subtitle: summary?.focusedAppName ? `${summary.followActive ? "Following" : "Pinned to"} ${summary.focusedAppName}` : undefined,
+    value: items.length, unit: items.length === 1 ? "shortcut" : "shortcuts",
     items, updatedAt: now, glance,
   };
 }
@@ -614,7 +796,7 @@ export function pairCodeFrom(loc: { hash?: string; search?: string }): string | 
     if (!s) return null;
     const p = new URLSearchParams(s.replace(/^[#?]/, ""));
     const v = p.get("pair") ?? p.get("code");
-    return v && v.trim() ? v.trim() : null;
+    return v?.trim() ? v.trim() : null;
   };
   return read(loc.hash) ?? read(loc.search);
 }
@@ -661,10 +843,17 @@ export function friendlyError(e: unknown): string {
   const status = (e as { status?: number } | null)?.status;
   if (status === 429) return "Too many tries. Wait a minute, then try again.";
   if (typeof status === "number" && status >= 500) return "Mini hit a problem on your computer. Try again in a moment.";
-  const network = e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
+  const network = e instanceof TypeError || (e as { code?: string } | null)?.code === "network_error" || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;
+}
+
+/** Why a command has nobody to do it: its app is not there, or is turned off. `here`: Remote inside Mini, not on a phone. */
+export function notHere(action: string, here: boolean): string {
+  const who = action === "agent.ask.v1" ? "The Agent" : "The app that does this";
+  return here ? `${who} is not in Mini, or it is turned off. Look for it in the Library, then try again.`
+    : `${who} is not in Mini on your computer, or it is turned off. Look for it in the Library there, then try again.`;
 }
 
 /** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */

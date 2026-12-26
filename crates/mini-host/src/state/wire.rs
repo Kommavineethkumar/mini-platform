@@ -8,10 +8,12 @@
 //! the same engine; for `engine.changed`, any engine) first sends what is held for it, so a socket never sees an update
 //! arrive after the event that followed it. Events of other kinds pass straight through.
 
+use crate::state::FxHashMap;
 use axum::extract::ws::Utf8Bytes;
 use mini_contract::Event;
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
@@ -78,7 +80,7 @@ enum Scope {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
     scope: Scope,
-    what: String,
+    what: Cow<'static, str>,
 }
 
 /// Which held updates an event must send ahead of itself.
@@ -116,7 +118,7 @@ fn classify(ev: &Event) -> Class {
             let failed = ev.payload.get("error").is_some_and(|v| !v.is_null());
             // Only the byte count of a running download repeats; a new phase, a failure or the end is a transition.
             if !failed && field("phase") == Some("downloading") {
-                Class::Latest(Key { scope, what: "progress".into() })
+                Class::Latest(Key { scope, what: Cow::Borrowed("progress") })
             } else {
                 Class::Ends(Ends::Scope(scope))
             }
@@ -136,16 +138,19 @@ fn classify(ev: &Event) -> Class {
             if bye {
                 Class::Ends(Ends::Scope(scope))
             } else {
-                Class::Latest(Key { scope, what: session.to_owned() })
+                Class::Latest(Key { scope, what: Cow::Owned(session.to_owned()) })
             }
         }
         "webview.event" => {
             let Some(id) = field("id") else { return Class::Other };
             let scope = Scope::Page { app: ev.app_id.clone(), id: id.to_owned() };
             match field("event") {
-                Some(what @ ("title" | "cursor" | "audible")) => Class::Latest(Key { scope, what: what.into() }),
+                Some("title") => Class::Latest(Key { scope, what: Cow::Borrowed("title") }),
+                Some("cursor") => Class::Latest(Key { scope, what: Cow::Borrowed("cursor") }),
+                Some("audible") => Class::Latest(Key { scope, what: Cow::Borrowed("audible") }),
+                Some("sharing") => Class::Latest(Key { scope, what: Cow::Borrowed("sharing") }),
                 Some("download") if field("state") == Some("progress") => match field("downloadId") {
-                    Some(d) => Class::Latest(Key { scope, what: format!("download:{d}") }),
+                    Some(d) => Class::Latest(Key { scope, what: Cow::Owned(format!("download:{d}")) }),
                     None => Class::Ends(Ends::Scope(scope)),
                 },
                 _ => Class::Ends(Ends::Scope(scope)),
@@ -163,7 +168,7 @@ struct Slot {
 
 #[derive(Default)]
 struct Slots {
-    map: HashMap<Key, Slot>,
+    map: FxHashMap<Key, Slot>,
     seq: u64,
     /// A flush thread is running.
     worker: bool,
@@ -219,8 +224,30 @@ fn in_order(mut held: Vec<(u64, Arc<Event>)>) -> Vec<Arc<Event>> {
     held.into_iter().map(|(_, ev)| ev).collect()
 }
 
+/// Event kinds visible to app/agent sockets regardless of `event.app_id` (mirrors `ws::visible`).
+#[inline]
+fn is_app_shared_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "context.changed"
+            | "engine.changed"
+            | "engine.progress"
+            | "memoryPressure"
+            | "models.changed"
+            | "request.created"
+            | "request.decided"
+    )
+}
+
 struct Shared {
+    capacity: usize,
     tx: broadcast::Sender<Arc<WireEvent>>,
+    /// Cross-app events visible to app/agent sockets (`is_app_shared_kind`).
+    app_shared: broadcast::Sender<Arc<WireEvent>>,
+    /// Per-app channels for `event.app_id == Some(app_id)` events, isolating app sockets from other apps' traffic.
+    apps: std::sync::RwLock<FxHashMap<Box<str>, broadcast::Sender<Arc<WireEvent>>>>,
+    /// Fast guard avoiding an `RwLock::read` + hash lookup when no per-app channels are registered.
+    has_app_channels: AtomicBool,
     window: Duration,
     slots: Mutex<Slots>,
     wake: Condvar,
@@ -231,8 +258,51 @@ impl Shared {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[inline]
+    fn has_any_receivers(&self) -> bool {
+        self.tx.receiver_count() > 0 || self.app_shared.receiver_count() > 0
+    }
+
     fn send(&self, event: Arc<Event>) {
-        let _ = self.tx.send(Arc::new(WireEvent::new(event)));
+        let global_n = self.tx.receiver_count();
+        let shared_kind = is_app_shared_kind(&event.kind);
+        let shared_n = if shared_kind { self.app_shared.receiver_count() } else { 0 };
+        let app_tx = if !shared_kind && self.has_app_channels.load(Ordering::Relaxed) {
+            event.app_id.as_deref().and_then(|app_id| {
+                self.apps
+                    .read()
+                    .ok()
+                    .and_then(|m| m.get(app_id).filter(|tx| tx.receiver_count() > 0).cloned())
+            })
+        } else {
+            None
+        };
+        if global_n == 0 && shared_n == 0 && app_tx.is_none() {
+            return;
+        }
+        let wire = Arc::new(WireEvent::new(event));
+        match (global_n > 0, shared_n > 0, app_tx) {
+            (true, false, None) => {
+                let _ = self.tx.send(wire);
+            }
+            (false, true, None) => {
+                let _ = self.app_shared.send(wire);
+            }
+            (false, false, Some(tx)) => {
+                let _ = tx.send(wire);
+            }
+            (g, s, a) => {
+                if g {
+                    let _ = self.tx.send(wire.clone());
+                }
+                if s {
+                    let _ = self.app_shared.send(wire.clone());
+                }
+                if let Some(tx) = a {
+                    let _ = tx.send(wire);
+                }
+            }
+        }
     }
 }
 
@@ -250,18 +320,58 @@ impl Default for WireBus {
 impl WireBus {
     pub fn new(capacity: usize, window: Duration) -> Self {
         let (tx, _) = broadcast::channel(capacity);
-        Self { shared: Arc::new(Shared { tx, window, slots: Mutex::default(), wake: Condvar::new() }) }
+        let (app_shared, _) = broadcast::channel(capacity);
+        Self {
+            shared: Arc::new(Shared {
+                capacity,
+                tx,
+                app_shared,
+                apps: std::sync::RwLock::new(FxHashMap::default()),
+                has_app_channels: AtomicBool::new(false),
+                window,
+                slots: Mutex::default(),
+                wake: Condvar::new(),
+            }),
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<WireEvent>> {
         self.shared.tx.subscribe()
     }
 
+    /// Subscribe an app/agent socket to its own per-app channel plus the cross-app shared channel,
+    /// eliminating cross-app wakeups under high connection and event fan-out.
+    pub fn subscribe_app(&self, app_id: &str) -> (broadcast::Receiver<Arc<WireEvent>>, broadcast::Receiver<Arc<WireEvent>>) {
+        let shared_rx = self.shared.app_shared.subscribe();
+        if self.shared.has_app_channels.load(Ordering::Relaxed) {
+            if let Ok(map) = self.shared.apps.read() {
+                if let Some(tx) = map.get(app_id) {
+                    return (tx.subscribe(), shared_rx);
+                }
+            }
+        }
+        let mut map = self.shared.apps.write().unwrap_or_else(PoisonError::into_inner);
+        // Prune idle app channels when map grows so unused apps keep zero memory.
+        if map.len() >= 64 {
+            map.retain(|_, tx| tx.receiver_count() > 0);
+        }
+        let tx = map
+            .entry(app_id.into())
+            .or_insert_with(|| broadcast::channel(self.shared.capacity).0);
+        self.shared.has_app_channels.store(true, Ordering::Release);
+        (tx.subscribe(), shared_rx)
+    }
+
+    #[inline]
+    pub fn has_receivers(&self) -> bool {
+        self.shared.has_any_receivers()
+    }
+
     /// Put `event` on the bus, at once or (a latest-wins update inside its key's window) held for the flush thread.
     pub fn publish(&self, event: Arc<Event>) {
         let shared = &self.shared;
         // Nobody listening: nothing to hold back or serialise.
-        if shared.tx.receiver_count() == 0 {
+        if !shared.has_any_receivers() {
             return;
         }
         let key = match classify(&event) {
@@ -584,6 +694,7 @@ mod tests {
         assert_eq!(classify(&Event::new("engine.progress", json!({ "phase": "downloading" }))), Class::Ends(Ends::Engines));
         assert!(matches!(classify(&page("a", "p", "loading", json!({}))), Class::Ends(Ends::Scope(_))));
         assert!(matches!(classify(&page("a", "p", "audible", json!({}))), Class::Latest(_)));
+        assert!(matches!(classify(&page("a", "p", "sharing", json!({}))), Class::Latest(_)));
         assert!(matches!(classify(&page("a", "p", "download", json!({ "state": "started", "downloadId": "d" }))), Class::Ends(_)));
         let pres = |sess: &str, bye: bool| Event::new(
             "portal.collab.presence",

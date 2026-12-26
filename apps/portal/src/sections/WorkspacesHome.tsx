@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
+import { Banner, Button, Chip, LinkButton, ListRow, Section } from "@mini/kit";
 import type { ChipTone } from "@mini/kit";
 import * as api from "../portal";
 import { PortalError, toPortalError } from "../host";
-import { Async, EmptyState, Page, PageHead, confirmDialog, toast, useResource } from "../kitx";
+import { Async, EmptyState, Page, PageHead, SearchBox, confirmDialog, toast, useResource } from "../kitx";
 import { withdrawWorkspaceAccess } from "../myRequests";
 import { useSession } from "../session";
-import { bare, plural } from "../util";
+import { FORMER, bare, plural } from "../util";
 import type { Workspace } from "../types";
 import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption, type WorkspaceAccess } from "../workspaceAccess";
+import { FIND_FROM, findWorkspaces, projectNames } from "../workspaceFind";
 import { Workspaces } from "./Workspaces";
+import { Rows, List } from "../moves";
 
 /** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
 export interface WorkspaceRow { ws: Workspace; people?: number; projects?: number }
@@ -117,6 +119,7 @@ function MemberWorkspaces() {
       return { ws, people, projects };
     }));
   }, [org]);
+  const [q, setQ] = useState("");
   const [sent, setSent] = useState<Record<string, { approvers: string[]; requestId?: string }>>({});
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
   // Once the Portal itself no longer lists a withdrawn request as pending, its word is enough again.
@@ -260,10 +263,12 @@ function MemberWorkspaces() {
     }
   };
   const open = (ws: Workspace) => s.go("workspaces", { workspace: bare(ws.id) });
+  /** Its Home on the Projects page: its projects, and what the team works from. `at` makes it a new visit each time. */
+  const openHome = (ws: Workspace) => s.go("projects", { openWorkspace: bare(ws.id), at: String(Date.now()) });
   const leadOf = (ws: Workspace) => {
     if (!ws.leadUserId) return "";
     const name = s.nameOf(ws.leadUserId);
-    return name === "Someone" || name === "System" ? "" : name;
+    return name === "Someone" || name === FORMER || name === "System" ? "" : name;
   };
   const options = asks.loading || asks.error ? [] : asks.data?.available ?? [];
   const optionFor = (id: string) => options.find((o) => bare(o.workspaceId) === bare(id));
@@ -290,7 +295,7 @@ function MemberWorkspaces() {
     };
   };
   const rows = (items: WorkspaceRow[], label: string, labels?: Map<string, string>) => (
-    <ul class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((r) => r.ws.id)} class="portal-list gap pt-asks" role="list" aria-label={label}>
       {items.map((r) => {
         const facts = workspaceFacts(r, leadOf(r.ws));
         if (r.ws.role) {
@@ -299,7 +304,10 @@ function MemberWorkspaces() {
             <li key={r.ws.id}>
               <ListRow icon="layers" title={title} sub={facts || undefined} wrap
                 trail={<Chip tone={roleTone(r.ws.role)}>{roleLabel(r.ws.role)}</Chip>}
-                actions={<LinkButton label={`Open ${title}`} onClick={() => open(r.ws)}>Open</LinkButton>}
+                actions={<>
+                  <LinkButton tone="muted" label={`See work in ${title}`} onClick={() => openHome(r.ws)}>See work</LinkButton>
+                  <LinkButton label={`Open ${title}`} onClick={() => open(r.ws)}>Open</LinkButton>
+                </>}
                 onClick={() => open(r.ws)} />
             </li>
           );
@@ -316,10 +324,10 @@ function MemberWorkspaces() {
           </li>
         );
       })}
-    </ul>
+    </Rows>
   );
   const askRows = (items: AccessOption[], label: string) => (
-    <ul class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((o) => o.workspaceId)} class="portal-list gap pt-asks" role="list" aria-label={label}>
       {items.map((o) => {
         const parts = askParts(o, "");
         return (
@@ -328,7 +336,7 @@ function MemberWorkspaces() {
           </li>
         );
       })}
-    </ul>
+    </Rows>
   );
   const askable = options.filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
   // Access options can confirm a pending request even when the separate directory cannot load.
@@ -346,27 +354,39 @@ function MemberWorkspaces() {
       {asks.loading && <div role="status">Checking workspace access…</div>}
       {asks.error && <Banner tone="warn">Could not check which workspaces you can request access to. <LinkButton onClick={asks.reload}>Retry workspace access</LinkButton></Banner>}
       {pendingWithoutDirectory.length > 0 && <Section title="Pending workspace requests">
-        <ul class="portal-list gap" aria-label="Pending workspace requests">
+        <List class="portal-list gap" aria-label="Pending workspace requests">
           {pendingWithoutDirectory.map(o => <li key={o.workspaceId}>
             <ListRow icon="layers" title={o.name === o.workspaceId ? "Workspace request" : o.name}
               sub={pendingWords(o.approvers)} trail={<Chip tone="warn">Pending</Chip>} />
           </li>)}
-        </ul>
+        </List>
       </Section>}
       <Async res={res} isEmpty={(d) => membershipKnown && d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
         {(items) => {
-          const { mine, available } = splitWorkspaces(items);
+          const hits = new Set(findWorkspaces(items.map((r) => r.ws), q, projectNames(s.org.workspaces ?? [])).map((h) => h.ws.id));
+          const all = splitWorkspaces(items);
+          const shown = (list: WorkspaceRow[]) => list.filter((r) => hits.has(r.ws.id));
+          const mine = shown(all.mine), available = shown(all.available);
+          const words = q.trim().toLowerCase();
+          const joinable = askable.filter((o) => o.name.toLowerCase().includes(words));
+          const search = (items.length + askable.length >= FIND_FROM || q !== "") &&
+            <search class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Find a workspace or project" page /></search>;
+          if (words && !mine.length && !available.length && !joinable.length) return <>
+            {search}
+            <EmptyState icon="search" title="No workspaces match" sub="Try its name, what it is for, or a project in it." action={<Button onClick={() => setQ("")}>Show all workspaces</Button>} />
+          </>;
           return (
             <>
-              <Section title="Mine">
-                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(mine))
+              {search}
+              {(mine.length > 0 || !words) && <Section title="Mine">
+                {mine.length ? rows(mine, "Workspaces you are in", mineWorkspaceLabels(all.mine))
                   : membershipKnown ? <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>
                   : <p role="status">{res.loading ? "Checking which workspaces you belong to…" : "Could not confirm which workspaces you belong to."}</p>}
-              </Section>
-              {(available.length > 0 || askable.length > 0) && <Section title="Available">
+              </Section>}
+              {(available.length > 0 || joinable.length > 0) && <Section title="Available">
                 {available.length > 0 && rows(available, "Workspaces you can see but are not in")}
-                {askable.length > 0 && askRows(askable, "Workspaces you can ask to join")}
+                {joinable.length > 0 && askRows(joinable, "Workspaces you can ask to join")}
               </Section>}
             </>
           );

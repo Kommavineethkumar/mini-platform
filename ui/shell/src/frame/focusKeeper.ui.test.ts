@@ -37,6 +37,18 @@ describe("focus keeper", () => {
     expect(document.activeElement).toBe(byId("pane-a"));
   });
 
+  it("shows a pane's ring to someone using the keyboard, and not after a click", async () => {
+    const lose = async (e: Event) => { shell.querySelector(".topband")?.replaceChildren(el('<button id="gone">Gone</button>')); byId("gone").focus(); document.dispatchEvent(e); byId("gone").remove(); await settle(); };
+    await lose(new Event("pointerdown"));
+    expect(document.activeElement).toBe(byId("pane-a"));
+    expect(byId("pane-a").hasAttribute("data-quiet-focus")).toBe(true);
+    byId("ws").focus();
+    expect(byId("pane-a").hasAttribute("data-quiet-focus")).toBe(false);
+    await lose(new KeyboardEvent("keydown", { key: "w", metaKey: true }));
+    expect(document.activeElement).toBe(byId("pane-a"));
+    expect(byId("pane-a").hasAttribute("data-quiet-focus")).toBe(false);
+  });
+
   it("a pane is focusable only while it holds focus", async () => {
     expect(byId("pane-a").hasAttribute("tabindex")).toBe(false);
     byId("hide").focus();
@@ -53,6 +65,19 @@ describe("focus keeper", () => {
     byId("pane-a").remove();
     await settle();
     expect(document.activeElement).toBe(byId("hide"));
+  });
+
+  it("goes to the home page's question when the last view was closed from the keyboard, and not after a press", async () => {
+    const home = el('<div class="home"><textarea class="home-ask-input"></textarea><button class="home-app">Notes</button></div>');
+    for (const [e, to] of [[new KeyboardEvent("keydown", { key: "w", ctrlKey: true }), ".home-ask-input"], [new Event("pointerdown"), "#hide"]] as const) {
+      const pane = byId("pane-a"), at = pane.parentElement;
+      byId("opts").focus();
+      document.dispatchEvent(e);
+      pane.replaceWith(home);
+      await settle();
+      expect(document.activeElement).toBe(document.querySelector(to));
+      home.remove(); at?.append(pane);
+    }
   });
 
   it("goes to the view in front when the whole sidebar goes away", async () => {
@@ -101,6 +126,66 @@ describe("focus keeper", () => {
     must(shell.querySelector(".row")).remove();
     holdFocus();
     expect(releaseFocus()).toBe(false);
+  });
+
+  describe("in a sidebar list", () => {
+    const item = (id: string) => `<div class="sb-item" data-entry="b/${id}"><button class="sb-r" id="r-${id}">${id}</button><button class="sb-x" id="x-${id}">Close</button></div>`;
+    const list = () => must(shell.querySelector(".sb-scroll"));
+    const entry = (id: string) => must(list().querySelector(`[data-entry="b/${id}"]`));
+    beforeEach(() => {
+      must(shell.querySelector(".sidebar")).insertAdjacentHTML("beforeend",
+        `<nav class="sb-openapps"><div class="sb-item"><button class="sb-r" id="app">Browser</button></div></nav>
+         <nav class="sb-scroll"><div class="sb-sechead">Words only</div>${["one", "two", "three"].map(item).join("")}</nav>`);
+    });
+
+    it("goes to the row that took the closed one's place, whether its Close or the row itself had focus", async () => {
+      byId("x-one").focus();
+      entry("one").remove();
+      await settle();
+      expect(document.activeElement).toBe(byId("r-two"));
+      entry("two").remove();
+      await settle();
+      expect(document.activeElement).toBe(byId("r-three"));
+    });
+
+    it("goes to the row before when the last one is closed, and up to the open apps when none is left", async () => {
+      byId("r-three").focus();
+      entry("three").remove();
+      await settle();
+      expect(document.activeElement).toBe(byId("r-two"));
+      entry("one").remove();
+      entry("two").remove();
+      await settle();
+      expect(document.activeElement).toBe(byId("app"));
+    });
+
+    it("stays on the row when opening it draws it again somewhere else", async () => {
+      byId("r-three").focus();
+      entry("three").remove();
+      list().insertAdjacentHTML("afterbegin", item("three"));
+      await settle();
+      expect(document.activeElement).toBe(byId("r-three"));
+      expect(list().querySelector(".sb-item")?.contains(document.activeElement)).toBe(true);
+    });
+
+    it("skips neighbours that went away with it", async () => {
+      byId("r-one").focus();
+      entry("one").remove();
+      entry("two").remove();
+      await settle();
+      expect(document.activeElement).toBe(byId("r-three"));
+    });
+
+    it("closing a row from its menu keeps the place too", async () => {
+      byId("r-two").focus();
+      const menu = el('<div class="mini-menu" data-test-layer><button id="menu-close">Close</button></div>');
+      document.body.appendChild(menu);
+      byId("menu-close").focus();
+      menu.remove();
+      entry("two").remove();
+      await settle();
+      expect(document.activeElement).toBe(byId("r-three"));
+    });
   });
 
   it("does nothing after it is stopped", async () => {

@@ -4,6 +4,7 @@ import type { Context, MiniEvent } from "@mini/types";
 import { parseAppMessage, rejectedId, type AppMessage, type FrameCommandReply, type RawEvent } from "../state/bridgeMsg";
 import { setRemoteEventInterest, type EventTopics, type EventTopicsSource } from "../state/events";
 import { setLiveFrames } from "../state/liveFrames";
+import { SIDE_PIECES_ITEM } from "../state/pieces";
 
 export interface FrameCtx {
   itemId: string;
@@ -13,6 +14,8 @@ export interface FrameCtx {
   context?: Context;
   /** True once the app said `hello` and got `init`. */
   ready: boolean;
+  /** When it last became ready (`performance.now()`). An app may take a moment more to register its handlers. */
+  readyAt?: number;
   /** True when the app advertised `bundle: 1` on `hello` and already received look/appearance/state inside `init`. */
   bundledInit?: boolean;
   /** Called for every validated message except `commandResult` (handled here). */
@@ -143,6 +146,14 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["intent.send", (re) => ({ type: "intent.result", re, ok: false, handler: null, error: { code: "invalid_input", message: REFUSED } })],
   ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
+  ["shared.pick", (re) => ({ type: "shared.picked", re, item: null })],
+  ["links.of", (re) => ({ type: "links.result", re, links: [] })],
+  ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
+  ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
+  ["places.read", (re) => ({ type: "places.read.result", re, answer: { ok: false, reason: "refused" } })],
+  ["places.look", (re) => ({ type: "places.look.result", re, answer: { ok: false, reason: "refused" } })],
+  ["places.take", (re) => ({ type: "places.take.result", re, answer: { ok: false, reason: "refused" } })],
+  ["open.outside", (re) => ({ type: "open.outside.result", re, ok: false })],
   ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
 ]);
 
@@ -241,11 +252,20 @@ export function onFrameReady(fn: (ctx: FrameCtx) => void): () => void {
 }
 
 export function markReady(ctx: FrameCtx) {
+  if (!ctx.ready) ctx.readyAt = performance.now();
   ctx.ready = true;
   const w = ctx.readyWaiters.splice(0);
   w.forEach((f) => f());
   for (const t of readyTaps) { try { t(ctx); } catch (e) { console.error("[mini] frame ready tap failed", e); } }
 }
+
+/**
+ * An app says it is ready before it has registered what answers its rows and actions (the Browser reads its tabs first), and
+ * until then it answers as one with no handler does. So a view that became ready less than this long ago is asked again.
+ */
+const STARTING_MS = 6000;
+export const AGAIN_MS = 120;
+export const starting = (c: FrameCtx): boolean => c.readyAt !== undefined && performance.now() - c.readyAt < STARTING_MS;
 
 export function waitReady(ctx: FrameCtx, ms: number): Promise<boolean> {
   if (ctx.ready) return Promise.resolve(true);
@@ -358,7 +378,8 @@ export function broadcastEventsStatus(connected: boolean) {
 
 /** Every registered frame of this window. */
 export const allFrames = (): FrameCtx[] => [...frames.values()];
-export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.appId === appId);
+/** The frame of the sidebar's live pieces is not one of these: it shows no view of the app, so it has nothing to answer or open. */
+export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.appId === appId && c.itemId !== SIDE_PIECES_ITEM);
 export const frameById = (itemId: string) => byItemId.get(itemId);
 
 /** Send a `command` and wait for the app's `commandResult` (matched by `re`). */

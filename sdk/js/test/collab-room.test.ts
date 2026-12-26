@@ -142,7 +142,7 @@ describe("merge", () => {
 
   it("#10 an ifSeq mismatch is a CollabConflictError and a conflict event with mine and theirs", async () => {
     const { d, room } = await open("member", {}, { c1: { title: "theirs" } });
-    const conflicts: any[] = [];
+    const conflicts: unknown[] = [];
     room.subscribe("conflict", (e) => conflicts.push(e));
     const e = await caught(room.update("c1", { title: "mine" }, { ifSeq: 7 }));
     expect(e).toBeInstanceOf(CollabConflictError);
@@ -163,9 +163,21 @@ describe("merge", () => {
     await expect(room.update("c1", { title: "won" }, { ifSeq: 9 })).resolves.toMatchObject({ value: { title: "won" } });
   });
 
+  it("#10 what won a conflict is checked like every other value, and one the app can not read is not handed to it", async () => {
+    const { d, room } = await open("member", { validate: (_id: string, v: any) => (typeof v?.title === "string" ? null : "no title") }, { c1: { title: "theirs" } });
+    const conflicts: any[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    d.state.reject = (op) => (op.op === "set" ? { code: "conflict", current: { value: { title: 7 }, seq: 9, by: "u2", at: 5 } } : null);
+    expect(await caught(room.update("c1", { title: "mine" }, { ifSeq: 1 }))).toBeInstanceOf(CollabConflictError);
+    expect(room.get("c1")).toBeUndefined();
+    expect(room.entries()).toEqual([]);
+    expect(conflicts).toMatchObject([{ id: "c1", mine: { title: "mine" } }]);
+    expect(conflicts[0].theirs.value).toBeUndefined();
+  });
+
   it("#11 the optimistic entry is replaced by the server echo; an own-session echo emits no second change", async () => {
     const { d, room } = await open();
-    const changes: any[] = [];
+    const changes: unknown[] = [];
     room.subscribe("change", (e) => changes.push(e));
     let release!: () => void;
     d.state.gate = new Promise<void>((r) => { release = r; });
@@ -215,7 +227,7 @@ describe("merge", () => {
 describe("scope changes", () => {
   it("#12 new capabilities emit access and flip readOnly; another scope key closes the room (I4)", async () => {
     const { h, d, room } = await open("member");
-    const access: any[] = [], status: string[] = [];
+    const access: unknown[] = [], status: string[] = [];
     room.subscribe("access", (e) => access.push(e));
     room.subscribe("status", (e) => status.push(e.status));
     h.setScope(teamScope("guest"));
@@ -285,6 +297,12 @@ describe("mini.collab", () => {
     mini.collab.setMode("personal");
     await tick();
     expect(shell.fromApp.find((m) => m.type === "collab.mode")).toMatchObject({ mini: 1, mode: "personal" });
+    mini.collab.who?.();
+    mini.collab.who?.({ item: "Price list", ask: true });
+    await tick();
+    const asked = shell.fromApp.filter((m) => m.type === "collab.who");
+    expect(asked[0]).not.toHaveProperty("ask");
+    expect(asked[1]).toMatchObject({ mini: 1, item: "Price list", ask: true });
   });
 
   it("keeps explicit team rooms separate from personal mode and closes them when the actor changes", async () => {

@@ -9,9 +9,9 @@
 //
 // Results that carry page content are marked untrusted and scanned for injection (core/injection.ts).
 import { MiniApiError } from "@mini/sdk";
-import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
+import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, refByLabel, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
 import { fillFormPlan, FILL_FORM_MAX } from "./core/fillForm";
-import { scanAll, untrustedEnvelope, wrapUntrusted, type InjectionResult } from "./core/injection";
+import { scanAll, untrustedEnvelope, wrapUntrusted } from "./core/injection";
 import { hasTextScript, viewportScript } from "./core/scripts";
 import type { Tab } from "./core/types";
 import { hostOf } from "./core/url";
@@ -20,13 +20,15 @@ import { forgetAgentSteps, noteAgentStepEnd, noteAgentStepStart } from "./askDia
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
 import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
+import { assertMayChange } from "./agentReadPages";
 import { assertNotBlocked, BlockedByDialog, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
+import { readWhole } from "./hidePartsLab";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
 import { wv, type InputArgs, type Performed } from "./webview";
 
 /** Timings the tests shorten; real values are for a person watching. */
-export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMinMs: 50, pollMs: 400, quietMs: 800 };
+export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMinMs: 50, pollMs: 400, quietMs: 800, labelWaitMs: 5_000 };
 
 // ---------------------------------------------------------------- the target of an action
 
@@ -117,6 +119,13 @@ function agentError(e: unknown, what: string): never {
 }
 const staleError = () => new MiniApiError("conflict", "The page changed since the last snapshot, so that ref no longer points at anything. Call browser.snapshot.v1 for a fresh one and use a ref from it.", 0, { reason: "stale_ref" });
 
+/** `prepare` for what could change the page (a click, a key, text): also refused on a page agents can only read. */
+async function prepareChange(input: TabInput | undefined, what: string, feature?: keyof Automation): Promise<Target> {
+  const t = await prepare(input, what, feature);
+  await assertMayChange(t.tab);
+  return t;
+}
+
 /** Steps 1 and 2: may the agent act, on which page, can this engine do it. */
 async function prepare(input: TabInput | undefined, what: string, feature?: keyof Automation): Promise<Target> {
   await assertNotStopped();
@@ -152,7 +161,7 @@ function validSnapshot(s: unknown): Snapshot {
 
 async function takeSnapshot(t: Target, a: { maxNodes?: number; includeHidden?: boolean; frameId?: string } = {}): Promise<Snapshot> {
   let raw: Snapshot;
-  try { raw = await wv.snapshot(t.wvId, { ...(a.frameId ? { frameId: a.frameId } : {}), ...(a.maxNodes ? { maxNodes: a.maxNodes } : {}), ...(a.includeHidden ? { includeHidden: true } : {}), bounds: true }); }
+  try { raw = await readWhole(t.tab.id, () => wv.snapshot(t.wvId, { ...(a.frameId ? { frameId: a.frameId } : {}), ...(a.maxNodes ? { maxNodes: a.maxNodes } : {}), ...(a.includeHidden ? { includeHidden: true } : {}), bounds: true })); }
   catch (e) { agentError(e, "Taking a snapshot"); }
   const s = validSnapshot(raw);
   // Only whole-page snapshots replace the cache; a frame's refs are added to it.
@@ -184,6 +193,27 @@ function needRef(v: unknown, name = "ref"): string {
   return v.trim();
 }
 
+/** What a step acts on: a ref from the latest snapshot, or for a saved step the part's own name (`label`, and its `role`). */
+export interface Named { ref?: string; label?: string; role?: string }
+function checkTarget(input: Named | undefined): void {
+  if (input?.ref !== undefined || input?.label === undefined) { needRef(input?.ref); return; }
+  if (typeof input.label !== "string" || !input.label.trim() || input.label.length > 200) throw new MiniApiError("invalid_input", "label must be the name of the element, as browser.snapshot.v1 gives it.");
+  if (input.role !== undefined && (typeof input.role !== "string" || input.role.length > 40)) throw new MiniApiError("invalid_input", "role must be a role from browser.snapshot.v1, for example \"button\".");
+}
+/** The ref to act on. A label is looked up in a fresh snapshot, waiting a little for a page that is still drawing. */
+async function targetRef(t: Target, input: Named): Promise<string> {
+  if (input.ref !== undefined) return needRef(input.ref);
+  const label = (input.label ?? "").trim(), until = Date.now() + tuning.labelWaitMs;
+  for (;;) {
+    const hit = refByLabel((await takeSnapshot(t)).nodes, label, input.role);
+    if ("ref" in hit) return hit.ref;
+    if (hit.found > 1) throw new MiniApiError("conflict", `The page has ${hit.found} elements called "${clipText(label, 80)}", so it is not clear which one is meant. Take browser.snapshot.v1 and give a ref.`);
+    if (Date.now() >= until) throw new MiniApiError("not_found", `Nothing on the page is called "${clipText(label, 80)}". The site may have changed, or be asking you to sign in.`);
+    await sleep(Math.min(250, tuning.labelWaitMs));
+    await assertNotStopped();
+  }
+}
+
 /** Step 3: label the target on the page, then let a moment pass so the person sees it before it happens. */
 async function announce(t: Target, ref: string | undefined, verb: string) {
   const node = ref ? nodeOf(t, ref) : undefined;
@@ -191,7 +221,7 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   setAgentStep(t.tab.id, text);
   // Labs, Ask from where it asked: a dialog this step opens says which control the agent used (askDialog.ts). Shown only.
   noteAgentStepStart(t.tab, verb, node);
-  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
+  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id].loading;
   await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
   return node;
@@ -264,10 +294,11 @@ async function actOnRef(t: Target, ref: string, what: string, verb: string, make
 }
 const trace = (r: { value: Acted; remapped?: { from: string; to: string } }, ...more: (Acted | undefined)[]) => ({ trusted: !!r.value?.trusted, ...(r.remapped ? { remapped: r.remapped } : {}), ...outcome(r.value, ...more) });
 
-export async function clickByRef(input: TabInput & { ref?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
-  const ref = needRef(input.ref);
-  const t = await prepare(input, "Clicking", "snapshot");
+export async function clickByRef(input: TabInput & Named & { doubleClick?: boolean; button?: string; modifiers?: string[] }) {
+  checkTarget(input);
+  const t = await prepareChange(input, "Clicking", "snapshot");
   return step(t, async () => {
+    const ref = await targetRef(t, input);
     const action = input.doubleClick ? "dblclick" : input.button === "right" ? "rightclick" : "click";
     const mods = Array.isArray(input.modifiers) ? input.modifiers.filter((m): m is "Shift" | "Control" | "Alt" | "Meta" => ["Shift", "Control", "Alt", "Meta"].includes(m)) : undefined;
     const r = await actOnRef(t, ref, "Click", "Click", (rf) => ({ action, ref: rf, ...(mods?.length ? { modifiers: mods } : {}) }));
@@ -276,12 +307,13 @@ export async function clickByRef(input: TabInput & { ref?: string; doubleClick?:
   });
 }
 
-export async function fillAction(input: TabInput & { ref?: string; text?: string; submit?: boolean }) {
-  const ref = needRef(input?.ref);
+export async function fillAction(input: TabInput & Named & { text?: string; submit?: boolean }) {
+  checkTarget(input);
   if (typeof input?.text !== "string") throw new MiniApiError("invalid_input", "text is required (it may be empty to clear the field).");
   if (input.text.length > 20000) throw new MiniApiError("invalid_input", "text is too long (at most 20,000 characters).");
-  const t = await prepare(input, "Filling a field", "snapshot");
+  const t = await prepareChange(input, "Filling a field", "snapshot");
   return step(t, async () => {
+    const ref = await targetRef(t, input);
     const guard = sensitiveField(nodeOf(t, ref));
     if (guard) throw new MiniApiError("denied_by_rule", `Guard is on: the agent doesn't touch ${guard}s. The person can fill it in, or use a saved login through the vault.`);
     const r = await actOnRef(t, ref, "Fill", "Fill", (rf) => ({ action: "fill", ref: rf, text: input.text, clear: true }));
@@ -316,7 +348,7 @@ export async function fillFormAction(input: TabInput & { fields?: unknown }) {
   // The cheap checks come first: a bad call never asks about the person's own tab.
   if (!Array.isArray(list) || list.length === 0) throw new MiniApiError("invalid_input", "Give at least one field to fill.");
   if (list.length > FILL_FORM_MAX) throw new MiniApiError("invalid_input", `A form can have at most ${FILL_FORM_MAX} fields filled at once.`);
-  const t = await prepare(input, "Filling in a form", "snapshot");
+  const t = await prepareChange(input, "Filling in a form", "snapshot");
   return step(t, async () => {
     // The whole batch is checked before anything is typed.
     const plan = fillFormPlan(list, (ref) => nodeOf(t, ref));
@@ -335,6 +367,7 @@ export async function fillFormAction(input: TabInput & { fields?: unknown }) {
         if (i > 0) {
           // What wait_for checks between polls: Stop, a take-over, a closed tab and a caller that has gone.
           await assertStillAllowed(t.tab.id);
+          await assertMayChange(tabNow(t.tab));
           if (callOf(input)?.done) throw new MiniApiError("conflict", "The caller stopped filling in the form.");
           // A dialog or a slow page ends the batch with what was typed so far, as a result and not as an error.
           try { assertNotBlocked({ id: t.tab.id }); } catch (e) {
@@ -378,7 +411,7 @@ const KEY = /^[\p{L}\p{N}+_ .,;'`\-=[\]\\/]{1,40}$/u;
 export async function pressAction(input: TabInput & { key?: string; ref?: string }) {
   if (typeof input?.key !== "string" || !KEY.test(input.key.trim())) throw new MiniApiError("invalid_input", 'key must be a key name or chord such as "Enter", "Escape", "ArrowDown" or "Control+a".');
   const ref = input.ref === undefined ? undefined : needRef(input.ref);
-  const t = await prepare(input, "Pressing a key", "snapshot");
+  const t = await prepareChange(input, "Pressing a key", "snapshot");
   return step(t, async () => {
     const key = input.key!.trim();
     await announce(t, ref, `Press ${key}`);
@@ -388,12 +421,13 @@ export async function pressAction(input: TabInput & { key?: string; ref?: string
   });
 }
 
-export async function selectAction(input: TabInput & { ref?: string; values?: string[] }) {
-  const ref = needRef(input?.ref);
+export async function selectAction(input: TabInput & Named & { values?: string[] }) {
+  checkTarget(input);
   const values = Array.isArray(input?.values) ? input.values.filter((v): v is string => typeof v === "string").slice(0, 20) : [];
   if (!values.length) throw new MiniApiError("invalid_input", "values must list at least one option to choose, by its text or value.");
-  const t = await prepare(input, "Choosing an option", "snapshot");
+  const t = await prepareChange(input, "Choosing an option", "snapshot");
   return step(t, async () => {
+    const ref = await targetRef(t, input);
     const r = await actOnRef(t, ref, "Select", "Choose", (rf) => ({ action: "select", ref: rf, values }));
     return withNotes(t, { ok: true, selected: values, ...trace(r), ...pageIdentity(t) });
   });
@@ -477,12 +511,12 @@ export async function waitForAction(input: TabInput & { text?: string; textGone?
     if (input.text) {
       const want = input.text.slice(0, 500);
       setAgentStep(tabId, `Waiting for “${clipText(want, 50)}”`);
-      await until(async () => { try { return !!(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}”`, true);
+      await until(async () => { try { return !!(await readWhole(tabId, () => evalIn<boolean>(tabId, hasTextScript(want)))); } catch { return false; } }, `the text “${clipText(want, 80)}”`, true);
       matched = "text";
     } else if (input.textGone) {
       const want = input.textGone.slice(0, 500);
       setAgentStep(tabId, `Waiting for “${clipText(want, 50)}” to go`);
-      await until(async () => { try { return !(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`, true);
+      await until(async () => { try { return !(await readWhole(tabId, () => evalIn<boolean>(tabId, hasTextScript(want)))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`, true);
       matched = "textGone";
     } else if (input.ref) {
       const ref = needRef(input.ref);

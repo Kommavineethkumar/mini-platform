@@ -49,14 +49,41 @@ describe("snapshot", () => {
 
 describe("the voice activity", () => {
   it("is absent at rest, never carries the words, and is more urgent for an error", () => {
-    expect(activityFor("off", 0)).toBeNull();
-    expect(JSON.stringify(activityFor("listening", 0))).not.toMatch(/interim|heard/);
-    expect(activityFor("error", 0)!.priority).toBe("urgent");
-    expect(activityFor("muted", 0)!.compactText).toBe("Muted");
+    expect(activityFor("off")).toBeNull();
+    expect(JSON.stringify(activityFor("listening"))).not.toMatch(/interim|heard/);
+    expect(activityFor("error")!.priority).toBe("urgent");
+    expect(activityFor("muted")!.compactText).toBe("Muted");
   });
 });
 
 describe("SessionProvider", () => {
+  it("starts a call when asked to, and refuses one it cannot place", async () => {
+    const r = rig();
+    const called = vi.fn(async () => {});
+    Object.assign(r.ctl, { call: called });
+    await r.call("start", { source: "agent", call: { id: "b1", title: "Scout", kind: "bot" } });
+    expect(called).toHaveBeenCalledWith({ id: "b1", title: "Scout", kind: "bot" }, "agent");
+    await expect(Promise.resolve().then(() => r.call("start", { call: { id: "b1", kind: "door" } }))).rejects.toMatchObject({ code: "invalid_input" });
+    expect(called).toHaveBeenCalledTimes(1);
+    await r.call("start", { source: "island" });
+    expect(r.calls).toEqual(["start:island"]);
+  });
+  it("gives each turn of a call a row of its own, and names the call in the state", () => {
+    const r = rig();
+    const turn = (text: string, reply: string) => {
+      r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" });
+      r.ctl.dispatch({ type: "heard", text });
+      r.ctl.dispatch({ type: "answer", text: reply, kind: "reply" });
+    };
+    r.ctl.dispatch({ type: "open", source: "t", call: { id: "b1", title: "Scout", kind: "bot" } });
+    r.ctl.dispatch({ type: "picked", at: 4000 });
+    turn("What changed?", "Two notes.");
+    turn("Which ones?", "Plan and Budget.");
+    const last = r.published.at(-1);
+    expect(last.call).toEqual({ title: "Scout", kind: "bot", since: 4000 });
+    expect(last.history.map((h: { text: string; reply: string }) => [h.text, h.reply])).toEqual([["Which ones?", "Plan and Budget."], ["What changed?", "Two notes."]]);
+    expect(new Set(last.history.map((h: { id: string }) => h.id)).size).toBe(2);
+  });
   it("publishes the state when the session changes, and not when nothing changed", async () => {
     const r = rig();
     const n0 = r.published.length;
@@ -96,7 +123,8 @@ describe("SessionProvider", () => {
     r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" });
     r.ctl.dispatch({ type: "heard", text: "and tomorrow?" });
     r.ctl.dispatch({ type: "answer", text: "Nothing yet.", kind: "reply" });
-    expect(r.published.at(-1).history[0].reply).toBe("Design crit at 3:00.");
+    // The later turn is a row of its own, so what was said in a follow-up is not lost from Recent.
+    expect(r.published.at(-1).history.map((h: { text: string; reply: string }) => [h.text, h.reply])).toEqual([["and tomorrow?", "Nothing yet."], ["what's on today?", "Design crit at 3:00."]]);
   });
   it("publishes when the session closes for silence, and Keep listening reaches the controller (VOI-02)", async () => {
     const r = rig();

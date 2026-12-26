@@ -47,7 +47,7 @@ async function addTask(t: string) {
 describe("Labs: The night crew view", () => {
   it("runs nothing until Run the night is pressed, then shows the standup with what needs you first", async () => {
     const p = new FakePlatform({ actions: CATALOG });
-    p.script = Array.from({ length: 4 }, () => (req) => (JSON.stringify(req.messages[0]).includes("Night crew · Wren")
+    p.script = Array.from({ length: 4 }, () => (req) => (JSON.stringify(req.messages[0]).includes("Overnight · Wren")
       ? [text("Venue A is cheapest.\nQuestion: Hold A for the 12th?"), done()]
       : [text("Dear all, you are invited."), done()]));
     await act(() => render(<NightCrew host={hostFor(p)} view={view} />, root));
@@ -84,6 +84,7 @@ describe("Labs: The night crew view", () => {
     // The review card shows the draft the task wrote.
     await act(() => [...review.querySelectorAll<HTMLButtonElement>(".nc-more")].find((b) => b.textContent === "Show the draft")?.click());
     expect(review.querySelector(".nc-result")?.textContent).toBe("Dear all, you are invited.");
+    expect(review.querySelector<HTMLElement>('.nc-result[role="group"][aria-label="The draft"]')?.tabIndex).toBe(0); // it scrolls
     const paper = must(root.querySelector(".nc-paper"));
     // Both cards that need you came from the two done tasks: they are said as of them, not as two more.
     expect(paper.textContent).toContain("Overnight: 2 done · 2 of them need you.");
@@ -163,7 +164,7 @@ describe("Labs: The night crew view", () => {
     await act(() => { for (const fn of watchers) fn(); });
     // The view says it is off: no board, no Run, no Stop.
     expect(root.querySelector(".nc-page")).toBeNull();
-    expect(root.textContent).toContain("The night crew is off");
+    expect(root.textContent).toContain("Overnight tasks are off");
     expect(button("Run the night")).toBeUndefined();
     release();
     await act(() => new Promise((r) => setTimeout(r, 30)));
@@ -189,9 +190,9 @@ describe("Labs: The night crew view", () => {
     let on = false;
     const desk = new NightCrewDesk({ ...hostFor(p), on: () => on });
     await desk.load();
-    expect(desk.add("Find train times")).toMatch(/night crew is off/i);
+    expect(desk.add("Find train times")).toMatch(/overnight tasks are off/i);
     await desk.run();
-    expect(desk.error).toMatch(/night crew is off/i);
+    expect(desk.error).toMatch(/overnight tasks are off/i);
     expect(p.requests).toHaveLength(0);
     expect(desk.board.cards).toHaveLength(0);
     on = true;
@@ -271,7 +272,7 @@ describe("Labs: The night crew in the Agent", () => {
   }
   const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "nightcrew", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
 
-  it("offers Open the night crew in the palette only with the lab on", async () => {
+  it("offers Open overnight tasks in the palette only with the lab on", async () => {
     const off = new Controller(stub({}) as never, init);
     const on = new Controller(stub({ labsNightCrew: true }) as never, init);
     try {

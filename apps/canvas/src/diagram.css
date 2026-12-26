@@ -1,6 +1,8 @@
 /* Describe a diagram (DiagramPanel.tsx, Labs): the ask, the wait, what the answer would add or change, and why not. */
 .canvas-app .canvas-diagram-row { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .canvas-app .canvas-diagram-note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-meta); }
-.canvas-app .canvas-diagram-wait { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .canvas-diagram-wait { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .canvas-diagram-wait > p { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
+.canvas-app .canvas-diagram-progress { font-variant-numeric: tabular-nums; }
 .canvas-app .canvas-diagram-found { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
 .canvas-app .canvas-diagram-raw { margin-top: var(--sp-2); }

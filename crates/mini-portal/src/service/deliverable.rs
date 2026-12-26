@@ -511,7 +511,7 @@ fn clean_artifact(input: &StepIn) -> MiniResult<Artifact> {
 }
 
 fn validate_evidence_references(
-    tx: &mut dyn Tx, user: &User, s: &Scene, artifact: &Artifact, run: Option<&RunReport>, now: i64,
+    tx: &mut Tx<'_>, user: &User, s: &Scene, artifact: &Artifact, run: Option<&RunReport>, now: i64,
 ) -> MiniResult<()> {
     if artifact.evidence_grant_ids.is_empty() { return Ok(()); }
     let run = run.ok_or_else(|| MiniError::invalid("A delivery that cites an evidence grant must name its run."))?;
@@ -522,7 +522,7 @@ fn validate_evidence_references(
 }
 
 /// Independent from a provider's self-reported run or granted evidence.
-fn fixture_reference(tx: &mut dyn Tx, order: &str, artifact: &Artifact) -> MiniResult<Option<Value>> {
+fn fixture_reference(tx: &mut Tx<'_>, order: &str, artifact: &Artifact) -> MiniResult<Option<Value>> {
     let Some(id) = artifact.fixture_publication_id.as_deref() else { return Ok(None) };
     let shared = fixture_result::published_for_order(tx, order)?
         .filter(|result| result["publicationId"] == id)
@@ -599,7 +599,7 @@ pub(super) struct AcceptedEvidenceReferences {
 }
 
 /// Metadata of the accepted revision only. The caller must already hold work-order access.
-pub(super) fn accepted_evidence_references(tx: &mut dyn Tx, order: &str) -> MiniResult<Option<AcceptedEvidenceReferences>> {
+pub(super) fn accepted_evidence_references(tx: &mut Tx<'_>, order: &str) -> MiniResult<Option<AcceptedEvidenceReferences>> {
     let Some(row) = tx.deliverable_for_work_order(order)? else { return Ok(None); };
     let d = decode(&row)?;
     Ok(d.revisions.into_iter().rev().find(|r| r.verdict.as_ref().is_some_and(|v| v.decision == Decision::Accepted))
@@ -607,7 +607,7 @@ pub(super) fn accepted_evidence_references(tx: &mut dyn Tx, order: &str) -> Mini
         .map(|r| AcceptedEvidenceReferences { id:d.id, revision:r.number, grant_ids:r.artifact.evidence_grant_ids }))
 }
 
-fn save(tx: &mut dyn Tx, org_id: &str, d: &Deliverable, created_at: i64, now: i64) -> MiniResult<()> {
+fn save(tx: &mut Tx<'_>, org_id: &str, d: &Deliverable, created_at: i64, now: i64) -> MiniResult<()> {
     tx.put_deliverable(&DeliverableRow {
         org_id: org_id.into(),
         id: d.id.clone(),
@@ -621,7 +621,7 @@ fn save(tx: &mut dyn Tx, org_id: &str, d: &Deliverable, created_at: i64, now: i6
 
 /// Whether the order's handover is governed by an agreed contract. The plain `deliver` step of a work order asks
 /// this, so a contract cannot be stepped around.
-pub(super) fn governs(tx: &mut dyn Tx, work_order_id: &str) -> MiniResult<bool> {
+pub(super) fn governs(tx: &mut Tx<'_>, work_order_id: &str) -> MiniResult<bool> {
     Ok(match tx.deliverable_for_work_order(work_order_id)? {
         Some(row) => decode(&row)?.contract.agreed.is_some(),
         None => false,
@@ -650,7 +650,7 @@ fn side_of(s: &Scene, user: &User, asked: Option<Side>) -> MiniResult<Side> {
     }
 }
 
-fn works_in(tx: &mut dyn Tx, user_id: &str, ws: &Workspace) -> MiniResult<bool> {
+fn works_in(tx: &mut Tx<'_>, user_id: &str, ws: &Workspace) -> MiniResult<bool> {
     match tx.user_by_id(user_id)? {
         Some(u) => in_ws(tx, &u, Perm::WriteTasks, &ws.id),
         None => Ok(false),
@@ -659,7 +659,7 @@ fn works_in(tx: &mut dyn Tx, user_id: &str, ws: &Workspace) -> MiniResult<bool> 
 
 /// Whether the caller decides on a delivery: the named reviewer, or a lead of the asking team once the reviewer
 /// no longer works in it. The second value says it was the lead standing in.
-fn reviews(tx: &mut dyn Tx, s: &Scene, user: &User, d: &Deliverable) -> MiniResult<(bool, bool)> {
+fn reviews(tx: &mut Tx<'_>, s: &Scene, user: &User, d: &Deliverable) -> MiniResult<(bool, bool)> {
     if user.id == d.contract.reviewer {
         return Ok((s.writes_consuming, false));
     }
@@ -679,7 +679,7 @@ fn team_view(side: Side, s: &Scene) -> Value {
     json!({ "id": ws.id, "name": ws.name })
 }
 
-fn revision_view(tx: &mut dyn Tx, d: &Deliverable, r: &Revision) -> MiniResult<Value> {
+fn revision_view(tx: &mut Tx<'_>, d: &Deliverable, r: &Revision) -> MiniResult<Value> {
     let verdict = match &r.verdict {
         Some(v) => json!({
             "decision": v.decision.as_str(), "by": person(tx, &v.by)?, "at": v.at, "reasons": v.reasons, "stoodIn": v.stood_in,
@@ -705,7 +705,7 @@ fn revision_view(tx: &mut dyn Tx, d: &Deliverable, r: &Revision) -> MiniResult<V
     }))
 }
 
-fn view(tx: &mut dyn Tx, user: &User, s: &Scene, d: &Deliverable, created_at: i64, updated_at: i64) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, user: &User, s: &Scene, d: &Deliverable, created_at: i64, updated_at: i64) -> MiniResult<Value> {
     let c = &d.contract;
     let latest = d.revisions.last();
     let waiting = d.state == State::Submitted;
@@ -766,20 +766,20 @@ fn view(tx: &mut dyn Tx, user: &User, s: &Scene, d: &Deliverable, created_at: i6
     }))
 }
 
-fn load(tx: &mut dyn Tx, s: &Scene) -> MiniResult<Option<(Deliverable, DeliverableRow)>> {
+fn load(tx: &mut Tx<'_>, s: &Scene) -> MiniResult<Option<(Deliverable, DeliverableRow)>> {
     Ok(match tx.deliverable_for_work_order(&s.order.id)? {
         Some(row) => Some((decode(&row)?, row)),
         None => None,
     })
 }
 
-fn answer(tx: &mut dyn Tx, user: &User, s: &Scene, d: &Deliverable, created_at: i64, updated_at: i64, repeated: bool) -> MiniResult<Value> {
+fn answer(tx: &mut Tx<'_>, user: &User, s: &Scene, d: &Deliverable, created_at: i64, updated_at: i64, repeated: bool) -> MiniResult<Value> {
     Ok(json!({ "deliverable": view(tx, user, s, d, created_at, updated_at)?, "repeated": repeated }))
 }
 
 /// Historical facts people may see from either team; never the artifact, contract text, or private run id.
 pub(super) fn append_timeline(
-    tx: &mut dyn Tx, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
+    tx: &mut Tx<'_>, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
 ) -> MiniResult<bool> {
     use super::work_orders::timeline::{Event, Source};
     let scene = order_scene(tx, user, work_order_id)?;
@@ -838,7 +838,7 @@ pub(super) fn append_timeline(
 /// `GET /work-orders/{id}/deliverable` - the contract, every revision sent and every verdict, the same for both
 /// teams. `deliverable` is null until a contract is proposed.
 /// Open one immutable delivery revision without returning any other report or order history.
-pub fn get_revision(tx: &mut dyn Tx, user: &User, work_order_id: &str, number: u32) -> MiniResult<Value> {
+pub fn get_revision(tx: &mut Tx<'_>, user: &User, work_order_id: &str, number: u32) -> MiniResult<Value> {
     let scene = order_scene(tx, user, work_order_id)?;
     let missing = || MiniError::not_found("Delivery revision not found.");
     let (delivery, _) = load(tx, &scene)?.ok_or_else(missing)?;
@@ -872,7 +872,7 @@ pub struct RevisionDecisionIn {
 /// Same transactional contract-review gates as the original decision path. A
 /// stale selected revision cannot decide a newly submitted report.
 pub fn review_revision(
-    tx: &mut dyn Tx, user: &User, order: &str, number: u32, input: RevisionDecisionIn,
+    tx: &mut Tx<'_>, user: &User, order: &str, number: u32, input: RevisionDecisionIn,
 ) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order)?;
     let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
@@ -888,7 +888,7 @@ pub fn review_revision(
     get_revision(tx, user, order, number)
 }
 
-pub fn get(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, work_order_id)?;
     Ok(match load(tx, &s)? {
         Some((d, row)) => json!({ "deliverable": view(tx, user, &s, &d, row.created_at, row.updated_at)? }),
@@ -924,7 +924,7 @@ fn verification_target(d: &Deliverable, expected: &str) -> MiniResult<(u32, Stri
             .with_detail(json!({"code":"verification_revision_changed"})))
 }
 
-fn verification_view(tx: &mut dyn Tx, item: &VerificationCheckpoint) -> MiniResult<Value> {
+fn verification_view(tx: &mut Tx<'_>, item: &VerificationCheckpoint) -> MiniResult<Value> {
     let review = match &item.review {
         Some(r) => Some(json!({"by":person(tx, &r.by)?, "at":r.at, "stoodIn":r.stood_in})),
         None => None,
@@ -944,7 +944,7 @@ fn missing_verification() -> MiniError {
 }
 
 /// Look up a review receipt by checkpoint, applying the same visibility as the overview.
-pub fn verification_checkpoint(tx: &mut dyn Tx, user: &User, order: &str, id: &str) -> MiniResult<Value> {
+pub fn verification_checkpoint(tx: &mut Tx<'_>, user: &User, order: &str, id: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, order)?;
     let (d, _) = load(tx, &s)?.ok_or_else(missing_verification)?;
     let (can_review, _) = reviews(tx, &s, user, &d)?;
@@ -954,7 +954,7 @@ pub fn verification_checkpoint(tx: &mut dyn Tx, user: &User, order: &str, id: &s
 }
 
 /// A check by request identity is only for that proposal's original author, even after publication.
-pub fn verification_proposal_receipt(tx: &mut dyn Tx, user: &User, order: &str, request: &str) -> MiniResult<Value> {
+pub fn verification_proposal_receipt(tx: &mut Tx<'_>, user: &User, order: &str, request: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, order)?;
     let (d, _) = load(tx, &s)?.ok_or_else(missing_verification)?;
     let item = d.verification_checkpoints.iter().find(|item| item.request_id == request && item.reported_by == user.id)
@@ -963,7 +963,7 @@ pub fn verification_proposal_receipt(tx: &mut dyn Tx, user: &User, order: &str, 
 }
 
 /// A read never launches a run and never equates a later report with the original verdict.
-pub fn verification_checkpoints(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn verification_checkpoints(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, order)?;
     let Some((d, _)) = load(tx, &s)? else {
         return Ok(json!({"acceptedRevision":null,"canPropose":false,"canReview":false,"checkpoints":[]}));
@@ -984,7 +984,7 @@ pub fn verification_checkpoints(tx: &mut dyn Tx, user: &User, order: &str) -> Mi
     }))
 }
 
-pub fn propose_verification(tx: &mut dyn Tx, user: &User, order: &str, input: VerificationProposalIn) -> MiniResult<Value> {
+pub fn propose_verification(tx: &mut Tx<'_>, user: &User, order: &str, input: VerificationProposalIn) -> MiniResult<Value> {
     let s = order_scene(tx, user, order)?;
     if !speaks_for(&s, user, Side::Producing) {
         return Err(MiniError::forbidden("Only the accountable person or a lead of the providing team can report a verification."));
@@ -1016,7 +1016,7 @@ pub fn propose_verification(tx: &mut dyn Tx, user: &User, order: &str, input: Ve
     Ok(json!({"checkpoint":view,"repeated":false}))
 }
 
-pub fn approve_verification(tx: &mut dyn Tx, user: &User, order: &str, id: &str, input: VerificationApprovalIn) -> MiniResult<Value> {
+pub fn approve_verification(tx: &mut Tx<'_>, user: &User, order: &str, id: &str, input: VerificationApprovalIn) -> MiniResult<Value> {
     let s = order_scene(tx, user, order)?;
     let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
     let (can_review, stood_in) = reviews(tx, &s, user, &d)?;
@@ -1114,7 +1114,7 @@ impl ComparisonSide {
     }
 }
 
-fn open_comparison(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<(ComparisonSide, ComparisonSide)> {
+fn open_comparison(tx: &mut Tx<'_>, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<(ComparisonSide, ComparisonSide)> {
     let missing = || MiniError::not_found("Recommendation comparison not found.");
     let left = order_scene(tx, user, left_order)?;
     let right = order_scene(tx, user, &input.other_order)?;
@@ -1146,7 +1146,7 @@ fn canonical_side<'a>(left: &'a ComparisonSide, right: &'a ComparisonSide) -> &'
 
 /// Read the two reports as submitted, without opening cited sources or deciding which text is true.
 /// This never creates a decision or grants either provider access to the other's report.
-pub fn compare(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<Value> {
+pub fn compare(tx: &mut Tx<'_>, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<Value> {
     let (left, right) = open_comparison(tx, user, left_order, input)?;
     let l = left.revision()?;
     let r = right.revision()?;
@@ -1182,7 +1182,7 @@ pub fn compare(tx: &mut dyn Tx, user: &User, left_order: &str, input: Comparison
 
 /// Read-only availability of grants already cited by the exact reports. Do not open excerpts,
 /// return source metadata, or infer whether a statement in either report is correct.
-pub fn comparison_evidence(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<Value> {
+pub fn comparison_evidence(tx: &mut Tx<'_>, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<Value> {
     let (left, right) = open_comparison(tx, user, left_order, input)?;
     let l = left.revision()?;
     let r = right.revision()?;
@@ -1254,7 +1254,7 @@ fn provider_projection(left: &ComparisonSide, l: &Revision, right: &ComparisonSi
 
 /// Preview the minimum decision status for the provider of this order. Only the joint reviewer can
 /// do this, and it does not give that provider access to the private decision or publish anything.
-pub fn comparison_summary_preview(tx: &mut dyn Tx, user: &User, order_id: &str, input: ComparisonIn) -> MiniResult<Value> {
+pub fn comparison_summary_preview(tx: &mut Tx<'_>, user: &User, order_id: &str, input: ComparisonIn) -> MiniResult<Value> {
     let (left, right) = open_comparison(tx, user, order_id, input)?;
     let l = left.revision()?;
     let r = right.revision()?;
@@ -1285,7 +1285,7 @@ pub struct PublishProviderSummaryIn {
     preview_key: String,
 }
 
-pub fn publish_provider_summary(tx: &mut dyn Tx, user: &User, order_id: &str, input: PublishProviderSummaryIn) -> MiniResult<Value> {
+pub fn publish_provider_summary(tx: &mut Tx<'_>, user: &User, order_id: &str, input: PublishProviderSummaryIn) -> MiniResult<Value> {
     let (mut left, right) = open_comparison(tx, user, order_id, ComparisonIn {
         other_order: input.other_order, left_revision: input.left_revision, right_revision: input.right_revision,
     })?;
@@ -1319,12 +1319,12 @@ pub struct ProviderSummaryQuery {
     revision: u32,
 }
 
-fn can_read_provider_summary(tx: &mut dyn Tx, user: &User, scene: &Scene, reviewer: &str) -> MiniResult<bool> {
+fn can_read_provider_summary(tx: &mut Tx<'_>, user: &User, scene: &Scene, reviewer: &str) -> MiniResult<bool> {
     Ok(in_ws(tx, user, Perm::ViewWorkspace, &scene.producing.id)?
         || (scene.writes_consuming && reviewer == user.id))
 }
 
-pub fn published_provider_summary(tx: &mut dyn Tx, user: &User, order_id: &str, query: ProviderSummaryQuery) -> MiniResult<Value> {
+pub fn published_provider_summary(tx: &mut Tx<'_>, user: &User, order_id: &str, query: ProviderSummaryQuery) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order_id)?;
     let gone = || MiniError::not_found("Recommendation summary not found.");
     let (delivery, _) = load(tx, &scene)?.ok_or_else(gone)?;
@@ -1343,7 +1343,7 @@ fn comparison_is_current(left: &ComparisonSide, l: &Revision, right: &Comparison
 }
 
 /// Record only the requester's shared comparison verdict, not either delivery's acceptance.
-pub fn decide_comparison(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonDecisionIn) -> MiniResult<Value> {
+pub fn decide_comparison(tx: &mut Tx<'_>, user: &User, left_order: &str, input: ComparisonDecisionIn) -> MiniResult<Value> {
     let (left, right) = open_comparison(tx, user, left_order, ComparisonIn {
         other_order: input.other_order, left_revision: input.left_revision, right_revision: input.right_revision,
     })?;
@@ -1388,11 +1388,11 @@ pub fn decide_comparison(tx: &mut dyn Tx, user: &User, left_order: &str, input: 
 /// `POST /work-orders/{id}/deliverable/{step}` - propose, agree (the contract), submit (a delivery), accept,
 /// reject, revise (the reviewer's verdict). Repeating a step that already took effect returns the deliverable with
 /// `repeated: true` and changes nothing.
-pub fn step(tx: &mut dyn Tx, user: &User, work_order_id: &str, step: &str, input: StepIn) -> MiniResult<Value> {
+pub fn step(tx: &mut Tx<'_>, user: &User, work_order_id: &str, step: &str, input: StepIn) -> MiniResult<Value> {
     step_at(tx, user, work_order_id, step, input, now_ms())
 }
 
-fn step_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, step: &str, input: StepIn, now: i64) -> MiniResult<Value> {
+fn step_at(tx: &mut Tx<'_>, user: &User, work_order_id: &str, step: &str, input: StepIn, now: i64) -> MiniResult<Value> {
     let s = order_scene(tx, user, work_order_id)?;
     match step {
         "propose" => propose(tx, user, s, input, now),
@@ -1409,7 +1409,7 @@ fn closed(s: &Scene) -> MiniError {
     conflict(format!("This work order is {}; its contract can no longer change.", s.order.status))
 }
 
-fn propose(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
+fn propose(tx: &mut Tx<'_>, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
     let side = side_of(&s, user, input.side)?;
     let output_type = input.output_type.as_deref().map(str::trim).unwrap_or("");
     if !OUTPUT_TYPES.contains(&output_type) {
@@ -1491,7 +1491,7 @@ fn none_yet() -> MiniError {
     conflict("No contract has been proposed for this work order yet.")
 }
 
-fn agree(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
+fn agree(tx: &mut Tx<'_>, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
     let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
     let version = input.version.ok_or_else(|| MiniError::invalid("version is required: say which contract version you are agreeing to."))?;
     if !speaks_for(&s, user, d.contract.proposed_side.other()) {
@@ -1604,7 +1604,7 @@ fn submit_preview_binding(d: &Deliverable, user: &User, draft: &PreparedSubmissi
         d.contract.version, base, draft.hash, draft.run]).to_string())
 }
 
-pub fn submission_context(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn submission_context(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order)?;
     require_provider(&scene, user)?;
     let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
@@ -1625,7 +1625,7 @@ pub struct ReferenceOptionsQuery {
     run_id: String,
 }
 
-pub fn evidence_reference_options(tx: &mut dyn Tx, user: &User, order: &str, query: ReferenceOptionsQuery) -> MiniResult<Value> {
+pub fn evidence_reference_options(tx: &mut Tx<'_>, user: &User, order: &str, query: ReferenceOptionsQuery) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order)?;
     require_provider(&scene, user)?;
     let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
@@ -1636,7 +1636,7 @@ pub fn evidence_reference_options(tx: &mut dyn Tx, user: &User, order: &str, que
     Ok(json!({"workOrderId":order,"deliverableId":delivery.id,"runId":run.id,"options":choices}))
 }
 
-pub fn preview_submission(tx: &mut dyn Tx, user: &User, order: &str, input: DeliveryDraft) -> MiniResult<Value> {
+pub fn preview_submission(tx: &mut Tx<'_>, user: &User, order: &str, input: DeliveryDraft) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order)?;
     require_provider(&scene, user)?;
     let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
@@ -1660,7 +1660,7 @@ fn valid_submission_binding(binding: &str) -> bool {
     binding.len() == 64 && binding.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-pub fn submission_receipt(tx: &mut dyn Tx, user: &User, order: &str, binding: &str) -> MiniResult<Value> {
+pub fn submission_receipt(tx: &mut Tx<'_>, user: &User, order: &str, binding: &str) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order)?;
     let missing = || MiniError::not_found("Reviewed delivery submission not found.");
     let (d, _) = load(tx, &scene)?.ok_or_else(missing)?;
@@ -1672,7 +1672,7 @@ pub fn submission_receipt(tx: &mut dyn Tx, user: &User, order: &str, binding: &s
     }))
 }
 
-pub fn submit_reviewed(tx: &mut dyn Tx, user: &User, order: &str, input: ReviewedDeliveryIn) -> MiniResult<Value> {
+pub fn submit_reviewed(tx: &mut Tx<'_>, user: &User, order: &str, input: ReviewedDeliveryIn) -> MiniResult<Value> {
     let scene = order_scene(tx, user, order)?;
     require_provider(&scene, user)?;
     let (mut delivery, row) = load(tx, &scene)?.ok_or_else(none_yet)?;
@@ -1707,7 +1707,7 @@ pub fn submit_reviewed(tx: &mut dyn Tx, user: &User, order: &str, input: Reviewe
     }))
 }
 
-fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
+fn submit(tx: &mut Tx<'_>, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
     let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
     require_provider(&s, user)?;
     if input.fixture_publication_id.is_some() {
@@ -1738,7 +1738,7 @@ fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> Mi
 }
 
 fn persist_submission(
-    tx: &mut dyn Tx, user: &User, s: &Scene, d: &mut Deliverable, row: &DeliverableRow,
+    tx: &mut Tx<'_>, user: &User, s: &Scene, d: &mut Deliverable, row: &DeliverableRow,
     draft: PreparedSubmission, now: i64,
 ) -> MiniResult<()> {
     let PreparedSubmission { artifact, run, hash, review_binding } = draft;
@@ -1776,7 +1776,7 @@ fn persist_submission(
     Ok(())
 }
 
-fn decide(tx: &mut dyn Tx, user: &User, s: Scene, decision: Decision, input: StepIn, now: i64) -> MiniResult<Value> {
+fn decide(tx: &mut Tx<'_>, user: &User, s: Scene, decision: Decision, input: StepIn, now: i64) -> MiniResult<Value> {
     let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
     let (may, stood_in) = reviews(tx, &s, user, &d)?;
     if !may {

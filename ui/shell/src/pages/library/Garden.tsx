@@ -1,6 +1,6 @@
 // Apps that grow (labs.grow): Library › Installed as a garden of tiles (state/grow.ts, state/growStore.ts). A tile's size follows how
 // much the app helps you on this device; it fades, then wilts, when unused; and it always says why in a sentence, so size and grey
-// are never the only signal. A wilted tile may ask "Remove it?": the press only opens the app's own Uninstall with its usual
+// are never the only signal. A wilted tile may ask "Uninstall it?": the press only opens the app's own Uninstall with its usual
 // confirmation. "Not now" keeps the nudge quiet. Nothing here removes, disables or hides an app, and nothing is sent anywhere.
 //
 // "Weeks from now" (the hub's slider) previews the garden ahead if use goes on as it is (state/grow.ts `projectTile`). While it is
@@ -44,7 +44,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
   return (
     <div class="grow-wrap">
       <div class="grow-note muted">
-        <span>Tiles grow with how often you open an app, how long you use it and, a little, how often you use its widgets, and wilt after six weeks unused. What Mini notes stays on this device.{!counting && " Mini is not counting how you use it (Settings › Privacy: Suggest widgets from how I use Mini), so tiles keep the size they had."}</span>
+        <span>Tiles grow with how often you open an app, how long you use it and, a little, how often you use its widgets, and wilt after six weeks unused. What Mini notes stays on this device.{!counting && " Mini is not counting how you use it (Settings › Privacy and security › Privacy and data: Suggest widgets from how I use Mini), so tiles keep the size they had."}</span>
         <Button size="sm" kind="ghost" onClick={onStartOver}>Start over</Button>
       </div>
       {preview && (
@@ -66,7 +66,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
           const whyId = `grow-why-${a.id}`;
           return (
             <li key={a.id} class="grow-tile" data-size={size} data-stage={t?.stage ?? "growing"}>
-              <button type="button" class="grow-open" aria-describedby={whyId} onClick={() => onOpen(a.id)} title={`${a.manifest.name} settings`}>
+              <button type="button" class="grow-open" data-app-row={a.id} aria-describedby={whyId} onClick={() => onOpen(a.id)} title={`${a.manifest.name} settings`}>
                 <span class="grow-icon" aria-hidden="true"><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={ICON[size]} /></span>
                 <span class="grow-name">{a.manifest.name}</span>
               </button>
@@ -76,7 +76,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
                 <div class="grow-nudge">
                   <span>{nudgeText(t.weeks)}</span>
                   <span class="grow-nudge-acts">
-                    <Button size="sm" label={`Remove ${a.manifest.name}…`} onClick={() => onRemove(a.id)}>Remove…</Button>
+                    <Button size="sm" label={`Uninstall ${a.manifest.name}…`} onClick={() => onRemove(a.id)}>Uninstall…</Button>
                     <Button size="sm" kind="ghost" label={`Not now for ${a.manifest.name}`} onClick={() => onNotNow(a.id)}>Not now</Button>
                   </span>
                 </div>

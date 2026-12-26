@@ -1,0 +1,7 @@
+{
+  "data": {
+    "item:first": { "id": "first", "title": "Change this app into yours", "note": "Start in src/items.ts", "done": false, "createdAt": 3 },
+    "item:second": { "id": "second", "title": "Add a field to an item", "note": "", "done": false, "createdAt": 2 },
+    "item:third": { "id": "third", "title": "Start a new app", "note": "", "done": true, "createdAt": 1 }
+  }
+}

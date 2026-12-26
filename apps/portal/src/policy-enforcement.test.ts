@@ -45,7 +45,7 @@ const decisions: [Enforcer, string | null, string[]][] = [
   ["host", "background_mini_is_allowed_unless_the_org_says_no", ["background.allow"]],
   ["host", "third_party_services_are_allowed_unless_the_org_says_no", ["services.allowThirdParty"]],
   ["host", "notification_details_are_allowed_unless_the_org_says_never", ["notifications.details"]],
-  ["portal", companion, ["publishing.publishRequires", "publishing.approverCanApproveOrg"]],
+  ["portal", companion, ["publishing.publishRequires", "publishing.approverCanApproveOrg", "publishing.memberShare"]],
 ];
 
 it("fixture_c_ac4_portal_policy_enforcement_labels", async () => {

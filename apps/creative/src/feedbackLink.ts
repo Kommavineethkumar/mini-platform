@@ -17,21 +17,36 @@
 //
 // Ask the session (1.3, `ask`; askLink.ts): Builder puts one question to the newest session from that app, as a card written by
 // no person. The cards people put right under it, or stack on it, come back as notes with `answers` (the question's opaque id).
+// So do the answers people give on that card itself (answers.ts): each one's words and when, never who, as for a card. An answer to
+// a question a person wrote stays in the session: Builder would read it without the question it is about.
 //
 // How the talk is going (1.6, `talk`; talkAgain.ts): Canvas asks, by the key of a "Talk it over", whether that talk's session was
 // started here and is still listed, and how many of its cards about a part are done. Counts only, read with presence off.
+// 1.8 (`talk-back`): Builder, which learned the talk's key from Canvas, asks the same with `back: true`, and a started talk's
+// answer also carries the session's way back (its id, title and kind, as `notes`' place does), so Builder can open it.
+//
+// Live across apps (1.10, `talk-live`; talkAgain.ts `talkLiveCount`): Canvas and Builder ask, by the same key, how many people are in
+// that talk's session right now. Creative counts only from a session room a session screen here already has open; it never opens one
+// to look. Not open here, or not live: it says it cannot see (`{}`), never that nobody is there. A count, and nothing else.
+//
+// Live in the review too (1.11, `review-live`; `readReviewLive`): the same count for the review a sketch was sent to before it was
+// built, asked by the sketch's key. The session is the one listed with that key, else the one this device's record started with it
+// (reviewFollows.ts, The review travels with the board), still listed here, open here, and its kept sketch carries the same key;
+// with Builder's `session`, only when it is that session.
 import { useEffect, useRef } from "preact/hooks";
-import type { TrailEntry } from "@mini/kit";
+import { frameHidden, type TrailEntry } from "@mini/kit";
 import {
   feedbackNoteId, fitFeedback, mini, serveWorkFeedback, type CollabRoom, type FeedbackAnswer, type FeedbackNote, type Kv, type LinkProvider, type MiniCollab,
-  type MiniLink, type WorkFeedback, type WorkTalkAnswer,
+  type MiniLink, type WorkFeedback, type WorkReviewLiveAsk, type WorkTalkAnswer, type WorkTalkLiveAnswer,
 } from "@mini/sdk";
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
+import type { Answer } from "./answerItems";
 import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
-import { followSketch, readLinkedBook } from "./reviewFollows";
-import { talkProgress, talkSessionIn } from "./talkAgain";
+import { followSketch, readLinkedBook, reviewSessionFor } from "./reviewFollows";
+import { keptSketch } from "./sketchSession";
+import { talkLiveCount, talkProgress, talkSessionHere, talkSessionIn, type LiveRoom, type TalkListRoom } from "./talkAgain";
 
 /** At most this many sessions from one app are read for one answer, the newest. */
 export const FEEDBACK_SESSIONS = 3;
@@ -54,10 +69,17 @@ export function sessionNotes(session: string, entries: Iterable<{ id: string; va
   const answers = answersOf(list);
   const notes: FeedbackNote[] = [];
   for (const e of list) {
-    if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card") continue;
-    const c = e.value as Card;
+    if (validItem(e.id, e.value) !== null) continue;
+    const c = e.value as Item;
+    if (c.t === "answer") {
+      const q = answers.get(e.id);
+      if (q) notes.push({ id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.changed ? { answered: true } : {}), answers: questionId(session, q) });
+      continue;
+    }
+    if (c.t !== "card") continue;
     // What Creative itself wrote about the app ("What changed in …", a question from Builder) is not what people said about it.
-    if (c.fromApp) continue;
+    // An action brought in from last time went home from the session it was written in.
+    if (c.fromApp || c.last) continue;
     const q = answers.get(e.id);
     notes.push({
       id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.about ? { part: c.about.t } : {}),
@@ -73,18 +95,23 @@ export interface SessionFeedbackPane {
   kv: Kv | undefined;
   /** A session as the list of sessions has it in this workspace, or undefined when it is not listed here. */
   listed: (session: string) => SessionInfo | undefined;
+  /** The list of sessions as read now (its room's entries), to find a talk's session by the key its listing carries; left out: none. */
+  sessions?: () => Iterable<{ id: string; value: unknown }>;
   /** The entries of a session's room when a session screen has it open; else null. */
   openEntries?: (session: string) => { id: string; value: unknown }[] | null;
   /** Closing the loop: the room of a session a session screen has open, to mark a card in; else undefined. */
   openRoom?: (session: string) => unknown;
+  /** Every device knows where the app came from: the list of sessions' room, so Builder's `made` puts the app on the listing. */
+  list?: () => TalkListRoom | null | undefined;
 }
 
 /** Read what came back for `project`, from Trail's book and the sessions' rooms, without joining any room's presence. */
 export async function readSessionFeedback(project: string, pane: SessionFeedbackPane): Promise<WorkFeedback | null> {
   const { collab, kv } = pane;
   if (!collab || !kv) return null;
-  // The review follows the sketch into the app (reviewFollows.ts): a sketch's session an app was made from counts as from it.
-  const book = await readLinkedBook(kv);
+  // The review follows the sketch into the app (reviewFollows.ts): a sketch's session an app was made from counts as from it, by this
+  // device's record or, on any device, by the app its listing names (Every device knows where the app came from).
+  const book = await readLinkedBook(kv, pane.sessions?.());
   const sessions = sessionsFrom(book, project).filter((s) => pane.listed(s) !== undefined).slice(-FEEDBACK_SESSIONS);
   const newest = sessions.at(-1);
   const info = newest ? pane.listed(newest) : undefined;
@@ -115,7 +142,7 @@ export async function readSessionFeedback(project: string, pane: SessionFeedback
 /** The sessions a note from `project` may be in: the ones `readSessionFeedback` reads, and nothing else. */
 async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promise<{ session: string; app?: string }[]> {
   if (!pane.kv) return [];
-  const book = await readLinkedBook(pane.kv);
+  const book = await readLinkedBook(pane.kv, pane.sessions?.());
   const titles = new Map(book.map((e) => [e.key, e.trail.at(-1)?.title ?? ""]));
   return sessionsFrom(book, project).filter((s) => pane.listed(s) !== undefined).slice(-FEEDBACK_SESSIONS).map((session) => {
     const app = (titles.get(session) ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CHANGED_APP);
@@ -123,11 +150,13 @@ async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promis
   });
 }
 
-/** The card behind note `id` in `session`'s entries, matched as `sessionNotes` made it; null when it is not there. */
-export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown }>): { id: string; card: Card } | null {
+/** The card (or the answer on a card) behind note `id` in `session`'s entries, matched as `sessionNotes` made it; null when it is not there. */
+export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown }>): { id: string; card: Card | Answer } | null {
   for (const e of entries) {
-    if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card" || (e.value as Card).fromApp) continue;
-    if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: e.value as Card };
+    if (validItem(e.id, e.value) !== null) continue;
+    const v = e.value as Item;
+    if (v.t !== "answer" && (v.t !== "card" || v.fromApp)) continue;
+    if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: v };
   }
   return null;
 }
@@ -189,30 +218,78 @@ export async function markSessionNote(a: FeedbackAnswer, pane: SessionFeedbackPa
 // ------------------------------------------------------------------ how the talk is going
 
 /**
- * How the talk with this key is going (`talk`, 1.6): not started when this device has no session for the key, or that session is
- * not listed in this workspace now; else started, with the counts of `talkProgress` when its room could be read (the one a session
- * screen has open, or one opened just to read, with presence off, and closed after). Null without a device record to read.
+ * How the talk with this key is going (`talk`, 1.6): not started when no session listed in this workspace now carries the key and
+ * this device's record names none that still is (The talk travels with the board, talkAgain.ts `talkSessionOf`); else started,
+ * with the counts of `talkProgress` when its room could be read (the one a session screen has open, or one opened just to read,
+ * with presence off, and closed after). Null with neither the list nor a device record to read. 1.8:
+ * with `back`, a started talk also says the session's way back, as Creative's own rule (`checkBack`) reads it.
  */
-export async function readTalkStatus(key: string, pane: SessionFeedbackPane): Promise<WorkTalkAnswer | null> {
+export async function readTalkStatus(key: string, pane: SessionFeedbackPane, o: { back?: boolean } = {}): Promise<WorkTalkAnswer | null> {
   const { collab, kv } = pane;
-  if (!kv) return null;
-  const session = await talkSessionIn(kv, key);
+  if (!kv && !pane.sessions) return null;
+  // The talk travels with the board (talkAgain.ts): the session listed with the key, else the one this device's record names.
+  const session = pane.sessions ? await talkSessionHere(kv, key, pane.sessions()) : await talkSessionIn(kv, key);
   const info = session ? pane.listed(session) : undefined;
   if (!session || !info) return { started: false };
+  const b = o.back ? checkBack("creative", { session, title: info.title, kind: info.kind }) : undefined;
+  const started = { started: true as const, ...(b ? { back: b } : {}) };
   const open = pane.openEntries?.(session) ?? null;
-  if (open) return { started: true, ...talkProgress(info.kind, open) };
-  if (!collab) return { started: true };
+  if (open) return { ...started, ...talkProgress(info.kind, open) };
+  if (!collab) return started;
   // Presence off: asking how the talk is going must never show this person in the session.
   let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
   try {
     room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     await roomSettled(room as never);
-    return room.status === "access-removed" || room.status === "loading" ? { started: true } : { started: true, ...talkProgress(info.kind, room.entries()) };
+    return room.status === "access-removed" || room.status === "loading" ? started : { ...started, ...talkProgress(info.kind, room.entries()) };
   } catch {
-    return { started: true };
+    return started;
   } finally {
     room?.close();
   }
+}
+
+// ------------------------------------------------------------------ live across apps
+
+/** Where the live count looks: the session room a session screen here has open, and whether this frame is on screen now. */
+export interface TalkLiveLook {
+  room?: (session: string) => LiveRoom | null | undefined;
+  hidden?: () => boolean;
+}
+
+/**
+ * How many people are in the session of the talk with this key right now (`talk-live`, 1.10): `{ here }` from the presence of the
+ * session's room when a session screen here has it open and live (`talkLiveCount`), else `{}`: Creative cannot see who is there,
+ * which never means nobody is. The session is found as `talk` finds it (the listing's key first, then this device's record), and
+ * only while it is listed in this workspace. Null with neither the list nor a device record to read. It never opens a room.
+ */
+export async function readTalkLive(key: string, pane: SessionFeedbackPane, look: TalkLiveLook = {}): Promise<WorkTalkLiveAnswer | null> {
+  const { kv } = pane;
+  if (!kv && !pane.sessions) return null;
+  const session = pane.sessions ? await talkSessionHere(kv, key, pane.sessions()) : await talkSessionIn(kv, key);
+  if (!session || !pane.listed(session)) return {};
+  const here = talkLiveCount((look.room ?? openRoomOf)(session) as LiveRoom | undefined, (look.hidden ?? frameHidden)());
+  return here === null ? {} : { here };
+}
+
+/**
+ * How many people are in the review the sketch with this key was sent to, right now (`review-live`, 1.11): `{ here }` from the
+ * presence of that session's room when a session screen here has it open and live, else `{}` (Creative cannot see who is there,
+ * which never means nobody is). The session is found as Open finds it (The review travels with the board, reviewFollows.ts
+ * `reviewSessionOf`: the listing's key first, then this device's record), only while it is listed in this workspace, and only when the
+ * open room's kept sketch carries the same key, so a key alone reaches nothing else. With `session` (Builder's review row), only when
+ * the sketch's review is that session. Null with neither the list nor a device record to read. It never opens a room.
+ */
+export async function readReviewLive(ask: WorkReviewLiveAsk, pane: Pick<SessionFeedbackPane, "kv" | "listed" | "sessions">, look: TalkLiveLook = {}): Promise<WorkTalkLiveAnswer | null> {
+  if (!pane.kv && !pane.sessions) return null;
+  const session = await reviewSessionFor(pane, ask.sketch);
+  if (!session || (ask.session !== undefined && ask.session !== session) || !pane.listed(session)) return {};
+  const room = (look.room ?? openRoomOf)(session) as (LiveRoom & { entries?: () => Iterable<{ id: string; value: unknown }> }) | null | undefined;
+  let sketch: ReturnType<typeof keptSketch> = null;
+  try { sketch = typeof room?.entries === "function" ? keptSketch([...room.entries()]) : null; } catch { sketch = null; }
+  if (sketch?.sketchKey !== ask.sketch) return {};
+  const here = talkLiveCount(room, (look.hidden ?? frameHidden)());
+  return here === null ? {} : { here };
 }
 
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
@@ -238,7 +315,13 @@ export function useServeSessionFeedback(on: boolean, pane: () => Omit<SessionFee
         // The review follows the sketch into the app (reviewFollows.ts): a sketch's review session becomes the app's.
         reviewMade: (m, until) => followSketch(m, until, { ...now.current(), openRoom: openRoomOf }),
         // How the talk is going (talkAgain.ts): Canvas asks how a "Talk it over" session is going, counts only.
-        talk: (key) => readTalkStatus(key, { ...now.current(), openEntries: openRoomEntries }),
+        talk: (key, o) => readTalkStatus(key, { ...now.current(), openEntries: openRoomEntries }, o),
+        // The talk in Where this app is (1.8): Builder may ask for the talk's way back too, to open it.
+        talkBack: true,
+        // Live across apps (1.10): how many are in the talk's session now, only from a room already open here.
+        talkLive: (key) => readTalkLive(key, now.current()),
+        // Live in the review too (1.11): how many are in the review a sketch was sent to, by the sketch's key, only from a room open here.
+        reviewLive: (ask) => readReviewLive(ask, now.current()),
       });
     } catch { return; }
     return () => served?.close();

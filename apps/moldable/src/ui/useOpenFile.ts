@@ -18,7 +18,8 @@ export function useOpenFile(ws: Workspace) {
   const last = useRef<Signal>();
   const open = async (path: string) => {
     if (last.current) last.current.aborted = true;
-    const mine = (last.current = signal());
+    const mine = signal();
+    last.current = mine;
     setFile({ path, status: "loading" });
     try {
       const text = await ws.read(path);
@@ -29,5 +30,6 @@ export function useOpenFile(ws: Workspace) {
       if (!mine.aborted) setFile({ path, status: "error", message: e instanceof Error ? e.message : String(e) });
     }
   };
-  return { file, open };
+  const close = () => { if (last.current) last.current.aborted = true; setFile(undefined); };
+  return { file, open, close };
 }

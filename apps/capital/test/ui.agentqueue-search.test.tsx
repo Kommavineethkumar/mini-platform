@@ -39,7 +39,7 @@ describe("Capital Agent queue search", () => {
     expect(host.textContent).toContain("5 min ago");
     await type("mail");
     expect(titles()).toEqual(["Sort mail", "Draft mail reply"]);
-    expect(host.querySelector(".aq-count")?.textContent).toBe("2 of 3");
+    expect(host.querySelector(".aq-count")?.textContent).toBe("2 of 3 tasks shown");
     const done = [...host.querySelectorAll<HTMLButtonElement>(".aq-chips button")].find(b => b.firstChild?.textContent === "Done");
     await act(() => done?.click());
     expect(titles()).toEqual(["Draft mail reply"]);

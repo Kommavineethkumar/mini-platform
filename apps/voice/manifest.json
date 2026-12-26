@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.2.0",
+  "version": "2.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.",
+  "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. A debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share or send it to an app. In a team workspace you can say something to everyone there: it goes as words when you press Send, and teammates read it or listen to it.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -34,6 +34,10 @@
       ],
       "default": "topbar-island"
     }
+  ],
+  "intents": [
+    { "intent": "share.text", "title": "Read aloud", "view": "main" },
+    { "intent": "share.url", "title": "Read aloud", "view": "main" }
   ],
   "actions": [
     {
@@ -75,7 +79,7 @@
     {
       "id": "voice.stop.v1",
       "title": "Stop talking or listening",
-      "description": "Stops any spoken reply and cancels a recording in progress.",
+      "description": "Stops any spoken reply or text being read aloud, and cancels a recording in progress.",
       "input": {
         "type": "object",
         "properties": {}
@@ -197,16 +201,133 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "voice.message.v1",
+      "title": "Leave the person a voice message",
+      "description": "Leaves the person a short message they can play later, shown under Messages in Voice. Use it for something worth hearing that can wait, not for an answer in the chat they are reading. Nothing is spoken until they press Play.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "What to say. Plain sentences; markdown is stripped when it is spoken."
+          },
+          "from": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The name of the bot leaving it, as the person sees it. Any other name is shown as Mini."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "voice.message.send.v1",
+      "title": "Leave a message for Mini",
+      "description": "Leaves a typed message for the main Agent, as a spoken voice message would be. Voice hands it over and keeps the answer beside it. Only the person can leave one.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "What to ask or say."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "voice.message.heard.v1",
+      "title": "Mark a voice message as heard",
+      "description": "Marks one voice message, or the answer to one, as heard, or as new again. Only the person can say what they have heard.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "heard": {
+            "type": "boolean",
+            "description": "False makes it new again. True when left out."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "boolean"
+          },
+          "undo": {
+            "type": "null",
+            "description": "Nothing changed, so there is nothing to take back."
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "voice.widget.messages.v1",
+      "title": "Voice messages widget",
+      "description": "The voice messages the person has not heard yet and those on their way to a bot, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "capabilities": [
     {
       "id": "model",
-      "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
+      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Agent › Models. Audio and the text to speak go only to that provider."
     },
     {
       "id": "shell.views",
-      "reason": "Hand what you said to the Agent and open Settings › Models."
+      "reason": "Hand what you said to the Agent and open Settings › Agent › Models."
     },
     {
       "id": "speech",
@@ -214,19 +335,19 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. No recording is kept."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests, or your last 20 or 50 if you choose so (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take, say are done or put on the Board. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. What you were still writing when you closed Voice, in the box on Talk or in a debrief, is kept as words on this device until you finish, send or discard it, for 7 days at most; in a team workspace only you see yours. No recording is kept or shared."
     },
     {
       "id": "actions.invoke",
-      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists a project's people and adds the tasks of a debrief you chose to share."
+      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, adds a debrief to the Board project you share it with, makes a note and tasks on your own board from a debrief when you press Keep, and puts tasks of a team handoff on the team's Board when you press for it."
     },
     {
       "id": "device.microphone",
-      "reason": "Hear you while a voice session is listening. Mini shows \"Mic in use\" whenever it does."
+      "reason": "Hear you while a voice session is listening, you speak a message to your team or you record a debrief. Mini shows \"Mic in use\" whenever it does."
     },
     {
       "id": "notify",
-      "reason": "Show \"Listening\" in the island while a voice session is on."
+      "reason": "Show \"Listening\" in the island while a voice session is on, and \"Reading aloud\" with a Stop button while a text is read."
     }
   ],
   "settings": [
@@ -241,7 +362,7 @@
       "key": "wake",
       "type": "enum",
       "title": "When a session starts",
-      "description": "listen: start listening at once. tap: open Voice and wait until you tap the orb. (A spoken wake word is not available yet.)",
+      "description": "listen: start listening at once. tap: open Voice and wait until you tap the microphone. (A spoken wake word is not available yet.)",
       "options": [
         "listen",
         "tap"
@@ -284,7 +405,14 @@
       "key": "provider",
       "type": "string",
       "title": "Speech recognition",
-      "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+      "description": "A provider id from Settings › Agent › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+      "default": ""
+    },
+    {
+      "key": "speakProvider",
+      "type": "string",
+      "title": "Speak with",
+      "description": "A provider id from Settings › Agent › Models that speaks the answers, or empty for this computer's own voice.",
       "default": ""
     },
     {
@@ -330,7 +458,7 @@
       "key": "labsNarrateSteps",
       "type": "boolean",
       "title": "Labs: Narrate each step",
-      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -344,14 +472,40 @@
       "key": "keepRecent",
       "type": "boolean",
       "title": "Keep my last 5 transcripts",
-      "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
+      "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
       "default": true
+    },
+    {
+      "key": "keepCount",
+      "type": "enum",
+      "title": "How many to keep",
+      "description": "Voice keeps your last 5 requests unless you choose more here, so you can find something you said days ago. Choosing fewer deletes the older ones.",
+      "options": [
+        "5",
+        "20",
+        "50"
+      ],
+      "default": "5"
     }
   ],
   "retention": [
     {
       "prefix": "voice.recent",
       "class": "transcripts"
+    },
+    {
+      "prefix": "voice.messages",
+      "class": "transcripts"
+    },
+    {
+      "prefix": "voice.read.",
+      "class": "transcripts",
+      "days": 3
+    },
+    {
+      "prefix": "voice.unfinished.",
+      "class": "transcripts",
+      "days": 7
     }
   ],
   "roles": [
@@ -366,7 +520,9 @@
       "features": [
         "level-signal",
         "controls",
-        "history"
+        "history",
+        "calls",
+        "messages"
       ]
     }
   ],
@@ -400,11 +556,13 @@
       "preview": {
         "kind": "list",
         "title": "Voice",
+        "subtitle": "Your settings",
+        "value": "",
         "items": [
           {
             "id": "shortcut",
-            "title": "Talk shortcut",
-            "subtitle": "⌘/Ctrl+Shift+Space",
+            "title": "⌘/Ctrl+Shift+Space",
+            "subtitle": "Talk shortcut",
             "icon": "keyboard",
             "open": {
               "app": "dev.mini.voice",
@@ -458,7 +616,7 @@
     {
       "id": "recent",
       "title": "Recent transcripts",
-      "description": "The last things you said to Voice, with when and which bot they went to. Only while Keep my last 5 transcripts is on.",
+      "description": "Your last 5 requests to Voice, while Keep my last 5 transcripts is on.",
       "action": "voice.widget.recent.v1",
       "sizes": [
         "s",
@@ -479,6 +637,7 @@
       "preview": {
         "kind": "list",
         "title": "Recent transcripts",
+        "subtitle": "requests",
         "items": [
           {
             "id": "t0",
@@ -527,6 +686,99 @@
         "glance": {
           "text": "3 recent requests",
           "icon": "mic"
+        }
+      }
+    },
+    {
+      "id": "messages",
+      "title": "Voice messages",
+      "description": "Messages and answers from your bots that you have not heard yet. Tick one off once you have, or type a message for Mini and read the answer here.",
+      "action": "voice.widget.messages.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Voice messages",
+        "value": 2,
+        "subtitle": "new",
+        "items": [
+          {
+            "id": "m1",
+            "title": "The numbers for Monday are ready. Two of them need your eye.",
+            "subtitle": "From Writer",
+            "icon": "chat",
+            "time": 1763640000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            },
+            "action": {
+              "id": "voice.message.heard.v1",
+              "label": "Heard",
+              "icon": "check",
+              "input": {
+                "id": "m1"
+              }
+            }
+          },
+          {
+            "id": "m2",
+            "title": "Yes, the train at 9:12 still has seats.",
+            "subtitle": "Mini answered",
+            "icon": "chat",
+            "time": 1763636400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            },
+            "action": {
+              "id": "voice.message.heard.v1",
+              "label": "Heard",
+              "icon": "check",
+              "input": {
+                "id": "m2"
+              }
+            }
+          },
+          {
+            "id": "m3",
+            "title": "Find a quiet place for lunch on Friday",
+            "subtitle": "To Mini. Working on it",
+            "icon": "clock",
+            "time": 1763632800000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.voice",
+              "view": "main"
+            }
+          }
+        ],
+        "add": {
+          "id": "voice.message.send.v1",
+          "label": "Leave a message for Mini",
+          "placeholder": "Message Mini",
+          "field": "text"
+        },
+        "glance": {
+          "text": "2 new messages",
+          "icon": "chat",
+          "tint": "accent"
         }
       }
     }

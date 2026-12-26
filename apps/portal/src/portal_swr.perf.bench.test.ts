@@ -17,7 +17,7 @@ vi.mock("./host", async (orig) => {
   };
 });
 
-import { clearPortalGetCache, me, orgTasks, people, setAccount, withFreshPortalReads } from "./portal";
+import { clearPortalGetCache, me, messageById, orgTasks, people, setAccount, withFreshPortalReads } from "./portal";
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,6 +31,13 @@ describe("Wave 5 Portal SWR & in-flight dedup guards", () => {
   afterEach(() => {
     clearPortalGetCache();
     setAccount("");
+  });
+
+  it("asks for one message each time, so a correction is seen at once", async () => {
+    const says = (body: string) => ({ message: { id: "m9", conversation: "c7", seq: 4, from: "user:bea", body, mentions: [], hops: 0, at: 4 } });
+    requestMock.mockResolvedValueOnce(says("Monday")).mockResolvedValueOnce(says("Tuesday"));
+    expect((await messageById("acct_bench", "org1", "c7", "m9"))?.body).toBe("Monday");
+    expect((await messageById("acct_bench", "org1", "c7", "m9"))?.body).toBe("Tuesday");
   });
 
   it("keeps a late pre-invalidation success out of the current cache", async () => {

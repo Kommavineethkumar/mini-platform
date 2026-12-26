@@ -9,6 +9,8 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
+import { MarkRoom } from "./MarkRoom";
+import type { ShapeId } from "./model";
 import { readStudyLinks, STUDY_LINKS_KEY, studyWayNames, wayWords, type StudyLinks, type StudyWay } from "./studyArrival";
 import "./madeMark.css";
 
@@ -35,10 +37,12 @@ export interface StudyWaysProps {
   ways: readonly StudyWay[];
   layer: RefObject<HTMLDivElement>;
   place: () => void;
+  /** How many rows of marks already stand under a shape (PlanTime.tsx): the button goes below them. */
+  under?: (id: ShapeId) => number;
   open: (way: StudyWay) => void;
 }
 
-export function StudyWays({ ways, layer, place, open }: StudyWaysProps) {
+export function StudyWays({ ways, layer, place, under, open }: StudyWaysProps) {
   const shown = ways.map((w) => `${w.shape}:${w.page}:${w.excerpt ?? ""}`).join("|");
   useLayoutEffect(() => { place(); }, [shown]);
   if (!ways.length) return null;
@@ -47,6 +51,7 @@ export function StudyWays({ ways, layer, place, open }: StudyWaysProps) {
     <div ref={layer} class="fb-pins made-pins study-ways">
       {ways.map((w, i) => (
         <div key={w.shape} class="pin-at" data-shape={w.shape}>
+          <MarkRoom rows={under?.(w.shape) ?? 0} />
           <button type="button" class="made-mark study-way" title="Open the passage in Reader" aria-label={names[i]} onClick={() => open(w)}>
             <Icon name="book" size={12} /><span>{wayWords(w)}</span>
           </button>

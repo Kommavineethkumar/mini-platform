@@ -6,6 +6,8 @@
 //! and `{type:"error", message, code?}`. Reasoning (PAR15) adds `{type:"thinking", text}` deltas to show,
 //! `{type:"thinking_block", thinking, signature}` and `{type:"redacted_thinking", data}` to hand back
 //! unchanged on the next request (Anthropic requires it during tool use).
+//! For a tool the caller named in `toolDrafts`, `{type:"tool_draft", id, name, text}` carries the arguments' JSON text as it
+//! is written: something to show, never to run. The whole call still comes as `tool_use`.
 use mini_contract::{MiniError, MiniResult};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -130,6 +132,15 @@ fn thinking_chunk(t: &str) -> Value {
 fn tool_chunk(id: &str, name: &str, input: Value) -> Value {
     json!({ "type": "tool_use", "id": id, "name": name, "input": input })
 }
+/// A piece of a call's arguments as the model writes them, only for a tool the caller asked to see drafted.
+fn draft_chunk(id: &str, name: &str, text: &str) -> Value {
+    json!({ "type": "tool_draft", "id": id, "name": name, "text": text })
+}
+/// The arguments of a finished call. A drafted tool's are not checked by the provider before they are sent (that is what
+/// makes them arrive as they are written), so broken ones go back to the model as `{"_unparsed": …}` instead of ending the reply.
+fn finished_args(raw: &str, drafted: bool) -> Result<Value, ()> {
+    parse_args(raw).or_else(|()| if drafted { Ok(json!({ "_unparsed": raw })) } else { Err(()) })
+}
 /// Token counts of one reply. `input` is the whole prompt (cached tokens included), so callers that
 /// ignore the extra fields still see the same total as before.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +191,8 @@ pub trait StreamParser: Send {
 
 #[derive(Default)]
 pub struct AnthropicParser {
+    /// The tools whose arguments the caller wants to see as they are written.
+    drafts: Vec<String>,
     tool: Option<(String, String, String)>,
     /// The thinking block being streamed: (text so far, signature).
     thinking: Option<(String, String)>,
@@ -194,6 +207,11 @@ pub struct AnthropicParser {
 }
 
 impl AnthropicParser {
+    /// One that also tells the arguments of the tools named in `drafts` while they are written.
+    pub fn drafting(drafts: &[String]) -> Self {
+        AnthropicParser { drafts: drafts.to_vec(), ..Default::default() }
+    }
+
     fn read_usage(&mut self, u_: &Value, start: bool) {
         // `message_start` carries the prompt side; `message_delta` repeats it on some servers and adds output.
         if start || u_.get("input_tokens").is_some() {
@@ -235,11 +253,11 @@ impl AnthropicParser {
                 let b = &v["content_block"];
                 match b["type"].as_str() {
                     Some("tool_use") => {
-                        self.tool = Some((
-                            b["id"].as_str().unwrap_or("").to_string(),
-                            b["name"].as_str().unwrap_or("").to_string(),
-                            String::new(),
-                        ));
+                        let (id, name) = (b["id"].as_str().unwrap_or(""), b["name"].as_str().unwrap_or(""));
+                        if self.drafts.iter().any(|d| d == name) {
+                            out.push(draft_chunk(id, name, ""));
+                        }
+                        self.tool = Some((id.to_string(), name.to_string(), String::new()));
                     }
                     Some("text") => {
                         if let Some(t) = b["text"].as_str().filter(|t| !t.is_empty()) {
@@ -283,10 +301,13 @@ impl AnthropicParser {
                         }
                     }
                     Some("input_json_delta") => {
-                        if let (Some((_, _, buf)), Some(p)) =
+                        if let (Some((id, name, buf)), Some(p)) =
                             (self.tool.as_mut(), d["partial_json"].as_str())
                         {
                             buf.push_str(p);
+                            if !p.is_empty() && self.drafts.contains(name) {
+                                out.push(draft_chunk(id, name, p));
+                            }
                         }
                     }
                     _ => {}
@@ -297,7 +318,7 @@ impl AnthropicParser {
                     out.push(json!({ "type": "thinking_block", "thinking": text, "signature": signature }));
                 }
                 if let Some((id, name, buf)) = self.tool.take() {
-                    match parse_args(&buf) {
+                    match finished_args(&buf, self.drafts.contains(&name)) {
                         Ok(input) => out.push(tool_chunk(&id, &name, input)),
                         Err(()) => out.push(error_chunk(format!(
                             "the model sent invalid input for tool `{name}`"
@@ -353,6 +374,8 @@ impl StreamParser for AnthropicParser {
 
 #[derive(Default)]
 pub struct OpenAiParser {
+    /// The tools whose arguments the caller wants to see as they are written.
+    drafts: Vec<String>,
     calls: BTreeMap<usize, (String, String, String)>,
     flushed: bool,
     emitted_tools: bool,
@@ -375,6 +398,11 @@ fn openai_stop(r: &str) -> String {
 }
 
 impl OpenAiParser {
+    /// One that also tells the arguments of the tools named in `drafts` while they are written.
+    pub fn drafting(drafts: &[String]) -> Self {
+        OpenAiParser { drafts: drafts.to_vec(), ..Default::default() }
+    }
+
     fn flush_calls(&mut self, out: &mut Vec<Value>) {
         if self.flushed {
             return;
@@ -386,7 +414,7 @@ impl OpenAiParser {
             } else {
                 id
             };
-            match parse_args(&args) {
+            match finished_args(&args, self.drafts.contains(&name)) {
                 Ok(input) => {
                     self.emitted_tools = true;
                     out.push(tool_chunk(&id, &name, input));
@@ -470,8 +498,13 @@ impl OpenAiParser {
                 if let Some(nm) = tc["function"]["name"].as_str() {
                     e.1.push_str(nm);
                 }
-                if let Some(a) = tc["function"]["arguments"].as_str() {
-                    e.2.push_str(a);
+                let args = tc["function"]["arguments"].as_str().unwrap_or("");
+                // The first piece is told even when it is empty: the call has begun.
+                let begins = e.2.is_empty() && tc["function"]["name"].is_string();
+                e.2.push_str(args);
+                if (begins || !args.is_empty()) && self.drafts.contains(&e.1) {
+                    let id = if e.0.is_empty() { format!("call_{idx}") } else { e.0.clone() };
+                    out.push(draft_chunk(&id, &e.1, args));
                 }
             }
         }
@@ -682,6 +715,8 @@ pub enum Block {
         content: String,
         is_error: bool,
         images: Vec<ImageData>,
+        /// Tools this result loaded (`tools`), by name. See [`Request::later_tools`].
+        loaded: Vec<String>,
     },
 }
 
@@ -715,6 +750,12 @@ pub struct Request {
     /// cache breakpoint, so neither the system prompt nor the cached prefix changes with it.
     pub tail: Option<String>,
     pub tools: Vec<Tool>,
+    /// `laterTools`: every tool the caller may load during the conversation, the ones in `tools` that it has loaded by
+    /// now included. The list stays the same, so a provider that takes tools it does not show the model yet
+    /// ([`Request::defer`]) keeps its cache when one is loaded. For every other provider `tools` says it all.
+    pub later_tools: Vec<Tool>,
+    /// The provider and the model take `defer_loading` and `tool_reference` (`anthropic_takes_later_tools`).
+    pub defer: bool,
     pub max_tokens: Option<u64>,
     pub temperature: Option<f64>,
     pub thinking: Thinking,
@@ -724,6 +765,10 @@ pub struct Request {
     /// `cache: false` in the request: do not mark the stable prefix (tools, system, conversation so far) for the
     /// provider's cache. Marking is the default.
     pub no_cache: bool,
+    /// `toolDrafts`: the tools whose arguments the caller wants to see as they are written (`tool_draft` chunks).
+    pub tool_drafts: Vec<String>,
+    /// The provider takes `eager_input_streaming` on a tool (Anthropic's own API).
+    pub eager: bool,
     /// OpenAI `prompt_cache_key`: requests that share a prefix share a key. At most 64 characters.
     pub prompt_cache_key: Option<String>,
 }
@@ -795,6 +840,25 @@ fn marked_error(content: &str, is_error: bool) -> String {
     }
 }
 
+fn parse_tools(v: Option<&Value>) -> MiniResult<Vec<Tool>> {
+    v.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|t| {
+            let name = t["name"].as_str().ok_or_else(|| MiniError::invalid("every tool needs a `name`"))?;
+            Ok(Tool {
+                name: name.to_string(),
+                description: t["description"].as_str().unwrap_or("").to_string(),
+                schema: t
+                    .get("inputSchema")
+                    .or_else(|| t.get("input_schema"))
+                    .cloned()
+                    .unwrap_or_else(|| json!({ "type": "object" })),
+            })
+        })
+        .collect()
+}
+
 impl Request {
     pub fn parse(args: &Value) -> MiniResult<Request> {
         let s = |k: &str| args.get(k).and_then(Value::as_str).map(String::from);
@@ -862,6 +926,7 @@ impl Request {
                             }),
                             Some("tool_result") => {
                                 let (content, images) = tool_result_content(&b["content"])?;
+                                let loaded = b["tools"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
                                 blocks.push(Block::ToolResult {
                                     tool_use_id: b["toolUseId"]
                                         .as_str()
@@ -874,6 +939,7 @@ impl Request {
                                         .or_else(|| b["is_error"].as_bool())
                                         .unwrap_or(false),
                                     images,
+                                    loaded,
                                 });
                             }
                             other => {
@@ -897,22 +963,9 @@ impl Request {
                 blocks,
             });
         }
-        if let Some(tools) = args.get("tools").and_then(Value::as_array) {
-            for t in tools {
-                let name = t["name"]
-                    .as_str()
-                    .ok_or_else(|| MiniError::invalid("every tool needs a `name`"))?;
-                req.tools.push(Tool {
-                    name: name.to_string(),
-                    description: t["description"].as_str().unwrap_or("").to_string(),
-                    schema: t
-                        .get("inputSchema")
-                        .or_else(|| t.get("input_schema"))
-                        .cloned()
-                        .unwrap_or_else(|| json!({ "type": "object" })),
-                });
-            }
-        }
+        req.tools = parse_tools(args.get("tools"))?;
+        req.later_tools = parse_tools(args.get("laterTools"))?;
+        req.tool_drafts = args["toolDrafts"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| req.tools.iter().any(|t| t.name == *n)).map(String::from).collect();
         Ok(req)
     }
 
@@ -974,6 +1027,23 @@ pub fn anthropic_budget_only(model: &str) -> bool {
     }
 }
 
+/// Claude 4.5 and later take tools with `defer_loading` and `tool_reference` blocks.
+/// <https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool>
+pub fn anthropic_takes_later_tools(model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    let Some(at) = m.find("claude") else { return false };
+    let mut numbers = m[at..]
+        .split(['-', '.', '@', '[', ':'])
+        .skip(1)
+        .skip_while(|t| t.parse::<u32>().is_err())
+        .map_while(|t| t.parse::<u32>().ok().filter(|_| t.len() < 3));
+    match (numbers.next(), numbers.next()) {
+        (Some(4), minor) => minor.is_some_and(|n| n >= 5),
+        (Some(major), _) => major > 4,
+        _ => false,
+    }
+}
+
 fn anthropic_style(req: &Request, model: &str) -> AnthropicThinking {
     match (req.thinking, anthropic_budget_only(model)) {
         (Thinking::Off, _) => AnthropicThinking::Off,
@@ -999,16 +1069,49 @@ pub fn anthropic_fallbacks(req: &Request, model: &str) -> Vec<Value> {
     }
 }
 
+/// The newest messages of a conversation, which an agent short of room leaves whole while it shortens the older ones
+/// (`KEEP_RECENT_MESSAGES` in apps/agent/src/core/compact.ts).
+const RECENT_MESSAGES: usize = 4;
+
+/// Marks the last block of `message` that can carry a mark: reasoning can't.
+fn mark_end(message: Option<&mut Value>) {
+    let content = message.and_then(|m| m["content"].as_array_mut());
+    if let Some(block) = content.and_then(|c| c.iter_mut().rev().find(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking")))) {
+        block["cache_control"] = ephemeral();
+    }
+}
+
 fn ephemeral() -> Value {
     json!({ "type": "ephemeral" })
 }
 
 pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking) -> Value {
     let thinking_on = style != AnthropicThinking::Off;
+    // Tools loaded on the way: the model reads them where they were loaded, so the list at the front of the request, and
+    // with it the cache of all that follows, stays as it was. One that no result names any more (the history was
+    // summarised) goes back to the front.
+    let later: std::collections::HashSet<&str> = if req.defer { req.later_tools.iter().map(|t| t.name.as_str()).collect() } else { Default::default() };
+    let mut named: std::collections::HashSet<&str> = req
+        .convo()
+        .flat_map(|m| &m.blocks)
+        .flat_map(|b| match b {
+            Block::ToolResult { loaded, is_error: false, .. } => loaded.as_slice(),
+            _ => &[],
+        })
+        .map(String::as_str)
+        .filter(|n| later.contains(n))
+        .collect();
+    // The provider wants at least one tool at the front, and a request without tools can name none.
+    let defer = req.defer && req.tools.iter().any(|t| !named.contains(t.name.as_str()));
+    if !defer {
+        named.clear();
+    }
     let mut messages: Vec<Value> = req
         .convo()
         .map(|m| {
-            let content: Vec<Value> = m
+            // What a result says beside the tools it loaded. It follows the results: they come first in a message.
+            let mut beside: Vec<Value> = Vec::new();
+            let mut content: Vec<Value> = m
                 .blocks
                 .iter()
                 .filter_map(|b| match b {
@@ -1023,8 +1126,14 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
                     Block::Thinking { .. } | Block::RedactedThinking { .. } => None,
                     Block::ToolUse { id, name, input } => Some(json!({ "type": "tool_use", "id": id, "name": name, "input": input })),
                     Block::Image { media_type, data } => Some(json!({ "type": "image", "source": { "type": "base64", "media_type": media_type, "data": data } })),
-                    Block::ToolResult { tool_use_id, content, is_error, images } => {
-                        let result_content = if images.is_empty() {
+                    Block::ToolResult { tool_use_id, content, is_error, images, loaded } => {
+                        let references: Vec<Value> = loaded.iter().filter(|n| !is_error && named.contains(n.as_str())).map(|n| json!({ "type": "tool_reference", "tool_name": n })).collect();
+                        let result_content = if !references.is_empty() {
+                            if !content.is_empty() {
+                                beside.push(json!({ "type": "text", "text": content }));
+                            }
+                            json!(references)
+                        } else if images.is_empty() {
                             json!(content)
                         } else {
                             let mut parts = Vec::new();
@@ -1040,6 +1149,7 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
                     }
                 })
                 .collect();
+            content.append(&mut beside);
             json!({ "role": m.role, "content": content })
         })
         .collect();
@@ -1072,29 +1182,47 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
             body["thinking"] = json!({ "type": "enabled", "budget_tokens": budget });
         }
     }
-    // With the cache on, mark the end of the stable prefix three times (tools, system, conversation): the
-    // provider caches everything up to each mark and reads it back on the next request of the loop.
+    // With the cache on, mark the end of the stable prefix four times, which is all the provider takes (tools, system,
+    // what is settled of the conversation, all of it): it caches everything up to each mark and reads it back on the next
+    // request of the loop. A mark costs nothing by itself. The third is for a small memory: when old results are
+    // shortened again and again, what was shortened the time before is still read from the cache.
     let cache = !req.no_cache;
     if let Some(s) = req.system_text() {
         body["system"] = if cache { json!([{ "type": "text", "text": s, "cache_control": ephemeral() }]) } else { json!(s) };
     }
     if !req.tools.is_empty() {
-        let mut tools: Vec<Value> = req.tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.schema })).collect();
+        let tool = |t: &Tool| {
+            let mut v = json!({ "name": t.name, "description": t.description, "input_schema": t.schema });
+            // Without it the service holds each argument back until it is whole, so a long one arrives in one piece.
+            // <https://platform.claude.com/docs/en/agents-and-tools/tool-use/fine-grained-tool-streaming>
+            if req.eager && req.tool_drafts.contains(&t.name) {
+                v["eager_input_streaming"] = json!(true);
+            }
+            v
+        };
+        let front: Vec<&Tool> = req.tools.iter().filter(|t| !named.contains(t.name.as_str())).collect();
+        let shown: std::collections::HashSet<&str> = front.iter().map(|t| t.name.as_str()).collect();
+        let mut tools: Vec<Value> = front.iter().map(|t| tool(t)).collect();
         if cache {
             if let Some(last) = tools.last_mut() {
                 last["cache_control"] = ephemeral();
             }
         }
+        if defer {
+            tools.extend(req.later_tools.iter().filter(|t| !shown.contains(t.name.as_str())).map(|t| {
+                let mut v = tool(t);
+                v["defer_loading"] = json!(true);
+                v
+            }));
+        }
         body["tools"] = json!(tools);
     }
     if cache {
-        if let Some(block) = body["messages"]
-            .as_array_mut()
-            .and_then(|m| m.last_mut())
-            .and_then(|m| m["content"].as_array_mut())
-            .and_then(|c| c.iter_mut().rev().find(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking"))))
-        {
-            block["cache_control"] = ephemeral();
+        if let Some(messages) = body["messages"].as_array_mut() {
+            if let Some(settled) = messages.len().checked_sub(RECENT_MESSAGES + 1) {
+                mark_end(messages.get_mut(settled));
+            }
+            mark_end(messages.last_mut());
         }
     }
     // The tail goes after the breakpoint: into the last user message (after its tool results, which must come
@@ -1113,6 +1241,32 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
     body
 }
 
+/// What someone wrote with the turn's tail after it.
+pub(super) fn with_tail(said: &str, tail: &str) -> String {
+    if said.is_empty() { tail.to_owned() } else { format!("{said}\n\n{tail}") }
+}
+
+/// The tail for providers whose tool results are messages of their own: added to the person's last message when the
+/// conversation ends on one, so the request stays the final message and smaller models do not answer the notes instead.
+fn push_tail(messages: &mut Vec<Value>, tail: Option<&str>) {
+    let Some(tail) = tail else { return };
+    match messages.last_mut().filter(|m| m["role"] == "user") {
+        Some(last) if last["content"].is_string() => last["content"] = json!(with_tail(last["content"].as_str().unwrap_or_default(), tail)),
+        _ => messages.push(json!({ "role": "user", "content": tail })),
+    }
+}
+
+fn join_text_blocks(blocks: &[Block]) -> String {
+    blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
     let mut messages: Vec<Value> = Vec::new();
     if let Some(s) = req.system_text() {
@@ -1121,18 +1275,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
     for m in req.convo() {
         match m.role.as_str() {
             "assistant" => {
-                let text: String = m
-                    .blocks
-                    .iter()
-                    .filter_map(|b| {
-                        if let Block::Text(t) = b {
-                            Some(t.as_str())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let text = join_text_blocks(&m.blocks);
                 let calls: Vec<Value> = m
                     .blocks
                     .iter()
@@ -1157,6 +1300,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                         content,
                         images,
                         is_error,
+                        ..
                     } = b
                     {
                         let content = &marked_error(content, *is_error);
@@ -1172,18 +1316,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                     }
                 }
                 let has_image = m.blocks.iter().any(|b| matches!(b, Block::Image { .. }));
-                let text: String = m
-                    .blocks
-                    .iter()
-                    .filter_map(|b| {
-                        if let Block::Text(t) = b {
-                            Some(t.as_str())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let text = join_text_blocks(&m.blocks);
                 if has_image {
                     let mut parts = Vec::new();
                     for block in &m.blocks {
@@ -1200,9 +1333,7 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
             }
         }
     }
-    if let Some(t) = &req.tail {
-        messages.push(json!({ "role": "user", "content": t }));
-    }
+    push_tail(&mut messages, req.tail.as_deref());
     let mut body = json!({
         "model": model,
         "messages": messages,
@@ -1260,18 +1391,7 @@ pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
                 tool_names.insert(id.clone(), name.clone());
             }
         }
-        let text: String = m
-            .blocks
-            .iter()
-            .filter_map(|b| {
-                if let Block::Text(t) = b {
-                    Some(t.as_str())
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let text = join_text_blocks(&m.blocks);
         let images: Vec<&str> = m.blocks.iter().filter_map(|b| match b {
             Block::Image { data, .. } => Some(data.as_str()),
             _ => None,
@@ -1302,6 +1422,7 @@ pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
                     content,
                     images,
                     is_error,
+                    ..
                 } = b
                 {
                     let mut o =
@@ -1324,9 +1445,7 @@ pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
             }
         }
     }
-    if let Some(t) = &req.tail {
-        messages.push(json!({ "role": "user", "content": t }));
-    }
+    push_tail(&mut messages, req.tail.as_deref());
     let mut body = json!({ "model": model, "messages": messages, "stream": true });
     // `think` makes models that can reason send it separately as `message.thinking`. An explicit "off" sends
     // `think: false`, because some models reason unless told not to. Left out, `think` is not sent at all, so

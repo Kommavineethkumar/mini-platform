@@ -10,33 +10,23 @@
 // (ui/shell/src/frame/kinNotes.ts). Until it does, and for every note that has no row in the sidebar (not pinned, in Trash,
 // past the fifty the sidebar lists, or kept in a team space), a link stays a plain link and opens as it did before.
 // Ids only; it only shows.
+import { createLabSwitch, type LabCommandSource } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { sidebarEntries, type Note } from "./core";
+import { trimBareLinkTail } from "./inline";
+export { trimBareLinkTail };
 
 /** The command the shell sends (the same name as `KIN_COMMAND` in ui/shell/src/frame/kinNotes.ts). */
 export const KIN_COMMAND = "labs.kin";
 
-let on = false;
-const subs = new Set<(on: boolean) => void>();
-
 /** Whether the shell said Kin is on. */
-export const kinLab = {
-  get on(): boolean { return on; },
-  set(next: boolean): void {
-    if (next === on) return;
-    on = next;
-    for (const fn of [...subs]) fn(on);
-  },
-  subscribe(fn: (on: boolean) => void): () => void { subs.add(fn); return () => { subs.delete(fn); }; },
-};
+export const kinLab = createLabSwitch(KIN_COMMAND);
 
 /** Follow the shell's `labs.kin` command; returns a function that stops it. Safe to call before the handshake. */
-export function watchKin(m: Pick<typeof mini, "on"> = mini): () => void {
-  return m.on("command", ({ name, args }) => {
-    if (name !== KIN_COMMAND) return;
-    kinLab.set((args as { on?: unknown } | undefined)?.on === true);
-  });
-}
+export const watchKin = (m: LabCommandSource = mini): (() => void) => kinLab.watch(m);
+
+/** A link to a video or a moment of it, as the Browser writes it (its Notes on a video, Labs): only Mini reads that mark, so it opens in Mini's Browser. */
+export const isMoment = (url: string): boolean => isWebLink(url) && /:~:mini-t=\d{0,6}$/.test(url);
 
 /** A web address a tab can open: http or https only (mail links keep opening as they did). */
 export const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url.trim());
@@ -71,24 +61,6 @@ export async function openFromNote(url: string, row: string, deps: { send?: Send
 
 const MD_LINK = /\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 const BARE_LINK = /https?:\/\/[^\s<>]+/gi;
-const TAIL = /[.,;:!?'"]$/;
-
-/** A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened. */
-export function trimBareLinkTail(url: string): string {
-  let unpaired = 0;
-  for (const c of url) {
-    if (c === ")") unpaired++;
-    if (c === "(") unpaired--;
-  }
-  let end = url.length;
-  while (end > 0) {
-    const c = url.charAt(end - 1);
-    if (TAIL.test(c)) end--;
-    else if (c === ")" && unpaired > 0) { end--; unpaired--; }
-    else break;
-  }
-  return url.slice(0, end);
-}
 
 /**
  * The web link (http or https) whose span in `text` holds `offset` (a caret position, so its end counts too), else

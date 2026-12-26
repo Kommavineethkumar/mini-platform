@@ -228,7 +228,7 @@ describe("the sheet", () => {
     expect(openPlace).toHaveBeenCalledWith(FILE);
   });
 
-  it("from Settings › Labs with the lab on: a rename this window heard and a note in Trash, through the real reads", async () => {
+  it("from Settings › Advanced › Labs with the lab on: a rename this window heard and a note in Trash, through the real reads", async () => {
     contexts.value = { local: [{ id: "ws-a", name: "Home" }], accounts: [], active: { workspace: "ws-a" } } as never;
     store([move("docs/refund.md", "docs/refund-final.md")]);
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
@@ -237,20 +237,20 @@ describe("the sheet", () => {
       ? { status: "ok", output: { notes: [{ id: "n_ferry1" }] }, invocation: "i2" }
       : { status: "ok", output: { places: [{ value: VALUE, origin: SITE, spots: [NOTE, FILE] }] }, invocation: "i1" }));
     act(() => render(h(StainKeptOpener, {}), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     expect(opens().map((b) => b.textContent)).toEqual(["Note “Ferry refund” is in Trash", "Open refund-final.md"]);
     act(() => opens()[0]?.click());
     expect(said()).toContain("is in Trash in Notes");
   });
 
-  it("from Settings › Labs with the lab off: nothing is asked, kept or shown", async () => {
+  it("from Settings › Advanced › Labs with the lab off: nothing is asked, kept or shown", async () => {
     store([move("docs/refund.md", "docs/refund-final.md")]);
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
     agentOn(false);
     const invoke = vi.spyOn(api, "invoke");
     act(() => render(h(StainKeptOpener, {}), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     expect(invoke).not.toHaveBeenCalled();
     expect(opens()).toEqual([]);

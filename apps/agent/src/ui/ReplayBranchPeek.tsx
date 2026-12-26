@@ -14,6 +14,7 @@ import type { WorldCache } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { linesMasked, shownMasked } from "./numbersShown";
 import type { Controller } from "./controller";
+import { useScrollStop } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { markOf } from "./ReplayApps";
 import type { UiState } from "./uiState";
@@ -156,6 +157,8 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
     return l;
   };
   const root = useRef<HTMLElement>(null);
+  const turns = useRef<HTMLOListElement>(null);
+  useScrollStop(turns, {}, peek);
   // Focus moves to the look when it opens, so a keyboard user lands on it.
   useLayoutEffect(() => { if (peek) root.current?.focus(); }, [p?.n]);
   if (!p || !peek) return null;
@@ -177,12 +180,12 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
     <section ref={root} tabIndex={-1} class="ag-replay-peek" aria-labelledby="ag-replay-peek-h" onKeyDown={onKeyDown}
       data-mini-region="replay-peek" data-mini-region-label="Set-aside branch">
       <div class="ag-replay-peek-head">
-        <Icon name="branch" size={13} />
+        <Icon name="branch" size={14} />
         <h3 id="ag-replay-peek-h" class="ag-replay-peek-title">The branch “{peek.label}”, set aside</h3>
       </div>
       <p class="muted ag-replay-peek-line" role="status">{busy ? "Switching to this branch…" : `${PEEK_WORDS.looking} ${peekSummary(peek)}`}</p>
       {peek.turns.length > 0 && (
-        <ol class="ag-replay-peek-turns" aria-label="Turns set aside">
+        <ol ref={turns} class="ag-replay-peek-turns" aria-label="Turns set aside">
           {peek.turns.map((t) => (
             <li key={t.turn} class={t.focused ? "ag-replay-peek-turnrow is-focused" : "ag-replay-peek-turnrow"} aria-current={t.focused ? "true" : undefined}>
               <div class="ag-replay-peek-turn">

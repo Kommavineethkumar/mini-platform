@@ -2,7 +2,7 @@
 // `validate_data` and `validate_payload`), but it reports everything it finds, in words, instead of stopping at the first.
 // Pure: the simulator calls it on every refresh.
 
-import { BOT_HUES, BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, botIconName, isOneGrapheme } from "@mini/types";
 
 export const WIDGET_KINDS = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
@@ -22,7 +22,7 @@ export interface WidgetDiagnostic {
   message: string;
 }
 
-export interface WidgetItem { id?: string; title: string; subtitle?: string; badge?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; tint?: string; action?: { id: string; label: string } }
+export interface WidgetItem { id?: string; title: string; subtitle?: string; badge?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; tint?: string; action?: { id: string; label: string } }
 export interface WidgetData {
   kind: WidgetKind;
   title?: string; subtitle?: string; caption?: string; unit?: string;
@@ -72,9 +72,10 @@ export function checkWidgetData(v: unknown): WidgetDiagnostic[] {
   // A row's avatar: the host refuses the whole widget for a bad one. A glyph of several characters is only drawn as its first.
   const avatar = (a: unknown, at: string) => {
     if (!isObj(a)) { err(at, `${at} must be an object with a seed.`); return; }
-    const { seed, hue, glyph } = a;
+    const { seed, hue, glyph, icon } = a;
     if (typeof seed !== "string" || !seed || [...seed].length > BOT_IDENTITY_LIMITS.lookSeed) err(`${at}.seed`, `${at}.seed is required: text of 1 to ${BOT_IDENTITY_LIMITS.lookSeed} characters.`);
     if (!absent(hue) && !(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < BOT_HUES)) err(`${at}.hue`, `${at}.hue must be a whole number from 0 to ${BOT_HUES - 1}.`);
+    if (!absent(icon) && botIconName(icon) === undefined) err(`${at}.icon`, `${at}.icon must be the name of a bot icon: one word in small letters.`);
     if (absent(glyph)) return;
     if (typeof glyph !== "string" || [...glyph].length > 16) err(`${at}.glyph`, `${at}.glyph must be text of at most 16 characters.`);
     else if (!isOneGrapheme(glyph)) warn(`${at}.glyph`, `${at}.glyph is more than one character, so only its first character is drawn.`);

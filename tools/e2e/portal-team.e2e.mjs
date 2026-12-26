@@ -71,7 +71,7 @@ const heading = async (page) => ((await page.locator("h1").first().textContent()
 
 async function operatorToTeamForm(page, host, portal, email = "olive@acme.test") {
   await page.goto(`${host.base}/`);
-  await btn(page, "Get started").click();
+  await btn(page, "Choose each step").click();
   await btn(page, "Continue").click();
   await page.getByRole("radio", { name: /Set up a team portal/ }).click();
   await btn(page, "Continue").click();
@@ -140,9 +140,9 @@ async function joinByInvite(tag, email) {
   const token = await invite(email, tag === "with" ? [ws] : []);
   const host = await startHost(`profile-${tag}`); const page = await newPage();
   await page.goto(`${host.base}/`);
-  await btn(page, "Get started").click(); await btn(page, "Continue").click();
+  await btn(page, "Choose each step").click(); await btn(page, "Continue").click();
   await page.getByRole("radio", { name: /Join my organisation/ }).click(); await btn(page, "Continue").click();
-  await page.getByLabel("Invite link or token").first().fill(token);
+  await page.getByLabel("Invite link or code").first().fill(token);
   await page.getByLabel("Portal address").first().fill(portalB.url);
   await page.getByLabel("Your name").first().fill("Mem");
   await page.getByLabel("Email").first().fill(email);
@@ -206,7 +206,7 @@ await check("a portal that is stopped mid-setup and started again: an offline ca
   if (JSON.stringify(s) !== JSON.stringify([{ org: "Acme Labs", role: "owner", workspaces: ["Core"] }])) throw new Error(JSON.stringify(s));
   await page.close(); host.kill(); again.kill();
 });
-await check("a member with no workspace who opens Settings > Workspaces is told to ask an owner or admin, with no form", async () => {
+await check("a member with no workspace who opens Settings › Accounts › Workspaces is told to ask an owner or admin, with no form", async () => {
   const { host, page } = await joinByInvite("settings", "settings@acme.test");
   await page.evaluate(() => { localStorage.setItem("mini.onboarded", "true"); localStorage.removeItem("mini.onboarding.progress"); });
   await page.reload();

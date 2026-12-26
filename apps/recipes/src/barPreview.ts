@@ -8,21 +8,27 @@
 // ask first, an app that is not installed).
 //
 // Since one undo came to Recipes (undo.ts), the strip also says whether Undo in the bar can take a pause or a resume back,
-// and that a run can't be.
+// and that of a run only the steps that can be undone come back.
 //
 // Pure: worked out only from what the view already holds (the recipes, routines and installed actions as last listed).
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
+import { notHere } from "./whyFailed";
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, allowed, describeSchedule, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, stepAllowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
+import { isQuestion } from "./question";
+import { ended, nextRunOf } from "./skip";
+import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
+import { fillFor, needsEvent } from "./events";
+import { eventOf } from "./when";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
 
 /** A routine as the view lists it: the stored routine, with the host's next run when known. */
 export type DryRoutine = Pick<Routine, "id" | "label" | "recipeId" | "enabled" | "schedule" | "tzOffsetMinutes" | "inputs" | "allow">
-  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode">>
+  & Partial<Pick<Routine, "kind" | "heartbeat" | "pausedReason" | "createdBy" | "botTrigger" | "mode" | "skipUntil" | "endsAt" | "when" | "triggerOnEvent" | "eventInputs">>
   & { host?: { nextAt?: number | null; pausedReason?: string | null } };
 
 /** What the view holds when the shell asks. */
@@ -46,7 +52,7 @@ export interface RecipesDryContext {
 export type RecipesDryAction = "run" | "routineRun" | "pause" | "resume";
 
 /** What happens to one step: it runs, or why it would not. */
-export type StepFate = "runs" | "unknown" | "notAllowed" | "missing" | "mode" | "asks" | "after";
+export type StepFate = "runs" | "unknown" | "notAllowed" | "missing" | "without" | "mode" | "asks" | "after";
 export interface DryStep { name: string; fate: StepFate; why: string }
 
 /** The agent part of a run, when the recipe has a prompt. */
@@ -70,7 +76,7 @@ const ACTIONS: Record<string, RecipesDryAction> = {
 export const DRY_ACTIONS = Object.keys(ACTIONS);
 
 /** This app's own step actions, which the worker runs in-process (worker.ts `OWN`). */
-const OWN_SIDE: Record<string, SideEffect> = { "recipes.activity.v1": "none" };
+const OWN_SIDE: Record<string, SideEffect> = Object.fromEntries(OWN_ACTIONS.map((a) => [a.id, a.sideEffect]));
 
 /** Steps listed in the strip; the rest are counted. */
 export const STEPS_SHOWN = 4;
@@ -120,27 +126,31 @@ export function planSteps(recipe: Recipe, allow: readonly string[], actions: Rec
     const name = step.action === BOT_TRIGGER && typeof step.input?.botTitle === "string" && !step.label
       ? `Trigger ${short(step.input.botTitle)}` : short(stepName(step));
     if (stopped) { out.push({ name, fate: "after", why: "not reached, because the run stops before it" }); continue; }
-    if (!allowed(recipe.actions, step.action) || (allow.length && !allowed([...allow], step.action))) {
+    if (!stepAllowed(recipe.actions, step.action) || (allow.length && !stepAllowed([...allow], step.action))) {
       out.push({ name, fate: "notAllowed", why: "skipped: it is not on the list of allowed actions" });
       continue;
     }
     const side = OWN_SIDE[step.action] ?? sides.get(step.action);
     if (!side) {
       if (!inventoryKnown) { out.push({ name, fate: "unknown", why: "Recipes hasn't listed the installed apps yet, so it can't tell" }); continue; }
-      out.push({ name, fate: "missing", why: "no installed app provides it, so the run would stop here" });
+      if (step.onFail === "carry") { out.push({ name, fate: "without", why: `left out: ${notHere(step.action)}` }); continue; }
+      out.push({ name, fate: "missing", why: `${notHere(step.action)}, so the run would stop here` });
       stopped = true;
       continue;
     }
     if (!mayRun(recipe.mode, side)) { out.push({ name, fate: "mode", why: `skipped: ${gateReason(side)}` }); continue; }
+    if (eachAsks(step, side)) { out.push({ name, fate: "asks", why: `skipped: ${EACH_ASKS}` }); continue; }
     if (step.ask) { out.push({ name, fate: "asks", why: "skipped: it asks you first, and the bar can't say yes to it" }); continue; }
-    out.push({ name, fate: "runs", why: side === "none" ? "would run, reading only" : side === "local" ? "would run, changing things on this device" : side === "external" ? "would run, and it reaches outside Mini" : "would run, and it deletes" });
+    if (isQuestion(step)) { out.push({ name, fate: "runs", why: `would stop here and wait for your answer${step.when ? `, ${whenWords(step.when, recipe.inputs)}` : ""}` }); continue; }
+    const extras = [...(step.each ? [eachLong(step.each)] : []), ...(step.when ? [whenWords(step.when, recipe.inputs)] : [])].map((x) => `, ${x}`).join("");
+    out.push({ name, fate: "runs", why: `${side === "none" ? "would run, reading only" : side === "local" ? "would run, changing things on this device" : side === "external" ? "would run, and it reaches outside Mini" : "would run, and it deletes"}${extras}` });
   }
   return out;
 }
 
 const stopsEarly = (steps: readonly DryStep[]) => steps.some((s) => s.fate === "missing");
 const countRuns = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "runs").length;
-const countSkipped = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "notAllowed" || s.fate === "mode" || s.fate === "asks").length;
+const countSkipped = (steps: readonly DryStep[]) => steps.filter((s) => s.fate === "notAllowed" || s.fate === "without" || s.fate === "mode" || s.fate === "asks").length;
 
 function recipeRun(ask: DryAsk, ctx: RecipesDryContext) {
   const recipes = ctx.recipes;
@@ -210,7 +220,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
     return refused("routineRun", `Its recipe ${q(r.recipeId)} was deleted, so nothing would run and the routine would be paused, saying why.`, `${q(r.label)} would not run: its recipe was deleted`);
   }
   const steps = planSteps(recipe, r.allow ?? [], ctx.actions);
-  const problem = inputProblem(recipe, r.inputs ?? {});
+  const problem = (r.when ? needsEvent(eventOf(r), recipe.inputs, r.inputs ?? {}, fillFor(eventOf(r), recipe.inputs, r.eventInputs)) : null) ?? inputProblem(recipe, r.inputs ?? {});
   const agent: AgentPart = !recipe.prompt.trim() ? "none" : problem || stopsEarly(steps) ? "notReached" : "background";
   const asAsk = (r.createdBy ?? "you") !== "you";
   const bot = r.botTrigger ? short(r.botTrigger.botTitle || "a bot") : null;
@@ -225,7 +235,7 @@ function routineRun(ask: DryAsk, ctx: RecipesDryContext) {
 }
 
 function nextOf(r: DryRoutine, ctx: RecipesDryContext): number | null {
-  return nextRuns(r.schedule, r.tzOffsetMinutes, ctx.now, 1)[0] ?? null;
+  return nextRuns(r.schedule, r.tzOffsetMinutes, ctx.now, 1).find((t) => ended(r, ctx.now) || t < (r.endsAt ?? Infinity)) ?? null;
 }
 
 function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryContext) {
@@ -233,25 +243,26 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   if (!found.routine) return found.refusal;
   const r = found.routine;
   const zone = r.schedule.timeZone;
-  const schedule = describeSchedule(r.schedule);
+  const itself = r.schedule.kind === "event" ? "by itself" : "on its schedule";
+  const schedule = r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule);
   // As the view shows times (the device's offset), with "Today" and "Tomorrow" in lower case to sit inside a sentence.
   const when = (ms: number) => formatWhen(ms, ctx.tz, ctx.now, zone).replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
   if (op === "pause") {
     const already = !r.enabled;
-    const nextAt = already ? null : (r.host?.nextAt ?? nextOf(r, ctx));
+    const nextAt = already ? null : (nextRunOf(r, ctx.now) ?? nextOf(r, ctx));
     const run: RecipesDryRun = { kind: "pause", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule };
     const label = already ? fitLabel(`${q(r.label)} is already paused, so nothing would change`)
-      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running on its schedule`)
-        : fitLabel(`${q(r.label)} would stop running on its schedule`);
+      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running ${itself}`)
+        : fitLabel(`${q(r.label)} would stop running ${itself}`);
     return { run, label };
   }
   const already = r.enabled;
-  const nextAt = already ? (r.host?.nextAt ?? nextOf(r, ctx)) : nextOf(r, ctx);
+  const nextAt = already ? (nextRunOf(r, ctx.now) ?? nextOf(r, ctx)) : nextOf(r, ctx);
   const reason = already ? null : (r.pausedReason ?? r.host?.pausedReason ?? null);
   const run: RecipesDryRun = { kind: "resume", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule, reason };
   const label = already ? fitLabel(`${q(r.label)} is already on, so nothing would change`)
-    : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run on its schedule again`)
-      : fitLabel(`${q(r.label)} would run on its schedule again`);
+    : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run ${itself} again`)
+      : fitLabel(`${q(r.label)} would run ${itself} again`);
   return { run, label };
 }
 
@@ -298,7 +309,7 @@ export function dryUndo(run: RecipesDryRun): string | null {
       : run.reason ? "For 10 minutes, Undo in the bar can pause it again, if it has not changed since, but the note on why it was paused would not come back."
         : "For 10 minutes, Undo in the bar can pause it again, if it has not changed since.";
     case "run":
-    case "routineRun": return "Undo in the bar can't take a run back: its steps may already have reached other apps.";
+    case "routineRun": return "For 10 minutes, Undo in the bar takes back the steps that can be undone. The others stay as they are.";
     case "heartbeat": return "Undo in the bar can't take this back: the message would already be in the chat.";
     case "refused": return null;
   }
@@ -317,13 +328,13 @@ export function dryDetail(run: RecipesDryRun): string[] {
       }
       if (run.inputProblem) lines.push(run.inputProblem);
       else if (!run.steps.length && run.more === 0) lines.push("It has no steps of its own.");
-      const mode = `${MODE_INFO[run.mode].label} mode`;
-      if (run.agent === "background") lines.push(`Then the agent would run its prompt in the background, in ${run.kind === "routineRun" && run.asAsk ? "Ask mode at most, since someone else made the routine" : mode}.`);
+      const mode = `with “${MODE_INFO[run.mode].label}”`;
+      if (run.agent === "background") lines.push(`Then the agent would run its prompt in the background, ${run.kind === "routineRun" && run.asAsk ? "and ask you first, since someone else made the routine" : mode}.`);
       else if (run.agent === "answer") lines.push("Its prompt would come back in the answer. The agent part runs only from Recipes' own Run.");
       else if (run.agent === "notReached") lines.push("Its prompt would not reach the agent, because the run stops first.");
       if (run.kind === "routineRun" && run.bot) {
         if (run.inputProblem) lines.push(`The follow-up Bot ${q(run.bot)} would not run because the saved inputs need attention.`);
-        else if (!mayRun(run.mode, "local")) lines.push(`Read mode skips the follow-up Bot ${q(run.bot)}.`);
+        else if (!mayRun(run.mode, "local")) lines.push(`“Look only” skips the follow-up Bot ${q(run.bot)}.`);
         else lines.push(`Afterwards it would trigger ${q(run.bot)}.`);
       }
       return lines;

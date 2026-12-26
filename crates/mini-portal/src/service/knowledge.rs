@@ -325,7 +325,7 @@ fn audit_detail(config: &Value) -> Value {
 }
 
 /// The organisation, once the caller is known to manage its knowledge repository. Everything else comes after this.
-fn manage_org(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Org> {
+fn manage_org(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Org> {
     let org = find_org(tx, org_key)?;
     perm::require(
         tx,
@@ -340,7 +340,7 @@ fn manage_org(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Org> {
 /// repository is refused before anything else is said, and one who may is told when git is missing. Returns the
 /// organisation id.
 pub fn require_manage(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     git_ok: bool,
@@ -355,7 +355,7 @@ pub fn require_manage(
 /// `POST /orgs/{org}/knowledge/repo/sync`: the checks of [`require_manage`], and a repository must be connected.
 /// Returns the organisation id.
 pub fn sync_target(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     git_ok: bool,
@@ -392,7 +392,7 @@ fn unattached(folders: &[KnFolder]) -> Vec<String> {
 
 /// `GET /orgs/{org}/knowledge/repo`. `syncing` says whether a sync of the organisation (by id) is running.
 pub fn repo_view(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     git_ok: bool,
@@ -476,7 +476,7 @@ fn optional_text<'a>(obj: &'a Map<String, Value>, key: &str) -> MiniResult<Optio
 /// `PUT /orgs/{org}/knowledge/repo`: connects the repository, or changes the connection. `url`, `branch` and
 /// `username` replace what was there; `token` is kept when left out.
 pub fn put_repo(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     body: &Value,
@@ -621,7 +621,7 @@ pub fn put_repo(
 
 /// `DELETE /orgs/{org}/knowledge/repo`: removes the connection and every index row of the organisation (and no other
 /// organisation's). Returns the organisation id so the route can remove the clone. Harmless when nothing is connected.
-pub fn delete_repo(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<String> {
+pub fn delete_repo(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<String> {
     let org = manage_org(tx, user, org_key)?;
     if let Some(repo) = tx.kn_repo(&org.id)? {
         tx.kn_delete_repo(&org.id)?;

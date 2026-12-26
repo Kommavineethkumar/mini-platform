@@ -42,6 +42,8 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 /** For tests: as if the person had (not) used the window yet. */
 export function setPaneMotionTouched(on: boolean): void { touched = on; }
+/** Whether the person has used this window yet. */
+export const paneMotionTouched = (): boolean => touched;
 
 /** True when panes may move now: full motion, a window somebody has used, and one that is showing. */
 export function paneMotionOn(): boolean {
@@ -62,7 +64,7 @@ function tokenScale(el: HTMLElement): number {
   const n = Number(raw);
   return raw && Number.isFinite(n) && n > 0 ? n : 0.97;
 }
-const holdsNativePage = (el: HTMLElement) => el.querySelector(".fl-slot[data-native-page]") !== null;
+export const holdsNativePage = (el: HTMLElement) => el.querySelector(".fl-slot[data-native-page]") !== null;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** End the flight of `el` now, if it has one (styles cleared). */
@@ -120,17 +122,33 @@ function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale:
   el.addEventListener("transitioncancel", onEnd);
   document.addEventListener("visibilitychange", onHide);
   const ms = quick ? tokenMs(el, "--dur-slow", QUICK_FALLBACK_MS) : tokenMs(el);
-  timer = window.setTimeout(finish, ms + 150);
+  // (A page that is gone by then has no styles left to clear.)
+  timer = window.setTimeout(() => { if (typeof document !== "undefined") finish(); }, ms + 150);
   // The frame over the pane follows it for the whole flight, not only for the layer's usual short follow.
   followFrameLayer(ms + 120);
   return true;
 }
 
-/** A pane that just opened grows into its place from just under full size, fading in. */
-export function arrivePane(el: HTMLElement): boolean {
+/** The opacity a pane (or empty column) starts from when it takes the place of what stood there: with nothing under it, a start from 0 is a blank stage for a frame or two. */
+export const TAKE_OPACITY = 0.5;
+
+/**
+ * A pane that just opened grows into its place from just under full size, fading in: from nothing where it opened a new
+ * column, from `TAKE_OPACITY` where it `took` the place of another pane (a switch, a close, another workspace). `asked`: the app that opened it asked
+ * for a visible arrival (frame/glowOpen.ts), so it also moves when the person has only used an app's frame so far, which
+ * this window never hears of.
+ */
+export function arrivePane(el: HTMLElement, asked = false, took = false): boolean {
   // The Agent side column glides in from the window's edge instead (sideGlide.ts).
-  if (!paneMotionOn() || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
-  return settlePane(el, { scale: tokenScale(el), opacity: 0 });
+  if (!(asked || paneMotionOn()) || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
+  return settlePane(el, { scale: tokenScale(el), opacity: took && !asked ? TAKE_OPACITY : 0 });
+}
+
+/** What a stage showed: how many columns it had and which views stood in them and in the dock. */
+export interface StageShape { mode: number; dock: boolean; ids: readonly string[] }
+/** Pure: a pane (or empty column) that mounts as the stage goes from `was` to `now` takes a place that was already there, unless the stage was cut up anew around a pane that stayed. */
+export function takesPlace(was: StageShape, now: StageShape): boolean {
+  return (was.mode === now.mode && was.dock === now.dock) || !was.ids.some((id) => now.ids.includes(id));
 }
 
 /** How far (px) a pane brought on screen by a swipe or an arrow step comes in from the side it was swiped from. */
@@ -179,6 +197,16 @@ export function reseatPanes(stage: HTMLElement): void {
   for (const el of panesOf(stage)) {
     if (!shown(el) || holdsNativePage(el) || el.classList.contains("lifting") || el.hasAttribute("data-slide-over")) continue;
     settlePane(el, { scale: tokenScale(el), opacity: RESEAT_OPACITY });
+  }
+}
+
+/** What stood above the panes came or went (the line of a restored session, a view docked under the top bar): they give it room, or
+ *  take the room back, from `dy` px off, and never more than a short way. */
+export function pushPanes(stage: HTMLElement | null, dy: number): void {
+  if (!stage || !paneMotionOn() || Math.abs(dy) < 1) return;
+  const from = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, dy));
+  for (const el of [...panesOf(stage), ...stage.querySelectorAll<HTMLElement>(":scope > .slot-empty")]) {
+    if (shown(el) && !el.classList.contains("lifting") && !el.hasAttribute("data-slide-over")) settlePane(el, { dy: from });
   }
 }
 

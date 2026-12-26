@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Flows AGT-03 (the composer's "Add to this message" menu and its "N attached · about X tokens" line) and AGT-30
-// (the "/" list's All / Mine / Team chips, each skill's source, and "Save last run as skill…").
+// (the "/" list's All / Mine / Team chips, each skill's source, and "Save as a skill…").
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { attachmentTokens, contextItems } from "../src/core/context-review";
 import type { ContextAttachment, Run, SkillInfo } from "../src/core/types";
 import { attachedLine, fileMatchesFrom, fileNameOf, fileSearchSource, hasTeamSkills, lastRunTitle, NO_FILE_FOUND, pdfAttachText, pdfSource, savableLastRun, skillSource, slashSkillFilter, type FileMatch } from "../src/ui/composerAdd";
 import { Controller } from "../src/ui/controller";
-import { OFFICE_ATTACH, OFFICE_ERRORS, officeFiles, officeLabel, officeReadError } from "../src/ui/officeText";
+import { OFFICE_ATTACH, OFFICE_ERRORS, documentFiles, officeLabel, officeReadError } from "../src/ui/officeText";
 import { Composer } from "../src/ui/parts";
 import { slashSuggestions } from "../src/core/skills";
 
@@ -24,9 +24,9 @@ const SHADOWED: SkillInfo = { id: "team:halden:summarise", name: "summarise", de
 const run = (o: Partial<Run> = {}): Run => ({ id: "r1", conversationId: "a", title: "Q3 invoices vs budget", prompt: "Compare the Q3 invoices with the budgets", status: "done", steps: [], startedAt: 1, ...o }) as Run;
 
 const sources = [
-  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" },
-  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true },
-  { kind: "image", label: "Browser screenshot", icon: "window", action: "browser.screenshot.v1" },
+  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" },
+  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" },
+  { kind: "image", label: "Browser screenshot", icon: "window", action: "browser.screenshot.v1", hint: "A picture of the page you have open" },
 ];
 
 function stub(o: { sources?: typeof sources; saveRecipe?: (r: Run) => Promise<unknown>; searchFiles?: (q: string) => Promise<FileMatch[] | undefined> } = {}) {
@@ -96,6 +96,9 @@ describe("AGT-03 · Add to this message", () => {
     expect(menu.querySelector(".menu-head")?.textContent).toBe("Add to this message");
     expect([...menu.querySelectorAll(".mrow .l")].map((x) => x.textContent)).toEqual(["Attach files…", "Add context", "Add an image"]);
 
+    const at = async (key: string) => { await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); return document.activeElement?.querySelector(".l")?.textContent; };
+    expect([await at("End"), await at("ArrowDown"), await at("ArrowUp"), await at("Home")]).toEqual(["Add an image", "Attach files…", "Add an image", "Attach files…"]);
+
     // Attach files…: the path form, then the file reader with that path.
     await act(() => { press("Attach files…"); });
     const input = el<HTMLInputElement>('input[aria-label="File path"]');
@@ -123,14 +126,19 @@ describe("AGT-03 · Add to this message", () => {
     expect(btnStarting("Attach files…")).toBeTruthy();
   });
 
-  it("without a file reader or a screenshot, leaves Attach files out and opens the image picker at once", async () => {
+  it("without a file reader or a screenshot, Attach files opens this computer's picker and Add an image its own, at once", async () => {
     const { c } = stub({ sources: sources.slice(0, 1) });
     await show(c, base());
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     await act(() => { press("Add"); });
-    expect([...root.querySelectorAll('[role="menu"] .mrow .l')].map((x) => x.textContent)).toEqual(["Add context", "Add an image"]);
+    expect([...root.querySelectorAll('[role="menu"] .mrow .l')].map((x) => x.textContent)).toEqual(["Attach files…", "Add context", "Add an image"]);
+    const opened = () => (click.mock.contexts.at(-1) as HTMLInputElement).accept;
     await act(() => { press("Add an image"); });
-    expect(click).toHaveBeenCalled();
+    expect(opened()).toContain("image/");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+    await act(() => { press("Add"); });
+    await act(() => { press("Attach files…"); });
+    expect(opened()).toContain(".pdf");
     expect(root.querySelector('[role="menu"]')).toBeNull();
   });
 });
@@ -168,13 +176,28 @@ describe("AGT-30 · the / list", () => {
     expect(root.querySelector(".ag-slash-filter")).toBeNull();
   });
 
-  it("offers Save last run as skill… for a finished last run, and does the run view's save", async () => {
+  it("offers Save as a skill… for a chat with a finished answer, and starts it from a press or the keyboard", async () => {
+    const { c } = stub();
+    Object.assign(c, { canSaveChatSkill: () => true, saveChatAsSkill: vi.fn(async () => true) });
+    await show(c, base({ conv: { id: "a", lastRunId: "r1" }, runs: { r1: run() } }));
+    const ta = await type("/");
+    expect(el(".ag-slash-save").textContent).toContain("Save as a skill…");
+    await act(async () => { down(el(".ag-slash-save")); });
+    expect(ta.value).toBe("");
+    await type("/");
+    await key(ta, "ArrowUp");
+    await act(async () => { await key(ta, "Enter"); });
+    expect((c as unknown as { saveChatAsSkill: ReturnType<typeof vi.fn> }).saveChatAsSkill).toHaveBeenCalledTimes(2);
+    expect(c.saveRecipe).not.toHaveBeenCalled();
+  });
+
+  it("where skills can't be saved, offers the last task as a recipe and says so, and does the run view's save", async () => {
     const { c, toasts } = stub();
     const last = run();
     await show(c, base({ conv: { id: "a", lastRunId: "r1" }, runs: { r1: last } }));
     const ta = await type("/");
     const row = el(".ag-slash-save");
-    expect(row.textContent).toContain("Save last run as skill…");
+    expect(row.textContent).toContain("Save the last task as a recipe");
     expect(row.textContent).toContain(lastRunTitle(last));
     await act(async () => { down(row); });
     expect(c.saveRecipe).toHaveBeenCalledWith(last);
@@ -271,7 +294,59 @@ describe("PDF chip · Attach files… and the Reader's text", () => {
   it("gives undefined for a non-object, no pages, or pages whose text is empty or not a string", () => {
     for (const v of [undefined, null, "text", 5, {}, { pages: "x" }, { pages: [] }]) expect(pdfAttachText(v, MAX)).toBeUndefined();
     expect(pdfAttachText({ pages: [{ page: 1, text: "  \n" }, { page: 2, text: 5 }, { text: "no number" }, null] }, MAX)).toBeUndefined();
-    expect(pdfAttachText({ pages: [{ page: 1, text: " " }, pg(2, "kept")] }, MAX)).toBe("[Page 2]\nkept");
+    expect(pdfAttachText({ pages: [{ page: 1, text: "  \n" }, { page: 2, text: 5 }, { text: "no number" }, null] }, MAX)).toBeUndefined();
+  });
+
+  describe("pages with no text", () => {
+    const blank = (page: number) => ({ page, label: String(page), text: " \n" });
+
+    it("names the one page that has no text, after the pages that do", () => {
+      expect(pdfAttachText({ pages: [blank(1), pg(2, "kept")], totalPages: 2, truncated: false }, MAX)).toBe("[Page 2]\nkept\n\nPage 1 has no text (blank or a scan), so nothing from it is here.");
+    });
+
+    it("names two, three and up to six pages in plain words, and 'and N more' beyond", () => {
+      const run = (empties: number[]) => pdfAttachText({ pages: [pg(1, "x"), ...empties.map(blank)], totalPages: 20, truncated: false }, MAX) ?? "";
+      expect(run([3, 5])).toContain("Pages 3 and 5 have no text (blank or a scan), so nothing from them is here.");
+      expect(run([3, 5, 7])).toContain("Pages 3, 5 and 7 have no text");
+      expect(run([2, 3, 4, 5, 6, 7])).toContain("Pages 2, 3, 4, 5, 6 and 7 have no text");
+      expect(run([2, 3, 4, 5, 6, 7, 8, 9])).toContain("Pages 2, 3, 4, 5, 6, 7 and 2 more have no text");
+    });
+
+    it("leaves the text alone when every page has words, and still says nothing for an all-empty PDF", () => {
+      expect(pdfAttachText({ pages: [pg(1, "a"), pg(2, "b")], totalPages: 2, truncated: false }, MAX)).toBe("[Page 1]\na\n\n[Page 2]\nb");
+      expect(pdfAttachText({ pages: [blank(1), blank(2)], totalPages: 2, truncated: false }, MAX)).toBeUndefined();
+    });
+
+    it("ignores page entries whose number is not a whole number", () => {
+      const out = pdfAttachText({ pages: [pg(1, "a"), { page: 1.5, text: "" }, { page: "2", text: "" }, { page: -1, text: "" }], totalPages: 3, truncated: false }, MAX) ?? "";
+      expect(out).toBe("[Page 1]\na");
+    });
+
+    it("puts the empty-pages line before 'The PDF goes on', and lists only pages up to where the text stops", () => {
+      const pages = [blank(1), pg(2, "a".repeat(300)), blank(3), pg(4, "b".repeat(300)), blank(9)];
+      const out = pdfAttachText({ pages, totalPages: 12, truncated: true }, 900) ?? "";
+      expect(out).toContain("Pages 1 and 3 have no text");
+      expect(out).not.toContain("9");
+      expect(out.indexOf("have no text")).toBeLessThan(out.indexOf("The PDF goes on"));
+      expect(out.endsWith("of 12.")).toBe(true);
+      expect(out.length).toBeLessThanOrEqual(900);
+    });
+
+    it("counts toward the character cap, and is dropped before any text or the 'goes on' line is cut", () => {
+      const pages = [pg(1, "x".repeat(100)), blank(2)];
+      const exact = pdfAttachText({ pages, totalPages: 2, truncated: false }, MAX) ?? "";
+      expect(exact).toContain("Page 2 has no text");
+      const tight = pdfAttachText({ pages, totalPages: 2, truncated: false }, exact.length - 1) ?? "";
+      expect(tight).toBe(`[Page 1]\n${"x".repeat(100)}`);
+      expect(pdfAttachText({ pages, totalPages: 2, truncated: false }, exact.length)).toBe(exact);
+    });
+
+    it("keeps the 'goes on' line even when the empty-pages line does not fit", () => {
+      const out = pdfAttachText({ pages: [pg(1, "x".repeat(50)), blank(2)], totalPages: 8, truncated: true }, 150) ?? "";
+      expect(out).toContain("The PDF goes on: the text stops on page 1 of 8");
+      expect(out.length).toBeLessThanOrEqual(150);
+      expect(out).not.toContain("no text");
+    });
   });
 
   it("pdfSource picks the newest reader.text.vN that only reads, and ignores one with a side effect or another app", () => {
@@ -292,11 +367,11 @@ describe("PDF chip · Attach files… and the Reader's text", () => {
     expect(fileNameOf("docs\\")).toBe("");
   });
 
-  it("the Attach files… row says Word, Excel and PowerPoint files work too", async () => {
+  it("the Attach files… row says PDF, Word, Excel and PowerPoint files work too", async () => {
     const { c } = stub();
     await show(c, base());
     await act(() => { press("Add"); });
-    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by name or path, or a Word, Excel or PowerPoint file");
+    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by name or path, or a PDF, Word, Excel or PowerPoint file");
   });
 });
 
@@ -821,6 +896,9 @@ describe("Office files · attachDocumentFiles and the picker", () => {
     expect(c.state.attachments.map((a) => a.label)).toEqual(["f1.docx", "f2.docx", "f3.docx", "f4.docx", "f5.docx", "f6.docx"]);
     expect(c.state.error).toBe(OFFICE_ATTACH.tooMany);
     expect(OFFICE_ATTACH.tooMany).toBe("A message can carry up to 6 files.");
+    // This stand-in host has no safe writes, so keeping the draft says so once, a moment later. Let that be said first: how
+    // fast a file is read must not decide whether it lands before or after the next attach clears the line.
+    await vi.waitFor(() => expect(c.state.error).toContain("cannot save unsent messages"));
     expect(await c.attachDocumentFiles([docx("f3.docx", ["changed"])])).toBe(1);
     expect(c.state.attachments).toHaveLength(6);
     expect(c.state.attachments.at(-1)?.text).toContain("changed");
@@ -850,28 +928,28 @@ describe("Office files · attachDocumentFiles and the picker", () => {
     expect(c.state.error).toContain("locked.docx");
   });
 
-  it("officeFiles keeps only .docx, .xlsx and .pptx by name, skips pictures and .pdf, and falls back to items when files is empty", () => {
-    const named = ["a.DOCX", "b.xlsx", "c.pptx", "d.png", "e.pdf", "f.doc", "g.docm", "notes.txt"].map((n) => new File(["x"], n));
-    expect(officeFiles({ files: named }).map((f) => f.name)).toEqual(["a.DOCX", "b.xlsx", "c.pptx"]);
+  it("documentFiles keeps .pdf, .docx, .xlsx, .pptx and text files by name, skips pictures, and falls back to items when files is empty", () => {
+    const named = ["a.DOCX", "b.xlsx", "c.pptx", "d.png", "e.pdf", "f.doc", "g.docm", "notes.txt", "h.exe", "txt"].map((n) => new File(["x"], n));
+    expect(documentFiles({ files: named }).map((f) => f.name)).toEqual(["a.DOCX", "b.xlsx", "c.pptx", "e.pdf", "notes.txt"]);
     const item = (f: File | null, kind = "file") => ({ kind, type: "", getAsFile: () => f }) as unknown as DataTransferItem;
     const items = [item(new File(["x"], "x.pptx")), item(new File(["x"], "y.png")), item(null), item(new File(["x"], "z.docx"), "string")];
-    expect(officeFiles({ files: [], items }).map((f) => f.name)).toEqual(["x.pptx"]);
-    expect(officeFiles({ files: [new File(["x"], "only.docx")], items }).map((f) => f.name)).toEqual(["only.docx"]);
-    expect(officeFiles(null)).toEqual([]);
-    expect(officeFiles({ files: null, items: null })).toEqual([]);
+    expect(documentFiles({ files: [], items }).map((f) => f.name)).toEqual(["x.pptx"]);
+    expect(documentFiles({ files: [new File(["x"], "only.docx")], items }).map((f) => f.name)).toEqual(["only.docx"]);
+    expect(documentFiles(null)).toEqual([]);
+    expect(documentFiles({ files: null, items: null })).toEqual([]);
   });
 
-  it("the Attach files view has a From this computer… row that opens the Office picker, whose accept is .docx,.xlsx,.pptx", async () => {
+  it("the Attach files view has a From this computer… row that opens the Office picker, which takes documents and text files", async () => {
     const { c } = stub();
     await show(c, base());
     const input = el<HTMLInputElement>("input[data-office-picker]");
-    expect(input.accept).toBe(".docx,.xlsx,.pptx");
+    expect(input.accept).toBe(".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.tsv,.json,.log");
     expect(input.multiple).toBe(true);
     const click = vi.spyOn(input, "click").mockImplementation(() => {});
     await act(() => { press("Add"); });
     expect(btnStarting("From this computer…")).toBeUndefined();
     await act(() => { press("Attach files…"); });
-    expect(btnStarting("From this computer…")?.querySelector(".s")?.textContent).toBe("Word, Excel or PowerPoint");
+    expect(btnStarting("From this computer…")?.querySelector(".s")?.textContent).toBe("PDF, Word, Excel, PowerPoint or text");
     await act(() => { press("From this computer…"); });
     expect(click).toHaveBeenCalledTimes(1);
   });
@@ -891,10 +969,10 @@ describe("Office files · attachDocumentFiles and the picker", () => {
     expect(attachImageFiles.mock.calls[0]?.[0].map((f: File) => f.name)).toEqual(["b.png"]);
   });
 
-  it("a PDF or an older .doc is refused in words by the Office reader, not skipped", async () => {
+  it("a damaged PDF or an older .doc is refused in words, not skipped", async () => {
     const c = start();
     expect(await c.attachDocumentFiles([new File(["%PDF-1.4 text"], "report.pdf")])).toBe(0);
-    expect(c.state.error).toBe(`report.pdf: ${OFFICE_ERRORS.type}`);
+    expect(c.state.error).toBe("report.pdf: This PDF is damaged.");
     const old = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0])], "old.doc");
     expect(await c.attachDocumentFiles([old])).toBe(0);
     expect(c.state.error).toBe(`old.doc: ${OFFICE_ERRORS.old}`);

@@ -1,0 +1,417 @@
+{
+ "board": {
+  "title": "Cold truck sensors",
+  "goal": "A design where a warm truck alerts its driver within 30 seconds and no temperature reading is ever lost.",
+  "decision": {
+   "title": "Trucks keep readings until we have them",
+   "note": "The gateway deletes a reading only after the broker confirms it. A lost signal delays data, never loses it.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "How a reading travels",
+   "parts": [
+    {
+     "id": "sensors",
+     "kind": "part",
+     "title": "Temperature sensors",
+     "value": "One reading every 10 seconds",
+     "note": "Four in each of 1,000 trucks. Together they send 400 readings a second.",
+     "state": "done",
+     "object": {
+      "is": "counter",
+      "a": "4,000"
+     }
+    },
+    {
+     "id": "gateway",
+     "kind": "part",
+     "title": "Truck gateway",
+     "value": "Keeps 7 days of readings",
+     "note": "Sends them in order when the signal returns. The longest gap so far was 31 hours.",
+     "source": "Truck signal logs, 2026",
+     "state": "done",
+     "object": {
+      "is": "tray"
+     }
+    },
+    {
+     "id": "broker",
+     "kind": "part",
+     "title": "Message broker",
+     "value": "Keeps readings for 3 days",
+     "note": "Three servers share the work. It confirms a reading once two of them have saved it.",
+     "state": "done",
+     "object": {
+      "is": "belt",
+      "size": "small",
+      "moving": true
+     }
+    },
+    {
+     "id": "stream",
+     "kind": "change",
+     "title": "Stream processor",
+     "note": "Drops repeats from readings sent twice, then flags two warm readings in a row.",
+     "state": "done",
+     "object": {
+      "is": "filter"
+     }
+    },
+    {
+     "id": "alerts",
+     "kind": "limit",
+     "title": "Alert service",
+     "value": "At most 30 seconds",
+     "note": "Needs about 6 seconds after the second warm reading. It keeps trying until the driver taps OK.",
+     "state": "doing",
+     "object": {
+      "is": "clock",
+      "share": 87
+     }
+    },
+    {
+     "id": "phone",
+     "kind": "part",
+     "title": "Driver phone app",
+     "note": "Shows the truck, the temperature and what to do. With no signal, the gateway warns it over Bluetooth.",
+     "state": "doing",
+     "object": {
+      "is": "phone",
+      "shows": "bolt"
+     }
+    },
+    {
+     "id": "db",
+     "kind": "store",
+     "title": "Time-series database",
+     "value": "Keeps 90 days",
+     "note": "About 3.1 billion readings once it is full, plus every alert.",
+     "state": "doing",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "archive",
+     "kind": "store",
+     "title": "Archive",
+     "value": "Keeps 2 years",
+     "note": "Takes every raw reading straight from the broker, so a database fault can't lose any.",
+     "state": "doing",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "dashboard",
+     "kind": "part",
+     "title": "Dispatcher dashboard",
+     "note": "The database sends it new readings and alerts every 10 seconds.",
+     "state": "todo",
+     "object": {
+      "is": "screen",
+      "shows": "chart"
+     }
+    },
+    {
+     "id": "report",
+     "kind": "part",
+     "title": "Weekly report",
+     "note": "Lists the warm hours and alerts of each truck for the week before.",
+     "when": "Mondays at 06:00",
+     "state": "todo",
+     "object": {
+      "is": "page",
+      "pages": 2
+     }
+    }
+   ],
+   "links": [
+    [
+     "sensors",
+     "gateway"
+    ],
+    [
+     "gateway",
+     "broker"
+    ],
+    [
+     "broker",
+     "stream"
+    ],
+    [
+     "stream",
+     "alerts"
+    ],
+    [
+     "alerts",
+     "phone"
+    ],
+    [
+     "gateway",
+     "phone",
+     "side"
+    ],
+    [
+     "stream",
+     "db"
+    ],
+    [
+     "alerts",
+     "db",
+     "side"
+    ],
+    [
+     "broker",
+     "archive",
+     "side"
+    ],
+    [
+     "db",
+     "dashboard"
+    ],
+    [
+     "db",
+     "report"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true",
+   "items": [
+    {
+     "id": "fast",
+     "title": "Alerts reach the driver in time",
+     "value": "At most 30 seconds",
+     "note": "The slowest of 500 test alerts took 26 seconds, but only 20 trucks took part.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 26,
+      "limit": 30,
+      "max": 60,
+      "unit": "s"
+     }
+    },
+    {
+     "id": "lost",
+     "title": "No reading is lost without signal",
+     "value": "Every reading arrives",
+     "note": "One truck was offline for 9 hours and all its readings arrived. One truck is a small test.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "12,960",
+      "b": "12,960"
+     }
+    },
+    {
+     "id": "restart",
+     "title": "Alerts survive a broker restart",
+     "value": "At most 30 seconds",
+     "note": "We restart all three broker servers while a test truck gets warm.",
+     "state": "run",
+     "object": {
+      "is": "flask"
+     }
+    },
+    {
+     "id": "catchup",
+     "title": "We catch up after an outage",
+     "value": "At least 4,000 readings a second",
+     "note": "Ten times the normal flow took the stream processor to 62% load. Our limit is 80%.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 62,
+      "limit": 80,
+      "unit": "%"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Count the readings",
+    "note": "400 a second, or 34.6 million a day.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Build a test setup for alerts",
+    "note": "20 trucks with 80 sensors send to a test broker.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Size the database and archive",
+    "note": "Readings add about 3.5 GB a day at 100 bytes each.",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "title": "Plan the dashboard and weekly report",
+    "note": "List what dispatchers look at, and how far back.",
+    "state": "todo"
+   },
+   {
+    "id": "s5",
+    "title": "Fix what the tests find",
+    "note": "The broker restart test is running now.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Agree the monthly cost",
+    "note": "I bring you a price for each part.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s7",
+    "title": "Write up the design",
+    "note": "One document the builders can work from.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "Why every 10 seconds?",
+    "note": "Two warm readings in a row take up to 20 seconds. That leaves 10 seconds to reach the driver."
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "No signal blocks alerts too",
+    "note": "We can't warn a truck we can't reach. So the gateway warns the phone itself when there is no signal."
+   },
+   {
+    "id": "n3",
+    "kind": "question",
+    "title": "Who do we call if the driver is silent?",
+    "note": "If nobody taps OK within 2 minutes, the alert service can call a second person.",
+    "when": "2027-01-08"
+   },
+   {
+    "id": "n4",
+    "kind": "idea",
+    "title": "Add a door sensor later",
+    "note": "It would tell an open door from a failing cooler. I left it out of this design."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "broker",
+     "kind": "problem",
+     "note": "A full restart takes 95 seconds. Readings wait safely in the trucks, but alerts wait too.",
+     "state": "doing",
+     "why": "The restart test showed that alerts stop here"
+    },
+    {
+     "id": "dashboard",
+     "note": "Asks the database every 10 seconds, only for the trucks on the screen.",
+     "state": "doing",
+     "why": "It now asks the database instead of being fed"
+    },
+    {
+     "id": "report",
+     "state": "doing"
+    },
+    {
+     "id": "db",
+     "state": "todo"
+    },
+    {
+     "id": "archive",
+     "state": "todo"
+    }
+   ],
+   "links": [
+    [
+     "broker",
+     "stream",
+     "stop"
+    ],
+    [
+     "stream",
+     "alerts",
+     "stop"
+    ],
+    [
+     "alerts",
+     "phone",
+     "stop"
+    ],
+    [
+     "db",
+     "dashboard",
+     "remove"
+    ],
+    [
+     "dashboard",
+     "db",
+     "new"
+    ]
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "restart",
+     "state": "fail",
+     "note": "The alert came after 121 seconds: 95 for the restart and 26 for the usual path.",
+     "object": {
+      "is": "dial",
+      "value": 121,
+      "limit": 30,
+      "max": 150,
+      "unit": "s"
+     },
+     "why": "The test is finished and the alert came too late"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s3",
+    "state": "todo",
+    "why": "You asked to swap steps 3 and 4"
+   },
+   {
+    "id": "s4",
+    "state": "doing",
+    "why": "You asked to swap steps 3 and 4"
+   },
+   {
+    "id": "s5",
+    "note": "Alerts must reach the driver while the broker restarts.",
+    "why": "The restart test failed"
+   }
+  ],
+  "order": [
+   "s1",
+   "s2",
+   "s4",
+   "s3",
+   "s5",
+   "s6",
+   "s7"
+  ],
+  "thinking": [
+   {
+    "id": "n5",
+    "kind": "idea",
+    "title": "Let the truck warn the driver itself",
+    "note": "The gateway could warn the phone whenever the broker is silent, not only when there is no signal."
+   }
+  ]
+ }
+}

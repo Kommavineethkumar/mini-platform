@@ -72,13 +72,13 @@ export const bandView = computed<BandView | null>(() => {
     if (single.layout !== l || !multipane.value) return null;
     const item = shownColumn(columnSlots(l, l.mode), focusedId.value);
     if (!item || item.id !== single.itemId || !states[item.id]) return null;
-    return { itemId: item.id, appId: item.appId, state: states[item.id]!, tier, solo: true, tabChip: needsTabChip(item.appId) };
+    return { itemId: item.id, appId: item.appId, state: states[item.id], tier, solo: true, tabChip: needsTabChip(item.appId) };
   }
   const cols = columns(l).slice(0, Math.min(l.mode, maxPanes.value));
   const id = bandOwner(cols.map((c) => ({ id: c.id, hasState: !!states[c.id] })), focusedId.value, lastOwner.peek(), multipane.value);
   const item = id ? cols.find((c) => c.id === id) : undefined;
   if (!id || !item) return null;
-  return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
+  return { itemId: id, appId: item.appId, state: states[id], tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
 });
 
 /** The page's own colour while a Browser is the hosted view (a string, so progress and title changes do not re-run what reads it). */
@@ -246,6 +246,23 @@ export async function toolbarCall<T = unknown>(itemId: string, name: string, arg
   const r = await callFrame(ctx, name, args, timeoutMs);
   if (r.error) { if (r.error.code !== "timeout") toast(r.error.message ?? "That didn't work.", { icon: "warn" }); return null; }
   return (r.output ?? null) as T | null;
+}
+
+/** Most characters Paste and go sends (keep equal to `PASTE_MAX` in apps/browser/src/core/omnibox.ts, which checks it again: a copy of a whole page is not an address). */
+export const PASTE_MAX_SHELL = 32768;
+
+/**
+ * Paste and go from the address bar's menu: the clipboard is read here, once, on the person's press (the app's iframe has no way to
+ * ask), and the text goes to the app, which opens it as if it had been typed and sent with Return. Nothing is sent when there is
+ * nothing to send; the person is told why instead. Call it straight from the press, before any other await.
+ */
+export async function pasteIntoBar(itemId: string, tabId?: string | null): Promise<void> {
+  let text: string | undefined;
+  try { text = await navigator.clipboard?.readText(); } catch { text = undefined; }
+  if (typeof text !== "string") { toast("Mini could not read the clipboard. Paste into the address field yourself.", { quiet: true }); return; }
+  if (text.length > PASTE_MAX_SHELL) { toast("The clipboard has too much text to open or search.", { quiet: true }); return; }
+  if (!text.trim()) { toast("The clipboard has no text to open.", { quiet: true }); return; }
+  await toolbarCall(itemId, "toolbar.paste", { text, ...(tabId !== undefined ? { tabId } : {}) });
 }
 
 // ---------------------------------------------------------------- the person's choices

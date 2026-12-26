@@ -87,7 +87,13 @@ it("offers no cookie or site data kind, and says why in the Kinds row's help", a
 it("deletes only the agent's visits, hides the range for it, and shows the op's count", async () => {
   const clear = vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 1284 });
   act(() => render(h(ClearHistory, {}), root));
+  const more = root.querySelector<HTMLDetailsElement>('details[data-more="clear-more"]');
+  expect(more?.open).toBe(false);
+  expect(root.querySelector('[data-setting="delete-history"]')?.textContent).toContain("Deletes your visits and the agent's.");
   await click(button("Only the agent's")[0]);
+  // A choice that is not the default keeps its fold open, and the row with the button says what would go.
+  expect(more?.open).toBe(true);
+  expect(root.querySelector('[data-setting="delete-history"]')?.textContent).toContain("Deletes only the agent's visits, from any time.");
   expect(root.querySelector('[data-setting="delete-history-range"]')).toBeNull();
   await click(button("Delete history")[0]);
   expect(document.body.textContent).toContain("Delete all of the agent's browsing history?");

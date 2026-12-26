@@ -113,7 +113,7 @@ describe("Fan out in Builder", () => {
     await open(draftOf("focus"), { fanOut: fanned });
     expect(root.querySelector("#fo-in")).toBeNull();
     expect(root.textContent).toContain("A line to make, from Sprint ideas");
-    expect(root.textContent).toContain("turn on Fan out in Settings › Labs");
+    expect(root.textContent).toContain("turn on Fan out in Settings › Advanced › Labs");
   });
 
   it("makes the waiting lines once the switch is turned on", async () => {

@@ -65,9 +65,9 @@ it("P67 recipient reviews an exact goal and recovers a lost team decision withou
     return outcome;
   });
   await show(workspace);
-  await vi.waitFor(() => expect(button("Review Launch pilot · revision 1 · Engineering")).toBeTruthy());
+  await vi.waitFor(() => expect(button("Review Launch pilot · version 1 · Engineering")).toBeTruthy());
   expect(root.textContent).not.toContain("Use a smaller pilot");
-  await click("Review Launch pilot · revision 1 · Engineering");
+  await click("Review Launch pilot · version 1 · Engineering");
   await vi.waitFor(() => expect(root.textContent).toContain("Needs fresh confirmation"));
   if (process.env.MINI_P67_HOLD_ORDER) {
     await click("Review acceptance hold");
@@ -161,7 +161,7 @@ it.each(["cancel", "submit", "compose"] as const)("uses only the active receivin
     throw new Error("Unexpected goal-review request");
   });
   await show(workspace);
-  await click("Review Pilot · revision 2 · Engineering");
+  await click("Review Pilot · version 2 · Engineering");
   await click("Review request for changes");
   const input = need(root.querySelector<HTMLTextAreaElement>("textarea"), "decision reason");
   const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
@@ -268,7 +268,7 @@ it.each(["same", "changed", "refused", "unavailable"] as const)("rechecks the ex
       : r;
   }));
   await show(workspace);
-  await click("Review Pilot · revision 2 · Engineering");
+  await click("Review Pilot · version 2 · Engineering");
   await click("Review request for changes");
   const input = need(root.querySelector<HTMLTextAreaElement>("textarea"), "decision reason");
   await act(() => { input.value = "Keep our deadline"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -368,7 +368,7 @@ it.each(["recorded", "refused", "left"] as const)("can check the exact goal resp
   fresh.mockResolvedValueOnce(detail).mockImplementationOnce(() => outcome === "refused" ? Promise.reject({ status: 403, code: "forbidden" }) : held);
   try {
     await show(workspace);
-    await click("Review Launch pilot · revision 1 · Engineering");
+    await click("Review Launch pilot · version 1 · Engineering");
     await click("Review acknowledgement");
     const oldRecheck = need(button("Recheck this review"), "original recheck");
     const stale = need(button("Record team response"), "original confirm");
@@ -475,7 +475,7 @@ it.each(["typed","composing","empty"] as const)("protects only unsent Goal Revie
   });
   setAccount("recipient-fixture");
   await act(() => render(h(GoalReviews, { account:"recipient-fixture", workspace, workspaceName:"Support", onClose }), root));
-  await click("Review Pilot · revision 2 · Engineering");
+  await click("Review Pilot · version 2 · Engineering");
   await click("Review request for changes");
   const note = need(root.querySelector("textarea"), "change request reason");
   const reason = "Keep the reviewed date";
@@ -507,7 +507,7 @@ it.each(["typed","composing","empty"] as const)("protects only unsent Goal Revie
 it.each(["typed", "composing", "empty"] as const)("leaving a Goal Review does not discard feedback without a deliberate choice (%s)", async mode => {
   const workspace = "support", shareId = "back-draft-fixture";
   const path = "/workspaces/support/goal-reviews";
-  const label = "Review Pilot · revision 2 · Engineering";
+  const label = "Review Pilot · version 2 · Engineering";
   request.mockImplementation(async (_account, method, url) => {
     expect(method).toBe("GET");
     if (url === path) return { workspaceId: workspace, next: null, reviews: [
@@ -582,7 +582,7 @@ it.each(["lost","acknowledged"] as const)("keeps Goal Review check-only when a r
   });
   fresh.mockResolvedValueOnce(detail).mockResolvedValueOnce(recorded);
   await show(workspace);
-  await click("Review Pilot · revision 3 · Engineering");
+  await click("Review Pilot · version 3 · Engineering");
   await click("Review acknowledgement");
   const confirm = need(button("Record team response"), "original confirmation");
   await click("Record team response");

@@ -2,10 +2,9 @@
 // listing gets its answer (the extension-shaped hole, a Labs idea), and lists what in Mini does the job of the common kinds. It is
 // read from the Browser's own table (core/extHole.ts `KINDS`): nothing is fetched, installed or run, and nothing is kept.
 import { useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, PageHead } from "@mini/kit";
+import { Button, Chip, ChipGroup, PageHead, useListMotion } from "@mini/kit";
 import { insteadRows } from "../core/extHole";
 import { ListFilterField } from "./ListFilterField";
-import { extHoleOn } from "../extHole";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 
@@ -36,14 +35,7 @@ export function matchesQuery(r: Row, q: string): boolean {
   return [r.label, r.does, r.none ?? "", ...r.offers.map((o) => o.name)].some((x) => x.toLowerCase().includes(t));
 }
 
-/** Settings › Labs at the extension-shaped hole's row; the lab is never turned on from here. */
-function openLabs() {
-  try { mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-exthole" } }); }
-  catch { quietToast("Settings couldn't be opened from here."); }
-}
-
 export function ExtensionsPage() {
-  const on = extHoleOn.value;
   const all = insteadRows();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<ExtFilter>("all");
@@ -59,20 +51,16 @@ export function ExtensionsPage() {
     setQ("");
     setFilter("all");
   };
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((r) => r.label), { view: filter });
   return (
     <div class="int"><div ref={page} class="int-in" data-testid="extensions-page">
       <PageHead icon="puzzle" title="Extensions" />
       <div class="xh-alt">
         <b class="xh-alt-t" data-testid="extensions-one">Mini doesn't run browser extensions.</b>
         <span class="xh-alt-s">
-          Find built-in features, Labs, and recipes below. Comparing a store listing doesn’t install anything.
+          Mini does many of the same jobs itself. Find yours below.
         </span>
-        {on
-          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">To compare a Chrome Web Store or Firefox Add-ons listing, open it and choose Extension in the toolbar.</span>
-          : <>
-              <span class="xh-alt-s xh-off" data-testid="extensions-lab">To compare a Chrome Web Store or Firefox Add-ons listing, turn on “The extension-shaped hole” in Settings › Labs.</span>
-              <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Settings › Labs</Button></div>
-            </>}
       </div>
       <div class="sec-title">What Mini does instead</div>
       <ListFilterField value={q} onInput={setQ} label="Search kinds of extension" placeholder="Search kinds, like ad blocker or password"
@@ -88,18 +76,18 @@ export function ExtensionsPage() {
           <Button size="sm" kind="ghost" onClick={showAll}>Show all kinds</Button>
         </div>
       )}
-      {rows.length > 0 && <ul class="xh-list" aria-label="What Mini does instead of common extensions">
+      {rows.length > 0 && <ul ref={list} class="xh-list" aria-label="What Mini does instead of common extensions">
         {rows.map((r) => (
           <li key={r.label} class={`xh-alt${r.none ? " none" : ""}`} data-testid="extensions-row">
             <b class="xh-alt-t">{r.label}</b>
-            <span class="xh-alt-s">An extension of this kind {r.does}.</span>
+            <span class="xh-alt-s">{r.does[0]?.toUpperCase()}{r.does.slice(1)}.</span>
             {r.offers.length > 0
-              ? <div class="xh-row">{r.offers.map((o) => <Chip key={o.name} size="sm">{o.name} · {VIA[o.via]}</Chip>)}</div>
+              ? <div class="xh-row"><span class="xh-alt-s">In Mini:</span>{r.offers.map((o) => <Chip key={o.name} size="sm">{o.name} · {VIA[o.via]}</Chip>)}</div>
               : <span class="xh-alt-s xh-off">{r.none}</span>}
           </li>
         ))}
       </ul>}
-      <p class="xh-p xh-foot">Running extensions as guests, with what each may touch and an end date on every grant, is designed but not built.</p>
+      <p class="xh-p xh-foot">Running extensions inside Mini, with clear limits on what each one can reach, is planned but not ready yet.</p>
     </div></div>
   );
 }

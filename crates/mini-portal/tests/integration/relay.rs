@@ -194,3 +194,93 @@ fn relay_session_serves_ui_pairs_mobile_streams_sse_and_relays_commands() {
         .unwrap();
     assert_eq!(after_revoke.status(), 401);
 }
+
+/// The page a desktop brings has an origin of its own, so the browser sends `Origin: null` for all it loads and asks.
+#[test]
+fn the_phone_page_has_an_origin_of_its_own_and_still_reaches_its_session() {
+    let p = common::start();
+    let root = p.portal.as_ref().unwrap().url().to_string();
+    let host = root.split_once("://").unwrap().1.to_string();
+    let file = |content_type: &str, text: &str| json!({ "contentType": content_type, "base64": b64(text) });
+    let created: Value = p
+        .agent
+        .post(&format!("{}/relay/sessions", p.base))
+        .send_json(json!({
+            "assets": {
+                "index.html": file("text/html", "<!doctype html><html><head><title>Remote</title></head><body></body></html>"),
+                "assets/app.js": file("application/javascript", "1;"),
+                "assets/app.css": file("text/css", "a{}"),
+                "icon.svg": file("image/svg+xml", "<svg xmlns='http://www.w3.org/2000/svg'/>"),
+                "more/page.html": file("text/html", "<p>Another page</p>"),
+                "assets/named.js": file("text/html", "2;"),
+                "plain": file("text/html", "<p>No ending</p>"),
+            },
+            "snapshot": { "version": 1, "shell": {} },
+            "pairCodeHash": sha256_hex(b"PAIR-1"),
+            "pairExpiresAt": now_ms() + 600_000
+        }))
+        .unwrap()
+        .into_body()
+        .read_json()
+        .unwrap();
+    let sid = created["sessionId"].as_str().unwrap().to_string();
+    let get = |url: String| p.agent.get(&url).header("origin", "null").call().unwrap();
+    let head = |r: &ureq::http::Response<ureq::Body>, name: &str| r.headers().get(name).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+
+    for path in ["", "/", "/index.html"] {
+        let mut page = get(format!("{root}/remote/{sid}{path}"));
+        let policy = head(&page, "content-security-policy");
+        let sandbox: Vec<&str> = policy.split(';').next().unwrap().split_whitespace().collect();
+        assert_eq!(sandbox[0], "sandbox", "{policy}");
+        assert!(sandbox.contains(&"allow-scripts") && sandbox.contains(&"allow-forms") && sandbox.contains(&"allow-modals"), "{policy}");
+        assert!(!policy.contains("allow-same-origin"), "{policy}");
+        assert!(policy.contains(&format!("connect-src 'self' http://{host}")), "{policy}");
+        assert_eq!(head(&page, "x-content-type-options"), "nosniff");
+        let html = page.body_mut().read_to_string().unwrap();
+        // Before any script of the page itself, so that an older desktop's page keeps its pairing over a reload too.
+        assert!(html.find("miniRemoteKept").unwrap() < html.find("<title>").unwrap(), "{html}");
+    }
+
+    // Each file goes by its name, whatever type came with it, and none but the page itself opens as a page.
+    for (path, kind) in [
+        ("assets/app.js", "text/javascript"),
+        ("assets/named.js", "text/javascript"),
+        ("assets/app.css", "text/css"),
+        ("icon.svg", "image/svg+xml"),
+        ("more/page.html", "application/octet-stream"),
+        ("plain", "application/octet-stream"),
+    ] {
+        let r = get(format!("{root}/remote/{sid}/{path}"));
+        assert_eq!(r.status(), 200, "{path}");
+        assert!(head(&r, "content-type").starts_with(kind), "{path}: {}", head(&r, "content-type"));
+        assert_eq!(head(&r, "x-content-type-options"), "nosniff", "{path}");
+        assert!(head(&r, "content-security-policy").starts_with("sandbox;"), "{path}");
+        // A module script and a font load only where the answer names the asking origin.
+        assert_eq!(head(&r, "access-control-allow-origin"), "null", "{path}");
+    }
+
+    // Pairing, state, the live stream and commands answer that origin, and the browser may send the phone's token.
+    let api = format!("{}/relay/sessions/{sid}", p.base);
+    for (path, method) in [("pair", "POST"), ("command", "POST"), ("state", "GET"), ("command/c1", "DELETE")] {
+        let ask = ureq::http::Request::builder()
+            .method("OPTIONS")
+            .uri(format!("{api}/{path}"))
+            .header("origin", "null")
+            .header("access-control-request-method", method)
+            .header("access-control-request-headers", "authorization,content-type")
+            .body(())
+            .unwrap();
+        let r = p.agent.run(ask).unwrap();
+        assert_eq!(head(&r, "access-control-allow-origin"), "null", "{path}");
+        assert!(head(&r, "access-control-allow-methods").contains(method), "{path}");
+        assert!(head(&r, "access-control-allow-headers").contains("authorization"), "{path}");
+    }
+    let mut paired = p.agent.post(&format!("{api}/pair")).header("origin", "null").send_json(json!({ "code": "PAIR-1" })).unwrap();
+    assert_eq!(head(&paired, "access-control-allow-origin"), "null");
+    let token = paired.body_mut().read_json::<Value>().unwrap()["clientToken"].as_str().unwrap().to_string();
+    let live = get(format!("{api}/events?token={token}"));
+    assert_eq!((live.status().as_u16(), head(&live, "access-control-allow-origin").as_str()), (200, "null"));
+    // The portal's other routes do not answer it.
+    let other = get(format!("{}/meta", p.base));
+    assert_eq!(head(&other, "access-control-allow-origin"), "");
+}

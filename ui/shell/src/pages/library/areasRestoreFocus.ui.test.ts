@@ -136,7 +136,7 @@ describe("where the keyboard lands after Restore access", () => {
     await settle();
     expect(note()).not.toBeNull();
     expect(noteButton(UNDRAWN_RESTORE_BUTTON)).toBeUndefined();
-    expect(document.activeElement).toBe(noteButton("Open the Trust ledger"));
+    expect(document.activeElement).toBe(noteButton("See what you've allowed"));
   });
 
   it("leaves the keyboard on Restore access when it is still offered after a refusal", async () => {
@@ -158,9 +158,9 @@ describe("landAfterRestore", () => {
   const map = '<section class="cmap"><div class="cmap-area" role="group"><div class="cmap-area-h">Other</div><ul><li><button data-cap="channels.read">Connected chats</button></li></ul></div></section>';
 
   it("takes the line's first button that can be pressed while the line is shown", () => {
-    page(`<div data-areas-note><button disabled>Restoring…</button><button>Open the Trust ledger</button></div>${map}`);
+    page(`<div data-areas-note><button disabled>Restoring…</button><button>See what you've allowed</button></div>${map}`);
     const to = landAfterRestore(document, ["channels.read"]);
-    expect(to?.textContent).toBe("Open the Trust ledger");
+    expect(to?.textContent).toBe("See what you've allowed");
     expect(document.activeElement).toBe(to);
   });
 

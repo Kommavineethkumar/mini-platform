@@ -1,0 +1,22 @@
+/* Several found things held at once (Picks.tsx). While some are, `aria-selected` says what is picked, so the row the keyboard is
+   on is drawn from `data-current` instead: the quiet fill, with the accent left to the check marks. */
+.palette .pal-list[aria-multiselectable="true"] .pal-item[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--ink); }
+.palette .pal-list[aria-multiselectable="true"] .pal-item[aria-selected="true"] :is(.tl .b, .pal-kind, .lp-alias) { color: var(--muted); }
+.palette .pal-list[aria-multiselectable="true"] .pal-item[data-current] { background: var(--sel); }
+.palette .pal-list[aria-multiselectable="true"] .pal-item[data-current][aria-selected="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+@media (forced-colors: active) {
+  .palette .pal-list[aria-multiselectable="true"] .pal-item[aria-selected="true"]:not([data-current]) { outline: 0; }
+  .palette .pal-list[aria-multiselectable="true"] .pal-item[data-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+.pal-pick { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-md); background: var(--accent-fill); color: var(--on-accent); }
+
+.pal-picks { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-4); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.pal-picks-list { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); }
+.pal-picks-list > .pal-seed { max-width: 32%; }
+.pal-picks :is(.pal-picks-count, .pal-picks-more) { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; }
+.pal-picks .pal-picks-count { padding-inline-start: 0; color: var(--ink); font-weight: var(--fw-medium); }
+.pal-picks :is(.pal-picks-count, .pal-picks-more):hover { color: var(--ink); background: var(--hover); }
+.pal-picks button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (max-width: 560px) { .pal-picks-list > .pal-seed ~ .pal-seed { display: none; } }
+/* The foot stays on one line: beside a longer word for Return, the hint goes sooner than the others do. */
+@container pal-root (max-width: 54em) { .pal-foot > .pal-pick-tip { display: none; } }

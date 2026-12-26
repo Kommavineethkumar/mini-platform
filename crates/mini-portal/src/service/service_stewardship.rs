@@ -31,7 +31,7 @@ fn view(offer: &Transfer) -> Value {
 
 const WORK_REVIEW_LIMIT: usize = 100;
 
-fn impact(tx: &mut dyn Tx, w: &str, service: &str, include_review: bool) -> MiniResult<(Value, Option<Value>)> {
+fn impact(tx: &mut Tx<'_>, w: &str, service: &str, include_review: bool) -> MiniResult<(Value, Option<Value>)> {
     let (mut awaiting, mut accepted, mut checked) = (0, 0usize, 0usize);
     let (mut assignment, mut execution) = (0, 0);
     let now = now_ms();
@@ -55,7 +55,7 @@ fn impact(tx: &mut dyn Tx, w: &str, service: &str, include_review: bool) -> Mini
     Ok((json!({"awaitingDecision":awaiting,"accepted":accepted,"existingWorkChanges":false}),review))
 }
 
-pub fn offer(tx: &mut dyn Tx, user: &User, ws: &str, service: &str, input: Offer) -> MiniResult<Value> {
+pub fn offer(tx: &mut Tx<'_>, user: &User, ws: &str, service: &str, input: Offer) -> MiniResult<Value> {
     let row = current(tx, user, ws, service, input.expected_revision)?;
     let team = workspace(tx, ws)?;
     if row.owner_id == input.to_user_id || user.id == input.to_user_id {
@@ -74,7 +74,7 @@ pub fn offer(tx: &mut dyn Tx, user: &User, ws: &str, service: &str, input: Offer
     Ok(json!({"transfer":view(&transfer),"impact":impact(tx, ws, service, false)?.0}))
 }
 
-pub fn read(tx: &mut dyn Tx, user: &User, ws: &str, service: &str) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, ws: &str, service: &str) -> MiniResult<Value> {
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.into()))?;
     let team = workspace(tx, ws)?;
     let lead = leads(tx, user, &team)?;
@@ -107,7 +107,7 @@ pub fn read(tx: &mut dyn Tx, user: &User, ws: &str, service: &str) -> MiniResult
 }
 
 /// Read one offer privately as its nominated recipient, even after a later offer supersedes it.
-pub fn receipt(tx: &mut dyn Tx, user: &User, ws: &str, service: &str, id: &str) -> MiniResult<Value> {
+pub fn receipt(tx: &mut Tx<'_>, user: &User, ws: &str, service: &str, id: &str) -> MiniResult<Value> {
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.into()))?;
     let offer = tx.service_transfer(id)?
         .filter(|t| t.workspace == ws && t.service == service && t.nominee == user.id)
@@ -115,7 +115,7 @@ pub fn receipt(tx: &mut dyn Tx, user: &User, ws: &str, service: &str, id: &str) 
     Ok(json!({"transfer":view(&offer)}))
 }
 
-pub fn settle(tx: &mut dyn Tx, user: &User, ws: &str, service: &str, id: &str, action: &str) -> MiniResult<Value> {
+pub fn settle(tx: &mut Tx<'_>, user: &User, ws: &str, service: &str, id: &str, action: &str) -> MiniResult<Value> {
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.into()))?;
     let team = workspace(tx, ws)?;
     let mut offer = tx.service_transfer(id)?.filter(|t| t.workspace == ws && t.service == service)

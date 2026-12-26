@@ -3,6 +3,8 @@
 // `portal.api` capability. Both reach the same portal as the signed-in person.
 import { MiniApiError } from "@mini/sdk";
 import { bare, scopeBase } from "./core";
+import type { DeletedTask, ProjectMade } from "./personal";
+import type { ProjectPlan } from "./projectPlan";
 import type { SnapshotRequest } from "./snapshot";
 import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
 import type { AssigneeIn, BoardData, BotMember, Comment, Ctx, Milestone, MyTask, Risk, SettingsLevel, Task, Template } from "./core";
@@ -17,11 +19,13 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
   return p.length ? `?${p.join("&")}` : "";
 }
 
+/** A task somebody deleted from the board, still kept (docs/PORTAL_API.md § Deleted tasks). */
+export interface GoneTask { id: string; title: string; comments: number; deletedAt: number; deletedBy: { id: string; name: string }; column: string | null; /** The caller may delete it for good. */ canForget: boolean }
 export interface TaskDeletionReview { taskId: string; title: string; commentCount: number; reviewedDeletion: string }
 
 export const APP_ID = "dev.mini.teamboard";
 
-export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
+export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string; /** `orgTasks` only: the newest this many. */ limit?: number }
 /** `fields` are keyed by field id or name; the portal checks every value against the field's type. */
 /** `assigneeLabel` names a bot assignee (`bot:<owner>/<botId>`); the portal ignores it for anyone else. */
 export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string; viaApp?: string }
@@ -154,7 +158,7 @@ function exactRevisedPlanDecision(reply: unknown, expected: AssignedAgentPlanSig
   if (r.decision === "signed-off" && r.feedback === null) return {decision:r.decision};
   if (r.decision === "changes-requested" && typeof r.feedback === "string" && planFeedback(r.feedback) === r.feedback)
     return {decision:r.decision,feedback:r.feedback};
-  throw new Error("Portal did not return a recognized revised decision.");
+  throw new Error("Portal did not return a recognised revised decision.");
 }
 
 export type AssignedPlanCompletion =
@@ -212,7 +216,7 @@ function readCompletionReference(value: unknown): CompletionReference | undefine
   return { revision, availability, item: { kind, number, title, state } };
 }
 export interface CompletionReceipt { column: string; receipt: { recordedAt: number } | null }
-export interface TaskPatch { base?: Partial<Task>; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
+export interface TaskPatch { base?: Partial<Task> & { was?: number }; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
 export interface MoveArgs { column: string; index?: number; force?: boolean; workflowRevision?: string }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }
@@ -243,7 +247,7 @@ export function columnsInUse(e: unknown): ColumnsInUse | null {
 export class NoBoardError extends Error {
   code = "invalid_input";
   constructor() {
-    super("Board works in an organisation workspace. Switch to one in the sidebar first.");
+    super("Board works in a team workspace. Switch to one in the sidebar first.");
   }
 }
 
@@ -406,15 +410,16 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     /** Milestones of the board's project, or of its workspace. `doneTasks` counts tasks in the last column. */
     milestones: () => c.request<{ milestones: Milestone[] }>("GET", `${base()}/milestones`).then((r) => r.milestones ?? []),
     createMilestone: (m: MilestoneIn) => c.request<{ milestone: Milestone }>("POST", `${base()}/milestones`, m).then((r) => r?.milestone),
-    updateMilestone: (id: string, p: MilestonePatch) => c.request<{ milestone: Milestone }>("PATCH", `/milestones/${enc(id)}`, p).then((r) => r.milestone),
+    /** `base`: what was shown in the fields of `p`; one that a teammate changed since is refused (`newerValues`). */
+    updateMilestone: (id: string, p: MilestonePatch, base?: MilestonePatch) => c.request<{ milestone: Milestone }>("PATCH", `/milestones/${enc(id)}`, base ? { ...p, base } : p).then((r) => r.milestone),
     deleteMilestone: (id: string) => c.request("DELETE", `/milestones/${enc(id)}`),
     /** Makes `dependsOnTaskId` a blocker of `id`. A loop is refused with `400 invalid_input` (`detail.reason: "dependency_cycle"`). */
     addDependency: (id: string, dependsOnTaskId: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/dependencies`, { dependsOnTaskId }).then((r) => r.task),
     removeDependency: (id: string, depId: string) => c.request<{ task: Task }>("DELETE", `/tasks/${enc(id)}/dependencies/${enc(depId)}`).then((r) => r.task),
-    /** Approval before an agent runs a high risk task. The portal answers with the task when it supports approvals. */
-    requestApproval: (id: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, {}).then(taskIn),
+    /** Approval before an agent runs a high risk task. A note stays in the activity log. The portal answers with the task when it supports approvals. */
+    requestApproval: (id: string, note?: string) => c.request("POST", `/tasks/${enc(id)}/request-approval`, { ...(note ? { note } : {}) }).then(taskIn),
     approveTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/approve`, { expectedUpdatedAt }).then(taskIn),
-    rejectTask: (id: string, expectedUpdatedAt?: number) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt }).then(taskIn),
+    rejectTask: (id: string, expectedUpdatedAt?: number, note?: string) => c.request("POST", `/tasks/${enc(id)}/reject`, { expectedUpdatedAt, ...(note ? { note } : {}) }).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
     previewDeletion: async (id: string): Promise<TaskDeletionReview> => {
       const preview = await c.request<TaskDeletionReview>("GET", `/tasks/${enc(id)}/deletion-review`);
@@ -429,8 +434,15 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
       const receipt = await c.request<{ ok?: boolean }>("POST", `/tasks/${enc(id)}/deletion-review`, { reviewedDeletion });
       if (receipt?.ok !== true) throw new Error("Portal did not confirm the deletion.");
     },
+    /** What was deleted from this board in the last 30 days, newest first; only where the board says `can.restore`. */
+    goneTasks: () => c.request<{ tasks: GoneTask[] }>("GET", `${base()}/board/deleted`).then((r) => r.tasks),
+    /** Puts a deleted task back where it was, with its comments. */
+    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).then((r) => r.task),
+    forgetTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}/deleted`),
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
+    /** Clears this person's inbox rows about the comments up to that one; a question or a hand-over stays there until it is answered. */
+    readComments: (id: string, upTo: string) => c.request("POST", `/tasks/${enc(id)}/comments/read`, { upTo }),
     addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
     /** A decision task's record: the version that applies now, every version, and the work reviewed under it (docs/PORTAL_API.md § Decision records). */
     decision: (taskId: string) => c.request<DecisionRecord>("GET", `/tasks/${enc(taskId)}/decision`),
@@ -444,8 +456,8 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     taskDecisions: (taskId: string) => c.request<{ decisions: WorkDecision[] }>("GET", `/tasks/${enc(taskId)}/decisions`).then((r) => r.decisions),
     /** The board's effective setup (`values`), where each key comes from (`sources`) and what each level stores (`layers`). */
     config: () => c.request<{ values: Record<string, unknown>; sources: Record<string, string>; layers: Record<string, Record<string, unknown>> }>("GET", `${base()}/apps/${APP_ID}/config`),
-    /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. */
-    putConfig: (t: LevelTarget, values: Record<string, unknown>) => c.request("PUT", levelPath(ctx, t), { values }),
+    /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. `base`: the values shown for them; a key that a teammate changed since is refused (`newerValues`). */
+    putConfig: (t: LevelTarget, values: Record<string, unknown>, base?: Record<string, unknown>) => c.request("PUT", levelPath(ctx, t), { values, ...(base ? { base } : {}) }),
     templates: () => c.request<{ templates: Template[] }>("GET", `/orgs/${enc(orgOf(ctx))}/board-templates`).then((r) => r.templates),
     saveTemplate: (name: string, description: string | undefined, from: { workspaceId?: string; projectId?: string }) =>
       c.request<{ template: Template }>("POST", `/orgs/${enc(orgOf(ctx))}/board-templates`, { name, description, ...from }).then((r) => r.template),
@@ -469,5 +481,15 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
   };
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
-type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
-export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>>;
+type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask" | "goneTasks" | "bringBackTask" | "forgetTask";
+export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
+  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A Portal keeps a deleted task itself: `bringBackTask`. */
+  restoreTask?: (deleted: DeletedTask) => Promise<Task>;
+  /** The personal board only: takes one of the person's own comments away, and puts it back. A bot's report stays. */
+  removeComment?: (id: string, comment: string) => Promise<Task>;
+  restoreComment?: (comment: Comment) => Promise<Task>;
+  /** The personal board only: adds a whole plan in one change, in the place of the samples nobody touched (projectPlan.ts). */
+  setUpProject?: (plan: ProjectPlan) => Promise<ProjectMade>;
+  /** Takes that change back: the plan's tasks as long as they are as it made them, and the samples return. `kept` changed since. */
+  undoProject?: (made: ProjectMade) => Promise<{ kept: number }>;
+};

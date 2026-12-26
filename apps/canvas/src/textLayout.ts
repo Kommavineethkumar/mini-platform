@@ -8,6 +8,11 @@ export const LINE = 1.3;
 /** The font size of text on the canvas, in canvas units: the one size the renderer, the export and the graph engines share. */
 export const TEXT_SIZE = 16;
 
+/** The sizes the words of a shape can have beside the usual one (textSize.ts), as the shape keeps them. */
+export type TextSize = "small" | "large";
+/** The font size of a shape's words: the usual one when it keeps no size, or one this build does not know. */
+export const textPx = (s: { textSize?: unknown } | undefined): number => (s?.textSize === "large" ? 24 : s?.textSize === "small" ? 12 : TEXT_SIZE);
+
 /** A frame's name, drawn above its top-left corner: the font size, the gap to the frame, and the name of an unnamed one. */
 // style-ok: canvas units of the board's own drawing, not the interface's spacing.
 export const FRAME_LABEL = { size: 12, gap: 4, fallback: "Frame" } as const;
@@ -18,8 +23,10 @@ export const labelPad = (w: number): number => Math.min(12, w / 8);
 /**
  * Lines of `text` wrapped to `width`: a line breaks at white space when the next word would not fit, a word longer than
  * the width stays whole on its own line, and every "\n" starts a new line. `measure` gives a piece of text's width.
+ * `edge` is the width of the box the lines are cut off at, for whoever draws them in one: a word longer than that is
+ * broken where the line is full, as a text field breaks it, so none of its letters are lost at the box's sides.
  */
-export function wrapLines(text: string, width: number, measure: (text: string) => number): string[] {
+export function wrapLines(text: string, width: number, measure: (text: string) => number, edge = Infinity): string[] {
   const lines: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
@@ -30,10 +37,25 @@ export function wrapLines(text: string, width: number, measure: (text: string) =
         if (line.trim()) lines.push(line.trimEnd());
         line = word.trimStart();
       } else line = next;
+      while (edge < Infinity && measure(line) > edge) {
+        const n = lettersIn(line, width, measure);
+        if (!n) break;
+        lines.push(line.slice(0, n));
+        line = line.slice(n);
+      }
     }
     lines.push(line);
   }
   return lines;
+}
+
+/** How many UTF-16 units of `word` fit `width`, or 0 when it is too narrow for a few letters and the word is better left whole. */
+function lettersIn(word: string, width: number, measure: (text: string) => number): number {
+  let lo = 0, hi = word.length;
+  while (lo < hi) { const n = Math.ceil((lo + hi) / 2); if (measure(word.slice(0, n)) <= width) lo = n; else hi = n - 1; }
+  // Never between the two halves of one character.
+  if (/[\uD800-\uDBFF]/.test(word.charAt(lo - 1))) lo--;
+  return lo < 3 ? 0 : lo;
 }
 
 /**

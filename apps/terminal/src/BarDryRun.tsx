@@ -5,6 +5,7 @@
 // spawned, cleared or stored, and the drawing goes when the shell says so (the row moved, the bar closed, or the action is
 // about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { enterWord } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Rect } from "./layout";
 import { terminalDryRun, type DryAsk, type DryContext, type TermDryRun } from "./barPreview";
@@ -51,7 +52,7 @@ function detail(run: TermDryRun): string {
     case "input":
       if (run.state === "missing" || run.state === "ended") return "Nothing would be typed.";
       if (run.state === "busy") return "A command is running there now, so it would get this text, not the shell.";
-      return run.runs ? "Each line marked Return runs as soon as it arrives." : "Nothing runs until Return is pressed there.";
+      return run.runs ? `Each line marked ${enterWord()} runs as soon as it arrives.` : `Nothing runs until ${enterWord()} is pressed there.`;
   }
 }
 
@@ -78,7 +79,7 @@ export function BarDryRunView({ run, gap = 2 }: { run: TermDryRun; gap?: number 
         {run.kind === "input" && ok && (
           <div class="bar-dry-lines">
             {run.lines.map((l, i) => (
-              <div key={i} class="bar-dry-line"><code>{l.text || " "}</code>{l.enter && <span class="bar-dry-enter">Return</span>}</div>
+              <div key={i} class="bar-dry-line"><code>{l.text || " "}</code>{l.enter && <span class="bar-dry-enter">{enterWord()}</span>}</div>
             ))}
             {run.more > 0 && <div class="bar-dry-more">and {run.more} more {run.more === 1 ? "line" : "lines"}</div>}
           </div>

@@ -42,7 +42,7 @@ function pausedAt(kv: MemoryKv, key: string, g: ReturnType<typeof gate>): KvStor
     set: (k, v) => kv.set(k, v),
     delete: (k) => kv.delete(k),
     compareExchange: async (k, expected, next) => {
-      if (k === key && !paused) (paused = true, await g.wait());
+      if (k === key && !paused) { paused = true; await g.wait(); }
       return kv.compareExchange(k, expected, next);
     },
   };
@@ -60,8 +60,8 @@ async function olderVersionRecord(kv: KvStore, entry: DeadLetterEntry): Promise<
   const list = [entry, ...(Array.isArray(cur) ? cur : []).filter((e): e is DeadLetterEntry => !!e && typeof (e as DeadLetterEntry).id === "string" && typeof (e as DeadLetterEntry).conversationId === "string")];
   let over = list.length - MAX_DEAD_LETTERS;
   const drop = new Set<string>();
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (list[i]!.status === "resolved" || list[i]!.status === "discarded") (drop.add(list[i]!.id), over--);
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (!drop.has(list[i]!.id)) (drop.add(list[i]!.id), over--);
+  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (list[i]!.status === "resolved" || list[i]!.status === "discarded") { drop.add(list[i]!.id); over--; }
+  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (!drop.has(list[i]!.id)) { drop.add(list[i]!.id); over--; }
   await kv.set("bot-dlq", list.filter((e) => !drop.has(e.id)));
 }
 
@@ -200,7 +200,7 @@ function workerCtx(kv = new Map<string, unknown>()) {
       if (cap === "storage.kv" && op === "get") return { value: copy(kv.get(args.key)) };
       if (cap === "storage.kv" && op === "set") return void kv.set(args.key, copy(args.value));
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
-      if (cap === "model") return (models++, [{ type: "done", stopReason: "end_turn" }]);
+      if (cap === "model") { models++; return [{ type: "done", stopReason: "end_turn" }]; }
       if (cap === "actions.invoke" && op === "list") return { actions: [] };
       if (cap === "notify") return {};
       throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });
@@ -229,7 +229,7 @@ describe("rate-limit holds through the worker", () => {
     const { ctx, kv, models } = setup();
     const g = gate();
     ctx.hook = async (cap, op, args) => {
-      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.botDlq) (ctx.hook = undefined, await g.wait());
+      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.botDlq) { ctx.hook = undefined; await g.wait(); }
     };
     const firing = fire(ctx);
     await g.reached;
@@ -272,7 +272,7 @@ describe("rate-limit holds through the worker", () => {
       }
     };
     await expect(fire(ctx)).rejects.toMatchObject({ code: "hold_release_unconfirmed", detail: { retryable: false, recoveryRequired: true } });
-    expect((kv.get(K.botIdem("bot")) as { runId?: string }[])[0]!.runId).toBe("run_other");
+    expect((kv.get(K.botIdem("bot")) as { runId?: string }[])[0].runId).toBe("run_other");
     expect(models()).toBe(0);
   });
 

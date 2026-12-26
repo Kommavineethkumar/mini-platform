@@ -10,8 +10,11 @@
 // - Cancel: bring it back as it was (`focus.session.restore.v1`), only while no other block has started since, within
 //   10 minutes of the cancel, and, for a block that was running, only while its time has not run out.
 // - Bring back: cancel it again.
+// - More time: take the same minutes back, while the timer is still as the change left it.
+// - Another end (before a meeting): the end it had, under the same check.
+// - Another name: the name it had, under the same check.
 // Finish offers none: it has already put the minutes in the person's recent focus and today's count. The hint carries the
-// timer's times and status and the block's intention in its line, nothing else. Pure.
+// timer's times and status and the block's intention in its line (for another name, the old one), nothing else. Pure.
 
 export interface FocusUndo { action: string; input: Record<string, unknown>; title: string }
 
@@ -52,6 +55,22 @@ export function undoPause(paused: TimerOf, workspace?: string): FocusUndo {
 /** A block just resumed: pause it again. */
 export function undoResume(resumed: TimerOf, workspace?: string): FocusUndo {
   return { action: "focus.session.pause.v1", input: withWorkspace({ expectedTimer: timerOf(resumed) }, workspace), title: `Pause ${blockName(resumed.title)} again` };
+}
+
+/** Minutes just added to a block (or taken off it): the same number the other way. */
+export function undoExtend(changed: TimerOf, minutes: number, workspace?: string): FocusUndo {
+  const n = Math.abs(minutes), name = blockName(changed.title);
+  return { action: "focus.session.extend.v1", input: withWorkspace({ minutes: -minutes, expectedTimer: timerOf(changed) }, workspace), title: minutes > 0 ? `Take back the ${n} min added to ${name}` : `Give ${name} its ${n} min back` };
+}
+
+/** A block that was just given another end: the end it had before. */
+export function undoEnd(changed: TimerOf, before: string, workspace?: string): FocusUndo {
+  return { action: "focus.session.extend.v1", input: withWorkspace({ endsAt: before, expectedTimer: timerOf(changed) }, workspace), title: `End ${blockName(changed.title)} when it would have ended before` };
+}
+
+/** A block that was just given another name: the name it had. */
+export function undoRename(renamed: TimerOf, before: string, workspace?: string): FocusUndo {
+  return { action: "focus.session.rename.v1", input: withWorkspace({ title: before, expectedTimer: timerOf(renamed) }, workspace), title: before.trim() ? `Name it ${blockName(before)} again` : `Take the name off ${blockName(renamed.title)}` };
 }
 
 /** A block just cancelled from `was` ("active" or "paused"): bring it back as it was. */

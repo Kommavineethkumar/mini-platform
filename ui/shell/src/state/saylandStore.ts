@@ -8,12 +8,14 @@
 // highlighted for a moment, and Undo (here or on the phone) takes the line back out with `cable.undo`. Nothing here asks a
 // model, runs an agent step or sends anything anywhere but the paired phone, through the host's existing Remote state.
 import { computed, effect, signal } from "@preact/signals";
+import { siteOf } from "../../../../apps/remote/src/tophone";
 import { buildDigest, parseWire, toName, type CaptureWire, type LandTo, type SayDigest } from "../../../../apps/remote/src/sayland";
 import { callFrame, frameById, waitReady, type FrameCtx } from "../frame/bridge";
 import { announce } from "./announce";
 import { lockedNow } from "./audience";
 import { AGENT_APP, NOTES_APP } from "./cables";
-import { labSayLand } from "./labs";
+import { BROWSER_APP, labSayLand } from "./labs";
+import { openUrl } from "./openUrl";
 import { currentRoomId, enterRoom, roomsState } from "./roomsStore";
 import { admit, digestSource, dueNow, emptySay, fromInbox, landingFor, parseSay, resultOf, toInbox, withLanded, withResult, type SayState } from "./sayland";
 import { appById, layout, openView, toast } from "./store";
@@ -41,7 +43,7 @@ function commit(next: SayState) {
 /** What the Mac publishes to the paired phone while the lab is on; null with it off. Words of recent items are left out while locked. */
 export const sayDigest = computed<SayDigest | null>(() => {
   if (!labSayLand.value) return null;
-  return buildDigest(roomsState.value.rooms.map(digestSource), currentRoomId.value, sayState.value.results, { words: !lockedNow.value });
+  return buildDigest(roomsState.value.rooms.map(digestSource), currentRoomId.value, sayState.value.results, { words: !lockedNow.value, open: !!appById.value.get(BROWSER_APP)?.enabled });
 });
 
 const appName = (to: LandTo) => toName(to);
@@ -70,11 +72,11 @@ type Reply = { ok: true; itemId: string } | { ok: false; reason: string };
 async function tell(to: LandTo, name: "cable.in" | "cable.undo", line: string): Promise<Reply> {
   const appId = appIdOf(to);
   const app = appById.peek().get(appId);
-  if (!app?.enabled) return { ok: false, reason: `${appName(to)} is not installed in this workspace on the Mac.` };
+  if (!app?.enabled) return { ok: false, reason: `${appName(to)} is not installed in this workspace on your computer.` };
   const itemId = paneOf(appId);
-  if (!itemId) return { ok: false, reason: `${appName(to)} could not be opened on the Mac.` };
+  if (!itemId) return { ok: false, reason: `${appName(to)} could not be opened on your computer.` };
   const ctx = await frameOf(itemId);
-  if (!ctx) return { ok: false, reason: `${appName(to)} did not start on the Mac.` };
+  if (!ctx) return { ok: false, reason: `${appName(to)} did not start on your computer.` };
   for (let i = 0; i < 2; i++) {
     const r = await callFrame(ctx, name, { text: line, from: FROM }, 5000);
     if (isNoHandler(r.error) && i === 0) { await new Promise((res) => setTimeout(res, 400)); continue; }
@@ -84,6 +86,17 @@ async function tell(to: LandTo, name: "cable.in" | "cable.undo", line: string): 
     return { ok: false, reason: typeof out.reason === "string" && out.reason ? out.reason : `${appName(to)} could not take it.` };
   }
   return { ok: false, reason: `${appName(to)} could not take it.` };
+}
+
+/** A link the person chose to open on their computer: a tab in the Browser, once. `parseWire` lets only an http(s) address this far. */
+function openLinkCapture(c: CaptureWire): boolean {
+  const s = fromInbox(sayState.peek(), c.id);
+  const ok = !!appById.peek().get(BROWSER_APP)?.enabled && openUrl(c.line, BROWSER_APP);
+  commit(withResult(s, resultOf(c, ok ? "landed" : "held", ok ? undefined : "the Browser is not installed in this workspace on your computer.")));
+  const text = ok ? `From your phone: opened ${siteOf(c.line)}.` : "A link from your phone did not open: the Browser is not installed in this workspace.";
+  toast(text, { icon: ok ? "check" : "warn" });
+  if (ok) announce(text);
+  return ok;
 }
 
 const busy = new Set<string>();
@@ -98,6 +111,7 @@ const preview = (t: string) => (t.length > 60 ? `${t.slice(0, 59).trimEnd()}…`
 /** Land one capture in the arrangement on screen now. */
 export async function landCapture(c: CaptureWire): Promise<boolean> {
   if (busy.has(c.id)) return false;
+  if (c.to === "browser") return openLinkCapture(c);
   busy.add(c.id);
   try {
     const r = await tell(c.to, "cable.in", c.line);
@@ -138,7 +152,7 @@ export async function undoCapture(id: string): Promise<boolean> {
   const there = l.room === undefined || l.room === currentRoomId.peek();
   const r = there
     ? await tell(l.to, "cable.undo", l.line)
-    : { ok: false as const, reason: `open ${l.roomName || "the Room it landed in"} on the Mac first.` };
+    : { ok: false as const, reason: `open ${l.roomName || "the Room it landed in"} on your computer first.` };
   const now = sayState.peek();
   if (!r.ok) {
     commit(withResult(now, { ...res, reason: `Could not take it back: ${r.reason}` }));

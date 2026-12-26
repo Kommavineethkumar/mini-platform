@@ -4,11 +4,9 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
-import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
-import { sidebarEntries, entries, rowShow } from "../state/sidebar";
-import { DEFAULT_ROW_SHOW } from "../state/rowFacts";
+import { apps, contexts, focusedId, hooks, layout, toasts, winW, openView } from "../state/store";
+import { sidebarEntries, entries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
-import { EntryRow } from "./sidebar/rows";
 import { runUiInvoke } from "./uiInvoke";
 import { runCommand } from "./commands";
 import { runNativeAppMenuCommand } from "../state/nativeAppMenu";
@@ -20,6 +18,8 @@ import type { SbEntry } from "../state/sidebarModel";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { layoutMode } from "../state/layoutModeModel";
+import { takeGlowAsk, takeGlowPane } from "../state/glowOpen";
+import { takeBesideAsk } from "../state/besideOpen";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, arrange: vi.fn() }));
@@ -96,8 +96,8 @@ describe("multiple Browser panes", () => {
     await runNativeAppMenuCommand("browser.newTab", []);
     await runNativeAppMenuCommand("browser.history", []);
     await runNativeAppMenuCommand("browser.downloads", []);
-    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
-    expect(vi.mocked(registrations[1]!.ctx.win.postMessage).mock.calls).toEqual([
+    expect(registrations[0].ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(vi.mocked(registrations[1].ctx.win.postMessage).mock.calls).toEqual([
       [{ mini: 1, type: "command", name: "browser.closeTab", args: {} }, "*"],
       [{ mini: 1, type: "command", name: "browser.newTab", args: {} }, "*"],
       [{ mini: 1, type: "command", name: "browser.history", args: {} }, "*"],
@@ -105,13 +105,13 @@ describe("multiple Browser panes", () => {
     ]);
   });
   it("ignores a stale Browser menu command after focus moves to another app", async () => {
-    layout.value = { mode: 2, items: [layout.value.items[0]!, { id: "notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
+    layout.value = { mode: 2, items: [layout.value.items[0], { id: "notes", appId: "dev.mini.notes", viewId: "main", slot: "pane" }] };
     focusedId.value = "notes";
     await runNativeAppMenuCommand("browser.newTab", []);
     for (const r of registrations) expect(r.ctx.win.postMessage).not.toHaveBeenCalled();
   });
   it.each([true, false])("waits for the target pane to be ready (still focused: %s)", async (stay) => {
-    const target = registrations[1]!.ctx;
+    const target = registrations[1].ctx;
     target.ready = false;
     focusedId.value = "b";
     const delivery = runNativeAppMenuCommand("browser.newTab", []);
@@ -120,23 +120,23 @@ describe("multiple Browser panes", () => {
     bridge.markReady(target);
     await delivery;
     expect(target.win.postMessage).toHaveBeenCalledTimes(stay ? 1 : 0);
-    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(registrations[0].ctx.win.postMessage).not.toHaveBeenCalled();
   });
   it("delivers a pending shortcut to the only Browser dock after its handshake", async () => {
-    layout.value = { mode: 1, items: [{ ...layout.value.items[1]!, slot: "dock" }] };
+    layout.value = { mode: 1, items: [{ ...layout.value.items[1], slot: "dock" }] };
     focusedId.value = null;
-    const target = registrations[1]!.ctx;
+    const target = registrations[1].ctx;
     target.ready = false;
     runCommand("closeView");
     bridge.markReady(target);
     await vi.waitFor(() => expect(target.win.postMessage).toHaveBeenCalledOnce());
-    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(registrations[0].ctx.win.postMessage).not.toHaveBeenCalled();
   });
   it("activates the sidebar row in its visible owner, not the first pane", async () => {
     const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { ok: true } });
     await sidebarCommand(row, "activate");
     expect(focusedId.value).toBe("b");
-    expect(call).toHaveBeenCalledWith(registrations[1]!.ctx, "sidebar.activate", { id: "tab" }, 5000);
+    expect(call).toHaveBeenCalledWith(registrations[1].ctx, "sidebar.activate", { id: "tab" }, 5000);
     expect(call).toHaveBeenCalledTimes(1);
   });
   it("going back to a place from a row's menu shows the app first, so a place never opens in a hidden frame", async () => {
@@ -145,7 +145,7 @@ describe("multiple Browser panes", () => {
     focusedId.value = null;
     await sidebarCommand(note, "action", { action: "place" });
     expect(focusedId.value).toBe("a");
-    expect(call).toHaveBeenCalledWith(registrations[0]!.ctx, "sidebar.action", { id: "n_1", action: "place" }, 5000);
+    expect(call).toHaveBeenCalledWith(registrations[0].ctx, "sidebar.action", { id: "n_1", action: "place" }, 5000);
     // Another place on a pinned page ("Back to Bulk API, halfway down") shows the app first too.
     focusedId.value = null;
     await sidebarCommand(note, "action", { action: "place:p1" });
@@ -166,15 +166,9 @@ describe("multiple Browser panes", () => {
   it("preserves the badge and selects only the focused owner's active row", () => {
     sidebarEntries.value = [row];
     expect(entries.value[0]).toMatchObject({ badge: "Chromium", ownerInstance: "b" });
-    expect(entries.value[0]!.selected).not.toBe(true);
+    expect(entries.value[0].selected).not.toBe(true);
     focusedId.value = "b";
-    expect(entries.value[0]!.selected).toBe(true);
-    // The engine chip is off by default; with it on, the row draws the badge it kept.
-    rowShow.value = { ...DEFAULT_ROW_SHOW, engine: true };
-    try {
-      act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
-      expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
-    } finally { rowShow.value = DEFAULT_ROW_SHOW; }
+    expect(entries.value[0].selected).toBe(true);
   });
   it("routes a TopBand action through the host and into focused pane B", async () => {
     focusedId.value = "b";
@@ -202,16 +196,16 @@ describe("multiple Browser panes", () => {
     const params = { tabId: "tab", adoptFrom: "a", moveTab: true };
     openView({ appId, viewId: "main", instance: "b", params });
     expect(focusedId.value).toBe("b");
-    expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
-    expect(registrations[1]!.ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "command", name: "view.params", args: expect.objectContaining({ params }) }), "*");
-    expect(layout.value.items[1]!.params).toEqual(params);
+    expect(registrations[0].ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "command", name: "view.params", args: expect.objectContaining({ params }) }), "*");
+    expect(layout.value.items[1].params).toEqual(params);
     expect(layout.value.items).toHaveLength(2);
   });
   it("stores parameters for a target that is still handshaking", () => {
-    registrations[1]!.ctx.ready = false;
+    registrations[1].ctx.ready = false;
     openView({ appId, viewId: "main", instance: "b", params: { tabId: "pending" } });
-    expect(registrations[1]!.ctx.win.postMessage).not.toHaveBeenCalled();
-    expect(layout.value.items[1]!.params).toEqual({ tabId: "pending" });
+    expect(registrations[1].ctx.win.postMessage).not.toHaveBeenCalled();
+    expect(layout.value.items[1].params).toEqual({ tabId: "pending" });
   });
 });
 
@@ -257,6 +251,45 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
     await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
     await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
+    // A teammate's item in another app: opened as this app, so the host checks its grant, with the key and nothing else.
+    as.mockClear();
+    const team = { account: "acc", org: "org", workspace: "acc/ws" };
+    await send({ type: "shared.open", app: "dev.mini.canvas", key: "launch", context: team, params: { path: "/etc" }, view: "save" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", { appId: "dev.mini.canvas", params: { sharedItem: "launch" }, context: team }));
+    // `arrive: "glow"`: the app's own view is marked at once. Another app's goes through the host, whose request does not
+    // carry it: the shell keeps the ask for the open that comes back, and drops it when the host says no.
+    await send({ slot: "pane", newInstance: true, params: { tabId: "lit" }, arrive: "glow" });
+    const lit = layout.value.items.find((i) => (i.params as { tabId?: string } | undefined)?.tabId === "lit");
+    expect(lit && takeGlowPane(lit.id)).toBe(true);
+    as.mockClear();
+    await send({ app: "dev.mini.canvas", slot: "pane", arrive: "glow" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(1));
+    expect(as.mock.calls[0]?.[1]).not.toHaveProperty("arrive");
+    expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(true);
+    as.mockRejectedValueOnce(new Error("no grant"));
+    await send({ app: "dev.mini.canvas", slot: "pane", arrive: "glow" });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(false);
+    // `beside`, another app's view: the host is asked as before and hears nothing of it, and a refusal leaves no ask behind.
+    const same = (x: { workspace: string }, y: { workspace: string }) => x.workspace === y.workspace;
+    as.mockClear();
+    await send({ app: "dev.mini.canvas", context: team, beside: true });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(1));
+    expect(as.mock.calls[0]).toEqual(["app-token", expect.objectContaining({ appId: "dev.mini.canvas", viewId: "main", context: team })]);
+    expect(as.mock.calls[0]?.[1]).not.toHaveProperty("beside");
+    expect(takeBesideAsk("dev.mini.canvas", "main", team, same)).toBe(true);
+    as.mockRejectedValueOnce(new Error("no grant"));
+    await send({ app: "dev.mini.canvas", context: team, beside: true });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(takeBesideAsk("dev.mini.canvas", "main", team, same)).toBe(false);
+    // The app's own view goes the same way as a sidebar answer's, with its own id and never one the message could name.
+    const beside = vi.spyOn(hooks, "openBeside").mockResolvedValue(null);
+    const before = layout.value;
+    await send({ params: { tabId: "far" }, context: team, beside: true, appId: "dev.mini.canvas" });
+    expect(beside).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ appId, viewId: "main", params: { tabId: "far" }, context: team }));
+    expect(layout.value).toBe(before);
   } finally {
     vi.unstubAllGlobals();
     render(null, root);
@@ -312,6 +345,7 @@ it("closes the frame's own view on closeView, and hands ifOpen params only to a 
   }
 });
 
+// The first test here loads the whole frame, about 4 s alone.
 it("consumes held Reopen on the Shell toolbar without dispatching more than two deliberate presses", async () => {
   const previousToolbars = toolbarStates.value, previousMode = layoutMode.value, previousApps = apps.value;
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
@@ -341,7 +375,7 @@ it("consumes held Reopen on the Shell toolbar without dispatching more than two 
       act(() => { address!.dispatchEvent(event); });
       expect(event.defaultPrevented).toBe(true);
     };
-    const commands = (index: number) => vi.mocked(registrations[index]!.ctx.win.postMessage).mock.calls
+    const commands = (index: number) => vi.mocked(registrations[index].ctx.win.postMessage).mock.calls
       .flatMap(([msg]) => msg?.type === "command" && typeof msg.name === "string" && msg.name.startsWith("browser.") ? [msg.name] : []);
     press(key);
     press(key, true);
@@ -351,11 +385,17 @@ it("consumes held Reopen on the Shell toolbar without dispatching more than two 
     expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab"]);
     expect(commands(0)).toEqual([]);
 
+    // Ctrl+Tab no longer steps a tab from here: it opens the Browser's recent tabs list, so the
+    // Browser frame is told the step (and a held Ctrl+Tab is one press).
+    const recents = (index: number) => vi.mocked(registrations[index].ctx.win.postMessage).mock.calls
+      .flatMap(([msg]) => msg?.type === "shell.recents" ? [msg.act] : []);
+    press({ key: "Tab", code: "Tab", ctrlKey: true });
     press({ key: "Tab", code: "Tab", ctrlKey: true }, true);
-    expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab", "browser.nextTab"]);
-    expect(commands(0)).toEqual([]);
+    expect(recents(1)).toEqual(["next"]);
+    expect(recents(0)).toEqual([]);
+    expect(commands(1)).toEqual(["browser.reopenClosedTab", "browser.reopenClosedTab"]);
   } finally {
     act(() => { render(null, root); toolbarStates.value = previousToolbars; layoutMode.value = previousMode; apps.value = previousApps; });
     vi.unstubAllGlobals();
   }
-});
+}, 60_000);

@@ -13,7 +13,8 @@ const apiMocks = vi.hoisted(() => ({
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async (real) => ({
+  ...(await real<typeof import("@mini/sdk")>()),
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
     on: () => () => {}, handle: (name: string, fn: (input: unknown) => unknown) => { handlers.set(name, fn); return () => { if (handlers.get(name) === fn) handlers.delete(name); }; }, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },

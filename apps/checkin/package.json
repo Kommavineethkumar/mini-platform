@@ -11,6 +11,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@mini/bring": "workspace:*",
+    "@mini/briefs": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",
@@ -22,5 +24,8 @@
     "vite": "7.3.7",
     "vitest": "3.2.7",
     "happy-dom": "^21.0.0"
+  },
+  "mini": {
+    "runtime": "everyday"
   }
 }

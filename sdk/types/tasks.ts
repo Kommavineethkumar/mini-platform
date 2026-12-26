@@ -25,10 +25,13 @@ export interface TaskAssignedData {
 export type OrgNotification = OrgNotificationBase & (
   /** Mentioned in a task comment. */
   | { kind: "task"; taskId: string; commentId: string }
-  /** Mentioned in a message. */
-  | { kind: "message"; conversationId: string; messageId: string }
-  /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). */
-  | { kind: "task_assigned"; taskId: string; assignee: Address }
+  /**
+   * Mentioned in a message; with `why`, told without being named: it answers a message of the reader's (`reply`), or it is the
+   * latest one of a direct message to them (`direct`, one row for each conversation). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
+   */
+  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct"; question?: true }
+  /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). `via`: the agent, or the team's rule, that did it for `sender`. */
+  | { kind: "task_assigned"; taskId: string; assignee: Address; via?: string }
   /**
    * Bot work the reader asked for came to `state`: a bot they gave a task to finished it, failed, or waits for its owner; or
    * the part of a task they gave someone, which that person handed to their own bot, finished or failed. `sender` is the
@@ -83,6 +86,29 @@ export interface OrgNotificationBase {
   projectId: string | null;
   createdAt: number;
   readAt: number | null;
+  /** It gave the reader a task that is done or with somebody else now: read, and waiting on nobody. */
+  settled?: true;
+  /** The date of the row's task (`YYYY-MM-DD`), when it has one. */
+  due?: string;
+}
+
+/**
+ * A row about a shared app (docs/design/builder-share.md), given only to who asks for them (`?apps=1`): someone shared an app
+ * with the reader, someone asks the reader to let one be shared, or the reader's own request was answered. `title` is the app's name.
+ */
+export interface AppNotification extends OrgNotificationBase {
+  kind: "app_shared" | "app_review" | "app_decided";
+  listingId: string;
+  packageId: string;
+  version: string;
+  /** The listing now: `approved`, `pending`, `rejected` or `blocked`. */
+  status: string;
+}
+export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided";
+
+/** {@link notificationWords} for a row about an app. */
+export function appNotificationWords(n: AppNotification): { who: string; action: string } {
+  return { who: n.sender, action: n.kind === "app_shared" ? "shared an app with you" : n.kind === "app_review" ? "asks to share an app" : n.status === "approved" ? "said yes to sharing" : "said no to sharing" };
 }
 
 /**
@@ -108,6 +134,8 @@ export function notificationWords(n: OrgNotification): { who: string; action: st
       return { who: n.sender, action: "published version 3 of the Agent plan for" };
     case "assigned_plan_successor_decided":
       return { who: n.sender, action: "reviewed version 3 of the Agent plan for" };
+    case "message":
+      return { who: n.sender, action: n.why === "reply" ? "replied to you in" : n.why === "direct" ? "sent you" : "mentioned you in" };
     default:
       return { who: n.sender, action: "mentioned you in" };
   }

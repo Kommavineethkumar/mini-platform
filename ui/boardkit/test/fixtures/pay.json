@@ -1,0 +1,473 @@
+{
+ "board": {
+  "title": "Furniture shop checkout",
+  "goal": "A checkout design for web and phone that takes payment in under 2 seconds and never charges twice.",
+  "decision": {
+   "title": "Shoppers wait only for the payment",
+   "note": "Stock, fraud and payment come first. Email and reports run later, so they cannot slow a checkout.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "How an order moves through the shop",
+   "parts": [
+    {
+     "id": "web",
+     "kind": "part",
+     "title": "Web shop",
+     "note": "Makes one key for each order and sends it with every try.",
+     "object": {
+      "is": "screen",
+      "shows": "search"
+     }
+    },
+    {
+     "id": "phone",
+     "kind": "part",
+     "title": "Phone app",
+     "note": "Sends the same key again if the signal drops.",
+     "object": {
+      "is": "phone",
+      "shows": "search"
+     }
+    },
+    {
+     "id": "gateway",
+     "kind": "part",
+     "title": "Gateway",
+     "note": "The one way in. It checks who is asking and passes the request on.",
+     "object": {
+      "is": "lock",
+      "open": false
+     }
+    },
+    {
+     "id": "cart",
+     "kind": "part",
+     "title": "Cart",
+     "note": "Keeps the items and works out the total again before payment.",
+     "object": {
+      "is": "sign",
+      "text": "CART"
+     }
+    },
+    {
+     "id": "orders",
+     "kind": "part",
+     "title": "Orders",
+     "note": "Turns the cart into one order and follows it until it is paid.",
+     "object": {
+      "is": "page",
+      "pages": 1
+     }
+    },
+    {
+     "id": "stock",
+     "kind": "limit",
+     "title": "Stock",
+     "value": "Held for 15 minutes",
+     "note": "Sets the sofa aside during payment, so two people cannot buy the last one.",
+     "object": {
+      "is": "boxes"
+     }
+    },
+    {
+     "id": "fraud",
+     "kind": "limit",
+     "title": "Fraud check",
+     "value": "At most 0.3 seconds",
+     "note": "Says yes or no before any money moves. I am timing it now.",
+     "source": "The fraud supplier's data sheet",
+     "state": "doing",
+     "object": {
+      "is": "filter"
+     }
+    },
+    {
+     "id": "payments",
+     "kind": "limit",
+     "title": "Payments",
+     "value": "One charge per order",
+     "note": "Looks up the order's key first. If it was already paid, it returns the same answer.",
+     "object": {
+      "is": "card"
+     }
+    },
+    {
+     "id": "provider",
+     "kind": "outside",
+     "title": "Payment provider",
+     "value": "At most 0.9 seconds",
+     "note": "Charges the card. It also refuses a key it has seen before.",
+     "source": "The payment provider's data sheet",
+     "state": "doing",
+     "object": {
+      "is": "coins"
+     }
+    },
+    {
+     "id": "db",
+     "kind": "store",
+     "title": "Database",
+     "note": "Keeps carts, orders, stock and every payment key.",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "queue",
+     "kind": "part",
+     "title": "Event queue",
+     "note": "Carries each paid order to the jobs that can wait.",
+     "object": {
+      "is": "belt",
+      "size": "small"
+     }
+    },
+    {
+     "id": "email",
+     "kind": "part",
+     "title": "Email",
+     "note": "Sends the receipt. If it is down, the order is still safe.",
+     "object": {
+      "is": "letter"
+     }
+    },
+    {
+     "id": "reports",
+     "kind": "part",
+     "title": "Nightly reports",
+     "note": "Run at 02:00 on a copy of the data, so the shop stays fast.",
+     "object": {
+      "is": "screen",
+      "shows": "chart"
+     }
+    }
+   ],
+   "links": [
+    [
+     "web",
+     "gateway"
+    ],
+    [
+     "phone",
+     "gateway"
+    ],
+    [
+     "gateway",
+     "cart"
+    ],
+    [
+     "cart",
+     "orders"
+    ],
+    [
+     "orders",
+     "stock"
+    ],
+    [
+     "orders",
+     "db"
+    ],
+    [
+     "orders",
+     "fraud"
+    ],
+    [
+     "fraud",
+     "payments"
+    ],
+    [
+     "payments",
+     "provider"
+    ],
+    [
+     "payments",
+     "queue"
+    ],
+    [
+     "queue",
+     "email"
+    ],
+    [
+     "db",
+     "reports",
+     "side"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true",
+   "items": [
+    {
+     "id": "fast",
+     "title": "Payment is quick",
+     "value": "Under 2 seconds",
+     "note": "The plan adds up to 1.47 seconds. That trusts the suppliers' own figures.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 1.47,
+      "limit": 2,
+      "max": 3,
+      "unit": "s"
+     }
+    },
+    {
+     "id": "once",
+     "title": "Nobody is charged twice",
+     "value": "At most 1 charge per order",
+     "note": "To test: send 500 payments twice each and count the charges.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "1"
+     }
+    },
+    {
+     "id": "last",
+     "title": "The last sofa is sold once",
+     "value": "0 orders without stock",
+     "note": "To test: 50 shoppers try to buy the same last item at once.",
+     "state": "todo",
+     "object": {
+      "is": "boxes",
+      "looking": true
+     }
+    },
+    {
+     "id": "lost",
+     "title": "No paid order gets lost",
+     "value": "0 paid orders missing",
+     "note": "To test: stop the queue for 10 minutes, start it again and count the orders.",
+     "state": "todo",
+     "object": {
+      "is": "tray"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "List the parts and their jobs",
+    "note": "13 parts, each with one job.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Share out the 2 seconds",
+    "note": "The plan uses 1.47 seconds and keeps 0.53 spare.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Time the two outside services",
+    "note": "200 test calls each to the fraud check and the payment provider.",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "title": "Write the one-charge rule",
+    "note": "What happens on a double tap, a lost signal or no answer.",
+    "state": "todo"
+   },
+   {
+    "id": "s5",
+    "title": "Plan how stock is held",
+    "note": "When it is set aside, and when it goes back on sale.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Plan the queue and its retries",
+    "note": "A failed email gets 5 tries, then a person looks at it.",
+    "state": "todo"
+   },
+   {
+    "id": "s7",
+    "title": "Plan the nightly reports",
+    "note": "Sales, refunds, and payments that do not match an order.",
+    "state": "todo"
+   },
+   {
+    "id": "s8",
+    "title": "Agree the design with you",
+    "note": "I need your yes before I write the final version.",
+    "state": "todo",
+    "asks": true
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "Why one key per order?",
+    "note": "If a phone loses signal and sends again, we see the same key and do not charge again."
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "The provider takes most of the time",
+    "note": "It uses 0.9 of the 1.47 seconds. Everything else has to share 0.57."
+   },
+   {
+    "id": "n3",
+    "kind": "question",
+    "title": "How long may we hold a sofa?",
+    "note": "I used 15 minutes. Longer is kinder to the buyer, but hides stock from others.",
+    "when": "2027-01-08"
+   },
+   {
+    "id": "n4",
+    "kind": "thought",
+    "title": "I left delivery dates out",
+    "note": "You did not ask for them. They can be added later as one more job on the queue."
+   }
+  ]
+ },
+ "change": {
+  "decision": {
+   "note": "The money is held in 1.17 seconds. It is charged only after the fraud check says yes.",
+   "why": "Changed because the fraud check is too slow to wait for"
+  },
+  "picture": {
+   "parts": [
+    {
+     "id": "fraud",
+     "value": "Answer within 5 minutes",
+     "note": "Takes 1.4 seconds, so it runs after checkout. A yes lets us charge. A no releases the money.",
+     "source": "200 test calls to the fraud supplier",
+     "state": "done",
+     "why": "Moved behind the queue because it took 1.4 seconds, not 0.3"
+    },
+    {
+     "id": "payments",
+     "note": "Holds the money, then charges after the fraud check. Each order stays with one provider.",
+     "state": "doing",
+     "why": "Now holds first, and has two providers to choose from"
+    },
+    {
+     "id": "provider",
+     "note": "Holds the money at checkout, then charges it. It refuses a key it has seen before.",
+     "source": "200 test calls to the payment provider",
+     "state": "done",
+     "why": "Timed at 0.9 seconds, as promised"
+    },
+    {
+     "id": "queue",
+     "note": "Carries each new order to the fraud check and to email.",
+     "why": "The fraud check now waits here"
+    },
+    {
+     "id": "backup",
+     "kind": "outside",
+     "title": "Backup provider",
+     "value": "At most 0.9 seconds",
+     "note": "Takes new orders when the main provider is down. It never takes over a payment already sent.",
+     "state": "todo",
+     "object": {
+      "is": "coins"
+     },
+     "why": "Added because you asked for a backup"
+    }
+   ],
+   "links": [
+    [
+     "orders",
+     "fraud",
+     "remove"
+    ],
+    [
+     "orders",
+     "payments",
+     "new"
+    ],
+    [
+     "queue",
+     "fraud",
+     "new"
+    ],
+    [
+     "payments",
+     "backup",
+     "new"
+    ]
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "fast",
+     "note": "With the slow fraud check inside it came to 2.57 seconds. Without it, the plan is 1.17.",
+     "object": {
+      "value": 1.17,
+      "was": 2.57
+     },
+     "why": "The fraud check no longer counts toward the wait"
+    },
+    {
+     "id": "once",
+     "note": "Each provider sees only its own charges. The rule for two must be written first.",
+     "state": "hold",
+     "why": "A second provider brings a new way to charge twice"
+    },
+    {
+     "id": "cleared",
+     "title": "No charge before the fraud check",
+     "value": "0 charges without a yes",
+     "note": "To test: stop the fraud check and confirm that money is held but never charged.",
+     "state": "todo",
+     "object": {
+      "is": "filter"
+     },
+     "why": "Added because the check now runs after checkout"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s2",
+    "note": "The plan now uses 1.17 seconds and keeps 0.83 spare.",
+    "why": "The fraud check left the 2 seconds"
+   },
+   {
+    "id": "s3",
+    "note": "The fraud check took 1.4 seconds, not 0.3. The provider took 0.9, as promised.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "note": "Covers both providers, a double tap, a lost signal and no answer.",
+    "state": "doing",
+    "why": "It must now cover two providers"
+   },
+   {
+    "id": "s6",
+    "note": "A failed email or fraud check gets 5 tries, then a person looks at it.",
+    "why": "The fraud check now runs from the queue"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n2",
+    "note": "It uses 0.9 of the 1.17 seconds. Everything else has to share 0.27.",
+    "why": "The fraud check left the 2 seconds"
+   },
+   {
+    "id": "n5",
+    "kind": "noticed",
+    "title": "No answer does not mean no charge",
+    "note": "A silent provider may still have taken the money. We ask it what happened and never try the other one."
+   },
+   {
+    "id": "n6",
+    "kind": "question",
+    "title": "What do shoppers see right away?",
+    "note": "\"Order received\", then a second email once checked? Or \"confirmed\" at once, with a rare cancellation?",
+    "when": "2027-01-08"
+   }
+  ]
+ }
+}

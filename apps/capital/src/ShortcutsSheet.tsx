@@ -27,7 +27,8 @@ export function ShortcutsSheet({ onClose }: { onClose: () => void }) {
     if (d && typeof d.showModal === "function" && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }
     else d?.setAttribute("open", "");
     done.current?.focus();
-    return () => { if (back && typeof back.focus === "function" && back.isConnected) back.focus(); };
+    // Nothing outside a modal dialog takes focus while it is open, so it is closed before focus goes back.
+    return () => { if (typeof d?.close === "function") d.close(); if (back && typeof back.focus === "function" && back.isConnected) back.focus(); };
   }, []);
   return <dialog ref={dialog} class="shortcuts-sheet" aria-labelledby="shortcuts-heading"
     onCancel={e => { e.preventDefault(); onClose(); }}

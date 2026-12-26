@@ -9,6 +9,7 @@ import { parseTriggerPayload, previewBotHandoffs, selectTrigger } from "./bot-en
 import { botMemoryKey, botStateKey, flattenBotMemory, readBotMemoryDoc } from "./bot-state";
 import { runAnswerText } from "./bot-ledger";
 import { stricterMode } from "./guard";
+import { refuseOutsideAgent } from "./rehearsal";
 import { loadEngine } from "./session";
 import { classifyActionRisk, simulateDryRunTool } from "./permissions";
 import { AgentStore, K } from "./store";
@@ -62,15 +63,23 @@ export class SandboxKv implements KvStore {
 }
 
 /** A platform whose writes stay in `kv`, whose app writes are only simulated, and that shows and asks nothing. */
-function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
+export function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform {
   let catalog: Promise<ActionInfo[]> | undefined;
   const infoOf = async (id: string) => (await (catalog ??= p.listTools().catch(() => [] as ActionInfo[]))).find((a) => a.id === id);
   const overrides: Partial<Record<keyof AgentPlatform, unknown>> = {
     store: kv,
     personStore: undefined,
+    runHookCommand: undefined,
     ask: undefined,
     askBudget: undefined,
     endTask: undefined,
+    // Real work on the person's files and skills, whoever asks for it: a sub-agent's own worktree, a command left running.
+    createWorktree: undefined,
+    saveSkill: undefined,
+    updateSkill: undefined,
+    resetSkill: undefined,
+    removeSkill: undefined,
+    ...(p.bgStart ? { bgStart: async () => { throw new Error("Dry run: no background command was started."); }, bgKill: async () => { throw new Error("Dry run: no background command was stopped."); } } : {}),
     emit: () => undefined,
     invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {
       const [action, input] = args;
@@ -129,7 +138,7 @@ function seedDoc(state: Record<string, unknown>, prior: BotMemoryDoc, now: numbe
   const keys: BotMemoryDoc["keys"] = {};
   for (const [k, v] of Object.entries(state)) {
     if (k === "_seen") continue;
-    keys[k] = { value: copy(v), updatedAt: prior.keys[k]?.updatedAt ?? now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k]!.kind } : {}) };
+    keys[k] = { value: copy(v), updatedAt: prior.keys[k]?.updatedAt ?? now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k].kind } : {}) };
   }
   return { v: 2, keys, ...(prior.seen ? { seen: copy(prior.seen) } : {}), updatedAt: now };
 }
@@ -150,9 +159,10 @@ function stoppedOutput(base: Omit<BotTestOutput, "status" | "trace" | "proposedM
 /**
  * Run a bot once in the sandbox and report what it would do: the trigger it selects (or why none does), the steps it
  * takes, the writes it would make, how its working memory would change, the handoffs that would fire, whether its
- * triage model escalated, the test case's assertions, and what it cost. Never mutates the real bot.
+ * triage model escalated, the test case's assertions, and what it cost. Never mutates the real bot. `onRun` is given the
+ * run itself, which is kept nowhere, for a caller that judges it (core/bot-check.ts).
  */
-export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, input: BotTestInput, baseOpts: Partial<RunOptions> = {}, signal?: AbortSignal): Promise<BotTestOutput> {
+export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, input: BotTestInput, baseOpts: Partial<RunOptions> = {}, signal?: AbortSignal, onRun?: (run: Run) => void): Promise<BotTestOutput> {
   const now = () => (p.now ? p.now() : Date.now());
   const startedAt = now();
   const clone = copy(conv);
@@ -180,6 +190,10 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
     if (!selected.ok) return stoppedOutput(head, before, startedAt, now());
   }
   const trigger = selected.trigger;
+  const { hooks: _h, control: _c, parent: _p, ...rest } = baseOpts;
+  const model = rest.model ?? effective.model;
+  // Said instead of a result: a report of what it "would" write, about a test that never ran, would read as a pass.
+  await refuseOutsideAgent(p, rest.provider, model);
 
   // ---- the sandbox: the clone and the overlaid memory are what the run sees; nothing it writes leaves it.
   const kv = new SandboxKv(p.store);
@@ -193,13 +207,12 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
   else await kv.delete(botStateKey(conv.id));
   const sandbox = sandboxPlatform(p, kv);
 
-  const { hooks: _h, control: _c, parent: _p, ...rest } = baseOpts;
   const options: RunOptions = {
     research: false,
     maxSteps: clone.botMaxSteps ?? 25,
     origin: "worker",
     ...rest,
-    ...(effective.model && !rest.model ? { model: effective.model } : {}),
+    ...(model ? { model } : {}),
     // The bot's own mode, never looser than the caller's (the person's setting).
     mode: rest.mode ? stricterMode(rest.mode, clone.botMode ?? "read") : clone.botMode ?? "read",
     dryRun: true,
@@ -217,6 +230,7 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
   try {
     const r = await (await loadEngine()).runTurn(sandbox, { text: selected.renderedPrompt, conversationId: conv.id, mustExist: true, options, signal });
     run = r.run;
+    onRun?.(r.run);
     text = r.text ?? runAnswerText(r.run);
     history = r.conversation.history.slice(historyStart);
   } catch (e) {

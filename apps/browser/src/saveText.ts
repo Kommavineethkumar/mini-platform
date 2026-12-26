@@ -1,12 +1,12 @@
 /**
- * Hands the person a plain text file to save, through this frame's own downloads (the app frame allows them), on their
- * press. Nothing is written anywhere else and nothing is sent. False when this frame refuses.
+ * Hands the person a file to save, through this frame's own downloads (the app frame allows them), on their press.
+ * Nothing is written anywhere else and nothing is sent. False when this frame refuses.
  */
-export function saveText(name: string, text: string): boolean {
+export function saveBlob(name: string, data: BlobPart, type: string): boolean {
   let url = "";
   let a: HTMLAnchorElement | null = null;
   try {
-    url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    url = URL.createObjectURL(new Blob([data], { type }));
     a = document.createElement("a");
     a.href = url;
     a.download = name;
@@ -24,4 +24,9 @@ export function saveText(name: string, text: string): boolean {
     if (url) URL.revokeObjectURL(url);
     return false;
   }
+}
+
+/** A plain text file to save. */
+export function saveText(name: string, text: string): boolean {
+  return saveBlob(name, text, "text/plain;charset=utf-8");
 }

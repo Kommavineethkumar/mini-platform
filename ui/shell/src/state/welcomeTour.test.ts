@@ -21,6 +21,13 @@ describe("the tour's steps", () => {
     for (const s of TOUR_STEPS) expect(s.line).not.toMatch(/\?/);
   });
 
+  it("name settings by the path the Settings page has today", () => {
+    const line = (id: string) => TOUR_STEPS.find((s) => s.id === id)?.line.replaceAll("\u00a0", " ");
+    expect(line("workspace")).toContain("Settings › Accounts › Workspaces");
+    expect(line("engine")).toContain("Settings › Advanced › Browser engine");
+    expect(line("model")).toContain("Settings › Agent › Models");
+  });
+
   it("count as the mock's eyebrow", () => {
     expect(tourCount(0)).toBe(`Tour · 1 of ${FLOWS.me.length}`);
     expect(tourCount(2, 3)).toBe("Tour · 3 of 3");

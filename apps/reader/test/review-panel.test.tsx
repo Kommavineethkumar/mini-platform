@@ -685,6 +685,16 @@ describe("review panel", () => {
     expect(host.textContent).not.toContain("Wrong fixture review");
   });
 
+  it("tells the Reader at once while a comment is written and not sent", async () => {
+    const unsent = { current: false };
+    await act(async () => { render(<ReviewPanel {...base} client={client().c} active={active()} selection={() => ""} unsent={unsent} />, host); });
+    expect(unsent.current).toBe(false);
+    await type(must(host.querySelector("textarea")), "Which build?");
+    expect(unsent.current).toBe(true);
+    await act(async () => { render(null, host); });
+    expect(unsent.current).toBe(false);
+  });
+
   it("P105 keeps an unsent comment on its original page and passage", async () => {
     const { c, request } = client();
     const display = (page: number, selection: string, revision = 1) => act(async () => {
@@ -1182,6 +1192,23 @@ describe("review panel", () => {
     } finally { await act(() => render(null, peer)); }
   });
 
+  it("lets \"Comment added.\" go after a few seconds, announced all the same", async () => {
+    const hash = "a".repeat(64), reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const request = vi.fn(async (_account: string, method: string, _path: string, body?: unknown) => method === "POST"
+      ? { requestId:(body as {requestId: string}).requestId, comment:{ id:"posted-note", revision:1, contentHash:hash, anchor:{ page:2 } } }
+      : reviewed);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      await act(() => render(<ReviewPanel {...base} client={new ReviewClient({ request } as unknown as PortalApi, "acct")} draftKv={draftDevice()} draftWorkspace="fixture" active={active({ view:reviewed })} selection={() => ""} />, host));
+      const field = must(host.querySelector<HTMLTextAreaElement>("#note-body")), said = () => [...host.querySelectorAll("[role=status]")].map((e) => e.textContent);
+      await type(field, "New public review comment");
+      await submit(must(field.form));
+      await vi.waitFor(() => expect(said()).toContain("Comment added."));
+      await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+      expect(host.textContent).not.toContain("Comment added.");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("does not claim Reader comment cleanup failed after its exact private check was cleared", async () => {
     const hash = "a".repeat(64);
     const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
@@ -1214,7 +1241,7 @@ describe("review panel", () => {
     await type(field, "New public review comment");
     await submit(must(field.form));
     await vi.waitFor(() => expect(cleared).toBe(true));
-    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this comment"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Comment added."));
     expect(host.textContent).not.toContain("couldn't clear this device's check");
     expect(control("Try clearing this device again")).toBeUndefined();
     expect(control("Check again")).toBeUndefined();
@@ -1604,7 +1631,7 @@ describe("review panel", () => {
     await press("Restore saved reply");
     await vi.waitFor(() => expect(field.value).toBe("Confirmed private reply"));
     await submit(must(field.form));
-    await vi.waitFor(() => expect(host.textContent).toContain("Your organisation confirmed this reply"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Reply added."));
     expect(removed).toBe(true);
     expect(extraReads).toBe(0);
     expect(control("Retry reply cleanup")).toBeUndefined();
@@ -1771,6 +1798,24 @@ describe("review panel", () => {
     const leaves = must(must(host.querySelector('[aria-label="What leaves this device"]'), "leaves list").textContent, "leaves text");
     expect(leaves).toContain("plan.pdf");
     expect(leaves).toContain("Not its folder, and no other file");
+  });
+
+  it.each([[300 * 1024, "It is 300 KB, and the limit is 256 KB"], [2.5 * 1024 * 1024, "It is 2.5 MB, and the limit is 256 KB"], [null, "The limit is 256 KB"]])("says that a PDF is too large before anything is waited for, asked or filled in (%s bytes)", async (size, words) => {
+    const { c } = client();
+    const list = vi.spyOn(c, "list"), projects = vi.fn(async () => []);
+    const local = { name: "big.pdf", bytes: size === null ? null : new Uint8Array(size), texts: [], title: "Big", textReady: false };
+    await act(async () => { render(<ReviewPanel {...base} projects={projects} client={c} active={null} selection={() => ""} local={local} />, host); });
+    expect(host.querySelector(".too-large")?.textContent).toContain(words);
+    expect(host.textContent).not.toContain("Reading the PDF's text first");
+    expect(host.querySelector("form, button[type=submit]")).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+    expect(projects).not.toHaveBeenCalled();
+  });
+
+  it("shares a PDF of exactly the limit", async () => {
+    const { c } = client();
+    await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={{ name: "at.pdf", bytes: new Uint8Array(256 * 1024), texts: ["x"], title: "At", textReady: true }} />, host); });
+    expect(host.querySelector("form.share")).toBeTruthy();
   });
 
   it("without a Portal, explains that reading still works", async () => {

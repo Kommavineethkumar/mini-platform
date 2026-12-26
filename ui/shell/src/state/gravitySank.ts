@@ -76,8 +76,8 @@ export function sankNoticeOf(rows: readonly SankRow[], now: number): SankNotice 
   if (!rows.length) return null;
   const least = Math.min(...rows.map((r) => daysSince(r.lastVisit, now)));
   const sentence = rows.length === 1
-    ? `“${rows[0].entry.title}” sank to Later. You had not opened it for ${dayWords(least)}, and nothing was closed.`
-    : `${rows.length} tabs sank to Later. You had not opened them for ${dayWords(least)} or more, and nothing was closed.`;
+    ? `“${rows[0].entry.title}” moved to Later. You had not opened it for ${dayWords(least)}, and nothing was closed.`
+    : `${rows.length} tabs moved to Later. You had not opened them for ${dayWords(least)} or more, and nothing was closed.`;
   return { rows: [...rows], named: rows.slice(0, SANK_NAMED), sentence };
 }
 

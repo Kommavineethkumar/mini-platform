@@ -99,10 +99,13 @@ describe("One calm line: what a press said, in one live region", () => {
     expect(undo?.classList.contains("bd-around-act")).toBe(false);
   });
 
-  it("a place that could not be reached is said in the region, in place of the short words, and Update stays", async () => {
-    const p = props({ behind: true, to: ["creative"], said: { text: "Creative isn't open. Open it and try again.", ok: false, at: 1 } });
+  it("a place that gave no answer is said in the region, in place of the short words, and Update stays", async () => {
+    const p = props({ behind: true, to: ["creative"], said: { text: "Creative review not confirmed", hint: "Creative didn't answer. Open it and press Update again.", ok: false, at: 1 } });
     await draw(p);
-    expect(said()?.textContent).toBe("Creative isn't open. Open it and try again.");
+    // The kit's words on screen; what to do in the title and read out after them.
+    expect(said()?.querySelector(".ell")?.textContent).toBe("Creative review not confirmed");
+    expect(said()?.querySelector(".bd-around-msg")?.getAttribute("title")).toBe("Creative review not confirmed. Creative didn't answer. Open it and press Update again.");
+    expect(said()?.textContent).toBe("Creative review not confirmed. Creative didn't answer. Open it and press Update again.");
     expect(strip()?.querySelector(".bd-around-words")).toBeNull();
     expect(acts().map((b) => b.getAttribute("aria-label"))).toEqual(["Update the review session"]);
     await act(async () => { acts()[0]?.click(); });

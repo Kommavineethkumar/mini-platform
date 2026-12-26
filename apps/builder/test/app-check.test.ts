@@ -92,11 +92,14 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect(codes(errors(doc({ script })))).toEqual(["html.storage"]);
   });
 
-  it("html.size warns over 48 KB and errors over 96 KB", () => {
+  it("html.size warns over 48 KB and errors over the most an app may hold", () => {
     const filler = (kb: number) => `<p>${"x".repeat(kb * 1024)}</p>`;
     expect(run(doc({ body: filler(40) }))).toEqual([]);
     expect(run(doc({ body: filler(50) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
-    expect(run(doc({ body: filler(100) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "error" })]);
+    expect(run(doc({ body: filler(150) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
+    expect(run(doc({ body: filler(161) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "error" })]);
+    // With a model that takes in less at once, less.
+    expect(checkApp(doc({ body: filler(100) }), HEADER, [], 96 * 1024)).toEqual([expect.objectContaining({ code: "html.size", severity: "error", message: expect.stringContaining("Keep it under 96 KB") })]);
   });
 
   it("js.dialog warns on alert(), confirm() and prompt() in the script, not in comments or look-alikes", () => {
@@ -137,10 +140,10 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect(codes(checkApp(doc(), { icon: "rocket-ship" }))).toEqual(["app.icon"]);
   });
 
-  it("app.icon warns when the parser already mapped the icon to box", () => {
+  it("app.icon warns when the parser already left the icon out", () => {
     const parsed = parseReply(`@@APP {"name":"A","description":"B","icon":"rocket-ship"} @@END\n${doc()}`);
     if (parsed.kind !== "full") throw new Error(`expected a full reply, got ${parsed.kind}`);
-    expect(parsed.header.icon).toBe("box");
+    expect(parsed.header.icon).toBe("");
     expect(codes(checkApp(parsed.html, parsed.header, parsed.fixes))).toEqual(["app.icon"]);
   });
 

@@ -1,6 +1,8 @@
 // Named projects in storage.kv, with migration from blueprint drafts and an in-memory fallback.
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
+import { type AppMark, markOf, sameMark } from "./appIcon";
 import { revive } from "./edit";
+import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
 import type { Draft } from "./types";
 
@@ -18,8 +20,16 @@ export interface ProjectInfo {
   createdAt?: number;
   /** The project this one was copied from with Try another way (core/another.ts), when it is a copy. */
   copyOf?: string;
+  /** What its icon is drawn from (core/appIcon.ts), once there is an app. Absent on apps kept before Builder noted it. */
+  mark?: AppMark;
+  /** What was asked for, as a title, while there is no app (core/neverMade.ts). */
+  ask?: string;
 }
 const PROJECTS = "builder:projects:v2";
+/** A change an agent wrote for an app that is made already (core/appChange.ts): beside the app, so an open Builder never saves over it. */
+export const changeKey = (projectId: string) => `builder:change:${projectId}`;
+/** The rows of the spreadsheet an app was made from (core/keptRows.ts): beside the app, never in it. */
+export const ROWS_KEY = "builder:rows:";
 const CURRENT = "builder:current";
 /** How old a project's `updatedAt` may get before a save refreshes it in the list. */
 const PROJECT_TOUCH_MS = 60_000;
@@ -42,6 +52,19 @@ function isProjectInfo(value: unknown): value is ProjectInfo {
 
 const parseProjects = (raw: unknown): ProjectInfo[] =>
   Array.isArray(raw) ? raw.filter(isProjectInfo) : [];
+
+const cannotRead = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Builder, or a backup, may bring it back.`), { code: "conflict" });
+/** The list for a change. An app is found by its row alone, so a list that cannot be read is not written over, and a row that cannot stays in it (`rest`). */
+function projectsToChange(raw: unknown): { list: ProjectInfo[]; rest: ProjectInfo[] } {
+  if (raw !== undefined && raw !== null && !Array.isArray(raw)) throw cannotRead("The list of your apps");
+  return { list: parseProjects(raw), rest: Array.isArray(raw) ? raw.filter((row) => row !== null && !isProjectInfo(row)) : [] };
+}
+/** A kept app, or nothing when there is one and it cannot be read: opened as an empty one, the next change would be saved over it. */
+function reviveKept(raw: unknown): Draft | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const d = revive(raw, DEFAULT_BLUEPRINT), app = (raw as { app?: unknown }).app;
+  return app && !d.app ? null : d;
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
@@ -72,6 +95,11 @@ export class Store {
   /** Plain-text reason for the latest persistence failure when KV is present and not durable. */
   get persistenceError(): string | null {
     return this.kv !== null && !this.durable ? this.lastError : null;
+  }
+
+  /** Whether something the person made is only in this window, because writing it failed. */
+  get unsaved(): boolean {
+    return this.persistenceError !== null && (this.dirty.size > 0 || this.pendingProjects.size > 0);
   }
 
   subscribe(listener: () => void): () => void {
@@ -151,6 +179,23 @@ export class Store {
     }
   }
 
+  /** Writes everything whose write failed before: the drafts, then the list, then which one Builder opens on. */
+  private async writeWaiting(): Promise<void> {
+    await this.flushDirtyPayloads();
+    await this.commitProjects();
+    const current = this.memory.get(CURRENT);
+    if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) await this.writeKey(CURRENT, current);
+  }
+
+  /** Try again after storage failed: writes what is waiting, and reads the list when that was what failed. */
+  retry(): Promise<void> {
+    return this.enqueue(async () => {
+      await this.writeWaiting();
+      if (this.readFailed) await this.readRaw(PROJECTS);
+      this.notify();
+    });
+  }
+
   private async readProjects(): Promise<ProjectInfo[]> {
     const stored = parseProjects(await this.readRaw(PROJECTS));
     return [...stored.filter((entry) => !this.pendingProjects.has(entry.id)), ...this.pendingProjects.values()];
@@ -162,8 +207,8 @@ export class Store {
     const current = await this.readRaw(CURRENT);
     const bp = typeof current === "string" ? current : DEFAULT_BLUEPRINT;
     if (bp.startsWith("project:")) {
-      const raw = await this.readRaw(bp);
-      if (raw) return revive(raw, DEFAULT_BLUEPRINT);
+      const raw = await this.readRaw(bp), kept = raw ? reviveKept(raw) : null;
+      if (kept) return kept;
     }
     const raw = await this.readRaw(draftKey(bp));
     return raw ? revive(raw, bp) : draftOf(bp);
@@ -193,9 +238,9 @@ export class Store {
     if (!ready.length) return;
     try {
       // The session may know only some projects if an earlier index read failed.
-      const stored = parseProjects(await this.kv.get(PROJECTS));
+      const { list, rest } = projectsToChange(await this.kv.get(PROJECTS));
       const ids = new Set(ready.map(({ id }) => id));
-      const next = [...stored.filter(({ id }) => !ids.has(id)), ...ready];
+      const next = [...rest, ...list.filter(({ id }) => !ids.has(id)), ...ready];
       await this.kv.set(PROJECTS, next);
       this.memory.set(PROJECTS, next);
       for (const { id } of ready) this.pendingProjects.delete(id);
@@ -213,8 +258,10 @@ export class Store {
     // typing in a file is one write per save instead of four. The cost: `updatedAt` (the list's order) is up to a minute coarse.
     const now = Date.now();
     const known = this.knownProject(id);
-    if (!known || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || now - known.updatedAt >= PROJECT_TOUCH_MS) {
-      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}) });
+    const mark = d.app ? markOf(d) : undefined;
+    const ask = (!d.app && !d.visual && d.wanted && askTitle(d.wanted)) || undefined;
+    if (!known || !sameMark(known.mark, mark) || known.name !== d.name || known.blueprint !== d.blueprint || known.copyOf !== d.copyOf || known.ask !== ask || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(mark ? { mark } : {}), ...(ask ? { ask } : {}) });
     }
 
     let payloadOk = true;
@@ -242,8 +289,8 @@ export class Store {
     await this.saves;
     return this.readProjects();
   }
-  async create(name: string, bp = DEFAULT_BLUEPRINT): Promise<Draft> {
-    const projectId = uniqueId();
+  /** A new project. With `projectId`, the one kept under that id starts again from nothing (an agent's draft being built). */
+  async create(name: string, bp = DEFAULT_BLUEPRINT, projectId: string = uniqueId()): Promise<Draft> {
     const draft = {
       ...draftOf(bp),
       projectId,
@@ -257,7 +304,43 @@ export class Store {
     await this.saves;
     const raw = await this.readRaw(`project:${id}`);
     if (!raw) throw new Error("This project could not be found.");
-    return revive(raw, DEFAULT_BLUEPRINT);
+    const kept = reviveKept(raw);
+    if (!kept) throw cannotRead("This app");
+    return kept;
+  }
+  /**
+   * The project as kept, when another Builder view changed it after this one last read or saved it (`mine`); null when it did not.
+   * Two views can hold one app, and saving an old copy would take back what the other did.
+   */
+  async newerThan(mine: Draft): Promise<Draft | null> {
+    if (!mine.projectId || !this.kv) return null;
+    await this.saves;
+    const key = `project:${mine.projectId}`;
+    if (this.dirty.has(key)) return null;
+    const raw = await this.readRaw(key);
+    if (!raw || this.readFailed) return null;
+    const kept = reviveKept(raw);
+    if (!kept) return null;
+    return JSON.stringify(kept) === JSON.stringify(revive(JSON.parse(JSON.stringify(mine)), DEFAULT_BLUEPRINT)) ? null : kept;
+  }
+  /** The app this Mini knows as `appId`: its project, or null when Builder does not keep it here. */
+  async projectOf(appId: string): Promise<string | null> {
+    for (const { id } of [...(await this.projects())].sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const raw = await this.readRaw(`project:${id}`);
+      if (raw && typeof raw === "object" && (raw as { id?: unknown }).id === appId) return id;
+    }
+    return null;
+  }
+  /** The change an agent left for an app, once: read and taken away. */
+  async takeChange(id: string): Promise<string | null> {
+    if (!this.kv) return null;
+    try {
+      const raw = await this.kv.get(changeKey(id));
+      const text = raw && typeof raw === "object" ? (raw as { text?: unknown }).text : undefined;
+      if (typeof text !== "string" || !text.trim()) return null;
+      await this.kv.set(changeKey(id), null);
+      return text;
+    } catch { return null; }
   }
   /** Give a kept project a new name, in its payload and in the list. Which project Builder opens on does not change. */
   rename(id: string, name: string): Promise<void> {
@@ -270,7 +353,17 @@ export class Store {
       const known = (await this.readProjects()).find((p) => p.id === id);
       const blueprint = known?.blueprint ?? (typeof next.blueprint === "string" ? next.blueprint : DEFAULT_BLUEPRINT);
       const copyOf = known?.copyOf ?? (typeof next.copyOf === "string" && next.copyOf ? next.copyOf : undefined);
-      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}) });
+      this.rememberProject({ id, name, blueprint, updatedAt: known?.updatedAt ?? Date.now(), ...(copyOf ? { copyOf } : {}), ...(known?.mark ? { mark: known.mark } : {}), ...(known?.ask ? { ask: known.ask } : {}) });
+      await this.commitProjects();
+      this.notify();
+    });
+  }
+  /** Note the icons of apps kept before the list had them. Nothing else about an app changes, its place in the list included. */
+  noteMarks(marks: Readonly<Record<string, AppMark>>): Promise<void> {
+    return this.enqueue(async () => {
+      const lacking = (await this.readProjects()).filter((p) => !p.mark && marks[p.id]);
+      if (!lacking.length) return;
+      for (const p of lacking) this.rememberProject({ ...p, mark: marks[p.id] });
       await this.commitProjects();
       this.notify();
     });
@@ -289,7 +382,8 @@ export class Store {
       const stored = parseProjects(this.memory.get(PROJECTS));
       if (this.kv) {
         try {
-          const next = parseProjects(await this.kv.get(PROJECTS)).filter((p) => p.id !== id);
+          const { list, rest } = projectsToChange(await this.kv.get(PROJECTS));
+          const next = [...rest, ...list.filter((p) => p.id !== id)];
           await this.kv.set(PROJECTS, next);
           this.memory.set(PROJECTS, next);
         } catch (e) {
@@ -321,12 +415,7 @@ export class Store {
       }
     }
     if (draftOk && projectOk) {
-      await this.flushDirtyPayloads();
-      await this.commitProjects();
-      const current = this.memory.get(CURRENT);
-      if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) {
-        await this.writeKey(CURRENT, current);
-      }
+      await this.writeWaiting();
     }
     this.notify();
     return fresh;
@@ -374,6 +463,15 @@ export class History<T> {
   }
 }
 
+/** The project list with a row for this app, for one kept outside the studio. What a row it had already says of when it was made stays. */
+export function withRow(raw: unknown, d: Draft & { projectId: string }, now: number): ProjectInfo[] {
+  const { list, rest } = projectsToChange(raw), known = list.find((entry) => entry.id === d.projectId);
+  const createdAt = known ? known.createdAt : now;
+  return [...rest, ...list.filter((entry) => entry !== known), {
+    id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now, ...(createdAt ? { createdAt } : {}), ...(d.copyOf ? { copyOf: d.copyOf } : {}), ...(d.app ? { mark: markOf(d) } : {}),
+  }];
+}
+
 /**
  * Keep a draft made outside the studio (the `builder.draft.create.v1` action, which runs headless) the way `Store.save` keeps one:
  * its payload first, then its row in the project list, then the pointer Builder opens on, so the draft is the one on screen the
@@ -382,8 +480,9 @@ export class History<T> {
  */
 export async function addDraft(kv: KvLike, d: Draft & { projectId: string }, now = Date.now()): Promise<void> {
   const key = `project:${d.projectId}`;
+  projectsToChange(await kv.get(PROJECTS)); // no room for its row: nothing is written
   await kv.set(key, d);
-  const rest = parseProjects(await kv.get(PROJECTS)).filter((entry) => entry.id !== d.projectId);
-  await kv.set(PROJECTS, [...rest, { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
+  const { list, rest } = projectsToChange(await kv.get(PROJECTS));
+  await kv.set(PROJECTS, [...rest, ...list.filter((entry) => entry.id !== d.projectId), { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
   await kv.set(CURRENT, key);
 }

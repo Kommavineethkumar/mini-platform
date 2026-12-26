@@ -2,6 +2,7 @@
 // Window Tiling, Clipboard History, Installed OS Applications, and Native macOS App Menu sync).
 import { computed, signal } from "@preact/signals";
 import { postDesktop } from "./popWindows";
+import { postWindowOp } from "./windowOps";
 import type { GlanceModel } from "./glanceModel";
 import { keepable, type ClipKeep } from "./clipKeep";
 
@@ -17,6 +18,9 @@ export interface SystemApp {
   name: string;
   path: string;
   bundleId?: string;
+  /** Linux: what the app says it is ("Spreadsheet"), and more words to find it by. */
+  about?: string;
+  keywords?: string[];
 }
 
 export type TileOp = "left" | "right" | "top" | "bottom" | "maximize" | "center" | "nextScreen";
@@ -57,15 +61,21 @@ export const clipboardHeld = signal(0);
 /** The history the palette lists: only once the choice is read and on. */
 export const shownClipboard = computed<ClipboardEntry[]>(() => (clipboardKeep.value?.keep ? clipboardHistory.value : []));
 export const systemApps = signal<SystemApp[]>([]);
+/** The picture of each installed application by its path, as they arrive after the list; `null` for one that has none. */
+export const systemAppIcons = signal<Readonly<Record<string, string | null>>>({});
 export const paletteSession = signal<{ shown: boolean; locked: boolean; seq: number }>({
   shown: true,
   locked: false,
   seq: 0,
 });
-export const menubarSession = signal<{ shown: boolean; snapshot: MenubarSnapshot }>({
+/** Where the menu bar window comes out of: how far along its edge, in px, and whether that is its lower edge. */
+export interface MenubarUnfold { x: number; below: boolean }
+export const menubarSession = signal<{ shown: boolean; /** It stays open by itself: dragged off its icon, or asked to. */ kept?: boolean; /** It opens out of its icon (pages/menubar/unfold.tsx), or closing, goes back into it. */ unfold?: MenubarUnfold; snapshot: MenubarSnapshot }>({
   shown: true,
   snapshot: DEFAULT_SNAPSHOT,
 });
+/** What `menubarSession` holds until the desktop has said something. */
+export const menubarUnheard = menubarSession.peek();
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -104,6 +114,8 @@ export function parseSystemApps(raw: unknown): SystemApp[] | null {
       name: item.name,
       path: item.path,
       ...(typeof item.bundleId === "string" && item.bundleId ? { bundleId: item.bundleId } : {}),
+      ...(typeof item.about === "string" && item.about ? { about: item.about } : {}),
+      ...(Array.isArray(item.keywords) ? { keywords: item.keywords.filter((k): k is string => typeof k === "string") } : {}),
     });
   }
   return out;
@@ -174,6 +186,16 @@ export function receiveSystemApps(raw: unknown): boolean {
   const list = parseSystemApps(raw);
   if (!list) return false;
   systemApps.value = list;
+  // The list shows at once; the pictures follow. Kept for as long as this window lives, so only a list with an app that is new here asks.
+  if (list.some((a) => !(a.path in systemAppIcons.peek()))) postDesktop({ type: "system.appIcons" });
+  return true;
+}
+
+/** Some of the pictures asked for: only ones that are in the message itself, never an address to load. */
+export function receiveSystemAppIcons(raw: unknown): boolean {
+  if (!isObj(raw)) return false;
+  const came = Object.entries(raw).map(([path, icon]) => [path, typeof icon === "string" && /^data:image\/(png|svg\+xml);base64,/.test(icon) ? icon : null] as const);
+  systemAppIcons.value = { ...systemAppIcons.peek(), ...Object.fromEntries(came) };
   return true;
 }
 
@@ -215,7 +237,8 @@ export function receiveMenubarShown(raw: unknown): boolean {
   if (!isObj(raw)) return false;
   const shown = raw.shown !== false;
   const snapshot = parseMenubarSnapshot(raw.snapshot);
-  menubarSession.value = { shown, snapshot };
+  const from = isObj(raw.unfold) && typeof raw.unfold.x === "number" && Number.isFinite(raw.unfold.x) ? { x: raw.unfold.x, below: raw.unfold.below === true } : undefined;
+  menubarSession.value = { shown, ...(raw.kept === true ? { kept: true } : {}), ...(from ? { unfold: from } : {}), snapshot };
   return true;
 }
 
@@ -253,12 +276,15 @@ export function receiveGlanceDispatch(raw: unknown): boolean {
 
 /** True while the menu bar popover is on screen: the main window watches the widgets placed there only then. */
 export const glancePopoverOpen = signal(false);
+/** True while that window is what the person is in: open, and not one they keep open while they work somewhere else. It takes the
+ *  keyboard from the main window, which looks as it did meanwhile (state/windowKey.ts, state/pointerTailStore.ts). */
+export const menubarHasPerson = signal(false);
 let glanceResendHandler: () => void = () => {};
 export function setGlanceResendHandler(fn: () => void) { glanceResendHandler = fn; }
 /** The desktop saying a presenter opened or closed, or (`resend`) that it lost the model and wants it again. */
 export function receiveGlanceWatch(raw: unknown): boolean {
   if (!isObj(raw)) return false;
-  if (typeof raw.open === "boolean") glancePopoverOpen.value = raw.open;
+  if (typeof raw.open === "boolean") { glancePopoverOpen.value = raw.open; menubarHasPerson.value = raw.open && raw.left !== true; }
   if (raw.resend === true) glanceResendHandler();
   return true;
 }
@@ -283,8 +309,29 @@ export const clearClipboardHistory = () => {
   clipboardHeld.value = 0;
   postDesktop({ type: "clipboard.clear" });
 };
+/** Open the menu bar window, or close it when it is open (from a command; its system-wide key never reaches the shell). */
+export const toggleMenubarWindow = () => postDesktop({ type: "menubar.toggle" });
 export const requestMenubarReady = () => postDesktop({ type: "menubar.ready" });
 export const closeMenubarPopover = () => postDesktop({ type: "menubar.close" });
+/** The person pressed the menu bar window's head: the desktop moves the window with the pointer, and keeps it open once it is off its icon. */
+export const dragMenubarWindow = () => { postDesktop({ type: "menubar.drag" }); postWindowOp("startDrag"); };
+/** Something waits in the box that only this window has: closed, it is not let go meanwhile. */
+export const holdMenubarWindow = (on: boolean) => postDesktop({ type: "menubar.hold", on });
+/** The system may ask the person about the microphone now: that takes the keyboard, and must not close the window. */
+export const menubarAsking = (on: boolean) => postDesktop({ type: "menubar.asking", on });
+/** Where this computer lets Mini use the microphone. */
+export const openMicSettings = () => postDesktop({ type: "menubar.mic.settings" });
+export const keepMenubarWindow = () => postDesktop({ type: "menubar.keep" });
+/** The first frames of the opening are drawn: the desktop lets the window be seen. */
+export const menubarUnfolding = () => { postDesktop({ type: "menubar.unfolding" }); };
+/** The warm glass covers the window: the desktop shows its own glass and shadow under it. */
+export const menubarUnfolded = () => { postDesktop({ type: "menubar.unfolded" }); };
+/** Closing, the glass covers the window again: what the desktop draws under the page can go. */
+export const menubarFolding = () => { postDesktop({ type: "menubar.folding" }); };
+/** Closing, the window is back in its icon: nothing of it is left to see. */
+export const menubarFolded = () => { postDesktop({ type: "menubar.folded" }); };
+/** How tall the menu bar window's content is; the desktop fits the window to it, within its own bounds. */
+export const sizeMenubarPopover = (height: number) => postDesktop({ type: "menubar.size", height });
 export const requestIslandReady = () => postDesktop({ type: "island.ready" });
 /** Ask the desktop for the island's expanded card (true) or its compact shape. */
 export const setIslandExpanded = (expanded: boolean) => postDesktop({ type: "island.expand", expanded });

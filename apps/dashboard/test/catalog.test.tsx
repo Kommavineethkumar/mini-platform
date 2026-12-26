@@ -8,7 +8,7 @@ import { WG_TOKENS } from "@mini/kit";
 import { Store } from "../src/store";
 import { App, catalogOpen } from "../src/ui/App";
 import { Builder } from "../src/ui/Builder";
-import { catalogEntries, filterCatalog } from "../src/ui/Catalog";
+import { catalogEntries, filterCatalog, bestFirst, type CatEntry } from "../src/ui/Catalog";
 import { StoreCtx, catalogDrag, editing, modal } from "../src/ui/ctx";
 import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
 import { DOC_KEY } from "../src/core/doc";
@@ -49,6 +49,21 @@ async function mount(items: Doc["items"] = [], h = host()) {
 }
 const btn = (label: string) => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
 
+it("a card with no sample says its name and what it is once, and is dragged by its name", async () => {
+  await mount();
+  const card = (title: string) => {
+    const c = [...root.querySelectorAll(".cat-card")].find((x) => x.querySelector(".cat-name")?.textContent === title);
+    if (!c) throw new Error(`No card ${title}`);
+    return c;
+  };
+  const plain = card("Needs you"), drawn = card("pinned widget");
+  expect(plain.textContent?.split("Needs you")).toHaveLength(2);
+  expect(plain.textContent?.split("Requests waiting for your decision.")).toHaveLength(2);
+  expect(plain.querySelector(".cat-pv")).toBeNull();
+  expect(plain.querySelector(".cat-grab .cat-name")).not.toBeNull();
+  expect(drawn.querySelector(".cat-grab .cat-pv")?.textContent).toContain("pinned one");
+});
+
 describe("the glass preset", () => {
   it("defines every widget token for light and dark", () => {
     const glass = WIDGET_PRESETS.find((p) => p.id === "glass")!;
@@ -80,7 +95,7 @@ describe("placing from the catalog (store)", () => {
     const want = insertIndexForCell(s.doc.value!.items, "m", { col: 0, row: 0 }, 4);
     const r = s.place({ app: "dev.mini.agent", widget: "runs", size: "xl", cell: { col: 0, row: 0 }, cols: 4 });
     expect(r).toMatchObject({ ok: true, index: want });
-    const added = s.doc.value!.items[want]!;
+    const added = s.doc.value!.items[want];
     expect(added).toMatchObject({ ref: { t: "app", app: "dev.mini.agent", widget: "runs" }, size: "m" }); // xl is not declared: its default
     expect(s.announce.value).toMatch(/runs widget added to your dashboard, position 1 of 3/);
   });
@@ -97,9 +112,9 @@ describe("placing from the catalog (store)", () => {
   it("saves a tile's theme and puts the default look back", async () => {
     const s = await mount([{ id: "t", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" }, size: "m" }]);
     s.styleTile("t", { mode: "dark", tint: "accent" });
-    expect(s.doc.value!.items[0]!.style).toEqual({ preset: "glass", mode: "dark", split: true, tint: "accent" });
+    expect(s.doc.value!.items[0].style).toEqual({ preset: "glass", mode: "dark", split: true, tint: "accent" });
     s.styleTile("t", null);
-    expect(s.doc.value!.items[0]!.style).toBeUndefined();
+    expect(s.doc.value!.items[0].style).toBeUndefined();
   });
 });
 
@@ -123,12 +138,45 @@ describe("the Catalog panel", () => {
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.notes:pinned"]);
   });
 
+  it("puts what is called that first, then what only mentions it", () => {
+    const e = (title: string, description = "", appName = "Dashboard") => ({ key: title, kind: "builtin", title, description, appId: "x", appName, sizes: ["m"], defaultSize: "m", placements: [] }) as CatEntry;
+    const list = [e("Write it down", "a note or a task"), e("My open tasks"), e("Today", "due tasks"), e("Tasks this week"), e("Board", "", "Task board")];
+    expect(bestFirst(list, " Task").map((x) => x.title)).toEqual(["Tasks this week", "My open tasks", "Board", "Write it down", "Today"]);
+    expect(bestFirst(list, "")).toBe(list);
+  });
+
+  it("goes from the search box to the first widget found with Enter, and adds it with the next one", async () => {
+    const s = await mount();
+    const input = root.querySelector<HTMLInputElement>('.cat input')!;
+    const enter = (el: Element) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    input.focus();
+    await enter(input); // nothing looked for yet
+    expect(document.activeElement).toBe(input);
+    await act(async () => { input.value = "runs widget"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await enter(input);
+    expect((document.activeElement as HTMLElement).dataset.entry).toBe("a:dev.mini.agent:runs");
+    expect(s.doc.value!.items).toHaveLength(0);
+    await enter(document.activeElement!);
+    expect(s.doc.value!.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.agent", widget: "runs" }]);
+  });
+
   it("limits the size switcher to the declared sizes and redraws the preview at the chosen size", async () => {
     await mount();
     const card = root.querySelector<HTMLElement>('[data-entry="a:dev.mini.agent:runs"]')!;
     expect([...card.querySelectorAll('.cat-sizes [role="radio"]')].map((b) => b.textContent)).toEqual(["S", "M"]);
     await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Small"]')!.click(); });
     expect(card.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+  });
+
+  it("lists what the dashboard does not have yet first, and leaves a card where it is once it is added", async () => {
+    const names = () => [...root.querySelectorAll(".cat-name")].map((x) => x.textContent);
+    await mount([{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }, { id: "g", ref: { t: "builtin", id: "greeting" }, size: "xl" }]);
+    const before = names();
+    expect(before[0]).toBe("Write it down");
+    expect(before.slice(-2)).toEqual(["Greeting and composer", "Needs you"]);
+    await act(async () => { btn("Add Clock and date")?.click(); });
+    await settle();
+    expect(names()).toEqual(before);
   });
 
   it("adds with the Add button and with Enter on a focused card, and announces it", async () => {
@@ -245,7 +293,7 @@ describe("Edit widget", () => {
     await vi.waitFor(() => { expect(document.querySelector('[data-testid="edit-widget"]')).not.toBeNull(); });
     const pop = document.querySelector('[data-testid="edit-widget"]')!;
     expect(pop).not.toBeNull();
-    const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0]!;
+    const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0];
     expect([...sizeSeg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["S", "M"]);
     await act(async () => { [...pop.querySelectorAll("button")].find((b) => b.textContent === "Dark")!.click(); });
     expect(s.doc.value!.items.find((i) => i.id === "t")!.style?.mode).toBe("dark");

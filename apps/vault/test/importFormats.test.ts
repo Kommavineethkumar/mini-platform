@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import type { Item } from "../src/core";
+import { MAX_ENTRIES } from "../src/importFormats";
+import { addMade, importWords, newImport, readLastImport, sortOut, takeBack, takenBackWords } from "../src/importUndo";
+import { itemWords, readLoginFile, skipSummary, type ImportPlan } from "../src/transferCore";
+
+// Made-up files with the column names and shapes each tool writes, from memory of those exports.
+const plan = (text: string, existing: Item[] = []): ImportPlan => {
+  const read = readLoginFile(text, existing);
+  if (!read.ok) throw new Error(read.error);
+  return read.plan;
+};
+const refusal = (text: string): string => { const read = readLoginFile(text, []); return read.ok ? "" : read.error; };
+const KEY = "JBSWY3DPEHPK3PXP";
+
+describe("each tool's own file", () => {
+  it("Apple Passwords and Safari", () => {
+    const p = plan(`Title,URL,Username,Password,Notes,OTPAuth\r\n"mail.example (ava)",https://mail.example/,ava,pw-1,"Kept, since 2020",otpauth://totp/Mail?secret=${KEY}\r\nshop.example,https://shop.example/,ava,pw-2,,\r\n`);
+    expect(p.format).toBe("apple");
+    expect(p.logins).toEqual([
+      { line: 2, name: "mail.example (ava)", site: "https://mail.example/", username: "ava", password: "pw-1", totpSecret: `otpauth://totp/Mail?secret=${KEY}`, notes: "Kept, since 2020" },
+      { line: 3, name: "shop.example", site: "https://shop.example/", username: "ava", password: "pw-2" },
+    ]);
+  });
+
+  it("LastPass, with its secure notes", () => {
+    const p = plan(`url,username,password,totp,extra,name,grouping,fav\nhttps://mail.example,ava,"p,w",${KEY},line one,Mail,Work\\Mail,1\nhttp://sn,,,,"NoteType:Server\nHostname:h1",Server,,0\n`);
+    expect(p.format).toBe("lastpass");
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "p,w", totpSecret: KEY, notes: "line one" }]);
+    expect(p.notes).toEqual([{ line: 3, name: "Server", text: "NoteType:Server\nHostname:h1" }]);
+    expect(p.leftBehind).toEqual(["folders"]);
+  });
+
+  it("Dashlane, whose other sign-in names go into the notes", () => {
+    const p = plan(`username,username2,username3,title,password,note,url,category,otpSecret\nava@example.com,ava,,Mail,pw-1,,https://mail.example,,${KEY}\n,bo,,Shop,pw-2,hello,https://shop.example,,\n`);
+    expect(p.format).toBe("dashlane");
+    expect(p.logins).toEqual([
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava@example.com", password: "pw-1", totpSecret: KEY, notes: "Other sign-in names: ava" },
+      { line: 3, name: "Shop", site: "https://shop.example", username: "bo", password: "pw-2", notes: "hello" },
+    ]);
+    expect(p.extrasInNotes).toBe(1);
+  });
+
+  it("KeePassXC", () => {
+    const p = plan(`"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"\n"Root/Web","Mail","ava","pw ""1""","https://mail.example","","otpauth://totp/x?secret=${KEY}&period=30&digits=6","0","2026-01-01T00:00:00Z","2026-01-01T00:00:00Z"\n`);
+    expect(p.format).toBe("keepass");
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: 'pw "1"', totpSecret: `otpauth://totp/x?secret=${KEY}&period=30&digits=6` }]);
+  });
+
+  it("KeePass, whose older CSV writes quotes and backslashes with a backslash", () => {
+    const p = plan('"Account","Login Name","Password","Web Site","Comments"\n"Mail","ava","a\\"b\\\\","https://mail.example","say \\"hi\\""\n"Next","bo","plain","https://next.example",""\n');
+    expect(p.format).toBe("keepass");
+    expect(p.logins.map((l) => [l.name, l.username, l.password, l.notes])).toEqual([["Mail", "ava", 'a"b\\', 'say "hi"'], ["Next", "bo", "plain", undefined]]);
+    // A backslash anywhere else is just a character.
+    expect(plan('name,url,username,password\nA,https://a.example,ava,"a\\\\b"\n').logins[0]?.password).toBe("a\\\\b");
+  });
+
+  it("Proton Pass: a login by its email, notes, and what has no place here", () => {
+    const p = plan(`type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\nlogin,Mail,"https://mail.example, https://webmail.example",ava@example.com,,pw-1,,otpauth://totp/M?secret=${KEY},1700000000,1700000000,Personal\nlogin,Both,https://b.example,ava@example.com,ava,pw-2,,,1,1,Personal\nnote,Door,,,,,Code 12,,1,1,Personal\nalias,Alias,,x@alias.example,,,,,1,1,Personal\ncreditCard,Card,,,,,,,1,1,Personal\n`);
+    expect(p.format).toBe("proton");
+    expect(p.logins).toEqual([
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava@example.com", password: "pw-1", totpSecret: `otpauth://totp/M?secret=${KEY}`, notes: "Other addresses: https://webmail.example" },
+      { line: 3, name: "Both", site: "https://b.example", username: "ava", password: "pw-2", notes: "Email: ava@example.com" },
+    ]);
+    expect(p.notes).toEqual([{ line: 4, name: "Door", text: "Code 12" }]);
+    expect(skipSummary(p.skipped).map((s) => s.text)).toEqual(["2 rows are cards, identities or other things Vault does not keep"]);
+  });
+
+  it("NordPass: folders, cards, notes and more addresses", () => {
+    const head = "name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,pin,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields";
+    const row = (cells: Record<string, string>): string => head.split(",").map((h) => { const v = cells[h] ?? ""; return /[",]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v; }).join(",");
+    const p = plan([head,
+      row({ name: "Mail", url: "https://mail.example", additional_urls: '["https://m.example"]', username: "ava", password: "pw-1", folder: "Home", type: "password" }),
+      row({ name: "Home", type: "folder" }),
+      row({ name: "Visa", cardnumber: "4111", type: "credit_card" }),
+      row({ name: "Door", note: "Code 12", type: "note" }),
+      row({ name: "Old card", cardnumber: "4111" }),
+      row({ name: "Old note", note: "x" }),
+    ].join("\n"));
+    expect(p.format).toBe("nordpass");
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Other addresses: https://m.example" }]);
+    expect(p.notes.map((n) => n.name)).toEqual(["Door", "Old note"]);
+    expect(p.skipped.map((s) => s.label)).toEqual(["Visa", "Old card"]);
+    expect(p.leftBehind).toEqual(["folders"]);
+  });
+
+  it("Edge, Brave and Opera write what Chrome writes", () => {
+    expect(plan("name,url,username,password,note\nA,https://a.example,ava,pw,\n").format).toBe("chrome");
+  });
+
+  it("Bitwarden JSON", () => {
+    const p = plan(JSON.stringify({ encrypted: false, folders: [], items: [
+      { id: "1", folderId: "f1", type: 1, reprompt: 0, name: "Mail", notes: null, favorite: true, fields: [{ name: "PIN", value: "12", type: 1 }, { name: "Empty", value: null, type: 0 }], login: { uris: [{ match: null, uri: "https://mail.example" }, { uri: "androidapp://com.mail" }], username: "ava", password: " pw ", totp: KEY, fido2Credentials: [{ credentialId: "x" }] } },
+      { id: "2", type: 2, name: "Door", notes: "Code 12", secureNote: { type: 0 } },
+      { id: "3", type: 3, name: "Visa", card: { number: "4111" } },
+      { id: "4", type: 1, name: "No uris", login: { username: "ava", password: "x" } },
+    ] }));
+    expect(p).toMatchObject({ format: "bitwarden", word: "item", total: 4, leftBehind: ["folders", "passkeys"], extrasInNotes: 1 });
+    expect(p.logins).toEqual([{ line: 1, name: "Mail", site: "https://mail.example", username: "ava", password: " pw ", totpSecret: KEY, notes: "Other addresses: androidapp://com.mail\nPIN: 12" }]);
+    expect(skipSummary(p.skipped, p.word).map((s) => s.text)).toEqual(["1 item has no site address", "1 item is a card, an identity or something else Vault does not keep"]);
+  });
+});
+
+describe("a file nobody can trust", () => {
+  it("is refused in plain words when it is encrypted, damaged, empty or something else", () => {
+    expect(refusal('{"encrypted":true,"passwordProtected":true,"data":"x"}')).toContain("This Bitwarden file is encrypted");
+    expect(refusal('{"encrypted":false,"items":[')).toBe("This file is damaged, so it could not be read.");
+    expect(refusal('{"encrypted":false,"items":[]}')).toBe("This file has no items in it.");
+    expect(refusal('[{"name":"x"}]')).toContain("does not look like a Bitwarden export");
+    expect(refusal('{"accounts":[]}')).toContain("does not look like a Bitwarden export");
+  });
+
+  it("is refused when it holds more than a vault can", () => {
+    const rows = "A,https://a.example,ava,pw\n".repeat(MAX_ENTRIES + 1);
+    expect(refusal(`name,url,username,password\n${rows}`)).toContain("more than 10,000 entries");
+    expect(refusal(JSON.stringify({ items: Array.from({ length: MAX_ENTRIES + 1 }, () => ({ type: 1 })) }))).toContain("more than 10,000 entries");
+  });
+
+  it("cannot reach past its own fields, and wrong kinds of values read as nothing", () => {
+    const p = plan('{"items":[{"__proto__":{"polluted":1},"type":1,"name":"A","login":{"uris":"no","username":5,"password":["x"]}},null,"text",{"type":1,"name":"constructor","login":{"__proto__":{"password":"x"},"uris":[{"uri":"https://a.example"}]}}]}');
+    expect(p.logins).toEqual([]);
+    expect(p.skipped.map((s) => s.reason)).toEqual(["no_site", "not_login", "not_login", "no_password"]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(plan("name,url,username,password,__proto__,constructor\n__proto__,https://a.example,ava,pw,x,y\n").logins[0]?.name).toBe("__proto__");
+  });
+
+  it("never keeps a script or a file as the address of a login", () => {
+    const p = plan("name,url,username,password\nA,javascript:alert(1),ava,pw\nB, DATA:text/html;base64,ava,pw\nC,chrome://FirefoxAccounts,ava,pw\nD,android://hash@com.app/,ava,pw\n");
+    expect(p.logins.map((l) => l.name)).toEqual(["D"]);
+    expect(skipSummary(p.skipped).map((s) => s.text)).toEqual(["3 rows have an address that is not a website"]);
+    // A good address beside a bad one is used, and the bad one is dropped.
+    const two = plan(JSON.stringify({ items: [{ type: 1, name: "A", login: { uris: [{ uri: "javascript:alert(1)" }, { uri: "https://a.example" }], password: "x" } }] }));
+    expect(two.logins[0]).toEqual({ line: 1, name: "A", site: "https://a.example", username: "", password: "x" });
+  });
+
+  it("keeps formula cells and markup as the words they are", () => {
+    const p = plan('name,url,username,password\n"=HYPERLINK(""http://x"")",https://a.example,<b>ava</b>,=1+1\n');
+    expect(p.logins[0]).toMatchObject({ name: '=HYPERLINK("http://x")', username: "<b>ava</b>", password: "=1+1" });
+  });
+});
+
+describe("notes", () => {
+  it("are known by their name once they are in the vault, and dropped when empty or repeated in the file", () => {
+    const text = JSON.stringify({ items: [{ type: 2, name: "Door", notes: "1" }, { type: 2, name: "Gate", notes: "2" }, { type: 2, name: "Gate", notes: "2" }, { type: 2, name: "Gate", notes: "3" }, { type: 2, name: "Blank" }] });
+    const p = plan(text, [{ id: "n", kind: "note", name: "door", hasTotp: false }]);
+    expect(p.notes.map((n) => n.text)).toEqual(["2", "3"]);
+    expect(p.skipped.map((s) => s.reason)).toEqual(["note_in_vault", "repeat", "empty_note"]);
+  });
+  it("are counted beside logins", () => {
+    expect([itemWords(1, 0), itemWords(0, 2), itemWords(3, 1)]).toEqual(["1 login", "2 secure notes", "3 logins and 1 secure note"]);
+  });
+});
+
+describe("the way back", () => {
+  const item = (id: string, updatedAt?: number): Item => ({ id, kind: "login", name: id, hasTotp: false, updatedAt });
+  const made = () => {
+    const last = newImport("Bitwarden", 1_766_000_000_000);
+    addMade(last, { id: "a", updatedAt: 1000 }, "login");
+    addMade(last, { id: "b", updatedAt: 1001 }, "login");
+    addMade(last, { id: "c", updatedAt: 1002 }, "note");
+    addMade(last, { id: "d" }, "login");
+    return last;
+  };
+
+  it("takes back only what is as the import left it", async () => {
+    const vault = [item("a", 1000), item("b", 2000), item("d", 1003), item("mine", 1000)];
+    // b changed, c is gone, d never had a time to compare with.
+    expect(sortOut(made(), vault)).toEqual({ same: ["a"], changed: 2, gone: 1 });
+    const removed: string[] = [];
+    const out = await takeBack(made(), vault, async (id) => { removed.push(id); });
+    expect(removed).toEqual(["a"]);
+    expect(takenBackWords(out)).toBe("Took back 1 item. 2 items stay, because they changed since the import.");
+  });
+
+  it("goes on past an item that went away meanwhile, and stops at anything else", async () => {
+    const vault = [item("a", 1000), item("b", 1001), item("c", 1002)];
+    const gone = await takeBack(made(), vault, async (id) => { if (id === "a") throw Object.assign(new Error("gone"), { code: "not_found" }); });
+    expect(gone).toMatchObject({ removed: ["a", "b", "c"], changed: 0 });
+    const locked = Object.assign(new Error("locked"), { code: "forbidden" });
+    const stopped = await takeBack(made(), vault, async (id) => { if (id === "b") throw locked; });
+    expect(stopped).toEqual({ removed: ["a"], changed: 0, stopped: locked });
+  });
+
+  it("is read back from storage as it was, and anything else in its place is ignored", () => {
+    const last = made();
+    expect(readLastImport(JSON.parse(JSON.stringify(last)))).toEqual(last);
+    for (const bad of [null, "x", {}, { ...last, items: "no" }, { ...last, items: [] }, { ...last, logins: -1 }, { ...last, at: "today" }]) expect(readLastImport(bad)).toBeNull();
+    expect(importWords(last, 1_766_000_000_000)).toBe("3 logins and 1 secure note from Bitwarden, today");
+  });
+
+  it("fits in one stored value even for a full vault", () => {
+    const last = newImport("Bitwarden");
+    for (let i = 0; i < MAX_ENTRIES; i++) addMade(last, { id: `vit_${"x".repeat(26)}`, updatedAt: 1_766_000_000_000 + i }, "login");
+    expect(JSON.stringify(last).length).toBeLessThan(1024 * 1024);
+  });
+});

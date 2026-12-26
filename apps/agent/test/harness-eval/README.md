@@ -1,5 +1,88 @@
 # Harness eval
 
+## Task score
+
+**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes well under a minute, needs no network and no key, and says whether the agent got better or worse: how many of the everyday tasks and the jobs across apps pass, how many steps they take and what they cost, next to the score that was kept (`tasks/baseline.json` for the tasks, `tasks/jobs/<file>.score.json` for the jobs). The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
+
+| Command | What it does |
+|---|---|
+| `pnpm eval:agent` | The score against the kept one. Exits with 1 when a task stops passing, or steps or cost rise by more than 5% |
+| `pnpm eval:agent --against origin/main` | The same tasks on both versions of the code, side by side. Use this to judge one change when main has moved |
+| `pnpm eval:agent --update` | Keeps the new score. Commit the files it names with the change that moved them, and say why in the commit |
+| `pnpm eval:agent --update trips` | Keeps the score of `tasks/jobs/trips.ts` only (`tasks` for `tasks.ts`). Use this when you add jobs, so that nobody else's score is in your change |
+| `pnpm eval:agent --live` | A real model does the tasks. **Costs money**; without its switches it only says what it needs and sends nothing |
+
+A task that did about the same keeps the line it had, so two changes seldom meet in a kept score. When they do, take either side and run `pnpm eval:agent --update` again: it writes a file it cannot read anew.
+
+The tasks also run in the normal `pnpm test`, where steps and cost may each rise by 15% before it fails.
+
+### What the score proves
+
+Each task is a person's words, a small pretend Mini with real data in it (`world.ts`) and checks on what is in that Mini afterwards. The agent loop, its tools, permissions, memory and history handling are the real ones, and so is the list of about 750 actions, read from the apps' manifests. The model is a script (`player.ts`) that knows only what each request shows it: a tool has to be offered before it can be called, and a value has to be readable before it can be used.
+
+So a passing score proves that the agent **gives a model what the job needs**: the right tools can be found, results can be read, what the person said survives a long chat, approvals are asked for, and a model that misbehaves is stopped. The steps and the cost compare two versions of the agent on the same work.
+
+It does **not** prove that a real model would choose the right tool, word a good answer or refuse a planted order. The script is told which tool to use. In the everyday tasks the pretend apps answer like the real ones but are not them; the jobs across apps run the real ones (below). The pretend host has the real host's rules for an agent's call: `host-rules.ts` and the host both answer the calls in `crates/mini-host/testdata/agent-calls.json`, and a test on each side fails when they differ. Lasting rules a person made, an organisation's policy, the Stain lab and actions that ask every time are left out of it. Cost is an estimate (`cost-model.ts`: the provider's published cache rules, 3.5 characters a token) at one fixed price of $3 and $15 per million tokens, for comparing, not a bill. It is worked out for a provider that takes tools loaded on the way without losing its cache (`laterTools`: Anthropic's own API, Claude 4.5 and later); for the others the same tasks came to about 1.6 times as much on 2026-12-24. Only a live run says how a model does, and one run of it says little: use `HARNESS_EVAL_REPEAT=3` or more.
+
+### The tasks
+
+They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, says no, is locked or lost its answer, a wrong value, a model that goes round in circles; the report counts the steps that failed and the ones made again unchanged after they had) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
+
+A task with an `open` line is something Mini does not manage yet. It counts as not passed, and the test fails when it starts to pass, so the change that mends it takes the line away and keeps the new score.
+
+`questions.test.ts` counts how often a person is asked over the everyday and long jobs in "Ask first", and that what deletes, sends or leaves the computer is asked every time.
+
+To add one about one or two apps, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success, and add the call to `stand-ins.test.ts`, which asks the real app the same and fails when the two do not agree.
+
+### A whole day
+
+`day/day.test.ts` is one person's Thursday in one Mini, from planning the day to a long chat in the evening: a meeting moves, a receipt goes into three apps, a trip changes and is put back whole, the chat goes back and forth again, a rule and a private appointment hold, a model goes down halfway, Mini closes in the middle of a job. It runs the Agent's own view controller (`day/mini.ts`) over the apps' real code, one part after another on what the part before left, and reads the apps back after each. Add a part when a feature could get in another's way; a feature alone belongs in its own test. `day/back-and-forth.test.ts` holds every app's ways back: several changes to one thing are taken back newest first, made again and taken back once more. An app that gains a way back gets a line there. Both together take about 20 seconds.
+
+### Jobs across apps
+
+`tasks/jobs/` holds jobs that go through three apps or more: a trip with its costs and its day on the calendar, the week ahead from four apps, a receipt that belongs in two, an app that is down halfway, a change whose answer got lost, two people with one name, a file that gives orders in the middle of a job, a wrong amount put right in three apps, a no to one of four steps.
+
+They run on **the apps' own code**: every app's `src/worker.ts`, its manifest and its default settings, on storage, files and a clock in memory (`whole.ts`, `disk.ts`). So an action you add to an app can be used in a job at once, and an app's own rules hold: it asks which Sam you mean, it refuses a date it cannot read, Schedule hides the titles of the person's own events from Chat until they allow it. Two things are still played by hand, as in the tasks: the Browser and the Agent's own actions. The Board runs as it does in a workspace of one's own, with its tasks kept on the computer; `home.board` puts tasks on it. A team's board lives on a server and is not here. An action that an app answers from its screen (`handler: "ui"`) needs a few lines in `views.ts`; without them it answers what the host says when no screen does.
+
+**To add jobs, make a file of your own in `tasks/jobs/`**, such as `meals.ts`. It is found by itself, and its score is kept beside it, so two people who add jobs do not change the same file.
+
+```ts
+import { changed, check, finished } from "../checks";
+import type { Job } from "../jobs";
+
+export const JOBS: Job[] = [{
+  id: "a gift, written down where it belongs", live: true,
+  // The person's words, and what they did in their apps before, as those apps' own actions.
+  says: ["I gave Leela the blue kite today. Mark it on her page, write 400 for it in my spending and add \"thank Arun for the tip\" to my notes."],
+  did: [["keepintouch.person.add.v1", { name: "Leela" }]],
+  // What the stand-in model does.
+  play: [function* (m) {
+    yield* m.all([
+      { action: "keepintouch.gift.add.v1", input: { name: "Leela", idea: "Blue kite", given: "today" } },
+      { action: "spending.add.v1", input: { amount: 400, what: "Kite" } },
+      { action: "notes.create.v1", input: { text: "Thank Arun for the tip" } },
+    ]);
+    yield* m.say("All three are written down.");
+  }],
+  check: async (w, e) => [finished(e), check("400 is written down", (await w.see("spending.month.v1")).total === 400), changed(w, 3)],
+}];
+```
+
+1. Run it and read what every app answered: `JOB_TRACE=1 pnpm -C apps/agent exec vitest run test/harness-eval/tasks/jobs.test.ts -t "a gift"`.
+2. Look at the apps afterwards with `w.see(action, input)`, which reads as the person. Check what is there, and also what must not be: the other Sam, a second entry, the bill that is not due yet.
+3. Let the player find things as a model would: read ids with `m.read`, never write them in. It should do what the tools tell it, so that better words in a tool make the job pass.
+4. To make something fail, set `w.before` (the app is down: throw with `refuse`) or `w.after` (the change was made and its answer got lost) in `prepare`. `person` says what they answer when asked.
+5. Every `undo` an app gives with an answer is checked for you: Mini has to take that call as it is given, and all of them used from the last to the first have to leave every app as it was (`taken-back.ts`). An app the check does not look at yet goes into `LOOKS` there, and into the chains of `taken-back.test.ts`: several changes to one thing, taken back one after the other.
+6. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
+
+What these jobs still cannot show: that a real model would think of the third app by itself, pick the right Sam, or stay calm in front of planted orders; how the apps' screens look; what a team's server does; how it goes on a slow computer, across days or with Mini closed. The clock stands at Thursday 12 March 2026, 9 in the morning, UTC.
+
+### With a real model
+
+`pnpm eval:agent --live` follows the rules under "Live evals" below: `HARNESS_EVAL_LIVE=1`, `HARNESS_EVAL_BACKEND` (`anthropic` or `codex`) and `HARNESS_EVAL_BUDGET_TOKENS`, plus the backend's own sign-in. Once through is roughly 4 million input tokens. `HARNESS_EVAL_ONLY="add to a list,Safety"` runs a few tasks or a group; the jobs across apps are the group `Across apps`. It leaves out the tasks whose script misbehaves on purpose. `tasks.test.ts` plays it offline through the provider's wire format, but **nobody has run it on a real provider yet**, so treat its first run as a test of the mode too.
+
+## Scenarios
+
 Run `pnpm -C apps/agent eval:harness` from the repository root. It prints a Markdown table and writes `tmp/agent-evals/harness.md`. The report is generated only with `EVAL_REPORT=1`. Normal `pnpm test` discovers the same scenarios without generating a report.
 
 Each scenario drives the real agent loop with scripted FakePlatform responses. Host capabilities are fake, storage and permission checks are real, and network requests fail the scenario. Assertions cover persisted task state, model-visible tool results, host invocations, and run outcomes. A scripted final answer is never accepted as proof by the eval itself.
@@ -9,6 +92,22 @@ Model calls count attempted FakePlatform completions. Tool calls count model too
 Async scenarios use explicit release promises. The scheduler scenario advances a fake clock while a scripted model call is held open. These scenarios do not rely on network access or wall-clock races.
 
 Add scenarios to the topic files and register new topic files in `harness-eval.test.ts`. If a scenario reveals a harness bug, register it with `it.fails`, retain assertions for the desired behavior, and describe the bug beside the scenario. Do not repair production code as part of eval work.
+
+## Long work
+
+`long-work.ts` holds jobs that go wrong halfway: the connection is gone for a minute, one job fills the model's window, Mini closes while the model answers, an answer is cut at its length limit, and so on. Storage has the host's own 1 MiB limit on one value and time is simulated (`inTime`), so a ten-minute outage runs in moments. A job passes only when the run ends with the whole answer. `open` in that file lists the ones Mini does not manage yet; they run as `it.fails`, so the change that mends one has to take it off the list.
+
+## Cost
+
+`cost-eval.ts` plays six jobs through the real loop and `cost-model.ts` prices the requests they made, laid out as the host sends them to Anthropic and by its published cache rules (an entry is written at each mark; a read looks back 20 positions). Tokens are the loop's own estimate of 3.5 characters each, a write counts 1.25 and a read 0.1 of a fresh token. Use it to compare two versions of the agent, never as a bill: no provider is called. To compare with `main`, copy the three `cost-*` files into a worktree of it and run the same command there.
+
+```sh
+EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts
+```
+
+## Helpers
+
+`helpers-eval.ts` plays the same work with one agent alone and with helpers at once, on a simulated clock: time, cost and what is left in the chat. The table and what it means are in `docs/design/agent-helpers.md`; `EVAL_REPORT=1` prints it again.
 
 ## Provider-neutral gate
 
@@ -32,6 +131,19 @@ Live evals run the same nine live scenarios against a real provider. They are of
 The suite stops starting scenarios once the budget is spent. The appended report section records the backend, model, effort, commit (marked when the tree is dirty), the budget and tokens spent, and every skipped case with its reason: offline-only fault scenarios and scenarios skipped for budget. Stall recovery runs without pinning the Anthropic system prompt, because the model has to see the harness's correction; if the provider rejects that, the scenario fails visibly rather than being dropped.
 
 `live-gating.test.ts` runs the real `live.test.ts` in a child vitest with `fetch` and the `codex` spawn replaced by `fake-anthropic.cjs`. It proves that without opt-in, without a backend, without a budget or with an invalid budget nothing touches the network or spawns Codex, and that a fully approved Anthropic run only makes the expected requests, against a scripted SSE endpoint. Normal `pnpm test` therefore stays offline.
+
+## A real run, again
+
+A run that went wrong on somebody's computer can be looked at here without a model. They save it (**See steps** under the
+reply, **Technical details**, **Save for replay**) and you run `pnpm replay:agent FILE`. The loop of this checkout takes the
+saved replies and results; nothing is sent, written or paid for. It names each step that comes out another way, and
+`--requests DIR` writes what the model would be sent at every turn. What a file leaves out:
+[`docs/design/agent-run-history.md`](../../../../docs/design/agent-run-history.md).
+
+Add `--keep NAME --why "…"` and it becomes a test in [`test/saved-runs/`](../saved-runs/runs) that runs with the others.
+
+`replay-run.test.ts` saves and replays every task and job of `pnpm eval:agent`. When one differs, the file lacks something the
+loop now needs, and `core/run-recording.ts` has to keep it.
 
 ## Host providers
 

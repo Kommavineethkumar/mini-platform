@@ -67,7 +67,7 @@ export function parseDataUrl(url: unknown, quick = false): ImageData | undefined
   const m = DATA_URL_RE.exec(url);
   if (!m) return undefined;
   const data = clean(url.slice(m[0].length), quick);
-  const mediaType = normType(m[1]!);
+  const mediaType = normType(m[1]);
   return isImageType(mediaType) && validB64(data, quick) ? { mediaType, data } : undefined;
 }
 
@@ -89,14 +89,21 @@ export function imageFromOutput(out: unknown, quick = false): ImageData | undefi
   return isImageType(type) && validB64(data, quick) ? { mediaType: type, data } : undefined;
 }
 
+/** A long file name, cut in the middle: its start, "…", and the end that tells two versions and their kind apart. */
+export function shortName(name: string, max = 60): string {
+  if (name.length <= max) return name;
+  const end = Math.min(16, Math.floor(max / 3));
+  return `${name.slice(0, max - end - 1).trimEnd()}…${name.slice(-end).trimStart()}`;
+}
+
 /** An `image` attachment for the composer. */
 export function imageAttachment(label: string, img: ImageData): ContextAttachment {
-  return { kind: "image", label: label.slice(0, 60) || "Image", text: "", mediaType: img.mediaType, data: img.data };
+  return { kind: "image", label: shortName(label) || "Image", text: "", mediaType: img.mediaType, data: img.data };
 }
 
 /** `data:` URL of an image attachment (or of a stored message attachment), for a thumbnail. */
 export function imageSrc(a: { kind?: string; mediaType?: string; data?: string } | undefined): string | undefined {
-  if (!a || a.kind !== "image" || !isImageType(a.mediaType) || typeof a.data !== "string" || !a.data) return undefined;
+  if (a?.kind !== "image" || !isImageType(a.mediaType) || typeof a.data !== "string" || !a.data) return undefined;
   return `data:${a.mediaType};base64,${a.data}`;
 }
 
@@ -126,6 +133,12 @@ export function imageFiles(src: { files?: ArrayLike<File> | null; items?: ArrayL
 export function dragHasFiles(dt: DataTransfer | null | undefined): boolean {
   if (!dt) return false;
   return Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0;
+}
+
+/** A dragged or copied file that the window was told of and not given, as on Linux: a list of addresses that reads as empty. A link's can be read. */
+export function fileNotHanded(dt: DataTransfer | null | undefined): boolean {
+  if (!dt || dragHasFiles(dt) || !Array.from(dt.types ?? []).includes("text/uri-list")) return false;
+  return !dt.getData("text/plain") && !dt.getData("text/uri-list");
 }
 
 /** An image payload as a Blob (to run a screenshot through the same checks and shrinking as a file). */
@@ -178,5 +191,5 @@ export function botPictureSrc(stored: unknown): string | undefined {
 /** The label a file gets: its name, or "Pasted image" for the anonymous ones a clipboard makes. */
 export function imageLabel(file: { name?: string } | undefined, fallback = "Pasted image"): string {
   const name = (file?.name ?? "").trim();
-  return !name || /^image\.(png|jpe?g|gif|webp)$/i.test(name) ? fallback : name.slice(0, 60);
+  return !name || /^image\.(png|jpe?g|gif|webp)$/i.test(name) ? fallback : shortName(name);
 }

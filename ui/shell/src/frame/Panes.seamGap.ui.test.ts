@@ -73,7 +73,7 @@ describe("a crossing over an empty slot", () => {
     expect(root.querySelectorAll(".seam-mark")).toHaveLength(2);
     for (const i of [0, 1]) {
       expect(badgeOf(i).textContent).toBe("1");
-      expect(badgeOf(i).getAttribute("aria-label")).toBe("Seam between Browser and Notes: 1 crossed this session");
+      expect(badgeOf(i).getAttribute("aria-label")).toBe("Between Browser and Notes: 1 moved this session");
       act(() => badgeOf(i).focus());
       const lg = ledgerOf(i);
       expect(lg.hidden).toBe(false);
@@ -138,7 +138,7 @@ describe("a crossing over an empty slot", () => {
     show(dockAlone);
     act(() => { recordSeam({ from: { app: N, item: "n" }, to: { app: T, item: "t" }, kind: "paste", content: "text" }, at(15)); });
     expect(root.querySelectorAll(".seam-mark")).toHaveLength(1);
-    expect(badgeOf(0).getAttribute("aria-label")).toBe("Seam between Terminal (dock) and Notes: 1 crossed this session");
+    expect(badgeOf(0).getAttribute("aria-label")).toBe("Between Terminal (dock) and Notes: 1 moved this session");
     act(() => badgeOf(0).focus());
     expect([...ledgerOf(0).querySelectorAll(".lg-what")].map((r) => r.textContent)).toEqual([`Text pasted from Notes into Terminal (dock), ${clock(at(15))}`]);
   });

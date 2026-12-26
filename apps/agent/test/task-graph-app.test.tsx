@@ -1490,8 +1490,8 @@ describe("TaskGraphCard", () => {
 
   it("says what is running, blocked, verified and waiting on the person, and offers the matching actions", () => {
     const g = graph();
-    g.nodes[0]!.status = "done";
-    g.nodes[1]!.status = "error"; g.nodes[1]!.error = "Mock model refused";
+    g.nodes[0].status = "done";
+    g.nodes[1].status = "error"; g.nodes[1].error = "Mock model refused";
     const onRetry = vi.fn(); const onRun = vi.fn();
     const m = mount(<TaskGraphCard graph={g} onRun={onRun} onRetry={onRetry} onDecide={vi.fn()} onStop={vi.fn()} />);
     try {
@@ -1500,7 +1500,7 @@ describe("TaskGraphCard", () => {
       expect(t).toContain("Blocked by “Read docs” (failed). Retry it to continue.");
       expect(t).toContain("Waiting on your decision: “Review the change”.");
       expect(m.buttons("Approve")).toHaveLength(0);
-      act(() => m.buttons("Retry")[0]!.click());
+      act(() => m.buttons("Retry")[0].click());
       expect(onRetry).toHaveBeenCalledWith("docs");
       // Nothing can run: the only pending nodes are blocked.
       expect((m.buttons("Run ready steps")[0] as HTMLButtonElement).disabled).toBe(true);
@@ -1543,7 +1543,7 @@ describe("TaskGraphCard", () => {
 
   it("offers approve and reject at the review, and stop while running", () => {
     const g = graph();
-    g.nodes[0]!.status = "done"; g.nodes[1]!.status = "done"; g.nodes[2]!.status = "awaiting_decision";
+    g.nodes[0].status = "done"; g.nodes[1].status = "done"; g.nodes[2].status = "awaiting_decision";
     const onDecide = vi.fn();
     const m = mount(<TaskGraphCard graph={g} onDecide={onDecide} onRun={vi.fn()} onStop={vi.fn()} />);
     try {
@@ -1555,7 +1555,7 @@ describe("TaskGraphCard", () => {
     const r = mount(<TaskGraphCard graph={graph()} running onStop={onStop} onRun={vi.fn()} />);
     try {
       expect(r.buttons("Run ready steps")).toHaveLength(0);
-      act(() => r.buttons("Stop")[0]!.click());
+      act(() => r.buttons("Stop")[0].click());
       expect(onStop).toHaveBeenCalled();
     } finally { r.unmount(); }
   });

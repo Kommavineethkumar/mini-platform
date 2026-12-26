@@ -36,7 +36,7 @@ describe("lifecycle", () => {
     const m = withLifecycle({ on: (ev: string) => { other.push(ev); return () => {}; } }, w);
     const got: string[] = [];
     m.on("lifecycle", (i) => got.push(i.state));
-    m.on("theme" as any, () => {});
+    m.on("theme" as never, () => {});
     w.send({ mini: 1, type: "lifecycle", state: "active" });
     expect(got).toEqual(["active"]);
     expect(other).toEqual(["theme"]);

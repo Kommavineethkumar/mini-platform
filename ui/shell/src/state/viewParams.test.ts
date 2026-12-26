@@ -61,8 +61,8 @@ describe("opening a view that is already open", () => {
     expect(third).toBe(first);
     expect(f.posted).toHaveLength(2); // an identical second hand-off still arrives
     expect(f.posted[0]).toEqual([{ mini: 1, type: "command", name: "view.params", args: { prompt: "two", send: true, params: { prompt: "two", send: true } } }, "*"]);
-    // The layout item now holds the latest params too, so a reload of the frame would start with them.
-    expect(s.layout.value.items.find((i) => i.id === first)?.params).toEqual({ prompt: "two", send: true });
+    // The frame has it, so the pane does not keep it: a reload would ask the same question again (state/agentHandoff.ts).
+    expect(s.layout.value.items.find((i) => i.id === first)?.params).toBeUndefined();
     f.reg.unregister();
   });
 
@@ -169,7 +169,7 @@ it("routes parsed split and instance requests to distinct running frames, with s
   expect(fa.posted).toHaveLength(2);
   expect(s.toasts.value.at(-1)?.text).toContain("could not take the request");
   // A popup whose shell has not loaded yet (no hook) falls back to the main pane.
-  const hook = popup.mock.results[0]!.value as { __MINI_SHELL__?: unknown };
+  const hook = popup.mock.results[0].value as { __MINI_SHELL__?: unknown };
   const saved = hook.__MINI_SHELL__;
   delete hook.__MINI_SHELL__;
   expect(route({ instance: popInstance, params: { tabId: "not-ready", routedTo: popInstance } })).toBe(a);

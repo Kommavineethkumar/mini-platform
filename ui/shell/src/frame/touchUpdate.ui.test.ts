@@ -33,8 +33,8 @@ it("marks an update that asks for more as Needs review, with the lab off too (LI
   act(() => { render(h(UpdateButton, { appId: "a", offer: offer({ added }) }), root); });
   expect(btn().dataset.needs).toBe("review");
   expect(btn().getAttribute("aria-label")).toBe(`${REVIEW_TIP}: Alpha`);
-  act(() => { btn().dispatchEvent(new FocusEvent("focus")); });
-  expect(root.querySelector('[role="tooltip"]')?.textContent).toBe(REVIEW_TIP);
+  act(() => { btn().focus(); });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(REVIEW_TIP);
   // Same permissions: the plain update icon.
   act(() => { render(h(UpdateButton, { appId: "a", offer: offer() }), root); });
   expect(btn().hasAttribute("data-needs")).toBe(false);

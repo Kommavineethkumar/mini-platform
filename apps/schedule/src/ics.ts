@@ -8,9 +8,11 @@
 //  - a series keeps its clock time across a daylight-saving change, so it is written in this device's time zone by
 //    name (`TZID`). No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
 import {
-  KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
+  KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
   type EventKind, type Person, type ScheduleEvent,
 } from "./model";
+import { ianaZone } from "./zoneNames";
+import { zonedInstant } from "./zoneTime";
 
 export interface IcsEvent { id: string; value: ScheduleEvent }
 export interface IcsSkipped { title: string; reason: string }
@@ -20,10 +22,12 @@ export interface IcsRead {
   skipped: IcsSkipped[];
   /** How many events had a title or notes cut to the length Schedule keeps. */
   shortened: number;
+  /** What the file calls this calendar, when it says. */
+  name?: string;
 }
 
 /** The largest file read (in characters, which is at most its size in bytes) and the most events taken from one file. */
-export const ICS_LIMITS = { bytes: 5 * 1024 * 1024, events: 500 } as const;
+export const ICS_LIMITS = { bytes: 20 * 1024 * 1024, events: 20_000 } as const;
 export const ICS_MIME = "text/calendar;charset=utf-8";
 
 const UID_HOST = "@schedule.mini";
@@ -39,6 +43,9 @@ function localZone(): string | undefined {
     return zone && zone !== "UTC" && zone !== "Etc/UTC" && /^[A-Za-z0-9_+\-/]+$/.test(zone) ? zone : undefined;
   } catch { return undefined; }
 }
+
+/** The zone a file is being read in. Asked once as a file starts: asking for every time of a long calendar takes seconds. */
+let zoneHere: string | undefined;
 
 // ------------------------------------------------------------------ writing
 
@@ -160,7 +167,7 @@ function parseLine(line: string): Line | null {
 const unescapeText = (s: string): string => s.replace(/\\([\\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c));
 
 /** FNV-1a over the UTF-16 units, twice with different seeds: 16 hex characters that are the same for the same text. */
-function hash16(text: string): string {
+export function hash16(text: string): string {
   const one = (seed: number) => {
     let h = seed >>> 0;
     for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
@@ -173,23 +180,10 @@ function hash16(text: string): string {
 function idOf(uid: string, fallback: string): string {
   if (uid.endsWith(UID_HOST)) {
     const own = uid.slice(0, -UID_HOST.length);
-    if (/^[A-Za-z0-9._-]{1,128}$/.test(own)) return own;
+    // A name every object has ("constructor") is not one Schedule gave: as an id it could be taken for something already there.
+    if (/^[A-Za-z0-9._-]{1,128}$/.test(own) && !(own in {})) return own;
   }
   return `ics-${hash16(uid || fallback)}`;
-}
-
-/** The instant a clock time is in a named zone. Throws a RangeError for a zone this device does not know. */
-function zonedInstant(y: number, mo: number, d: number, h: number, mi: number, s: number, zone: string): number {
-  const format = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
-  const wall = Date.UTC(y, mo - 1, d, h, mi, s);
-  const offsetAt = (ts: number) => {
-    const p: Record<string, number> = {};
-    for (const part of format.formatToParts(ts)) if (part.type !== "literal") p[part.type] = Number(part.value);
-    const part = (name: string) => p[name] ?? 0;
-    return Date.UTC(part("year"), part("month") - 1, part("day"), part("hour") % 24, part("minute"), part("second")) - ts;
-  };
-  const guess = wall - offsetAt(wall);
-  return wall - offsetAt(guess);
 }
 
 type Moment = { ts: number; date: boolean };
@@ -206,9 +200,9 @@ function momentOf(value: string, params: Record<string, string>): Moment | null 
   const [h, mi, s] = [Number(m[4]), Number(m[5]), Number(m[6])];
   if (h > 23 || mi > 59 || s > 60) return null;
   if (m[7]) return { ts: Date.UTC(y, mo - 1, d, h, mi, s), date: false };
-  const zone = params.TZID;
+  const zone = params.TZID && ianaZone(params.TZID);
   // No zone is a "floating" time: that clock time wherever it is read. This device's own zone is read the same way.
-  if (!zone || zone === localZone()) return { ts: new Date(y, mo - 1, d, h, mi, s).getTime(), date: false };
+  if (!zone || zone === zoneHere) return { ts: new Date(y, mo - 1, d, h, mi, s).getTime(), date: false };
   try { return { ts: zonedInstant(y, mo, d, h, mi, s, zone), date: false }; }
   catch { throw new UnknownZone(zone.slice(0, 60)); }
 }
@@ -227,9 +221,11 @@ const RULE_KEYS = new Set(["FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMON
 /**
  * An RRULE as one of Schedule's repeats, or null when it asks for days Schedule cannot show ("the second Tuesday",
  * two days a week, every hour). A plain monthly rule on the 29th to the 31st is read as Schedule's own monthly repeat,
- * which also falls on the last day of a shorter month.
+ * which also falls on the last day of a shorter month. `written` is the DTSTART: the day the event starts on where it was
+ * written can be another one here.
  */
-function ruleFrom(value: string, start: number): Rule | null {
+function ruleFrom(value: string, start: number, written: Line): Rule | null {
+  const weekday = weekdayOf(written.value);
   const r: Record<string, string> = {};
   for (const part of value.trim().split(";")) {
     if (!part) continue;
@@ -249,15 +245,23 @@ function ruleFrom(value: string, start: number): Rule | null {
   let repeat: Rule["repeat"];
   if (r.FREQ === "DAILY" || r.FREQ === "WEEKLY") {
     if (r.BYMONTHDAY !== undefined || r.BYMONTH !== undefined || r.BYSETPOS !== undefined) return null;
-    if (days === WORKDAYS && (every ?? 1) === 1) repeat = "weekdays";
+    if (days === WORKDAYS && (every ?? 1) === 1) {
+      // Monday to Friday there is not Monday to Friday here when the start falls on another day here.
+      if (weekday !== weekdayHere(start)) return null;
+      repeat = "weekdays";
+    }
     else if (days === undefined) repeat = r.FREQ === "DAILY" ? "daily" : "weekly";
-    else if (r.FREQ === "WEEKLY" && days === WEEKDAY_CODES[first.getDay()]) repeat = "weekly";
+    else if (r.FREQ === "WEEKLY" && days === weekday) repeat = "weekly";
     else return null;
   } else if (r.FREQ === "MONTHLY") {
     if (r.BYDAY !== undefined || r.BYMONTH !== undefined) return null;
     const clamped = dom > 28 && lastOf(Array.from({ length: dom - 27 }, (_, i) => 28 + i).join(","));
     const plain = r.BYSETPOS === undefined && (monthDays === undefined || monthDays === String(dom) || (monthDays === "-1" && dom === 31));
     if (!clamped && !plain) return null;
+    // Around the end of a month the days there and here do not stay the same number of days apart: 28 February there can be
+    // 1 March here, and 28 March is not 1 April.
+    const away = awayOf(start, written), there = new Date(addDays(startOfDay(start), -away));
+    if (away !== 0 && (Math.max(dom, there.getDate()) > 28 || there.getMonth() !== first.getMonth())) return null;
     repeat = "monthly";
   } else if (r.FREQ === "YEARLY") {
     if (r.BYDAY !== undefined || (r.BYMONTH !== undefined && r.BYMONTH !== String(month))) return null;
@@ -268,10 +272,9 @@ function ruleFrom(value: string, start: number): Rule | null {
   } else return null;
   let until: string | undefined;
   if (r.UNTIL !== undefined) {
-    let end: Moment | null;
-    try { end = momentOf(r.UNTIL, {}); } catch { end = null; }
-    if (!end) return null;
-    until = dayKey(end.ts);
+    const last = untilDay(r.UNTIL, start, written);
+    if (last === null) return null;
+    until = last;
   }
   return {
     repeat, ...(every !== undefined && every > 1 && repeat !== "weekdays" ? { every } : {}),
@@ -291,11 +294,105 @@ function personFrom(line: Line): Person | null {
   return name ? { id: `name:${name.toLowerCase()}`, name } : null;
 }
 
+/**
+ * The day a time names for an event of whole days. Some calendars write a day there as its midnight or its last second, often in
+ * UTC, which is another day here: then the day is the one that is written.
+ */
+const wholeDay = (value: string, at: Moment): string => {
+  const day = /T(?:000000|235959)Z?$/.test(value.trim()) ? momentOf(value.trim().slice(0, 8), {}) : null;
+  return dayKey((day ?? at).ts);
+};
+
+/** How many days on from the day a DTSTART names the event starts here: 0, or one more or less for a time from another zone. */
+const awayOf = (start: number, written: Line): number => {
+  const first = momentOf(written.value.trim().slice(0, 8), {});
+  return first ? daysBetween(first.ts, start) : 0;
+};
+
+/**
+ * The local day of the one time of a series that an EXDATE or a RECURRENCE-ID names. As with an UNTIL below, the days are counted
+ * on the clock the event was written on: when that one is changed, the same time of the series can be past midnight here.
+ */
+function dayOfTime(value: string, params: Record<string, string>, start: number, written: Line): string | null {
+  const at = momentOf(value, params), time = written.value.trim().slice(8);
+  if (!at) return null;
+  if (!time) return wholeDay(value, at);
+  const away = awayOf(start, written);
+  if (at.date) return dayKey(addDays(at.ts, away));
+  const guess = addDays(startOfDay(at.ts), -away);
+  const off = (day: number) => Math.abs((momentOf(`${dateOf(day)}${time}`, written.params)?.ts ?? Infinity) - at.ts);
+  const day = [guess, addDays(guess, 1), addDays(guess, -1)].find((d) => off(d) <= 43_200_000) ?? guess;
+  return dayKey(addDays(day, away));
+}
+
+/**
+ * The local day of the last time an UNTIL leaves. With a time it is an instant, and a series often ends a second before the first
+ * time it no longer has ("this and all future events"), or at a midnight that is the next day here: so the days are counted on
+ * the clock the event was written on, and a day whose time comes after the UNTIL is not one of them.
+ */
+function untilDay(value: string, start: number, written: Line): string | null {
+  const end = momentOf(value, written.params);
+  const time = written.value.trim().slice(8);
+  if (!end || !time) return end && wholeDay(value, end);
+  const away = awayOf(start, written);
+  if (end.date) return dayKey(addDays(end.ts, away));
+  // The date there is at most two away from the one here.
+  let day = addDays(startOfDay(end.ts), 2);
+  for (let i = 0; i < 5 && (momentOf(`${dateOf(day)}${time}`, written.params)?.ts ?? 0) > end.ts; i++) day = addDays(day, -1);
+  const last = addDays(day, away), here = startOfDay(start);
+  // The first time always counts, also when the UNTIL is earlier on that day.
+  return dayKey(last < here && startOfDay(end.ts) >= here ? here : last);
+}
+
+const weekdayHere = (ts: number): string => WEEKDAY_CODES[new Date(ts).getDay()] ?? "";
+
+/** The day of the week a DTSTART falls on where it was written ("MO"). */
+function weekdayOf(value: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})/.exec(value.trim());
+  return m ? WEEKDAY_CODES[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()] ?? "" : "";
+}
+
+/**
+ * "Every Monday and Wednesday" as one weekly series for each of its days, which Schedule can keep. Null for any other rule, and
+ * for one that ends after a number of times, since that number is shared between the days.
+ */
+function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number }[] | null {
+  const rules = lines.filter((l) => l.name === "RRULE");
+  const [rule] = rules;
+  const start = lines.find((l) => l.name === "DTSTART");
+  if (!rule || rules.length !== 1 || !start) return null;
+  const parts = rule.value.trim().toUpperCase().split(";").filter(Boolean);
+  const part = (key: string) => parts.find((p) => p.startsWith(`${key}=`))?.slice(key.length + 1);
+  const days = part("BYDAY")?.split(",") ?? [];
+  if (part("FREQ") !== "WEEKLY" || part("COUNT") !== undefined || days.length < 2 || days.length > 7 || !days.every((d) => WEEKDAY_CODES.includes(d))) return null;
+  if ([...days].sort().join(",") === WORKDAYS && Number(part("INTERVAL") ?? 1) === 1) {
+    let at: Moment | null = null;
+    try { at = momentOf(start.value, start.params); } catch { /* a zone nobody here knows: the event itself says so */ }
+    // Monday to Friday is one repeat here too, unless those are other days here.
+    if (!at || weekdayHere(at.ts) === weekdayOf(start.value)) return null;
+  }
+  const every = Number(part("INTERVAL") ?? 1), from = Math.max(0, WEEKDAY_CODES.indexOf(part("WKST") ?? "MO"));
+  const place = (code: string) => (WEEKDAY_CODES.indexOf(code) - from + 7) % 7;
+  const first = place(weekdayOf(start.value));
+  const plain = parts.filter((p) => !p.startsWith("BYDAY=")).join(";");
+  return [...new Set(days)].map((code) => ({
+    code,
+    // A day before the first one in its week comes round in the next week that counts.
+    shift: place(code) - first + (place(code) < first ? 7 * every : 0),
+    lines: lines.map((l) => (l === rule ? { ...l, value: plain } : l)),
+  }));
+}
+
+/** The same clock time `days` calendar days later. */
+const daysLater = (ts: number, days: number): number => {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, d.getHours(), d.getMinutes(), d.getSeconds()).getTime();
+};
+
 /** One VEVENT's lines as an event, or why it cannot be kept. */
 function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEvent; shortened: boolean } | { reason: string } {
   const one = (name: string) => lines.find((l) => l.name === name);
   const text = (name: string) => unescapeText(one(name)?.value ?? "");
-  if (one("RECURRENCE-ID")) return { reason: "It changes one date of a repeating event, which Schedule cannot keep." };
   if (one("STATUS")?.value.trim().toUpperCase() === "CANCELLED") return { reason: "It was cancelled." };
   try {
     const startLine = one("DTSTART");
@@ -319,23 +416,26 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     let rule: Rule | null = {};
     const ruleLine = one("RRULE");
     if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
-    else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts);
+    else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, startLine);
     if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
     if (rule.repeat === "weekdays" && isWeekend(start.ts)) return { reason: "It repeats in a way Schedule cannot show." };
     const skipped = new Set<string>();
     if (rule.repeat) for (const ex of lines.filter((l) => l.name === "EXDATE")) for (const v of ex.value.split(",")) {
-      const m = momentOf(v, ex.params);
-      if (m) skipped.add(dayKey(m.ts));
+      const day = dayOfTime(v, ex.params, start.ts, startLine);
+      if (day !== null) skipped.add(day);
     }
 
     let shortened = false;
     let title = text("SUMMARY").replace(/\s+/g, " ").trim() || "Untitled event";
     if (title.length > LIMITS.title) { title = title.slice(0, LIMITS.title); shortened = true; }
     const url = one("URL")?.value.trim() ?? "";
-    const link = isJoinLink(url) ? url : undefined;
+    const place = text("LOCATION").replace(/\s+/g, " ").trim();
+    // Calendars put the video call where they have room for it: Google beside the event, many people in the place.
+    const link = [url, one("X-GOOGLE-CONFERENCE")?.value.trim(), place].find(isJoinLink);
     let notes = text("DESCRIPTION").trim();
+    if (place && place !== link) notes = notes ? `Where: ${place}\n${notes}` : `Where: ${place}`;
     // A link Schedule cannot use as a join link (not https) is kept where it can still be read.
-    if (url && !link) notes = notes ? `${notes}\n${url}` : url;
+    if (url && url !== link) notes = notes ? `${notes}\n${url}` : url;
     if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
     const organizer = one("ORGANIZER");
     const own = organizer?.value.trim().toLowerCase().startsWith(PERSON_URN) ? personFrom(organizer) : null;
@@ -367,8 +467,12 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
   if (raw.length === 0) return { problem: "This file is empty." };
   if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
+  zoneHere = localZone();
   const out: IcsRead = { events: [], skipped: [], shortened: 0 };
   const seen = new Set<string>();
+  /** The series each UID became, and the VEVENTs that change one of its dates, which may come before it. */
+  const series = new Map<string, { all: ScheduleEvent[]; start: number; written: Line | undefined }>();
+  const oneDates: Line[][] = [];
   const titleOf = (lines: Line[]) => unescapeText(lines.find((l) => l.name === "SUMMARY")?.value ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.title) || "Untitled event";
   let current: Line[] | null = null;
   /** Inside a VALARM or another part of an event: its lines are not the event's. */
@@ -379,6 +483,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     if (!line) continue;
     const what = line.value.trim().toUpperCase();
     if (current === null) {
+      if (line.name === "X-WR-CALNAME" && out.name === undefined) out.name = unescapeText(line.value).replace(/\s+/g, " ").trim().slice(0, 120) || undefined;
       if (line.name === "BEGIN" && what === "VEVENT") { current = []; nested = 0; }
       continue;
     }
@@ -392,11 +497,51 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
       out.skipped.push({ title: titleOf(lines), reason: `The file has more than ${ICS_LIMITS.events} events. Import the rest from a smaller file.` });
       continue;
     }
+    if (lines.some((l) => l.name === "RECURRENCE-ID")) { oneDates.push(lines); continue; }
+    const days = perWeekday(lines);
+    if (days) {
+      const uid = unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim();
+      const made = days.map((d) => ({ d, read: eventFrom(d.lines, o.host) }));
+      const [one] = made;
+      if (one && !("reason" in one.read) && !seen.has(one.read.id)) {
+        seen.add(one.read.id);
+        if (one.read.shortened) out.shortened++;
+        for (const { d, read } of made) {
+          if ("reason" in read) continue;
+          const value = { ...read.value, start: daysLater(read.value.start, d.shift), end: daysLater(read.value.end, d.shift) };
+          // A day that would first come round after the last one never happens.
+          if (eventProblem(value)) continue;
+          out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value });
+          series.set(uid, { all: [...(series.get(uid)?.all ?? []), value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
+        }
+        continue;
+      }
+    }
     const read = eventFrom(lines, o.host);
     if ("reason" in read) { found--; out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }
     if (seen.has(read.id)) { found--; out.skipped.push({ title: read.value.title, reason: "The file lists it more than once." }); continue; }
     seen.add(read.id);
     out.events.push({ id: read.id, value: read.value });
+    if (read.value.repeat) series.set(unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim(), { all: [read.value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
+    if (read.shortened) out.shortened++;
+  }
+  // A date of a series that was moved or changed by itself becomes an event of its own, and the series leaves that date out.
+  for (const lines of oneDates) {
+    const uid = unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim();
+    const at = lines.find((l) => l.name === "RECURRENCE-ID");
+    const of = series.get(uid), whole = of?.all ?? [];
+    let day: string | null = null;
+    try { if (at && of?.written) day = dayOfTime(at.value, at.params, of.start, of.written); } catch { /* a zone nobody here knows: said below, by the event itself */ }
+    const cancelled = lines.some((l) => l.name === "STATUS" && l.value.trim().toUpperCase() === "CANCELLED");
+    const read = cancelled ? null : eventFrom(lines, o.host);
+    if (read && "reason" in read) { out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }
+    const id = `ics-${hash16(`${uid}\n${at?.value ?? ""}`)}`;
+    if (read && seen.has(id)) { out.skipped.push({ title: read.value.title, reason: "The file lists it more than once." }); continue; }
+    if (day !== null && whole.some((e) => (e.skipped?.length ?? 0) >= LIMITS.skipped)) { out.skipped.push({ title: titleOf(lines), reason: "Too many dates of its repeating event were changed one at a time." }); continue; }
+    if (day !== null) for (const e of whole) e.skipped = [...new Set([...(e.skipped ?? []), day])].sort();
+    if (!read) continue;
+    seen.add(id);
+    out.events.push({ id, value: read.value });
     if (read.shortened) out.shortened++;
   }
   if (current !== null) out.skipped.push({ title: titleOf(current), reason: "The file ends in the middle of it." });
@@ -417,8 +562,8 @@ export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
 const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {
   const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-  // A live session is not in a calendar file, so it is not a difference.
-  const plain = ({ live: _live, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
+  // A live session, what an event is for and where it came from are not in a calendar file, so they are not a difference.
+  const plain = ({ live: _live, about: _about, from: _from, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
   return plain(a) === plain(b);
 };
 

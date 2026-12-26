@@ -34,7 +34,7 @@ const WORKS_ON_MAX: usize = 4;
 const RECENT_MAX: usize = 5;
 
 /// `GET /orgs/{o}/network`.
-pub fn network(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
+pub fn network(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     let target = Target::Org(org.id.clone());
     perm::require(tx, user, Perm::ReadOrg, &target)?;
@@ -63,9 +63,18 @@ pub fn network(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         places.insert(place, readable.then(|| name.unwrap_or_default()));
     }
 
-    let mut workspace_names: HashMap<String, Option<String>> = HashMap::new();
-    let mut bots_out = Vec::with_capacity(bots.len());
+    // The caller finds the same bots here as in the register; what the others did still counts in the scores of these.
+    let sharing = super::bots::shared(tx, &org)?;
+    let mut listed = HashSet::new();
     for b in &bots {
+        if super::bots::listed_to(tx, b, user, sharing)? {
+            listed.insert(&b.address);
+        }
+    }
+
+    let mut workspace_names: HashMap<String, Option<String>> = HashMap::new();
+    let mut bots_out = Vec::with_capacity(listed.len());
+    for b in bots.iter().filter(|b| listed.contains(&b.address)) {
         let workspace_name = match &b.workspace_id {
             Some(id) => match workspace_names.get(id) {
                 Some(n) => n.clone(),
@@ -79,7 +88,7 @@ pub fn network(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
         };
         bots_out.push(bot_json(b, workspace_name, &net, &tasks, &places, now));
     }
-    let links: Vec<Value> = net.links.iter().map(|l| link_json(l, &tasks, &places)).collect();
+    let links: Vec<Value> = net.links.iter().filter(|l| listed.contains(&l.from) && listed.contains(&l.to)).map(|l| link_json(l, &tasks, &places)).collect();
     Ok(json!({
         "generatedAt": now, "canManage": can_manage, "viewerUserId": user.id,
         "people": people, "bots": bots_out, "links": links,
@@ -87,7 +96,7 @@ pub fn network(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
 }
 
 /// The active members as `list_people` gives them, whole (no paging): teams are the workspaces the caller can see.
-fn people_json(tx: &mut dyn Tx, user: &User, org_id: &str) -> MiniResult<Vec<Value>> {
+fn people_json(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<Vec<Value>> {
     let mut active: Vec<(OrgMember, User)> =
         tx.org_members(org_id)?.into_iter().filter(|(m, _)| m.status == MemberStatus::Active).collect();
     active.sort_by(|a, b| a.1.id.cmp(&b.1.id));
@@ -133,7 +142,7 @@ impl Place {
             Place::Workspace(id) => Target::Workspace(id.clone()),
         }
     }
-    fn name(&self, tx: &mut dyn Tx) -> MiniResult<Option<String>> {
+    fn name(&self, tx: &mut Tx<'_>) -> MiniResult<Option<String>> {
         Ok(match self {
             Place::Project(id) => tx.project_by_id(id)?.map(|p| p.name),
             Place::Workspace(id) => tx.workspace_by_id(id)?.map(|w| w.name),

@@ -125,7 +125,7 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
     {phase === "ready" && draft && <>
       <p class="gate-p">This decision applies only to version {plan.version}. It does not mark the card Done or start Agent.</p>
       {draft === "changes-requested" && <>
-        <label>Feedback on version {plan.version} <textarea aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note}
+        <label>Feedback on version {plan.version} <textarea class="inp notes" rows={3} aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note}
           onCompositionStart={() => { if (exactReview.current === review) setComposing(true); }}
           onCompositionEnd={event => {
             if (!lock.current && exactReview.current === review) { setNote(event.currentTarget.value); setComposing(false); }

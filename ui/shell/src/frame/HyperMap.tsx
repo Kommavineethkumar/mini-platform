@@ -2,13 +2,16 @@
 // Hyper, or the page's "Hold Hyper" button), every Hyper chord lights up on the part of this window it acts on. Pane
 // chords land on the panes the window has. It takes no pointer and no focus; the same chords are listed on the page.
 import { useEffect, useState } from "preact/hooks";
-import { useOverlayHold } from "@mini/kit";
+import { useOverlayHold, useLeaving } from "@mini/kit";
 import { columnSlots } from "../state/layout";
 import { layout } from "../state/store";
 import { launcherApps } from "../state/launcher";
-import { activeBindings, hyperMapLit, shortcutOs } from "../state/shortcuts";
+import { launcherSettings } from "../state/launcherSettings";
+import { activeBindings, hyperMapLit, shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { buildCatalog, formatChord, mapLabels, spokenChord, type CatalogEntry, type MapLabel, type MapTarget } from "../state/shortcutsModel";
 import { loadCommands } from "./commandsLoader";
+import { useLauncherTitles } from "../pages/settings/launcherTitles";
+import { ROW_KEY, rowEntries } from "./picker/rowKeys";
 import "./hyperMap.css";
 
 interface Box { left: number; top: number; width: number; height: number }
@@ -34,33 +37,38 @@ const keyOf = (t: MapTarget) => (t.kind === "pane" ? `pane-${t.index}` : t.kind)
 
 export function HyperMap() {
   const lit = hyperMapLit.value;
+  const leaving = useLeaving<HTMLDivElement>();
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   // The bar's list loads with the command list, which is not on the first frame: fetched the first time the map lights.
   useEffect(() => {
     if (!lit || catalog) return;
     let live = true;
     void loadCommands().then((m) => {
-      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.prototype.hasOwnProperty.call(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
+      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.hasOwn(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
     }, () => {});
     return () => { live = false; };
   }, [lit, catalog]);
+  const rowsBound = lit && activeBindings.value.some((b) => b.cmd.startsWith(ROW_KEY));
+  const titles = useLauncherTitles(rowsBound);
   // Native pages step aside while it is lit, so its labels show over them too.
   useOverlayHold("hyper-map", lit);
   if (!lit) return null;
   const panes = columnSlots(layout.value, layout.value.mode).filter(Boolean).length;
-  const list = catalog ?? buildCatalog([], () => true, []);
+  const base = catalog ?? buildCatalog([], () => true, []);
+  const list = rowsBound ? [...base, ...rowEntries(launcherSettings.value, shortcutPrefs.value.overrides, [], base, titles)] : base;
   const labels = mapLabels(activeBindings.value, list, panes);
   const groups = new Map<string, { box: Box; labels: MapLabel[] }>();
   for (const l of labels) {
-    const k = keyOf(l.target);
+    // A part this window does not show (the sidebar put away) has its labels with the window's own.
+    const own = boxOf(l.target), k = own ? keyOf(l.target) : "window";
     const g = groups.get(k);
     if (g) { g.labels.push(l); continue; }
-    const box = boxOf(l.target) ?? boxOf({ kind: "window" });
+    const box = own ?? boxOf({ kind: "window" });
     if (box) groups.set(k, { box, labels: [l] });
   }
-  const summary = labels.length ? `Hyper map: ${labels.map((l) => `${spokenChord(l.chord, shortcutOs)}, ${l.title}`).join("; ")}.` : "No Hyper chords are set.";
+  const summary = labels.length ? `Hyper shortcuts: ${labels.map((l) => `${spokenChord(l.chord, shortcutOs)}, ${l.title}`).join("; ")}.` : "No Hyper shortcuts are set.";
   return (
-    <div class="hyper-map" data-testid="hyper-map">
+    <div ref={leaving} class="hyper-map" data-testid="hyper-map">
       <span class="sr-only" role="status" aria-live="polite">{summary}</span>
       {[...groups].map(([k, g]) => (
         <div key={k} class="hm-region" data-region={k} aria-hidden="true" style={{ left: g.box.left, top: g.box.top, width: g.box.width, height: g.box.height }}>
@@ -71,7 +79,7 @@ export function HyperMap() {
           </div>
         </div>
       ))}
-      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper chords yet. Record one in Settings › Shortcuts.</div>}
+      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper shortcuts yet. Record one in Settings › General › Shortcuts.</div>}
     </div>
   );
 }

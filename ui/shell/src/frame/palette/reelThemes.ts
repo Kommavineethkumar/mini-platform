@@ -2,6 +2,7 @@
 // Moving the selection repaints the window in that theme's colours; Return keeps it; Escape, closing the bar or rolling away
 // puts back the one in use. Pure helpers: which themes are listed for what was typed, what a card shows, and what is painted
 // while one is tried on. Nothing here writes a setting.
+import { formatShortcut } from "@mini/kit";
 import type { GalleryEntry } from "../../pages/themes/themesModel";
 import type { PackMode, ThemePack } from "../../state/themePack";
 
@@ -60,8 +61,8 @@ export function tryOn(tried: ThemePack | null, active: ThemePack | null): TryOn 
 export function themePillText(row: Pick<ThemeRow, "name" | "inUse"> | null, skipped: boolean): string {
   if (!row) return "No theme matches";
   if (row.inUse) return `${row.name} is in use`;
-  if (skipped) return `↵ to switch to ${row.name}`;
-  return `Trying ${row.name} · ↵ keep · esc put back`;
+  if (skipped) return `${formatShortcut("Enter")} to switch to ${row.name}`;
+  return `Trying ${row.name} · ${formatShortcut("Enter")} keep · esc put back`;
 }
 
 /** Paint through a view transition where the browser has one and motion is not reduced, so the window cross-fades. */

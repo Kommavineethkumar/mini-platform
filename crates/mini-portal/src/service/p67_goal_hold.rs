@@ -36,7 +36,7 @@ fn view(h: &Hold) -> Value {
         "scope":"new_acceptance_only","runningWorkStopped":false})
 }
 
-fn selected(tx: &mut dyn Tx, share: &Share, order: &str) -> MiniResult<WorkOrderRow> {
+fn selected(tx: &mut Tx<'_>, share: &Share, order: &str) -> MiniResult<WorkOrderRow> {
     if !share.projection["impact"]
         .as_array()
         .is_some_and(|rows| rows.iter().any(|r| r["workOrderId"] == order))
@@ -48,7 +48,7 @@ fn selected(tx: &mut dyn Tx, share: &Share, order: &str) -> MiniResult<WorkOrder
         .ok_or_else(hidden)
 }
 
-fn binding(tx: &mut dyn Tx, user: &User, share: &Share, row: &WorkOrderRow) -> MiniResult<String> {
+fn binding(tx: &mut Tx<'_>, user: &User, share: &Share, row: &WorkOrderRow) -> MiniResult<String> {
     if !row.status.is_open() {
         return Err(conflict(
             "Only a request that has not been accepted can be held.",
@@ -75,7 +75,7 @@ fn binding(tx: &mut dyn Tx, user: &User, share: &Share, row: &WorkOrderRow) -> M
 }
 
 pub fn preview(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     recipient: &str,
     share: &str,
@@ -96,7 +96,7 @@ pub fn preview(
 }
 
 pub fn place(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     recipient: &str,
     share: &str,
@@ -141,7 +141,7 @@ pub fn place(
 }
 
 pub(super) fn controls(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     share: &Share,
     current_and_fresh: bool,
 ) -> MiniResult<Value> {
@@ -160,7 +160,7 @@ pub(super) fn controls(
 }
 
 pub fn placed_receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     recipient: &str,
     share: &str,
@@ -176,7 +176,7 @@ pub fn placed_receipt(
     Ok(view(&hold))
 }
 
-pub fn read_receipt(tx: &mut dyn Tx, user: &User, order: &str, id: &str) -> MiniResult<Value> {
+pub fn read_receipt(tx: &mut Tx<'_>, user: &User, order: &str, id: &str) -> MiniResult<Value> {
     let row = tx.work_order_by_id(order)?.ok_or_else(hidden)?;
     let recipient = workspace(tx, &row.to_workspace_id)?;
     if !in_ws(tx, user, Perm::WriteTasks, &recipient.id)? || !leads(tx, user, &recipient)? {
@@ -189,7 +189,7 @@ pub fn read_receipt(tx: &mut dyn Tx, user: &User, order: &str, id: &str) -> Mini
     Ok(view(&hold))
 }
 
-pub fn release(tx: &mut dyn Tx, user: &User, order: &str, id: &str) -> MiniResult<Value> {
+pub fn release(tx: &mut Tx<'_>, user: &User, order: &str, id: &str) -> MiniResult<Value> {
     let row = tx.work_order_by_id(order)?.ok_or_else(hidden)?;
     let recipient = workspace(tx, &row.to_workspace_id)?;
     if !in_ws(tx, user, Perm::WriteTasks, &recipient.id)? || !leads(tx, user, &recipient)? {

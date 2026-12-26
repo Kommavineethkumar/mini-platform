@@ -1,0 +1,2079 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.watchread",
+  "name": "Watch and read",
+  "version": "0.2.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "One list for the films, series, books, podcasts and games people tell you about. See what you are in the middle of, and pick something for tonight.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Watch and read",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "launcher": {
+    "search": {
+      "action": "watchread.launcher.find.v1"
+    },
+    "commands": [
+      {
+        "id": "add",
+        "title": "Add to watch and read",
+        "subtitle": "A film, series, book, podcast or game, like “Dune book from Ravi”",
+        "icon": "plus",
+        "keywords": [
+          "watchlist",
+          "reading list",
+          "film",
+          "movie",
+          "series",
+          "show",
+          "book",
+          "podcast",
+          "game",
+          "recommendation",
+          "told me"
+        ],
+        "mode": "run",
+        "action": "watchread.add.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "What they told you about",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "find",
+        "title": "Find a film, series or book",
+        "subtitle": "What you want to watch or read, and what you finished",
+        "icon": "search",
+        "keywords": [
+          "watch and read",
+          "watchlist",
+          "reading list",
+          "movie",
+          "show",
+          "podcast",
+          "game",
+          "did I see"
+        ],
+        "mode": "screen",
+        "action": "watchread.launcher.find.v1"
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "underway",
+      "title": "Under way",
+      "description": "What you are watching or reading, with the next step, or an idea from your list",
+      "action": "watchread.widget.underway.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 1800,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Watch and read",
+        "value": 3,
+        "subtitle": "under way",
+        "glance": {
+          "icon": "book",
+          "text": "3 under way"
+        },
+        "items": [
+          {
+            "id": "bear",
+            "title": "The Bear",
+            "subtitle": "Season 2, episode 4 · Disney+",
+            "icon": "laptop",
+            "action": {
+              "id": "watchread.next.v1",
+              "label": "Next episode",
+              "icon": "right",
+              "input": {
+                "id": "bear",
+                "at": "2.4.0.0"
+              },
+              "done": "Moved on by one"
+            },
+            "more": [
+              {
+                "id": "watchread.move.v1",
+                "label": "Finished",
+                "icon": "check",
+                "input": {
+                  "id": "bear",
+                  "to": "finished"
+                },
+                "done": "Marked as finished"
+              }
+            ]
+          },
+          {
+            "id": "dune",
+            "title": "Dune",
+            "subtitle": "Chapter 7 · Library",
+            "icon": "book",
+            "action": {
+              "id": "watchread.next.v1",
+              "label": "Next chapter",
+              "icon": "right",
+              "input": {
+                "id": "dune",
+                "at": "0.0.7.0"
+              },
+              "done": "Moved on by one"
+            },
+            "more": [
+              {
+                "id": "watchread.move.v1",
+                "label": "Finished",
+                "icon": "check",
+                "input": {
+                  "id": "dune",
+                  "to": "finished"
+                },
+                "done": "Marked as finished"
+              }
+            ]
+          },
+          {
+            "id": "hades",
+            "title": "Hades",
+            "subtitle": "Game · Switch",
+            "icon": "puzzle",
+            "action": {
+              "id": "watchread.move.v1",
+              "label": "Finished",
+              "icon": "check",
+              "input": {
+                "id": "hades",
+                "to": "finished"
+              },
+              "done": "Marked as finished"
+            }
+          }
+        ],
+        "add": {
+          "id": "watchread.add.v1",
+          "label": "Add a title",
+          "field": "text",
+          "done": "Added to your list"
+        }
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your list, on this device"
+    }
+  ],
+  "actions": [
+    {
+      "id": "watchread.add.v1",
+      "title": "Add a title",
+      "description": "Adds a film, series, book, podcast or game the person wants to watch, read, hear or play. Use this when somebody told them about one, or they say “add … to my list”. Give the words as they said them in “text” (“Dune book from Ravi”), with one title on each line for several, or the fields. A field given beside the text wins. Give the kind when you know it: without it a title counts as a film. What is on the list already is not added again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "A title as a person would write it down, with the kind, who told them, where it is and the year in any order. One on each line for several",
+            "maxLength": 100000
+          },
+          "name": {
+            "type": "string",
+            "description": "The title alone, like “Dune”",
+            "maxLength": 400
+          },
+          "kind": {
+            "type": "string",
+            "description": "film, series, book, podcast or game",
+            "enum": [
+              "film",
+              "series",
+              "book",
+              "podcast",
+              "game"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "description": "Who made it: the author, director or maker",
+            "maxLength": 200
+          },
+          "from": {
+            "type": "string",
+            "description": "Who told the person about it, like Ravi",
+            "maxLength": 200
+          },
+          "where": {
+            "type": "string",
+            "description": "Where it can be found, like Disney+, Kindle or the library",
+            "maxLength": 200
+          },
+          "year": {
+            "type": "integer",
+            "description": "The year it came out",
+            "minimum": 0
+          },
+          "length": {
+            "type": "string",
+            "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
+            "enum": [
+              "short",
+              "evening",
+              "long",
+              ""
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "description": "Anything worth remembering about it",
+            "maxLength": 4000
+          },
+          "season": {
+            "type": "integer",
+            "description": "For a series: the season they are at",
+            "minimum": 0
+          },
+          "episode": {
+            "type": "integer",
+            "description": "For a series or podcast: the episode they are at",
+            "minimum": 0
+          },
+          "chapter": {
+            "type": "integer",
+            "description": "For a book: the chapter they are at",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "description": "For a book: the page they are at, in place of a chapter",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "description": "For a book: how many pages it has",
+            "minimum": 0
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The title"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "description": "waiting is “To watch or read”, underway is “Under way”",
+                  "enum": [
+                    "waiting",
+                    "underway",
+                    "finished"
+                  ]
+                },
+                "line": {
+                  "type": "string",
+                  "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+                },
+                "at": {
+                  "type": "string",
+                  "description": "Where the person is, in words"
+                },
+                "by": {
+                  "type": "string",
+                  "description": "Who made it"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "Who told them about it"
+                },
+                "where": {
+                  "type": "string",
+                  "description": "Where it can be found"
+                },
+                "year": {
+                  "type": "integer",
+                  "description": "The year it came out"
+                },
+                "length": {
+                  "type": "string",
+                  "enum": [
+                    "short",
+                    "evening",
+                    "long"
+                  ]
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "season": {
+                  "type": "integer"
+                },
+                "episode": {
+                  "type": "integer"
+                },
+                "chapter": {
+                  "type": "integer"
+                },
+                "page": {
+                  "type": "integer"
+                },
+                "pages": {
+                  "type": "integer"
+                },
+                "added": {
+                  "type": "string",
+                  "description": "The day it was added, YYYY-MM-DD"
+                },
+                "began": {
+                  "type": "string",
+                  "description": "The day they started, YYYY-MM-DD"
+                },
+                "ended": {
+                  "type": "string",
+                  "description": "The day they finished or stopped, YYYY-MM-DD"
+                },
+                "stopped": {
+                  "type": "boolean",
+                  "description": "They stopped halfway"
+                },
+                "verdict": {
+                  "type": "string",
+                  "description": "How it was, in their words: loved it, fine, or not for me",
+                  "enum": [
+                    "loved",
+                    "fine",
+                    "notForMe"
+                  ]
+                },
+                "before": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Days it was finished before this time, YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "state",
+                "line",
+                "added"
+              ]
+            },
+            "description": "What was added"
+          },
+          "already": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What was there already, so it was not added again"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "titles",
+          "already",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds “{text}{name}” to your list"
+      }
+    },
+    {
+      "id": "watchread.list.v1",
+      "title": "List titles",
+      "description": "Lists what the person wants to watch or read, what they are in the middle of, and what they finished. Use this for “what is on my list”, “what did Ravi tell me to read”, “did I see that already” or “what did I read this year”. Leave everything out for all of it, what waits first, then what is under way, then what was finished.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for in the title, who made it, who told them, where it is and the notes. All of them must be found"
+          },
+          "kind": {
+            "type": "string",
+            "description": "film, series, book, podcast or game",
+            "enum": [
+              "film",
+              "series",
+              "book",
+              "podcast",
+              "game"
+            ]
+          },
+          "length": {
+            "type": "string",
+            "description": "How long it takes",
+            "enum": [
+              "short",
+              "evening",
+              "long"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "description": "Only what can be found here, like Netflix"
+          },
+          "from": {
+            "type": "string",
+            "description": "Only what this person told them about"
+          },
+          "state": {
+            "type": "string",
+            "description": "Only one list: waiting (to watch or read), underway, or finished",
+            "enum": [
+              "waiting",
+              "underway",
+              "finished"
+            ]
+          },
+          "year": {
+            "type": "integer",
+            "description": "Only what was finished in this year",
+            "minimum": 1
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most titles to return (50 without it)",
+            "minimum": 1,
+            "maximum": 5000
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string",
+            "description": "The list in one figure, like “23 to watch or read”"
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The title"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "description": "waiting is “To watch or read”, underway is “Under way”",
+                  "enum": [
+                    "waiting",
+                    "underway",
+                    "finished"
+                  ]
+                },
+                "line": {
+                  "type": "string",
+                  "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+                },
+                "at": {
+                  "type": "string",
+                  "description": "Where the person is, in words"
+                },
+                "by": {
+                  "type": "string",
+                  "description": "Who made it"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "Who told them about it"
+                },
+                "where": {
+                  "type": "string",
+                  "description": "Where it can be found"
+                },
+                "year": {
+                  "type": "integer",
+                  "description": "The year it came out"
+                },
+                "length": {
+                  "type": "string",
+                  "enum": [
+                    "short",
+                    "evening",
+                    "long"
+                  ]
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "season": {
+                  "type": "integer"
+                },
+                "episode": {
+                  "type": "integer"
+                },
+                "chapter": {
+                  "type": "integer"
+                },
+                "page": {
+                  "type": "integer"
+                },
+                "pages": {
+                  "type": "integer"
+                },
+                "added": {
+                  "type": "string",
+                  "description": "The day it was added, YYYY-MM-DD"
+                },
+                "began": {
+                  "type": "string",
+                  "description": "The day they started, YYYY-MM-DD"
+                },
+                "ended": {
+                  "type": "string",
+                  "description": "The day they finished or stopped, YYYY-MM-DD"
+                },
+                "stopped": {
+                  "type": "boolean",
+                  "description": "They stopped halfway"
+                },
+                "verdict": {
+                  "type": "string",
+                  "description": "How it was, in their words: loved it, fine, or not for me",
+                  "enum": [
+                    "loved",
+                    "fine",
+                    "notForMe"
+                  ]
+                },
+                "before": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Days it was finished before this time, YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "state",
+                "line",
+                "added"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit"
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many titles there are in all"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "year": {
+                  "type": "integer"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Like “14 films, 6 books”"
+                }
+              },
+              "required": [
+                "year",
+                "count",
+                "text"
+              ]
+            },
+            "description": "What was finished in each year, the latest first"
+          },
+          "deleted": {
+            "type": "integer",
+            "description": "Titles deleted in the last 30 days, which can still come back"
+          }
+        },
+        "required": [
+          "today",
+          "summary",
+          "titles",
+          "count",
+          "total",
+          "years",
+          "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.pick.v1",
+      "title": "Pick something to watch or read",
+      "description": "Picks one title at random from those the person has not started. Use this when they ask what to watch tonight or what to read next. Narrow it by kind, by how long they have, by where it can be found or by who told them. To pick another, give the ids they said no to in “not”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for in the title, who made it, who told them, where it is and the notes. All of them must be found"
+          },
+          "kind": {
+            "type": "string",
+            "description": "film, series, book, podcast or game",
+            "enum": [
+              "film",
+              "series",
+              "book",
+              "podcast",
+              "game"
+            ]
+          },
+          "length": {
+            "type": "string",
+            "description": "How long it takes",
+            "enum": [
+              "short",
+              "evening",
+              "long"
+            ]
+          },
+          "where": {
+            "type": "string",
+            "description": "Only what can be found here, like Netflix"
+          },
+          "from": {
+            "type": "string",
+            "description": "Only what this person told them about"
+          },
+          "not": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids to leave out"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "film",
+                  "series",
+                  "book",
+                  "podcast",
+                  "game"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "description": "waiting is “To watch or read”, underway is “Under way”",
+                "enum": [
+                  "waiting",
+                  "underway",
+                  "finished"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the person is, in words"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who made it"
+              },
+              "from": {
+                "type": "string",
+                "description": "Who told them about it"
+              },
+              "where": {
+                "type": "string",
+                "description": "Where it can be found"
+              },
+              "year": {
+                "type": "integer",
+                "description": "The year it came out"
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "evening",
+                  "long"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "season": {
+                "type": "integer"
+              },
+              "episode": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "added": {
+                "type": "string",
+                "description": "The day it was added, YYYY-MM-DD"
+              },
+              "began": {
+                "type": "string",
+                "description": "The day they started, YYYY-MM-DD"
+              },
+              "ended": {
+                "type": "string",
+                "description": "The day they finished or stopped, YYYY-MM-DD"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "They stopped halfway"
+              },
+              "verdict": {
+                "type": "string",
+                "description": "How it was, in their words: loved it, fine, or not for me",
+                "enum": [
+                  "loved",
+                  "fine",
+                  "notForMe"
+                ]
+              },
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days it was finished before this time, YYYY-MM-DD"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "state",
+              "line",
+              "added"
+            ],
+            "description": "Null when nothing fits"
+          },
+          "of": {
+            "type": "integer",
+            "description": "How many fit what was asked"
+          }
+        },
+        "required": [
+          "title",
+          "of"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.move.v1",
+      "title": "Move a title to another list",
+      "description": "Marks a title as under way when the person starts it, as finished when they are done, or puts it back to what they want to watch or read. Use this when they say they started, finished or gave up on something. When they stop before the end, use finished with “stopped”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "to": {
+            "type": "string",
+            "description": "underway, finished, or waiting (back to “To watch or read”)",
+            "enum": [
+              "waiting",
+              "underway",
+              "finished"
+            ]
+          },
+          "on": {
+            "type": "string",
+            "description": "The day it happened, when that was not today, YYYY-MM-DD"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "With finished: they stopped halfway"
+          },
+          "verdict": {
+            "type": "string",
+            "description": "With finished: how it was, only when they said so",
+            "enum": [
+              "loved",
+              "fine",
+              "notForMe",
+              ""
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "description": "Replaces the notes",
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "film",
+                  "series",
+                  "book",
+                  "podcast",
+                  "game"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "description": "waiting is “To watch or read”, underway is “Under way”",
+                "enum": [
+                  "waiting",
+                  "underway",
+                  "finished"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the person is, in words"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who made it"
+              },
+              "from": {
+                "type": "string",
+                "description": "Who told them about it"
+              },
+              "where": {
+                "type": "string",
+                "description": "Where it can be found"
+              },
+              "year": {
+                "type": "integer",
+                "description": "The year it came out"
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "evening",
+                  "long"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "season": {
+                "type": "integer"
+              },
+              "episode": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "added": {
+                "type": "string",
+                "description": "The day it was added, YYYY-MM-DD"
+              },
+              "began": {
+                "type": "string",
+                "description": "The day they started, YYYY-MM-DD"
+              },
+              "ended": {
+                "type": "string",
+                "description": "The day they finished or stopped, YYYY-MM-DD"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "They stopped halfway"
+              },
+              "verdict": {
+                "type": "string",
+                "description": "How it was, in their words: loved it, fine, or not for me",
+                "enum": [
+                  "loved",
+                  "fine",
+                  "notForMe"
+                ]
+              },
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days it was finished before this time, YYYY-MM-DD"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "state",
+              "line",
+              "added"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Moves “{name}” to another list"
+      }
+    },
+    {
+      "id": "watchread.next.v1",
+      "title": "Move on by one",
+      "description": "Moves a title that is under way on by one: the next episode of a series or podcast, or the next chapter or page of a book. Use this when the person says they watched an episode or read a chapter. To set a certain episode or page, use “Change a title”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "season": {
+            "type": "boolean",
+            "description": "For a series: go to the first episode of the next season"
+          },
+          "at": {
+            "type": "string",
+            "description": "For a button: the place it showed. When the title has moved on since, nothing happens"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "film",
+                  "series",
+                  "book",
+                  "podcast",
+                  "game"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "description": "waiting is “To watch or read”, underway is “Under way”",
+                "enum": [
+                  "waiting",
+                  "underway",
+                  "finished"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the person is, in words"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who made it"
+              },
+              "from": {
+                "type": "string",
+                "description": "Who told them about it"
+              },
+              "where": {
+                "type": "string",
+                "description": "Where it can be found"
+              },
+              "year": {
+                "type": "integer",
+                "description": "The year it came out"
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "evening",
+                  "long"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "season": {
+                "type": "integer"
+              },
+              "episode": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "added": {
+                "type": "string",
+                "description": "The day it was added, YYYY-MM-DD"
+              },
+              "began": {
+                "type": "string",
+                "description": "The day they started, YYYY-MM-DD"
+              },
+              "ended": {
+                "type": "string",
+                "description": "The day they finished or stopped, YYYY-MM-DD"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "They stopped halfway"
+              },
+              "verdict": {
+                "type": "string",
+                "description": "How it was, in their words: loved it, fine, or not for me",
+                "enum": [
+                  "loved",
+                  "fine",
+                  "notForMe"
+                ]
+              },
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days it was finished before this time, YYYY-MM-DD"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "state",
+              "line",
+              "added"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Moves “{name}” on by one"
+      }
+    },
+    {
+      "id": "watchread.update.v1",
+      "title": "Change a title",
+      "description": "Changes what is written down about a title: its kind, who told them, where it is, the episode, chapter or page they are at, the days, or how it was. What you leave out stays as it is; an empty text or 0 takes a detail away. To start or finish a title use “Move a title to another list”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The title alone, like “Dune”",
+            "maxLength": 400
+          },
+          "kind": {
+            "type": "string",
+            "description": "film, series, book, podcast or game",
+            "enum": [
+              "film",
+              "series",
+              "book",
+              "podcast",
+              "game"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "description": "Who made it: the author, director or maker",
+            "maxLength": 200
+          },
+          "from": {
+            "type": "string",
+            "description": "Who told the person about it, like Ravi",
+            "maxLength": 200
+          },
+          "where": {
+            "type": "string",
+            "description": "Where it can be found, like Disney+, Kindle or the library",
+            "maxLength": 200
+          },
+          "year": {
+            "type": "integer",
+            "description": "The year it came out",
+            "minimum": 0
+          },
+          "length": {
+            "type": "string",
+            "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
+            "enum": [
+              "short",
+              "evening",
+              "long",
+              ""
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "description": "Anything worth remembering about it",
+            "maxLength": 4000
+          },
+          "season": {
+            "type": "integer",
+            "description": "For a series: the season they are at",
+            "minimum": 0
+          },
+          "episode": {
+            "type": "integer",
+            "description": "For a series or podcast: the episode they are at",
+            "minimum": 0
+          },
+          "chapter": {
+            "type": "integer",
+            "description": "For a book: the chapter they are at",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "description": "For a book: the page they are at, in place of a chapter",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "description": "For a book: how many pages it has",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "Which list it is in. Undo uses this",
+            "enum": [
+              "waiting",
+              "underway",
+              "finished"
+            ]
+          },
+          "added": {
+            "type": "string",
+            "description": "The day it was added, YYYY-MM-DD"
+          },
+          "began": {
+            "type": "string",
+            "description": "The day they started, or empty, YYYY-MM-DD"
+          },
+          "ended": {
+            "type": "string",
+            "description": "The day they finished, or empty, YYYY-MM-DD"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "They stopped halfway"
+          },
+          "verdict": {
+            "type": "string",
+            "description": "How it was",
+            "enum": [
+              "loved",
+              "fine",
+              "notForMe",
+              ""
+            ]
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Days it was finished before this time, YYYY-MM-DD"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "film",
+                  "series",
+                  "book",
+                  "podcast",
+                  "game"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "description": "waiting is “To watch or read”, underway is “Under way”",
+                "enum": [
+                  "waiting",
+                  "underway",
+                  "finished"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the person is, in words"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who made it"
+              },
+              "from": {
+                "type": "string",
+                "description": "Who told them about it"
+              },
+              "where": {
+                "type": "string",
+                "description": "Where it can be found"
+              },
+              "year": {
+                "type": "integer",
+                "description": "The year it came out"
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "evening",
+                  "long"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "season": {
+                "type": "integer"
+              },
+              "episode": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "added": {
+                "type": "string",
+                "description": "The day it was added, YYYY-MM-DD"
+              },
+              "began": {
+                "type": "string",
+                "description": "The day they started, YYYY-MM-DD"
+              },
+              "ended": {
+                "type": "string",
+                "description": "The day they finished or stopped, YYYY-MM-DD"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "They stopped halfway"
+              },
+              "verdict": {
+                "type": "string",
+                "description": "How it was, in their words: loved it, fine, or not for me",
+                "enum": [
+                  "loved",
+                  "fine",
+                  "notForMe"
+                ]
+              },
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days it was finished before this time, YYYY-MM-DD"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "state",
+              "line",
+              "added"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes this title; what you leave out stays as it is"
+      }
+    },
+    {
+      "id": "watchread.delete.v1",
+      "title": "Delete a title",
+      "description": "Deletes a title from the list. It can be brought back for 30 days. For something they gave up on, use “Move a title to another list” with “stopped” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Or several ids at once"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "names",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes “{name}”; it can be brought back for 30 days"
+      }
+    },
+    {
+      "id": "watchread.deleted.v1",
+      "title": "List deleted titles",
+      "description": "Lists the titles deleted in the last 30 days, which can still be brought back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “Deleted yesterday”"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "when"
+              ]
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.restore.v1",
+      "title": "Bring back a deleted title",
+      "description": "Brings back titles that were deleted, as they were.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids, from “List deleted titles”"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "names"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back what was deleted"
+      }
+    },
+    {
+      "id": "watchread.import.v1",
+      "title": "Bring in many titles",
+      "description": "Adds up to 400 titles from a file or a pasted list as one import, so that all of it can be taken back at once. What is on the list already is not added again. Watch and read uses it for its own windows; to add what somebody said, use “Add a title”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import these belong to, from an earlier answer, when the list is longer than 400"
+          },
+          "name": {
+            "type": "string",
+            "description": "Where they come from, like the file's name",
+            "maxLength": 300
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The title alone, like “Dune”",
+                  "maxLength": 400
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "film, series, book, podcast or game",
+                  "enum": [
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "by": {
+                  "type": "string",
+                  "description": "Who made it: the author, director or maker",
+                  "maxLength": 200
+                },
+                "from": {
+                  "type": "string",
+                  "description": "Who told the person about it, like Ravi",
+                  "maxLength": 200
+                },
+                "where": {
+                  "type": "string",
+                  "description": "Where it can be found, like Disney+, Kindle or the library",
+                  "maxLength": 200
+                },
+                "year": {
+                  "type": "integer",
+                  "description": "The year it came out",
+                  "minimum": 0
+                },
+                "length": {
+                  "type": "string",
+                  "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
+                  "enum": [
+                    "short",
+                    "evening",
+                    "long",
+                    ""
+                  ]
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "Anything worth remembering about it",
+                  "maxLength": 4000
+                },
+                "season": {
+                  "type": "integer",
+                  "description": "For a series: the season they are at",
+                  "minimum": 0
+                },
+                "episode": {
+                  "type": "integer",
+                  "description": "For a series or podcast: the episode they are at",
+                  "minimum": 0
+                },
+                "chapter": {
+                  "type": "integer",
+                  "description": "For a book: the chapter they are at",
+                  "minimum": 0
+                },
+                "page": {
+                  "type": "integer",
+                  "description": "For a book: the page they are at, in place of a chapter",
+                  "minimum": 0
+                },
+                "pages": {
+                  "type": "integer",
+                  "description": "For a book: how many pages it has",
+                  "minimum": 0
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "underway",
+                    "finished"
+                  ]
+                },
+                "added": {
+                  "type": "string",
+                  "description": "The day it was added, YYYY-MM-DD"
+                },
+                "began": {
+                  "type": "string",
+                  "description": "The day they started, YYYY-MM-DD"
+                },
+                "ended": {
+                  "type": "string",
+                  "description": "The day they finished, YYYY-MM-DD"
+                },
+                "stopped": {
+                  "type": "boolean",
+                  "description": "Stopped halfway"
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "loved",
+                    "fine",
+                    "notForMe"
+                  ]
+                },
+                "before": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Days it was finished before"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "titles"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The id of this import"
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of what was added"
+          },
+          "already": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What was there already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "import",
+          "added",
+          "already",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the titles from {name}; Undo takes them back"
+      }
+    },
+    {
+      "id": "watchread.import.last.v1",
+      "title": "See the last import",
+      "description": "Tells where the last import came from and how many titles it added, or that there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "on",
+              "count"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes the titles one import added. Those the person changed since stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The id of the import"
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, in words"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the titles that import added, except those changed since"
+      }
+    },
+    {
+      "id": "watchread.widget.underway.v1",
+      "title": "Show what is under way in a widget",
+      "description": "What the “Under way” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.launcher.find.v1",
+      "title": "Find a title from the command bar",
+      "description": "The list the command bar searches in.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "string",
+            "description": "A kind, or all"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

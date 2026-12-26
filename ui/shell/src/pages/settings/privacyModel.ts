@@ -1,7 +1,21 @@
 // Settings, Privacy and data: the words and rules that do not need a screen (unit tested in tests/privacy.model.test.ts).
-import type { AutoLock, BackupInfo, DataProtectionStatus, RestoreReport } from "../../api/client";
+import { platformKind, type PlatformKind } from "@mini/kit";
+import { localDay } from "@mini/sdk/days";
+import { keyKeeper } from "../onboarding/recoveryModel";
+import type { AutoLock, BackupInfo, DataProtectionStatus } from "../../api/client";
+import { keychainWord } from "../onboarding/recoveryModel";
 
 type Keystore = DataProtectionStatus["keystore"];
+
+/** What the computer Mini runs on calls its own check that it is you, inside a sentence. An older host names none: it had only Touch ID. */
+export const ownerCheckName = (s: Pick<DataProtectionStatus, "touchId">): string => s.touchId?.name || "Touch ID";
+export const ownerCheckFirst = (s: Pick<DataProtectionStatus, "touchId">): string => ownerCheckName(s).replace(/^./, (c) => c.toUpperCase());
+
+/** Said under that setting: who asks and what happens when the first way fails, or what it cannot do here. */
+export function ownerCheckHelp(s: Pick<DataProtectionStatus, "touchId" | "hasOsSlot">): string {
+  if (!s.hasOsSlot) return "This computer does not keep Mini's key, so it can't open Mini for you. Mini only asks before a secret is shown or used.";
+  return ownerCheckName(s) === "Touch ID" ? "Mini asks for your account password if your fingerprint does not work." : "Your system asks in its own window. Mini never sees what you enter.";
+}
 
 /** The host's `keystore.backend` ids (mini-seal osstore) in plain words. */
 export function storeName(backend: string): string {
@@ -42,6 +56,9 @@ export function unlockText(s: Pick<DataProtectionStatus, "state" | "reason" | "u
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** Said when the system keeps no key for Mini, without a full stop. */
+export const noKeychain = (p: PlatformKind = platformKind()): string => (p === "windows" ? "Windows data protection is not available to Mini here" : `This computer has no ${keychainWord()} Mini can use`);
+
 /** One sentence under the level badge, matching the keystore. */
 export function levelNote(level: string, ks: Keystore): string {
   const where = storeName(ks.backend);
@@ -51,8 +68,8 @@ export function levelNote(level: string, ks: Keystore): string {
     case "Passphrase": return "Your passphrase guards the key. It is as strong as the passphrase.";
     case "Weak":
       return ks.backend === "key-file"
-        ? "The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or a keychain."
-        : "This computer has no keychain Mini can use. Use a passphrase.";
+        ? `The key sits in a file next to your data. This only stops other user accounts. Use a passphrase or ${keyKeeper().a}.`
+        : `${noKeychain()}. Use a passphrase.`;
     default: return "";
   }
 }
@@ -67,7 +84,7 @@ export const idleLabel = (m: number) => IDLE_CHOICES.find((c) => c.minutes === m
 
 /** Said under the auto-lock settings: what happens after Mini locks, depending on how it can be opened again. */
 export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot" | "touchId">): string {
-  if (s.touchId?.enabled && s.touchId.available && s.hasOsSlot) return "To open Mini again you use Touch ID, or enter your passphrase or recovery key.";
+  if (s.touchId?.enabled && s.touchId.available && s.hasOsSlot) return `To open Mini again you use ${ownerCheckName(s)}, or enter your passphrase or recovery key.`;
   if (s.hasPassphrase) return "To open Mini again you enter your passphrase or your recovery key.";
   return "To open Mini again you enter your recovery key. Add a passphrase below for a quicker way.";
 }
@@ -89,10 +106,44 @@ export function lockDecision(st: IdleState, now: number, al: Pick<AutoLock, "idl
 }
 export const advance = (st: IdleState, now: number, active: boolean): IdleState => ({ lastActive: active ? now : st.lastActive, lastTick: now });
 
+// ---------------------------------------------------------------- how long things are kept
+
+/** The periods offered, in days; 0 keeps everything until the person deletes it. */
+export const KEEP_CHOICES: readonly number[] = [30, 90, 365, 0];
+/** The choices for a class kept for `days` now: a period set elsewhere (45 days) stays in the list, in its place. */
+export const keepOptions = (days: number): number[] =>
+  KEEP_CHOICES.includes(days) ? [...KEEP_CHOICES] : [...KEEP_CHOICES, days].sort((a, b) => (a || Infinity) - (b || Infinity));
+export const keepLabel = (days: number): string => (days === 0 ? "Until I delete it" : days === 365 ? "1 year" : days === 1 ? "1 day" : `${days} days`);
+
+interface KeepClass { days: number; personDays: number; orgMax?: number | null; orgMin?: number | null }
+/** The days that would be in force for a choice: the organisation's most and least count here as they do in the host (retention.rs). */
+function daysInForce(pick: number, c: KeepClass): number {
+  const capped = c.orgMax && (pick === 0 || pick > c.orgMax) ? c.orgMax : pick;
+  return c.orgMin && capped !== 0 && capped < c.orgMin ? c.orgMin : capped;
+}
+/**
+ * What saving would delete, said before Save: each kind whose time in force gets shorter. Empty when nothing does (a longer time, or
+ * one the organisation's own rule makes the same as now). `kept`: the person once chose to keep their older conversations.
+ */
+export function shorterLine(rows: readonly { id: string; what: string; pick: number; now: KeepClass }[], kept = false): string {
+  const long = (d: number) => d || Infinity;
+  const cut = rows.map((r) => ({ ...r, days: daysInForce(r.pick, r.now) })).filter((r) => r.pick !== r.now.personDays && long(r.days) < long(r.now.days));
+  if (!cut.length) return "";
+  const names = cut.map((r) => `${r.what} older than ${keepLabel(r.days)}`);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return `Once you save, ${list} ${cut.length > 1 || cut[0]?.id !== "history" ? "are" : "is"} deleted for good within a day.${kept && cut.some((r) => r.id === "transcripts") ? " The older conversations you chose to keep stay." : ""}`;
+}
+
 // ---------------------------------------------------------------- backup (DP8)
 
 export const BACKUP_EXT = ".minibackup";
-export const backupFileName = (d = new Date()) => `mini-backup-${d.toISOString().slice(0, 10)}${BACKUP_EXT}`;
+/** The host takes 768 MB with the file written out as text (`MAX_UPLOAD` in crates/mini-host/src/backup.rs), which makes it a third larger. */
+export const MAX_BACKUP_BYTES = 570 * 1024 * 1024;
+/** Why a chosen file is not read at all, or `undefined` when it can be. */
+export const backupFileProblem = (bytes: number): string | undefined =>
+  bytes > MAX_BACKUP_BYTES ? `This file is larger than Mini can restore (${sizeLabel(MAX_BACKUP_BYTES)}).` : bytes === 0 ? "This file is empty. Choose the backup again." : undefined;
+
+export const backupFileName = (d = new Date()) => `mini-backup-${localDay(d)}${BACKUP_EXT}`;
 
 export const MIN_BACKUP_PASSPHRASE = 8;
 /** A message for the backup passphrase form, or `undefined` when it can be used. */
@@ -113,32 +164,6 @@ export function backupNeeds(info: BackupInfo): string {
   return info.wrap === "recovery"
     ? `This backup is sealed with a recovery key${info.recoveryFingerprint ? ` (key check ${info.recoveryFingerprint})` : ""}. Enter that recovery key.`
     : "This backup is sealed with a passphrase. Enter the passphrase you chose when you made it.";
-}
-
-/** The result of a restore in one sentence. */
-export function restoreSummary(r: RestoreReport): string {
-  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
-  const skipped = (["kv", "activity", "requests", "history", "vault"] as const).reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
-  const parts = [
-    [n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"],
-  ].filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
-  const added = parts.length ? `Added ${parts.join(", ")}.` : "Nothing new was added.";
-  return skipped > 0 ? `${added} ${skipped} already here and left as they are.` : added;
-}
-
-/** The restore report as Added / Skipped / Changed rows. Restore never overwrites, so Changed is always 0. */
-export function restoreRows(r: RestoreReport): { label: "Added" | "Skipped" | "Changed"; detail: string; count: string }[] {
-  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
-  const keys = ["kv", "activity", "requests", "history", "vault"] as const;
-  const added = keys.reduce((t, k) => t + n(k), 0);
-  const skipped = keys.reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
-  const parts = [[n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"]]
-    .filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
-  return [
-    { label: "Added", detail: parts.length ? parts.join(", ") : "Nothing new", count: added > 0 ? `+${added}` : "0" },
-    { label: "Skipped", detail: "Already here with the same id", count: String(skipped) },
-    { label: "Changed", detail: "Nothing was overwritten", count: "0" },
-  ];
 }
 
 // ---------------------------------------------------------------- bytes <-> base64 (no big strings in one call)
@@ -215,6 +240,13 @@ export function clearBody(range: ClearRange, who: ClearWho, now: number, agentSt
 export function clearQuestion(range: ClearRange, who: ClearWho, agentStorage = false): string {
   if (agentStorage && agentStorageOffered(range, who)) return "Delete all browsing history and agent storage?";
   return who === "agent" ? "Delete all of the agent's browsing history?" : clearTitle(range);
+}
+/** What the button would delete now, said beside it: the everyday case, or the choice made under More choices. */
+export function clearScope(who: ClearWho, agentStorage = false): string {
+  if (who === "agent") return "Deletes only the agent's visits, from any time. Your own visits stay.";
+  return agentStorage
+    ? "Deletes your visits, the agent's, and everything agents saved for web sites."
+    : "Deletes your visits and the agent's. Never your passwords or bookmarks.";
 }
 /** The confirm dialog's line under the question. */
 export function clearWarning(who: ClearWho, agentStorage = false): string {

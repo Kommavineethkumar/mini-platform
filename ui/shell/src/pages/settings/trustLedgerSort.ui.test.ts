@@ -68,7 +68,7 @@ describe("sort by last used in the Trust ledger", () => {
     expect(first).toMatch(/^Used 1 time, last /);
     expect(second).toMatch(/^Used 4 times, last /);
     expect(third).toBe("Not used yet");
-    expect(said()).toBe("Sorted by last used, most recent first. 1 yes not used yet comes after them.");
+    expect(said()).toBe("Sorted by last used, most recent first. 1 permission not used yet comes after them.");
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -90,7 +90,7 @@ describe("sort by last used in the Trust ledger", () => {
     pick("used");
     await flush();
     expect(order()).toEqual(["tl-line-rule_r3", "tl-line-rule_r1", "tl-line-rule_r2", "tl-line-rule_r4"]);
-    expect(said()).toBe("Sorted by last used, most recent first. 1 yes not used yet comes after them.");
+    expect(said()).toBe("Sorted by last used, most recent first. 1 permission not used yet comes after them.");
   });
 
   it("sorts Blocks the same way and keeps the order with a search", async () => {
@@ -100,13 +100,13 @@ describe("sort by last used in the Trust ledger", () => {
       line({ id: "rule:y1", ref: { store: "rule", id: "y1" }, action: "mail.*", where: "*", whereLabel: "Anywhere" }),
     ];
     await mount();
-    act(() => { must([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocks")).click(); });
+    act(() => { must([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Blocked")).click(); });
     await flush();
     pick("used");
     await flush();
     expect(order()).toEqual(["tl-line-rule_b2", "tl-line-rule_b1"]);
-    expect(said()).toBe("Sorted by last used, most recent first. 1 block not used yet comes after them.");
-    act(() => { const el = must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]')); el.value = "notes"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(said()).toBe("Sorted by last used, most recent first. 1 rule not used yet comes after them.");
+    act(() => { const el = must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]')); el.value = "notes"; el.dispatchEvent(new Event("input", { bubbles: true })); });
     await flush();
     expect(order()).toEqual(["tl-line-rule_b2", "tl-line-rule_b1"]);
   });

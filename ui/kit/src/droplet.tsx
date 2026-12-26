@@ -14,6 +14,7 @@
 // there. Reduced transparency and forced colours: opaque drops, no goo.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
+import { focusFree } from "./focusPlace";
 import { reducedMotion } from "./motion";
 import { SPRINGS, springAnimator, type SpringAnimator } from "./spring";
 import {
@@ -216,6 +217,13 @@ export function Droplet(props: DropletProps) {
     anim.split.to([1]);
   }, [setKey]);
 
+  // A drop that ran and left with its set ("Group" became "Ungroup") hands the keyboard to the drop now in its place.
+  const hadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!hadFocus.current || props.gathered || !focusFree()) return;
+    drops.current[Math.min(focusAt, items.length - 1)]?.focus({ preventScroll: true });
+  }, [setKey]);
+
   // Gathered: into the bead. Back: split again where it now is.
   useLayoutEffect(() => {
     if (first.current) return;
@@ -313,7 +321,9 @@ export function Droplet(props: DropletProps) {
 
   return (
     <div ref={rootRef} class={`droplet${props.class ? ` ${props.class}` : ""}`} data-gathered={props.gathered ? "" : undefined}
-      data-open={open ? "" : undefined} data-touch={touch ? "" : undefined}>
+      data-open={open ? "" : undefined} data-touch={touch ? "" : undefined}
+      onFocusIn={() => { hadFocus.current = true; }}
+      onFocusOut={(e) => { const was = e.target as HTMLElement; queueMicrotask(() => { if (was.isConnected && !rootRef.current?.contains(document.activeElement)) hadFocus.current = false; }); }}>
       <svg class="droplet-defs" width="0" height="0" aria-hidden="true" focusable="false">
         <filter id={gooId} filterUnits="userSpaceOnUse" x="-480" y="-640" width="1600" height="1400" color-interpolation-filters="sRGB">
           <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="soft" />

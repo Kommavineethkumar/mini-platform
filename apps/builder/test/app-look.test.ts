@@ -2,7 +2,7 @@
 // value written by code. The accents must read in light and dark, the element must be one, marked and code-written,
 // and each layout's example structure must use only classes the kit has.
 import { describe, expect, it } from "vitest";
-import { APP_HELPERS, APP_KIT_CLASSES, APP_KIT_CSS, APP_KIT_FRAME_CLASSES, APP_KIT_LAYOUT_VARS, helpersFor } from "../src/core/app/kit";
+import { APP_HELPERS, APP_KIT_CLASSES, APP_KIT_CSS, APP_KIT_FRAME_CLASSES, APP_KIT_LAYOUT_VARS, HELPER_NAMES, helpersFor } from "../src/core/app/kit";
 import {
   ACCENTS,
   ACCENT_COLOURS,
@@ -193,10 +193,11 @@ describe("frameFor", () => {
     const m = (layout: Style["layout"]) => frameFor({ ...DEFAULT_STYLE, layout }).markup;
     expect(m("focus")).toContain('class="result big"');
     expect(m("list-detail")).toMatch(/pane-index[\s\S]*pane-detail[\s\S]*class="button quiet back"/);
-    expect(m("board")).toContain('class="lane"');
+    // The board and the chart are drawn by Mini's own blocks, so the structure shows where, not a copy to finish by hand.
+    expect(m("board")).toMatch(/<div id="board"><\/div><!-- board\([\s\S]*fields\(/);
     const dash = m("dashboard");
-    expect(dash.indexOf('class="result"')).toBeLessThan(dash.indexOf("plot"));
-    expect(dash.indexOf("plot")).toBeLessThan(dash.indexOf("history"));
+    expect(dash.indexOf('class="result"')).toBeLessThan(dash.indexOf("chart(perDay"));
+    expect(dash.indexOf("chart(perDay")).toBeLessThan(dash.indexOf("history"));
     expect(m("canvas")).toMatch(/class="stage"[\s\S]*class="panel inspector"/);
   });
 
@@ -207,10 +208,10 @@ describe("frameFor", () => {
     expect(APP_KIT_CSS).toMatch(/@media \(max-width:760px\)\{[^\n]*\.panes\[data-view="detail"\]>\.pane-index/);
   });
 
-  it("lists helpers that the kit really has", () => {
+  it("lists helpers that the kit really has, all of them", () => {
     const { helpers } = frameFor(DEFAULT_STYLE);
-    const named = [...helpers.matchAll(/(?:^|[\s;])([a-z]+)\(/g)].map((m) => m[1] ?? "");
-    expect(new Set(named)).toEqual(new Set(Object.keys(APP_HELPERS)));
+    const named = [...helpers.matchAll(/(?:^|[\s;])([a-zA-Z]+)\(/g)].map((m) => m[1] ?? "").filter((n) => n !== "money");
+    expect(new Set(named)).toEqual(new Set(HELPER_NAMES));
     expect(helpers).toBe(HELPER_SIGNATURES);
   });
 });

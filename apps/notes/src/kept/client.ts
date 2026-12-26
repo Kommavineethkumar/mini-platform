@@ -50,8 +50,8 @@ export interface KeptClient {
   providers(): Promise<KeptProvider[]>;
   /** `<ns>.kept.list.v1`, for the sources rail and a source's rows: one call per provider. Never rejects. */
   list(provider: KeptProvider, input?: KeptListInput): Promise<KeptResult<KeptList>>;
-  /** `<ns>.kept.about.v1`; a provider without the action is `absent`. Never rejects. */
-  about(provider: KeptProvider, subject: KeptSubject, limit?: number): Promise<KeptResult<KeptAbout>>;
+  /** `<ns>.kept.about.v1`; a provider without the action is `absent`. `source` asks for what was made from the place too (1.2). Never rejects. */
+  about(provider: KeptProvider, subject: KeptSubject, limit?: number, source?: string): Promise<KeptResult<KeptAbout>>;
   /** `<ns>.kept.item.v1` (kept.items 1.1): one row in full; a provider without the action is `absent`. Never rejects. */
   item(provider: KeptProvider, source: string, id: string): Promise<KeptResult<KeptDetail>>;
   /** The provider's sources (labels, icons, which are private), from a one-row list, reused for a while. Never rejects. */
@@ -156,11 +156,11 @@ export function createKeptClient(deps: KeptDeps): KeptClient {
     }
   };
 
-  const about = async (provider: KeptProvider, subject: KeptSubject, limit: number = KEPT_LIMITS.aboutDefault): Promise<KeptResult<KeptAbout>> => {
+  const about = async (provider: KeptProvider, subject: KeptSubject, limit: number = KEPT_LIMITS.aboutDefault, source?: string): Promise<KeptResult<KeptAbout>> => {
     try {
       if (!provider.about) return { ok: false, reason: "absent" };
       const n = Math.max(1, Math.min(KEPT_LIMITS.sectionItems, Math.floor(limit)));
-      const r = await memoCall(provider, provider.about, { subject, limit: n });
+      const r = await memoCall(provider, provider.about, { subject, limit: n, ...(source ? { source } : {}) });
       if (!r.ok) return r;
       const parsed = parseKeptAbout(r.value, n);
       return parsed ? { ok: true, value: parsed } : { ok: false, reason: "malformed" };

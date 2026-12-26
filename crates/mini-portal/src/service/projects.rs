@@ -1,7 +1,7 @@
 //! Project CRUD and project-level PM metadata (status, health, targetDate, leadUserId).
 
 use super::orgs::{find_project, find_ws, withdraw_scope_listings};
-use super::{audit, check_slug, clean_name, conflict, double_option, slugify};
+use super::{audit, check_slug, clean_name, conflict, double_option, merge_text, slugify, still_as_shown};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::store::Tx;
@@ -40,6 +40,9 @@ pub struct ProjectPatch {
     pub lead_user_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
     pub health: Option<Option<String>>,
+    /// What the sender saw in the fields it changes ([`still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 pub(crate) fn project_json(p: &Project, role: Option<String>) -> Value {
@@ -51,7 +54,7 @@ pub(crate) fn project_json(p: &Project, role: Option<String>) -> Value {
     })
 }
 
-pub(super) fn list_projects_inner(tx: &mut dyn Tx, user: &User, w: &Workspace) -> MiniResult<Vec<Value>> {
+pub(super) fn list_projects_inner(tx: &mut Tx<'_>, user: &User, w: &Workspace) -> MiniResult<Vec<Value>> {
     let mut out = Vec::new();
     for p in tx.projects_for_workspace(&w.id)? {
         let role = tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?;
@@ -69,7 +72,7 @@ fn clean_project_description(raw: &str) -> MiniResult<String> {
     Ok(raw.trim().to_owned())
 }
 
-fn validate_project_lead(tx: &mut dyn Tx, org_id: &str, lead_id: &str, perm_needed: Perm, target: &Target, scope_label: &str) -> MiniResult<()> {
+fn validate_project_lead(tx: &mut Tx<'_>, org_id: &str, lead_id: &str, perm_needed: Perm, target: &Target, scope_label: &str) -> MiniResult<()> {
     let active = tx.org_member(org_id, lead_id)?.is_some_and(|m| m.status == MemberStatus::Active);
     let allowed = match tx.user_by_id(lead_id)? {
         Some(lead) => perm::can(tx, &lead, perm_needed, target)?,
@@ -83,13 +86,13 @@ fn validate_project_lead(tx: &mut dyn Tx, org_id: &str, lead_id: &str, perm_need
     Ok(())
 }
 
-pub fn list_projects(tx: &mut dyn Tx, user: &User, ws_id: &str) -> MiniResult<Value> {
+pub fn list_projects(tx: &mut Tx<'_>, user: &User, ws_id: &str) -> MiniResult<Value> {
     let w = find_ws(tx, ws_id)?;
     perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
     Ok(json!({ "projects": list_projects_inner(tx, user, &w)? }))
 }
 
-pub fn create_project(tx: &mut dyn Tx, user: &User, ws_id: &str, name: &str, slug: Option<&str>) -> MiniResult<Project> {
+pub fn create_project(tx: &mut Tx<'_>, user: &User, ws_id: &str, name: &str, slug: Option<&str>) -> MiniResult<Project> {
     create_project_with_metadata(
         tx,
         user,
@@ -102,7 +105,7 @@ pub fn create_project(tx: &mut dyn Tx, user: &User, ws_id: &str, name: &str, slu
     )
 }
 
-pub fn create_project_with_metadata(tx: &mut dyn Tx, user: &User, ws_id: &str, input: ProjectCreateIn) -> MiniResult<Project> {
+pub fn create_project_with_metadata(tx: &mut Tx<'_>, user: &User, ws_id: &str, input: ProjectCreateIn) -> MiniResult<Project> {
     let w = find_ws(tx, ws_id)?;
     perm::require(tx, user, Perm::CreateProject, &Target::Workspace(w.id.clone()))?;
     let name = clean_name(&input.name, "Project name")?;
@@ -140,16 +143,26 @@ pub fn create_project_with_metadata(tx: &mut dyn Tx, user: &User, ws_id: &str, i
     Ok(p)
 }
 
-pub fn get_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get_project(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let p = find_project(tx, id)?;
     perm::require(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?;
     let role = tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?;
     Ok(json!({ "project": project_json(&p, role) }))
 }
 
-pub fn patch_project(tx: &mut dyn Tx, user: &User, id: &str, patch: ProjectPatch) -> MiniResult<Value> {
+pub fn patch_project(tx: &mut Tx<'_>, user: &User, id: &str, mut patch: ProjectPatch) -> MiniResult<Value> {
     let mut p = find_project(tx, id)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(p.id.clone()))?;
+    let description = merge_text(patch.base.as_ref(), "description", &mut patch.description, &p.description);
+    let now = project_json(&p, None);
+    still_as_shown(patch.base.as_ref(), "this project", [
+        ("name", patch.name.as_ref().map(|v| json!(v.trim())), now["name"].clone()),
+        ("description", description, now["description"].clone()),
+        ("status", patch.status.as_ref().map(|v| json!(v)), now["status"].clone()),
+        ("targetDate", patch.target_date.as_ref().map(|v| json!(v)), now["targetDate"].clone()),
+        ("leadUserId", patch.lead_user_id.as_ref().map(|v| json!(v)), now["leadUserId"].clone()),
+        ("health", patch.health.as_ref().map(|v| json!(v)), now["health"].clone()),
+    ])?;
     if let Some(n) = patch.name {
         p.name = clean_name(&n, "Project name")?;
     }
@@ -183,13 +196,14 @@ pub fn patch_project(tx: &mut dyn Tx, user: &User, id: &str, patch: ProjectPatch
     get_project(tx, user, &p.id)
 }
 
-pub fn delete_project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_project(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let p = find_project(tx, id)?;
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(p.workspace_id.clone()))?;
     withdraw_scope_listings(tx, ScopeKind::Project, &p.id, "Project deleted")?;
     tx.delete_app_config_scope("project", &p.id)?;
     tx.collab_delete_scope("project", &p.id)?;
     tx.conversations_delete_scope(&ConversationScope::Project { workspace: p.workspace_id.clone(), project: p.id.clone() })?;
+    tx.revoke_snapshots_of_project(&p.id, now_ms(), &user.id)?;
     tx.delete_project(&p.id)?;
     audit(tx, Some(&p.org_id), Some(user), "project.delete", "project", &p.id, json!({"name": p.name}))?;
     Ok(json!({ "ok": true }))

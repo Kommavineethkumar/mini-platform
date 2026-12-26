@@ -134,14 +134,14 @@ export interface PortfolioLane { projectId: string; name: string; markers: Portf
 export interface PortfolioTimeline { start: string; days: number; todayOffset: number; weeks: { date: string; offset: number; label: string }[]; lanes: PortfolioLane[] }
 
 export const MAX_PORTFOLIO_DAYS = 104 * 7;
-const dayNumber = (day: string): number => { const [y, m, d] = day.split("-").map(Number); return Date.UTC(y!, m! - 1, d!) / 86_400_000; };
+const dayNumber = (day: string): number => { const [y, m, d] = day.split("-").map(Number); return Date.UTC(y, m - 1, d) / 86_400_000; };
 
 /** One lane per project over a shared date axis. Items without a date stay off the axis and are listed under their lane. */
 export function buildPortfolioTimeline(data: PortfolioData, rows: PortfolioRow[], today: string): PortfolioTimeline {
   const dated = rows.filter((r) => isDay(r.item.due));
   const days = [...dated.map((r) => r.item.due as string), today].sort();
-  const start = weekStart(days[0]!);
-  const span = Math.min(MAX_PORTFOLIO_DAYS, Math.max(14, dayNumber(days[days.length - 1]!) - dayNumber(start) + 8));
+  const start = weekStart(days[0]);
+  const span = Math.min(MAX_PORTFOLIO_DAYS, Math.max(14, dayNumber(days[days.length - 1]) - dayNumber(start) + 8));
   const offsetOf = (day: string) => Math.min(span - 1, Math.max(0, dayNumber(day) - dayNumber(start)));
   const weeks = [];
   for (let off = 0; off < span; off += 7) { const date = addDays(start, off); weeks.push({ date, offset: off, label: shortDay(date) }); }

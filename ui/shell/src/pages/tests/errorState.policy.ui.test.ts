@@ -29,10 +29,10 @@ const last = () => toasts.value[toasts.value.length - 1];
 
 const ACME: ContextsTree = { local: [], accounts: [{ id: "a1", name: "Work", orgs: [{ id: "o1", name: "Acme", workspaces: [] }] }] as never, active: { account: "a1", org: "o1", workspace: "w1" } as never };
 const policyInfo = (p: Partial<OrgPolicyInfo> = {}): OrgPolicyInfo => ({ org: "o1", account: "a1", role: "member", fetchedAt: 1, stale: false, policy: {}, enforcement: {}, warnings: [], ...p });
-const SITES = "Your organization's policy only lets the agent work on certain sites, and shop.example is not one of them.";
+const SITES = "Your organisation's policy only lets the agent work on certain sites, and shop.example is not one of them.";
 const sites = new HostError(403, { code: "denied_by_rule", message: SITES, detail: { policy: "agent.domains", site: "shop.example" } } as never);
 const readOnly = new HostError(403, { code: "denied_by_rule", message: "Agents are in read-only mode, so notes.delete.v1 was not run." } as never);
-const noCli = new HostError(403, { code: "denied_by_rule", message: "Mini does not hand your private content to the command line (Settings, Privacy and data).", detail: { policy: "privacy.release.cli", via: "cli" } } as never);
+const noCli = new HostError(403, { code: "denied_by_rule", message: "Mini does not hand your private content to the command line (Settings › Privacy and security › Privacy and data).", detail: { policy: "privacy.release.cli", via: "cli" } } as never);
 
 describe("the error card", () => {
   it("with Pre-mended off, nothing changes and the policy is not read", async () => {
@@ -65,7 +65,7 @@ describe("the error card", () => {
     labPremended.value = true;
     vi.spyOn(api, "contexts").mockResolvedValue(ACME);
     vi.spyOn(api, "policy").mockResolvedValue(policyInfo());
-    const e = new HostError(403, { code: "denied_by_rule", message: "Your organization's policy blocks mail.send.v1.", detail: { policy: "agent.highRisk", rule: "hr1" } } as never);
+    const e = new HostError(403, { code: "denied_by_rule", message: "Your organisation's policy blocks mail.send.v1.", detail: { policy: "agent.highRisk", rule: "hr1" } } as never);
     const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
     await mount(h(ErrorState, { error: humanError(e), cause: e }));
     expect(fact(1)).toBe("Acme’s policy for Agent, high-risk actions does not allow this.");
@@ -83,9 +83,9 @@ describe("the error card", () => {
     setKindFixRunner((f) => { ran.push(f); });
     await mount(h(ErrorState, { error: humanError(readOnly), cause: readOnly, onRetry: () => {} }));
     expect(root.querySelector("[data-denial]")?.getAttribute("data-denial")).toBe("mode");
-    expect(fact(1)).toBe("The agent is in Read mode, which you chose in Agent and access, so the agent looked but did not do this.");
-    expect(buttons()).toEqual(["Open the agent’s mode"]);
-    act(() => { button("Open the agent’s mode").click(); });
+    expect(fact(1)).toBe("The agent may only look, which you chose in Settings › Agent › Access, so the agent looked but did not do this.");
+    expect(buttons()).toEqual(["See what it may do"]);
+    act(() => { button("See what it may do").click(); });
     expect(ran).toEqual([{ id: "settings", label: "", section: "agent", row: "agent-mode" }]);
     expect(save).not.toHaveBeenCalled();
   });
@@ -108,7 +108,7 @@ describe("the error card", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "agent.mode": "ask" });
     setKindFixRunner(() => {});
     await mount(h(ErrorState, { error: humanError(readOnly), cause: readOnly }));
-    expect(fact(1)).toBe("This task ran in Read mode, so the agent looked but did not do this.");
+    expect(fact(1)).toBe("This task was set to only look, so the agent looked but did not do this.");
     expect(buttons()).toEqual([]);
   });
 

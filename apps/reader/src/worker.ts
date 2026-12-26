@@ -3,20 +3,45 @@
 // the view. The agent-facing text/outline/search actions are `handler: "ui"` actions answered by the Reader view.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
-import { basename, requirePdfPath } from "./policy";
-import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
-import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import { cleanPrefs, cleanRotation, DEFAULT_PREFS, docKey, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation, KEPT_KEY, MAX_KEPT } from "./core";
+import { basename, hostPath, requirePdfPath } from "./policy";
+import { continueWidget, type ContinueWidget } from "./continueWidget";
+import { readingScreen } from "./launcherScreen";
+import { findScreen, type FindDeps } from "./findall/launcherFind";
+import { passagesForNotes, type PassagesInput, type PdfPassages } from "./findall/forNotes";
+import type { LauncherAnswer } from "@mini/types";
+import { dateItems, datesKey, DONE_ACTION, isDateId, keepsDates, patched, readDates, todayDay, writeDatesOver } from "./dates/model";
+import { detailsAt } from "./cite/kept";
+import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary, recordRow } from "./kept";
+import { EXCERPT_SOURCE, excerptsOn } from "./keptExcerpts";
+import { loadStudies, pathOfKey, studyFrom, type PdfExcerpts } from "./study/library";
+import { studyKey } from "./study/model";
+import { parseKeptItemInput, parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptDetail, type KeptItemInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import type { CiteDetails } from "@mini/sdk/cite";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import { homeKey } from "./home/home";
+import { pdfPageLinks } from "./pageLinks";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
+import { datesInRange, datesRefused, mayReadDates, parseDatesInput, type DatesInput, type DatesList } from "@mini/sdk/dates";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
-  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation }; output: { saved: DocRecord } };
+  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation; back?: { index: number; updatedAt: number } }; output: { saved: DocRecord } };
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
-  "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; subtitle?: string; updatedAt: number; private?: boolean; glance?: { text: string; icon: string }; items?: unknown[]; empty?: { text: string } } };
+  "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: ContinueWidget };
+  "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
+  "reader.launcher.find.v1": { input: { query?: string; cursor?: string } | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
+  "reader.kept.item.v1": { input: KeptItemInput | undefined; output: KeptDetail };
+  "reader.cite.details.v1": { input: { paths: string[] }; output: { documents: { path: string; details: CiteDetails }[] } };
+  "reader.passages.find.v1": { input: PassagesInput; output: PdfPassages };
+  "reader.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "reader.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
+  "reader.dates.list.v1": { input: DatesInput; output: DatesList };
+  "reader.dates.done.v1": { input: { id: string; done?: boolean }; output: { done: boolean; undo: { action: string; input: { id: string; done: boolean } } } };
 };
 
 const kv = {
@@ -69,7 +94,7 @@ const lacksOp = (e: unknown, op: string): boolean => {
  * permission error, and an answer that does not say whether it swapped, are thrown, because the change may have landed and writing
  * it again piecemeal could undo someone else's.
  */
-async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[]) => Change<R>, subject: "library" | "preferences" = "library"): Promise<R> {
+async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[]) => Change<R>, subject: "library" | "preferences" | "dates" = "library"): Promise<R> {
   const separately = async (): Promise<R> => {
     const { entries, deleteKeys, result } = plan(await Promise.all(keys.map((k) => kv.get<unknown>(ctx, k))));
     await Promise.all([...Object.entries(entries).map(([k, v]) => kv.set(ctx, k, v)), ...deleteKeys.map((k) => kv.remove(ctx, k))]);
@@ -109,12 +134,7 @@ async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[
 /** The stored list as paths: anything that is not a list of strings (a damaged or foreign value) counts as empty. */
 const pathsOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((p): p is string => typeof p === "string") : []);
 
-/** Keys are derived from the path so they stay short and safe whatever the file name holds. */
-export function docKey(path: string): string {
-  let a = 0x811c9dc5, b = 0x9e3779b9;
-  for (let i = 0; i < path.length; i++) { const c = path.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
-  return DOC_PREFIX + (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
-}
+export { docKey };
 
 const limit = (v: unknown, fallback: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(1, Math.floor(v))) : fallback);
 const progressOf = (page: number, pages: number) => (pages > 1 ? Math.round(((page - 1) / (pages - 1)) * 1000) / 1000 : page >= 1 ? 1 : 0);
@@ -126,6 +146,40 @@ async function library(ctx: WorkerCtx, max?: number): Promise<DocRecord[]> {
   const records = await kv.getMany<DocRecord>(ctx, paths.map(docKey));
   return records.filter((r): r is DocRecord => !!r && typeof r.path === "string");
 }
+
+/** Every PDF with a record: the recent ones, then those of the person's projects (shelf/keep.ts). */
+async function remembered(ctx: WorkerCtx): Promise<DocRecord[]> {
+  const [recent, kept] = await kv.getMany<unknown>(ctx, [RECENT_KEY, KEPT_KEY]), keys = [...new Set([...pathsOf(recent), ...pathsOf(kept)])].map(docKey), out: DocRecord[] = [];
+  // The host takes 500 keys at a time.
+  for (let i = 0; i < keys.length; i += 500) for (const r of await kv.getMany<DocRecord>(ctx, keys.slice(i, i + 500))) if (r && typeof r.path === "string") out.push(r);
+  return out;
+}
+
+/** The Reader's storage as study/library.ts reads it, from the worker. */
+const studyStore = (ctx: WorkerCtx) => ({
+  get: async <T>(key: string): Promise<T | undefined> => (await kv.get<T>(ctx, key)) ?? undefined,
+  getPrefix: async <T>(prefix?: string, limit?: number): Promise<{ key: string; value: T }[]> => {
+    const r = await ctx.cap<{ entries?: { key: string; value: T }[] } | null>("storage.kv", "getPrefix", { prefix, limit });
+    return Array.isArray(r?.entries) ? r.entries : [];
+  },
+  list: async (prefix?: string): Promise<string[]> => (await ctx.cap<{ keys?: string[] } | null>("storage.kv", "list", { prefix }))?.keys ?? [],
+});
+
+/** The kept text of the workspace's PDFs (findall/saved.ts), or none of it for a caller that may not see it. */
+const keptText = (ctx: WorkerCtx, allowed: boolean): FindDeps => ({
+  workspace: ctx.context.workspace,
+  kv: allowed ? studyStore(ctx) : { get: async () => undefined },
+  stat: (path) => ctx.cap<{ size: number; mtime: number; exists?: boolean } | null>("host.fs", "stat", { path: hostPath(path) }).then((s) => (s && s.exists !== false ? s : null), () => null),
+});
+
+/** What the person excerpted from one PDF of the workspace. */
+async function studyOf(ctx: WorkerCtx, path: string): Promise<PdfExcerpts | undefined> {
+  const { workspace } = ctx.context, key = studyKey(workspace, path), at = pathOfKey(key, workspace);
+  return at ? studyFrom(at, await kv.get<unknown>(ctx, key)) ?? undefined : undefined;
+}
+
+/** PDFs one question may name. */
+const MAX_CITED = 100;
 
 export default defineWorker<ReaderActions>({
   /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
@@ -142,24 +196,32 @@ export default defineWorker<ReaderActions>({
     const key = docKey(path);
     // The record is read and guarded with the list: the title and the rotation a save keeps come from it, so a save planned on a
     // record another save has since replaced must be planned again.
-    return change(ctx, [key, RECENT_KEY], ([stored, recentRaw]) => {
+    return change(ctx, [key, RECENT_KEY, KEPT_KEY], ([stored, recentRaw, keptRaw]) => {
       const previous = stored as DocRecord | null;
+      // Undo of a forget: the line goes back where it was. Opened again since, the newer place stays.
+      const back = Number.isSafeInteger(input.back?.index) && Number.isFinite(input.back?.updatedAt) ? input.back : undefined;
+      if (back && previous && pathsOf(recentRaw).includes(path)) return { entries: { [key]: previous }, deleteKeys: [], result: { saved: previous } };
       const title = (typeof input.title === "string" && input.title.trim() ? input.title.trim() : previous?.title || basename(path)).slice(0, 160);
       // A save that does not carry a rotation (every page turn) leaves the stored one as it is.
       const rotation = input.rotation === undefined ? previous?.rotation : cleanRotation(input.rotation);
-      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Date.now(), ...(rotation === undefined ? {} : { rotation }) };
-      const next = [path, ...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
-      const dropped = next.slice(MAX_RECENT).map(docKey).filter((k) => k !== key);
-      return { entries: { [key]: saved, [RECENT_KEY]: next.slice(0, MAX_RECENT) }, deleteKeys: dropped, result: { saved } };
+      const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Math.min(Date.now(), back?.updatedAt ?? Number.POSITIVE_INFINITY), ...(rotation === undefined ? {} : { rotation }) };
+      const next = [...new Set(pathsOf(recentRaw).filter((p) => p !== path))];
+      next.splice(Math.max(0, back?.index ?? 0), 0, path);
+      const recent = next.slice(0, MAX_RECENT);
+      // A PDF of a project keeps its record without being a recent one (shelf/keep.ts). Past the most that are kept, the oldest go here.
+      const listed = pathsOf(keptRaw), kept = listed.slice(0, MAX_KEPT), stays = new Set([path, ...recent, ...kept]);
+      const dropped = [...next.slice(MAX_RECENT), ...listed.slice(MAX_KEPT)].filter((p) => !stays.has(p)).map(docKey);
+      return { entries: { [key]: saved, [RECENT_KEY]: recent, ...(listed.length > MAX_KEPT ? { [KEPT_KEY]: kept } : {}) }, deleteKeys: [...new Set(dropped)], result: { saved } };
     });
   },
 
   async "reader.forget.v1"(input, ctx) {
     const path = requirePdfPath(input?.path);
     // Guarding the list is enough: forgetting reads nothing from the record, and a save that brings the document back changes the list.
-    return change(ctx, [RECENT_KEY], ([recentRaw]) => {
-      const recent = pathsOf(recentRaw);
-      return { entries: { [RECENT_KEY]: recent.filter((p) => p !== path) }, deleteKeys: [docKey(path)], result: { forgotten: recent.includes(path) } };
+    // The page goes even for a PDF on a project's shelf: a removal is the person's word, and Undo brings it back.
+    return change(ctx, [RECENT_KEY, KEPT_KEY], ([recentRaw, keptRaw]) => {
+      const recent = pathsOf(recentRaw), kept = pathsOf(keptRaw), was = kept.includes(path);
+      return { entries: { [RECENT_KEY]: recent.filter((p) => p !== path), ...(was ? { [KEPT_KEY]: kept.filter((p) => p !== path) } : {}) }, deleteKeys: [docKey(path)], result: { forgotten: recent.includes(path) || was } };
     });
   },
 
@@ -174,28 +236,96 @@ export default defineWorker<ReaderActions>({
     }, "preferences");
   },
 
-  /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */
-  async "reader.kept.list.v1"(input, ctx) {
-    if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
-    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey);
+  /** "Continue reading a PDF" in Mini's launcher: the same recents, for the same callers. */
+  async "reader.launcher.continue.v1"(_input, ctx) {
+    return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
   },
 
-  /** `kept.items` v1 "about": a document is where the person stopped reading it; any other subject has nothing. */
+  /** "Find words in your PDFs" in the launcher: from the text kept when the person searched on the start screen, for the same callers. */
+  async "reader.launcher.find.v1"(input, ctx) {
+    return findScreen(input, keptText(ctx, listsLibrary(ctx.actor as never, ctx.task)));
+  },
+
+  /** `kept.items` v1 (kept.ts): the recent PDFs and, with Study on, the excerpts, for the Notes app acting for the person and nobody else. */
+  async "reader.kept.list.v1"(input, ctx) {
+    if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
+    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : undefined);
+  },
+
+  /** `kept.items` v1 "about": a document is where the person stopped reading it; with Study on, what they excerpted from it; any other subject has nothing. */
   async "reader.kept.about.v1"(input, ctx) {
     const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
     if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
-    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey);
+    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey, excerptsOn(ctx.settings) ? await studyOf(ctx, subject.path) : undefined);
+  },
+
+  /** `kept.items` 1.1, one row in full: an excerpt's whole words. The same caller as the list, and nobody else. */
+  async "reader.kept.item.v1"(input, ctx) {
+    const asked = parseKeptItemInput(input);
+    if (!asked || !readsLibrary(ctx.actor as never, ctx.task)) return { item: null };
+    const excerpt = asked.source === EXCERPT_SOURCE.id;
+    return keptItem(asked, excerpt ? [] : await library(ctx, MAX_RECENT), docKey, excerpt && excerptsOn(ctx.settings) ? await loadStudies(studyStore(ctx), ctx.context.workspace) : []);
+  },
+  /** What each PDF says of itself for a reference, or the person wrote (cite/), for the Notes app acting for the person and nobody else. */
+  async "reader.cite.details.v1"(input, ctx) {
+    const documents: { path: string; details: CiteDetails }[] = [];
+    if (!readsLibrary(ctx.actor as never, ctx.task) || !Array.isArray(input?.paths)) return { documents };
+    for (const path of new Set(input.paths.slice(0, MAX_CITED))) {
+      try { if (requirePdfPath(path) !== path) continue; } catch { continue; }
+      const details = await detailsAt((key) => kv.get(ctx, key), ctx.context.workspace, path);
+      if (details) documents.push({ path, details });
+    }
+    return { documents };
+  },
+
+  /** Passages that share words with a sentence of a note (findall/forNotes.ts), for the Notes app acting for the person and nobody else. */
+  async "reader.passages.find.v1"(input, ctx) {
+    return passagesForNotes(input, keptText(ctx, readsLibrary(ctx.actor as never, ctx.task)));
+  },
+
+  /**
+   * `linked.items` v1 (developer/linked-items.md): the PDFs with a kept page, by the key of their record. The title and the length, never
+   * the folder. What somebody reads is told to them alone: an assistant hears of none, as in the library.
+   */
+  async "reader.linked.items.v1"(input, ctx) {
+    const docs = whoAsksLinked(ctx.actor, ctx.task) === "person" ? await remembered(ctx) : [];
+    return linkedItems(input, docs.flatMap((r) => {
+      const row = recordRow(r, docKey);
+      return row ? [{ key: mineKey(row.id), title: row.title, kind: "PDF", detail: r.pages === 1 ? "1 page" : `${r.pages} pages` }] : [];
+    }));
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the PDFs that came from a web page, for the Browser acting for the person and nobody else. */
+  async "reader.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    const home = await kv.get<unknown>(ctx, homeKey(ctx.context.workspace));
+    return home ? pdfPageLinks(home, await library(ctx, MAX_RECENT), docKey) : { items: [] };
+  },
+
+  /** `dates.items` v1: the dates kept from PDFs (Labs, dates/), for Schedule and the person, and nobody else. Off, nothing is read. */
+  async "reader.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    if (!keepsDates(ctx.settings)) return { icon: "reader", dates: [] };
+    return { icon: "reader", dates: datesInRange(dateItems(readDates(await kv.get<unknown>(ctx, datesKey(ctx.context.workspace))), todayDay(new Date())), range) };
+  },
+
+  /** One of them ticked off in Schedule, or back again. It stays circled in its PDF. For the same callers. */
+  async "reader.dates.done.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const id = input?.id, done = input?.done !== false;
+    const gone = () => Object.assign(new Error("Reader does not keep that date any more."), { code: "not_found" });
+    if (!keepsDates(ctx.settings) || !isDateId(id)) throw gone();
+    const key = datesKey(ctx.context.workspace);
+    return change(ctx, [key], ([raw]) => {
+      const was = readDates(raw), next = patched(was, id, { done });
+      if (!was.items.some((d) => d.id === id)) throw gone();
+      return { entries: next === was ? {} : { [key]: writeDatesOver(raw, next) }, deleteKeys: [], result: { done, undo: { action: DONE_ACTION, input: { id, done: !done } } } };
+    }, "dates");
   },
 
   async "reader.widget.continue.v1"(input, ctx) {
-    const docs = await library(ctx, limit(input?.limit, 4, 12));
-    if (!docs.length) return { kind: "empty", title: "Continue reading", updatedAt: Date.now(), glance: { text: "Reader", icon: "reader" }, empty: { text: "Open a PDF in Reader and it will wait here." } };
-    // Privacy (app-kinds § 7.4): what you read is private. The file names and titles are marked, so a locked or shared screen shows bars
-    // there; the page count and percentage are not sensitive and stay as the widget's subtitle and its glance ("Reading · 42%").
-    const reading = `Reading · ${Math.round(docs[0]!.progress * 100)}%`;
-    return {
-      kind: "list", title: "Continue reading", subtitle: reading, updatedAt: Date.now(), private: false, glance: { text: reading, icon: "reader" },
-      items: docs.map((d) => ({ id: d.path, title: d.title, subtitle: `Page ${d.page} of ${d.pages} · ${Math.round(d.progress * 100)}%`, icon: "reader", time: d.updatedAt, private: true, open: { app: "dev.mini.reader", view: "main", params: { path: d.path, page: d.page } } })),
-    };
+    // All of the recents: what is finished must not push out something still being read.
+    return continueWidget(await library(ctx, MAX_RECENT), limit(input?.limit, 4, 12));
   },
 });

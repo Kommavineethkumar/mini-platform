@@ -1,10 +1,11 @@
-// Look again (Labs) on the History page (browse.html#look-again, BRW-18 "History shows the same chips"): a row for a page whose
+// Look again on the History page (browse.html#look-again, BRW-18 "History shows the same chips"): a row for a page whose
 // kept reading holds changes the person has not looked at yet wears the address bar's chip, "2 changes since Tue", and a click on
 // the row opens the page at the change (the diff and the marks), as Enter on such a suggestion does. Option-click opens the page
 // as it is now, with no marks. The pure part: which rows are looked up, and the words. The runtime is src/lookAgainHistory.ts.
 //
 // Only the person's own visits wear a chip (an Agent tab never keeps text), each in the profile it was visited in, and only pages
 // Look again may keep. One local read per page, never a request to the site.
+import { altName } from "./keyNames";
 import { barChipText, barCount, barKey, type BarChange } from "./lookAgainBar";
 import { mayKeep, normalisePageUrl } from "./lookAgain";
 import type { HistoryEntry } from "./types";
@@ -42,7 +43,7 @@ export const historyChipText = barChipText;
 /** The row's tooltip: the whole sentence, and what a click and an Option-click do. */
 export function historyRowTitle(url: string, c: BarChange | undefined, now: number, locale?: string): string {
   if (!c || barCount(c) <= 0) return url;
-  return `${url}\n${barChipText(c, now, locale)}. Click opens the page at the change; Option-click opens it as it is now.`;
+  return `${url}\n${barChipText(c, now, locale)}. Click opens the page at the change; ${altName()}-click opens it as it is now.`;
 }
 
 /** What a click on a row does: open it at the change only on a plain click on a row with a chip. */

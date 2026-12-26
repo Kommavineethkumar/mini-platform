@@ -33,7 +33,7 @@ export function nextBarPane(boxes: readonly PaneBox[], from: string | null | und
   // From no pane (or one not on screen), Tab starts at the first pane and Shift+Tab at the last.
   const start = at < 0 ? (dir === 1 ? -1 : n) : at;
   for (let step = 1; step <= n; step++) {
-    const b = order[(((start + dir * step) % n) + n) % n]!;
+    const b = order[(((start + dir * step) % n) + n) % n];
     if (b.id !== from && holdsBar(b)) return b.id;
   }
   return null;

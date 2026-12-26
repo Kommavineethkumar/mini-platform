@@ -90,7 +90,7 @@ it("shows such a row masked in the sheet, never finds it by a digit, and finds i
   ]);
   for (const w of ["4222", "2222222"]) {
     await type(w);
-    expect(found()).toBe(`Nothing Stain kept matches “${w}”. Clear the search to see all 9.`);
+    expect(found()).toBe(`Nothing kept from web pages matches “${w}”. Clear the search to see all 9.`);
     expect(names()).toEqual([]);
   }
   await type("card number");

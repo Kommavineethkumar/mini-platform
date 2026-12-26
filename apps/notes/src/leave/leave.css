@@ -1,0 +1,9 @@
+/* How a note's sources are written as it leaves Notes (LeaveWindow.tsx): the choice, and the page under it. */
+.leave-how { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
+.leave-how > * { margin-block: 0; }
+.leave-label { color: var(--ink2); font-size: var(--fs-sm); }
+.leave .leave-how { margin-bottom: 0; }
+.leave .leave-page { height: min(46vh, 440px); overflow: auto; overscroll-behavior: contain; padding: var(--sp-5) var(--sp-5); border: 1px solid var(--hair3); border-radius: var(--r-md); background: #fff; /* style-ok: paper is white in every theme */ scrollbar-gutter: stable; }
+.leave .leave-page:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.leave .leave-says { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 480px) { .leave .leave-page { padding: var(--sp-3); } }

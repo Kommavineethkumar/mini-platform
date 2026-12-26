@@ -9,9 +9,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { Fit, Rotation } from "./core";
+import { setRest } from "@mini/sdk/openItems";
 import { pinsHeldLine, refusedAccess } from "./accessTaken";
 import { explain } from "./api";
-import { hostPath } from "./policy";
+import { isOpenRow, movedPins, occupied, OPEN_PREFIX, pinRows, shownPath } from "./openPdfs";
+import { instanceNow, rowsApi } from "./useOpenPdfs";
+import { hostPath, placeParams } from "./policy";
 import type { ReaderSession } from "./session";
 import type { PageScrollerHandle } from "./view/PageScroller";
 import {
@@ -134,9 +137,32 @@ export function usePlaces(d: PlacesDeps) {
     const held = taken ? pinsHeldLine(taken.by) : undefined;
     spotMarks.current?.set(pdfMarks(places, (path) => stamps.get(path)));
     const from = kin.current.ws === ws ? kin.current.from.of : undefined;
+    const pins = sidebarEntries(places, (p) => status.get(p.path) ?? null, from, (p) => more.get(p.path) ?? morePlaceStates(p, null), held);
     try {
-      await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from, (p) => more.get(p.path) ?? morePlaceStates(p, null), held));
+      const api = rowsApi();
+      if (!api) { await sb.set(pins); return; }
+      // The rows of the open PDFs (useOpenPdfs.ts) stay; a pinned PDF has its pin's row only.
+      const now = await api.list();
+      if (mine !== publishSeq.current || workspaceNow() !== ws) return;
+      const { entries, drop, open } = pinRows(pins, now, shownNow(), instanceNow());
+      await setRest(api, OPEN_PREFIX, entries);
+      if (drop.length) await api.remove(drop);
+      if (open.length) await api.upsert(open);
     } catch { /* the next change publishes again */ }
+  };
+
+  /** The workspace PDF this view shows now, or "". */
+  const shownNow = () => { const { session } = deps.current; return shownPath(session.state, session.inThisWorkspace()); };
+  /** A pinned PDF's row says which view shows it: say it again once this view shows another. Nothing else of the row changes. */
+  const markShown = () => {
+    const ws = workspaceNow(), api = rowsApi();
+    if (!api) return;
+    void inTurn(async () => {
+      try {
+        const moved = movedPins(await api.list(), shownNow(), instanceNow());
+        if (moved.length && workspaceNow() === ws) await api.upsert(moved);
+      } catch { /* the next change says it again */ }
+    });
   };
 
   /** Read this workspace's places, show which PDFs are pinned, and publish them (only once something was ever pinned here). */
@@ -264,11 +290,17 @@ export function usePlaces(d: PlacesDeps) {
     return null;
   };
 
+  /** This view shows another PDF than `id`, which stays here: `id` is for a view of its own. */
+  const elsewhere = (id: string): boolean => {
+    const { session } = deps.current;
+    return occupied(session.state) && !(session.inThisWorkspace() && session.state.path === id);
+  };
+
   /**
    * Back to where you were in `id` (or to its more place `moreId`): open it if need be, then put the view on the kept spot, or its
-   * page in a changed PDF.
+   * page in a changed PDF. While this view shows another PDF, that one stays where it is, and Mini goes back in a view of its own.
    */
-  const goBack = async (id: string, moreId?: string): Promise<unknown> => {
+  const goBack = async (id: string, moreId?: string, inThisView = false): Promise<unknown> => {
     const ws = workspaceNow(), kv = kvApi();
     const { session } = deps.current;
     const before = session.state.generation;
@@ -287,6 +319,7 @@ export function usePlaces(d: PlacesDeps) {
       deps.current.tell("This place is no longer kept in this PDF.");
       return { done: false };
     }
+    if (!inThisView && elsewhere(id)) return { another: placeParams(id, moreId) };
     const opening = openPlace(id);
     const generation = session.state.generation;
     if (!await opening || !current(generation)) return { done: false };
@@ -402,8 +435,21 @@ export function usePlaces(d: PlacesDeps) {
     if (kin.current.from.note(path, link) && currentPins().has(path)) void refresh();
   };
 
-  const acts = useRef({ refresh, openPlace, placeAction });
-  acts.current = { refresh, openPlace, placeAction };
+  /** A press on a pinned PDF's row. While this view shows another PDF, that one stays: Mini opens the pinned one in a view of its own. */
+  const pressPin = async (id: string): Promise<unknown> => {
+    if (isOpenRow(id)) return undefined; // useOpenPdfs.ts answers it
+    return elsewhere(id) ? { another: { path: id } } : { opened: await openPlace(id) };
+  };
+
+  /** This view was opened to go back to a place in `path` (policy.ts `placeParams`). The PDF opens even when its place can't be read. */
+  const arrive = async (path: string, moreId?: string): Promise<void> => {
+    const { session } = deps.current, before = session.state.generation;
+    await goBack(path, moreId, true);
+    if (deps.current.session === session && session.state.generation === before) await openPlace(path);
+  };
+
+  const acts = useRef({ refresh, pressPin, placeAction });
+  acts.current = { refresh, pressPin, placeAction };
   useEffect(() => {
     void acts.current.refresh();
     const sb = sidebarApi();
@@ -422,12 +468,15 @@ export function usePlaces(d: PlacesDeps) {
       }),
       mini.on("context", () => { seen = { ws: workspaceNow(), closed: folder.closed }; void acts.current.refresh(); }),
       ...(sb ? [
-        sb.on("activate", async ({ id }) => ({ opened: await acts.current.openPlace(id) })),
+        sb.on("activate", ({ id }) => acts.current.pressPin(id)),
         sb.on("action", ({ id, action }) => acts.current.placeAction(id, action ?? "")),
       ] : []),
     ];
     return () => { pinReadSeq.current++; for (const off of offs) off(); };
   }, []);
+
+  const shown = shownNow();
+  useEffect(() => { markShown(); }, [shown]);
 
   const pdf = openPdf();
   const workspace = workspaceNow(), generation = d.session.state.generation;
@@ -451,5 +500,15 @@ export function usePlaces(d: PlacesDeps) {
     togglePin: () => mayChangeFromMenu() ? togglePin() : undefined,
     rememberSpot: () => mayChangeFromMenu() ? rememberSpot() : undefined,
     openedFrom,
+    arrive,
+    /** Is `path` pinned in this workspace? Undefined until its pins were read; when they can't be read, as far as is known. */
+    isPinned: (path: string): boolean | undefined => {
+      const read = pinReadNow.current;
+      const known = currentPins().has(path);
+      return known || (read.workspace === workspaceNow() && read.state !== "checking") ? known : undefined;
+    },
+    readPins: () => refresh(false),
+    /** The pins were changed in storage (a renamed PDF's pin went along with it): read them and show them again. */
+    reread: () => refresh(),
   };
 }

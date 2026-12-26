@@ -134,7 +134,7 @@ fn contains_secret(value: &Value) -> bool {
     }
 }
 
-fn project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Project> {
+fn project(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Project> {
     let not_found = || MiniError::not_found("Project not found.");
     let p = tx.project_by_id(id)?.ok_or_else(not_found)?;
     if !perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))? {
@@ -144,14 +144,14 @@ fn project(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Project> {
 }
 
 pub fn shared_action_options(
-    tx: &mut dyn Tx, user: &User, pid: &str, query: super::shared_action_fixture::DirectoryQuery,
+    tx: &mut Tx<'_>, user: &User, pid: &str, query: super::shared_action_fixture::DirectoryQuery,
 ) -> MiniResult<Value> {
     let p = project(tx, user, pid)?;
     perm::require(tx, user, Perm::WriteCollab, &Target::Project(p.id.clone()))?;
     super::shared_action_fixture::directory(tx, user, &p.workspace_id, query)
 }
 
-pub fn shared_action_preview(tx: &mut dyn Tx, user: &User, pid: &str, owner: &str, revision: i64) -> MiniResult<Value> {
+pub fn shared_action_preview(tx: &mut Tx<'_>, user: &User, pid: &str, owner: &str, revision: i64) -> MiniResult<Value> {
     let p = project(tx, user, pid)?;
     perm::require(tx, user, Perm::WriteCollab, &Target::Project(p.id.clone()))?;
     super::shared_action_fixture::preview(tx, user, &p.workspace_id, owner, revision)
@@ -170,7 +170,7 @@ fn view(r: &PlaybookRow, with_method: bool) -> Value {
 }
 
 pub fn publish(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     pid: &str,
     mut input: Publication,
@@ -279,18 +279,18 @@ fn parse_cursor(raw: &str, scope: &str) -> MiniResult<PlaybookCursor> {
     Ok(cursor)
 }
 
-pub fn list_project(tx: &mut dyn Tx, user: &User, pid: &str, query: &PlaybookListQuery) -> MiniResult<Value> {
+pub fn list_project(tx: &mut Tx<'_>, user: &User, pid: &str, query: &PlaybookListQuery) -> MiniResult<Value> {
     project(tx, user, pid)?;
     list_revisions(tx, pid, query, None)
 }
 
-pub fn list_retired_by_me(tx: &mut dyn Tx, user: &User, pid: &str, query: &PlaybookListQuery) -> MiniResult<Value> {
+pub fn list_retired_by_me(tx: &mut Tx<'_>, user: &User, pid: &str, query: &PlaybookListQuery) -> MiniResult<Value> {
     project(tx, user, pid)?;
     perm::require(tx, user, Perm::WriteCollab, &Target::Project(pid.to_string()))?;
     list_revisions(tx, pid, query, Some(&user.id))
 }
 
-fn list_revisions(tx: &mut dyn Tx, pid: &str, query: &PlaybookListQuery, archive_publisher: Option<&str>) -> MiniResult<Value> {
+fn list_revisions(tx: &mut Tx<'_>, pid: &str, query: &PlaybookListQuery, archive_publisher: Option<&str>) -> MiniResult<Value> {
     let q = query.q.as_deref().unwrap_or_default().trim();
     if q.chars().count() > 120 || q.chars().any(char::is_control) {
         return Err(MiniError::invalid("Playbook title search must be 120 characters or fewer and contain no control characters."));
@@ -335,7 +335,7 @@ fn list_revisions(tx: &mut dyn Tx, pid: &str, query: &PlaybookListQuery, archive
 }
 
 pub fn read_revision(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     pid: &str,
     publisher: &str,
@@ -349,12 +349,12 @@ pub fn read_revision(
     Ok(json!({"playbook": revision_view(tx, user, &r)?}))
 }
 
-fn active_successor(tx: &mut dyn Tx, r: &PlaybookRow, next: &PlaybookRef) -> MiniResult<Option<PlaybookRow>> {
+fn active_successor(tx: &mut Tx<'_>, r: &PlaybookRow, next: &PlaybookRef) -> MiniResult<Option<PlaybookRow>> {
     Ok(tx.playbook_revision(&r.project_id, &next.publisher_id, &next.playbook_id, next.revision)?
         .filter(|row| row.retired_at.is_none() && row.method_hash == next.method_hash))
 }
 
-fn revision_view(tx: &mut dyn Tx, user: &User, r: &PlaybookRow) -> MiniResult<Value> {
+fn revision_view(tx: &mut Tx<'_>, user: &User, r: &PlaybookRow) -> MiniResult<Value> {
     let mut value = view(r, true);
     if r.retired_at.is_some() {
         if let Some(stored) = tx.playbook_successor(r)? {
@@ -397,7 +397,7 @@ fn changed_positions(before: &Value, after: &Value) -> Value {
     json!({"beforeCount": before.len(), "afterCount": after.len(), "changedPositions": positions})
 }
 
-fn compare_exact(tx: &mut dyn Tx, r: &PlaybookRow, next: &PlaybookRef) -> MiniResult<Value> {
+fn compare_exact(tx: &mut Tx<'_>, r: &PlaybookRow, next: &PlaybookRef) -> MiniResult<Value> {
     let unavailable = || conflict("Choose an exact active replacement in this project.");
     if r.retired_at.is_some()
         || (next.publisher_id == r.publisher_id && next.playbook_id == r.playbook_id && next.revision == r.revision)
@@ -433,7 +433,7 @@ fn compare_exact(tx: &mut dyn Tx, r: &PlaybookRow, next: &PlaybookRef) -> MiniRe
 }
 
 pub fn preview_successor(
-    tx: &mut dyn Tx, user: &User, pid: &str, publisher: &str, id: &str, rev: i64, reviewed: ReviewedSuccessor,
+    tx: &mut Tx<'_>, user: &User, pid: &str, publisher: &str, id: &str, rev: i64, reviewed: ReviewedSuccessor,
 ) -> MiniResult<Value> {
     project(tx, user, pid)?;
     if publisher != user.id {
@@ -449,7 +449,7 @@ pub fn preview_successor(
 }
 
 pub fn retire(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     pid: &str,
     publisher: &str,
@@ -513,7 +513,7 @@ pub fn retire(
 
 /// Remove only the exact recommendation the publisher reviewed. Retirement is not reversible.
 pub fn withdraw_successor(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     pid: &str,
     publisher: &str,

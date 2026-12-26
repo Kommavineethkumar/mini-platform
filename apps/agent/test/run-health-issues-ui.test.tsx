@@ -153,7 +153,7 @@ it("says loading, empty, unread and off in their own words", async () => {
   await draw(fake(), state([], { loading: true }));
   expect(root.textContent).toContain("Loading…");
   await draw(fake(), state([]));
-  expect(root.textContent).toContain("No issues. Runs that go wrong again and again will show up here.");
+  expect(root.textContent).toContain("No issuesRuns that go wrong again and again show up here.");
   await draw(fake(), state([], { unread: true }));
   expect(root.textContent).toContain("Could not read the issue list.");
   expect(root.textContent).not.toContain("No issues");
@@ -188,7 +188,7 @@ it("retries an unreadable Issues list in place, once per deliberate click", asyn
   await act(() => render(<Harness />, root));
   await vi.waitFor(() => expect(root.textContent).toContain("Could not read the issue list."));
   expect(load).toHaveBeenCalledTimes(1);
-  expect(root.textContent).not.toContain("No issues.");
+  expect(root.textContent).not.toContain("No issues");
 
   const retry = must(named("Retry issue list"));
   expect(retry).toBeDefined();
@@ -201,7 +201,7 @@ it("retries an unreadable Issues list in place, once per deliberate click", asyn
   expect(root.textContent).toContain("Checking the issue list…");
   await act(async () => { fail(new Error("Fixture still unreadable")); });
   await vi.waitFor(() => expect(root.textContent).toContain("Could not read the issue list."));
-  expect(root.textContent).not.toContain("No issues.");
+  expect(root.textContent).not.toContain("No issues");
 
   await press("Retry issue list");
   await vi.waitFor(() => expect(root.textContent).toContain(TITLE));
@@ -279,7 +279,7 @@ it("lists the section under More sections with the open count, marks More sectio
   expect(c.toggleInspector).toHaveBeenCalledWith(true, "issues");
   await inspect(c, "run", [view({ fp: "c", group: "muted" })]);
   expect(await sections()).toContain("Issues");
-  expect(sectionsButton()?.getAttribute("title")).toBe("More sections");
+  expect(sectionsButton()?.title).toBe("More sections"); // nothing to say beside the name
   expect(root.querySelector(".ag-more-dot")).toBeNull();
 });
 
@@ -312,4 +312,12 @@ it("has no Issues tab on a controller without run health, and falls back to Run"
 it("sits before Bot on a bot chat", async () => {
   await inspect(fake(), "run", [], {}, conv(true));
   expect((await sections()).slice(-4)).toEqual(["Issues", "Rules", "Health", "Bot"]);
+});
+
+it("offers What went wrong? on an open Issue, for its latest run, by a name that says which", async () => {
+  const c = { ...fake(), openDiagnose: vi.fn(async () => {}) };
+  await draw(c as never, state([view(), view({ fp: "fp2", group: "muted", key: "files.read.v1" }), view({ fp: "fp3", signal: "empty_answer", key: undefined, runIds: [] })]));
+  expect(buttons().filter((b) => b.textContent === "What went wrong?")).toHaveLength(1);
+  await press(`What went wrong? The latest run: ${TITLE}`);
+  expect(c.openDiagnose).toHaveBeenCalledExactlyOnceWith("r2");
 });

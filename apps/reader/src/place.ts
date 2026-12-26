@@ -16,6 +16,7 @@
 // More places (below): a pinned PDF keeps up to three more spots, each its own way back ("Back to Spec, page 12"), forgotten
 // with Undo, as the Editor does for a file and Notes for a note. Unpinning keeps what it gave up for a minute (`given`), so
 // Mini's Undo can pin the PDF again with its spots (`undoPin`, CONTRACT § 3.4 "Giving a place back").
+import { folderLabel } from "./openPdfs";
 import { basename } from "./policy";
 import { ZOOM_MAX, ZOOM_MIN, type Fit } from "./core";
 import { isPageRect, type PageRect } from "./placeLight";
@@ -426,8 +427,6 @@ export interface PdfKin { rel: "opened"; id: string; appId?: string }
 /** How a pinned PDF stands now: its place state, or `missing` when the file is no longer in the folder. */
 export type PinStatus = PlaceState | "missing";
 
-const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-
 /**
  * Pinned PDFs, newest pin first, for the sidebar's "Reader" section. The title is the document's title (its file name when it
  * has none); the subtitle its folder, led by "Changed since your spot" when the document changed under the kept spot. Never
@@ -442,7 +441,7 @@ export function sidebarEntries(
   return [...places.pins].reverse().map((p) => {
     const status = statusOf(p);
     const from = kinOf(p.path);
-    const where = folderOf(p.path) || "Workspace folder";
+    const where = folderLabel(p.path);
     const shown = status === "missing" ? `Not in the folder now · ${where}` : status === "moved" ? `Changed since your spot · ${where}` : where;
     const subtitle = held ? `${held} · ${shown}` : shown;
     return {

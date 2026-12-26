@@ -56,8 +56,8 @@ describe("Spotter", () => {
     expect(options()[0].querySelector("mark")!.textContent).toBe("O");
     expect(document.querySelector('[role="status"]')!.textContent).toMatch(/^\d+ results$/);
     await type("zzzzqq");
-    expect(document.querySelector('[role="status"]')!.textContent).toBe("No matches.");
-    expect(document.body.textContent).toContain("No matches.");
+    expect(document.querySelector('[role="status"]')!.textContent).toBe("Nothing matches “zzzzqq”");
+    expect(document.body.textContent).toContain("Nothing matches “zzzzqq”");
   });
 
   it("moves the active option with the arrows and wraps", async () => {

@@ -17,10 +17,11 @@
 /// The longest link looked at.
 pub const MAX_LINK: usize = 256;
 
-/// The Settings sections a link may open (the shell's own list, `ui/shell/src/pages/settings/index.tsx`).
+/// The Settings sections a link may open (the shell's own list, `ui/shell/src/pages/settings/nav.ts`; the
+/// shell's openLink.test.ts fails when the two differ).
 pub const SETTINGS_SECTIONS: &[&str] = &[
-    "appearance", "general", "shortcuts", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy",
-    "accounts", "developer", "diagnostics", "running", "about", "relay", "handoff", "labs",
+    "appearance", "general", "tabs", "shortcuts", "menubar", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy",
+    "accounts", "developer", "diagnostics", "running", "about", "relay", "channels", "handoff", "labs",
 ];
 
 /// Where a validated link goes.

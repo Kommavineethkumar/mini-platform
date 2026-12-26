@@ -44,7 +44,7 @@ const zero = (): Record<CostKind, number> => ({ reading: 0, cached: 0, writing: 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const usable = (u: Usage | undefined): u is Usage => !!u && finite(u.inputTokens) && finite(u.outputTokens) && u.inputTokens + u.outputTokens > 0;
 /** The model a model step called: the loop names the step after the model it used; its own bookkeeping steps use the run's. */
-const modelOf = (s: Step, run: Pick<Run, "model">): string | undefined => (s.action && s.action !== "model" && s.action !== "compact" && s.action !== "customs" ? s.action : run.model);
+const modelOf = (s: Step, run: Pick<Run, "model">): string | undefined => s.model ?? (s.action && s.action !== "model" && s.action !== "compact" && s.action !== "customs" ? s.action : run.model);
 
 /** The run's cost call by call, or null when no step carries tokens (a run recorded before tokens were kept, or no calls yet). */
 export function costSplit(run: Pick<Run, "steps" | "model" | "cost">): CostSplit | null {
@@ -68,7 +68,7 @@ export function costSplit(run: Pick<Run, "steps" | "model" | "cost">): CostSplit
       estimated ||= whole.unpriced;
     } else {
       // A step that ran a sub-agent carries the sub-run's tokens (core/loop.ts, delegate and fan-out).
-      const c = usageCost(run.model, u);
+      const c = usageCost(s.model ?? run.model, u);
       parts.helpers = c.usd;
       estimated ||= c.unpriced;
     }

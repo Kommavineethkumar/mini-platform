@@ -52,6 +52,12 @@ export class FileRefs {
   pathOf(ref: unknown): string | null {
     return typeof ref === "string" ? this.byRef.get(ref) ?? null : null;
   }
+  /** The file has another name: its id names it there. */
+  rename(from: string, to: string): void {
+    const ref = this.byPath.get(from);
+    if (!ref) return;
+    this.byPath.delete(from); this.byPath.set(to, ref); this.byRef.set(ref, to);
+  }
   clear(): void { this.byPath.clear(); this.byRef.clear(); }
   get size(): number { return this.byPath.size; }
 }

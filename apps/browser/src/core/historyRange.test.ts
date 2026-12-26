@@ -25,6 +25,9 @@ describe("history ranges", () => {
     expect(rangeConfirm("today", 1)).toBe("Delete 1 page from today?");
     expect(rangeConfirm("all", 1340)).toBe(`Delete all history (${(1340).toLocaleString()} pages)?`);
     expect(rangeConfirm("today", 400, true)).toBe("Delete 400+ pages from today?");
+    // While the list shows one project's pages, the question says that more than those go.
+    expect(rangeConfirm("hour", 12, false, "Lisbon")).toBe("Delete 12 pages from the last hour, not only what is in Lisbon?");
+    expect(rangeConfirm("all", 9, false, "Lisbon")).toBe("Delete all history (9 pages), not only what is in Lisbon?");
     expect(rangeDone("hour")).toBe("Cleared history from the last hour.");
     expect(rangeDone("today")).toBe("Cleared history from today.");
     expect(rangeDone("all")).toBe("Deleted all history.");

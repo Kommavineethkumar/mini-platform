@@ -5,6 +5,7 @@ export const MANIFEST_SCHEMA = "mini.app/v1";
 // Offline Agent replay artifact shared by the evaluator and the Portal preview.
 export * from "./agent-rehearsal";
 // Browser engines (CONTRACT § 3.6): the manifest `engine` block, off-screen page ops and events, `GET /api/v1/engines` rows.
+import type { LinkAnswer } from "./links";
 import type { EngineBlock, EngineChangedEvent, EngineProgressEvent, WebviewFrameEvent } from "./engines";
 export * from "./engines";
 
@@ -13,8 +14,12 @@ import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
 // Language packs (CR IDE4): the `pack.languagePack` block and its checker, in ./languagePack.
 export * from "./languagePack";
+export * from "./extensionPoints"; // where an app lets add-ons in, and what they add (D25)
+import type { AddOnMenuItem, ExtensionPoint } from "./extensionPoints";
 import type { CatalogWidget, WidgetExt } from "./widgets";
+import type { WidgetChosen } from "./widgetOptions";
 export * from "./widgets";
+export * from "./widgetOptions"; // what a person may choose about a placed widget
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
 import type { SurfaceDef } from "./surfaces";
 export * from "./surfaces";
@@ -22,7 +27,13 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
+// Commands and screens in the launcher: ./launcher.
+import type { LauncherBlock } from "./launcher";
+export * from "./launcher";
+export * from "./launcherSettings"; // what a person changed about it
+export * from "./launcherList"; // a list an app or an agent shows in it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -34,10 +45,15 @@ export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// Personal or team: the one rule for which kind of workspace a context is in (docs/design/workspaces.md).
+export * from "./workspace";
 // Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
 export * from "./condense";
+// Translate a page: `condense/translate` shapes and the fixed list of languages (./translate).
+export * from "./translate";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
+export * from "./database";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
 export * from "./messages";
 // Task assignees, `task.assigned` and the org notification inbox (docs/design/company-and-federation.md).
@@ -46,14 +62,26 @@ export * from "./tasks";
 export * from "./untrusted";
 // What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
 export * from "./bot";
+export * from "./botIcon";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
-import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
+import type { ProjectEnv } from "./projectEnv";
+import type { PlaceAsk, PlaceCopied } from "./placeCopy";
+import type { PickItem } from "./projectPick";
+import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+import type { PhonePad } from "./phonePad";
+import type { KnownWord } from "./wordMarks";
+import type { SharedAsk, SharedInfo, SharedItem, SharedTo, ShownItem } from "./sharedItem";
+import type { PickedItem } from "./sharedPick";
+import type { PagesInto, RowsInto } from "./pageDrop";
+import type { CarriedFile, FilesInto } from "./fileDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
+export * from "./startGoals"; // "Start by goal": what a person wants to get done, and the apps that open for it
+export * from "./agentIdeas"; // "What the Agent can do": things worth asking the Agent for, and the apps they need
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -69,7 +97,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command bar: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -78,6 +106,12 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /**
+   * `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says,
+   * and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's
+   * `describeCall` handler says what the run will do (CONTRACT § 4.2).
+   */
+  asks?: "every-time";
   /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
   card?: ActionCardHint;
   /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
@@ -98,10 +132,11 @@ export type FsEncoding = "utf8" | "base64";
 export interface FsReadRangeOptions { offset: number; length: number; encoding?: FsEncoding }
 export interface FsReadRange { size: number; offset: number; length: number; eof: boolean; data: string; encoding: FsEncoding }
 export interface FsByteRange { start: number; end: number }
-export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
+export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret" | "json"; title: string; description?: string; options?: string[]; default?: unknown; min?: number; max?: number }
 
 import type { CAPABILITY_IDS } from "./capabilities";
 export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export * from "./missing"; // what this computer cannot do, in plain words
 export * from "./capabilityGuide"; // when and how an agent or a built app uses each capability
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
@@ -113,7 +148,7 @@ export interface Manifest {
   /** Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. */
   iconLayers?: string[];
   category?: string; audience?: "any" | "person";
-  entry: { ui?: string; worker?: string };
+  entry: { ui?: string; worker?: string; widgetWorker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
   /**
@@ -122,6 +157,13 @@ export interface Manifest {
    * saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2.
    */
   needsComputer?: boolean;
+  /**
+   * The app's own capabilities it cannot do its job without, for example `["host.pty"]` for a terminal. Each one is also listed in
+   * `capabilities`. It grants nothing: the Library says before an install that this computer lacks one. List only what the app has
+   * no fallback for; use `missingHere(ids, await mini.capabilities())` for the rest.
+   * An older Mini refuses a package with a field it does not know, so set `minHost` too. CONTRACT § 2 "Requires".
+   */
+  requires?: string[];
   /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
@@ -152,7 +194,9 @@ export interface Manifest {
   kind?: AppKind;
   /** Plugins and packs: the host app extension points this package attaches to. */
   extends?: Extends[];
-  /** Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). */
+  /** Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. */
+  extensionPoints?: ExtensionPoint[];
+  /** Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. */
   contributes?: Record<string, unknown>;
   /** Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). */
   webExtension?: Record<string, unknown>;
@@ -164,8 +208,12 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). */
+  launcher?: LauncherBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
+  /** Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. */
+  devKeys?: string[];
   /** Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: EngineBlock;
 }
@@ -217,17 +265,89 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
   sourceKind?: "worker" | "action" | "kv" | "net";
   /** `public`, `private` or `secret` (AK9), as the app declared it. */
   privacy?: string;
+  /** What a person may choose about it where they put it. */
+  options?: WidgetExt["options"];
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
-export interface WidgetAction { id: string; input?: unknown; label: string }
+export interface WidgetAction {
+  id: string; input?: unknown; label: string;
+  /** A kit icon name. On an item, `check` draws the button as a tick box at the start of the row ("Done" for a task). */
+  icon?: string;
+  /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
+  done?: string;
+  /** Only in a row's `more`: a few quiet words after the label, at most 24 characters, such as the day "next week" is ("Mon 28 Dec"). */
+  hint?: string;
+  /** What takes the press back: another action of the same app. */
+  undo?: { id: string; input?: unknown };
+}
+/**
+ * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
+ * It is the way to capture something without opening the app ("Add a task").
+ */
+export interface WidgetAdd {
+  id: string; label: string; field: string;
+  /**
+   * The field of the action's input that takes a day, `YYYY-MM-DD`. A day in the words ("Pay rent tomorrow", "Call Priya 28 Dec") is then
+   * read on this device and shown in the box; it goes to this field and the rest of the words to `field`. The person can leave it in the
+   * words with a press. An older Mini sends the words as they are.
+   */
+  day?: string;
+  /**
+   * The field of the action's input that takes a time and how it repeats, as a `WidgetWhen` (`./widgetWhen`), for a box whose lines all have
+   * one ("Call mum at 6", "Water plants every Thursday"). It is read on this device and said in the box before anything is sent; the words
+   * without it go to `field`. Words that say no time get the next full hour, which the box says too. Not with `day`. An older Mini sends the
+   * words as they are.
+   */
+  when?: string;
+  /** The field of the action's input that takes a length in whole minutes, 1 to 1440 ("Pasta 9 min"), read and said the same way. Not with `day` or `when`. */
+  minutes?: string;
+  placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
- * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
+ * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it,
+ * `icon` the name of one of the icons Mini draws for bots.
  */
-export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
+export interface WidgetAvatar { seed: string; hue?: number; glyph?: string; icon?: string }
+/**
+ * What a day was, for a strip of marks. `done`: all of it. `partly`: some of it. `missed`: it was asked for and not done. `off`: nothing was
+ * asked for. `today`: still open today. Each has a shape of its own, so none is told by its color alone.
+ */
+export type WidgetDayMark = "done" | "partly" | "missed" | "off" | "today";
+/**
+ * A few days as a small picture: how it is going, beside how it is now. Give `marks` (2 to 14 days, done or not) or `bars` (2 to 31 days, how
+ * much on each, from 0), oldest first. Leave the whole thing out while there is nothing to see yet. An older Mini does not draw it.
+ */
+export interface WidgetDays {
+  /** The picture in one sentence of at most 120 characters: "5 of the last 7 days". It is what a screen reader says, and stands under the picture where there is room. */
+  text: string;
+  /** The first day, `YYYY-MM-DD`. Mini writes the letters of the weekdays from it. */
+  from: string;
+  marks?: WidgetDayMark[];
+  bars?: number[];
+  /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
+  today?: number;
+  /**
+   * Beside `bars`: each day's value as you write it ("45 min", "€12.50"), one for each bar. Pointing at a day says it ("Tuesday: 45 min").
+   * "" says only the day, for one that has not come yet. Without it the bare number is said, and marks are always said by Mini.
+   */
+  values?: string[];
+}
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
+  /**
+   * An IANA time zone ("Asia/Tokyo"): this row is a clock. Mini then keeps the time there in `badge`, how far it is from the reader's own
+   * in `subtitle` ("9 h ahead, tomorrow") and a sun or a moon where the row has no `icon`, without running your action again. When the
+   * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
+   */
+  clock?: string;
+  /**
+   * When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the
+   * time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini.
+   */
+  endsAt?: number;
+  /** Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. */
+  since?: number;
   /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.
@@ -237,6 +357,10 @@ export interface WidgetItem {
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */
   action?: WidgetAction;
+  /** Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. */
+  more?: WidgetAction[];
+  /** The last days of this row, as marks on its second line. The row's `subtitle` keeps its place when both do not fit. */
+  days?: WidgetDays;
   /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
   private?: boolean;
 }
@@ -244,7 +368,13 @@ export interface WidgetItem {
 export interface WidgetData {
   kind: "metric" | "list" | "chart" | "table" | "markdown" | "progress" | "timeline" | "empty";
   title?: string; subtitle?: string; updatedAt?: number;
-  /** metric */
+  /**
+   * When what this widget counts down to comes (ms): the end of what is running, or the start of what is next. Mini then keeps the time
+   * left in `subtitle`, `value`, `progress` and `glance.text` right by itself, from the clock, without running your action again. Still
+   * write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused.
+   */
+  endsAt?: number;
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). An empty text ("") shows no figure, for rows that nobody counts (settings): the subtitle stands in its place. */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -255,8 +385,17 @@ export interface WidgetData {
   /** markdown (no HTML) */
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
+  /** The last days (or the next ones) of what the widget is about, any kind. Where the rows on the card have days of their own, those are drawn instead. */
+  days?: WidgetDays;
   footer?: { text: string; open?: WidgetOpen };
-  empty?: { text: string; action?: WidgetAction };
+  /** `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". */
+  empty?: { text: string; icon?: string; action?: WidgetAction };
+  /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
+  actions?: WidgetAction[];
+  /** A box to type one line into, any kind. */
+  add?: WidgetAdd;
+  /** For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. */
+  chosen?: WidgetChosen;
   /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
   private?: boolean;
   /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */
@@ -265,16 +404,23 @@ export interface WidgetData {
 
 // ---------------------------------------------------------------- intents (CONTRACT § 3.8)
 
-export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "ask.agent";
+export type StandardIntent = "share.text" | "share.url" | "share.file" | "open.url" | "open.file" | "create.note" | "create.task" | "create.event" | "ask.agent";
+/**
+ * The way back to what was sent: view params that open the thing again IN THE SENDING APP. At most 4 KB of JSON, ids only, never
+ * content. It names no app on purpose: the app it belongs to is always the host-told `from`. Read one with `parseIntentBack` (`@mini/sdk`).
+ */
+export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
-  "share.text": { text: string; title?: string };
-  "share.url": { url: string; title?: string; excerpt?: string };
-  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
-  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
+  "share.text": { text: string; title?: string; back?: IntentBack };
+  "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
+  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
+  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean; /** Go to the person's own tab that shows this page already, at the words in `quote`; a tab opens only when there is none. Only `true` counts; an older Browser opens a tab. */ again?: boolean; quote?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string };
-  "create.task": { title: string; notes?: string; due?: string | number };
-  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
+  "create.task": { title: string; notes?: string; due?: string | number; back?: IntentBack };
+  /** `start` and `end`: unix ms, or a local ISO string (`2026-12-28`, `2026-12-28T10:00`). `url` is http(s). */
+  "create.event": { title: string; notes?: string; start?: string | number; end?: string | number; url?: string; back?: IntentBack };
+  "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[]; back?: IntentBack };
 }
 export interface IntentDef {
   intent: StandardIntent | (string & {});
@@ -285,6 +431,8 @@ export interface IntentDef {
   view?: string;
   /** Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. */
   map?: Record<string, unknown>;
+  /** Only with action: which own view shows what the action made. `params` values are "$.path" or templates into the action's OUTPUT. After a send the shell then offers "Open". */
+  result?: { view: string; params?: Record<string, unknown> };
   /** Only for data with a url: the URL schemes taken (["file"]). Empty: any. */
   schemes?: string[];
   types?: string[];
@@ -400,6 +548,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
+  attended?: boolean;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
@@ -438,7 +588,12 @@ export type InvokeResponse =
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
   | { status: "denied"; error: MiniError; invocation: string };
 
-export interface ActionInfo extends ActionDef { appId: string; appName: string }
+export interface ActionInfo extends ActionDef {
+  appId: string;
+  appName: string;
+  /** What the person lets agents do with this app, when they limited it (Settings › Agent): only read it, or nothing. The host enforces it. */
+  agentUse?: "read" | "off";
+}
 
 export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }
@@ -498,7 +653,7 @@ export interface TrustLine {
   /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
   expiresAt: number | null;
   /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
-  endsWith?: "task" | "time" | "session" | "disconnect";
+  endsWith?: "task" | "time" | "session" | "disconnect" | "revoke";
   /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
   via?: "mcp";
   /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
@@ -697,12 +852,14 @@ export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
 /** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
 export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
 /** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
-export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
+export interface RequestBind { kind: "site" | "path" | "recipient" | "command"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
   policy: Record<string, Record<string, unknown>>;
   enforcement: Record<string, "host" | "app" | "portal" | "warn" | "none">;
+  /** Entries that are not understood and so do nothing, by key (today `agent.domains`). An older host leaves it out. */
+  unread?: Record<string, string[]>;
   warnings: { key: string; message: string }[];
 }
 /** What a `question` request stores under `detail` (CONTRACT § 4 "Question details"). */
@@ -726,7 +883,11 @@ export interface ApprovalRequest {
 
 /** Who made a browsing-history visit (D7). A private tab is never recorded, so there is no `private` value. */
 export interface HistoryActor { kind: "person" | "agent"; run?: string; app?: string }
-export interface HostHistoryEntry { id: string; url: string; title: string; visitedAt: number; actor: HistoryActor }
+export interface HostHistoryEntry {
+  id: string; url: string; title: string; visitedAt: number; actor: HistoryActor;
+  /** The workspace the visit was made in, when the Browser said it (Labs: History by workspace). Answered to the shell and the Browser only, never to an agent. */
+  workspace?: string;
+}
 
 export interface ActivityEvent {
   id: string; at: number; actor: Actor; appId?: string; kind: string; action?: string; summary: string;
@@ -805,8 +966,23 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
-export interface OrgNode { id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[] }
+export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
+export interface OrgNode {
+  id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
+  /** The organisation's own look, when it chose one: `#rrggbb`, and an SVG to show as a picture only (never put into a page as markup). */
+  color?: string; logoSvg?: string;
+}
+/**
+ * The organisation a team workspace belongs to, as an app may show it (CONTRACT § 5 `team`): on a report, a slide, a page it
+ * shares. It marks what is the team's; the person's accent stays the colour of buttons and selections (DECISIONS D150).
+ */
+export interface TeamLook {
+  name: string;
+  /** `#rrggbb`. */
+  color?: string;
+  /** An SVG. Show it as a picture (`<img>` with a `data:` address), never as markup. */
+  logoSvg?: string;
+}
 export interface AccountNode { id: string; portalUrl: string; user: { id: string; email: string; name: string }; orgs: OrgNode[]; status?: string }
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
@@ -849,6 +1025,14 @@ export interface OverlayRectsMessage { mini: 1; type: "overlay.rects"; rects: Ov
 /** Shell → app: whether a page can stay live under the app's own menus now. `init.liveOverlays` says it at the start; this says it again only when it turns false (a window that cannot lift a page) or true (`mini.ui.onLiveOverlays`, CONTRACT § 5). */
 export interface OverlayLiveMessage { mini: 1; type: "overlay.live"; on: boolean }
 
+/** The one thing a view says it has open (`beside.item`): a source of `@mini/sdk` (source.ts) as its kind, its ids and its title, never its words. */
+export type BesideItem =
+  | { kind: "task" | "app" | "session"; id: string; title?: string }
+  | { kind: "event"; id: string; day: string; title?: string }
+  | { kind: "file"; path: string; line?: number; title?: string }
+  | { kind: "document"; path: string; page?: number; title?: string }
+  | { kind: "board"; id?: string; go?: string; title?: string };
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
@@ -862,12 +1046,33 @@ export type BridgeMessage =
   // desktop window can move the page in step with the shell's own layout; `clear` when no native page is shown. Sent on the desktop only.
   | { mini: 1; type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { mini: 1; type: "webview.bounds.clear"; pageId?: string }
+  // What sits beside the Agent view: app → shell `beside.list` asks what is on screen next to it; shell → app
+  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none),
+  // any other app the one thing it has open with `beside.item` (a source of `@mini/sdk`: kind, ids and title). Optional.
+  | { mini: 1; type: "beside.list"; id: string }
+  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string } | { kind: "item"; itemId: string; title: string; item: BesideItem })[] }
+  | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  | { mini: 1; type: "beside.item"; item: BesideItem | null }
+  // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
+  | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
+  // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
+  // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
+  | { mini: 1; type: "places.count"; id: string }
+  | { mini: 1; type: "places.count.result"; re: string; count: number }
+  | { mini: 1; type: "places.read"; id: string; room: string }
+  | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
+  // `places.look` reads one room of the app in one of those places, on the person's press.
+  | { mini: 1; type: "places.look"; id: string; context: Context; room: string }
+  | { mini: 1; type: "places.look.result"; re: string; answer: LookAnswer }
+  // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
+  | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
+  | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }
@@ -876,11 +1081,14 @@ export type BridgeMessage =
   // Whether this document now has a handoff completion consumer (`mini.onViewParams`), when that changed after `hello`.
   | { mini: 1; type: "handoff.mode"; complete: boolean }
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
+  /** The sidebar row this view shows now, or null (CONTRACT § 5): two views of one app publish one list, so its `active` cannot say which. */
+  | { mini: 1; type: "sidebar.shows"; id: string | null }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
   // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean }
+  // `arrive: "glow"`: a pane this adds arrives with a line of light across it; anything else, or a view already open, opens as usual.
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow"; /** With a `context` that is not the window's: in a pane beside, and the window stays. */ beside?: boolean }
   /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
   | { mini: 1; type: "closeView" }
   // `secondAction`: a second button after `action` (only with one); a press of either sends `command toast.action {action}`.
@@ -912,6 +1120,15 @@ export type BridgeMessage =
   | { mini: 1; type: "shell.keys"; keys: LabKey[] }
   // One of those lab keys (./shellKeys `labKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
   | { mini: 1; type: "shell.labkey"; combo: LabKey }
+  // Shell → app: which run keys (./shellKeys `RUN_KEYS`: a workspace jump, Make a stack, full screen) the shell keeps in this frame right
+  // now, less any this app uses itself. Sent after `init` and whenever the list changes (an empty list: none). `keys` are the default
+  // names still on their default chord; `chords` are the ones the person moved (Settings › Shortcuts), each as what its press looks like.
+  | { mini: 1; type: "shell.runkeys"; keys: RunKey[]; chords?: RunChord[] }
+  // One of those run keys (./shellKeys `runKeyOf`, or the `key` of a chord above) pressed while this frame had keyboard focus and not
+  // taken by the app: its name only. The shell runs it only if it is on the list it sent this frame and the frame has the keyboard.
+  | { mini: 1; type: "shell.run"; key: string }
+  // Shell → the Browser: a step of its Ctrl+Tab list pressed where the Browser's own window does not hear it (the shell, a native page).
+  | { mini: 1; type: "shell.recents"; act: RecentAct }
   // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
   | { mini: 1; type: "shell.glide"; act: GlideAct }
   // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;
@@ -960,7 +1177,44 @@ export type BridgeMessage =
   // keeps only known names with safe values.
   | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null; look?: { c: Record<string, string>; m: string[] } }
   | { mini: 1; type: "context"; context: Context }
+  // The organisation of this team workspace changed its name, colour or logo, or the frame moved to another workspace: `null` in a
+  // personal one. `init` carries `team` when there is one. `mini.team` and `mini.on("team")`.
+  | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
+  // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
+  | { mini: 1; type: "shared.show"; item: ShownItem | null }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
+  | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
+  | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  | { mini: 1; type: "shared.gone"; key: string }
+  // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
+  | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
+  | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
+  // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
+  | { mini: 1; type: "shared.pick"; id: string; title?: string }
+  | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
+  // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
+  // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
+  // `rows` (additive, sent only when it is so): it takes other rows of Mini's sidebar too, any app's or those of the apps named.
+  | { mini: 1; type: "pages.into"; into: PagesInto | null; rows?: RowsInto }
+  // Files dropped on a view (CONTRACT § 5; Labs, `labs.filedrag`): app → shell, what this view shows takes files, and which. From Files
+  // alone: what the person drags now (`null`: they let go), and which open panes would take some files, with a menu of them at `at`.
+  // The files come back as `command files.take` on the person's drop or press. `mini.files`. An older shell ignores all three.
+  | { mini: 1; type: "files.into"; into: FilesInto | null; accept?: string[] }
+  | { mini: 1; type: "files.carry"; files: CarriedFile[] | null }
+  | { mini: 1; type: "files.offer"; id: string; files: CarriedFile[]; at?: { x: number; y: number } }
+  | { mini: 1; type: "files.offer.result"; re: string; any: boolean }
+  // A pad on the paired phone (CONTRACT § 5, "A pad on the phone"): app → shell, what the phone shows while this view presents (`null`:
+  // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
+  | { mini: 1; type: "phone.show"; pad: PhonePad | null }
+  | { mini: 1; type: "phone.press"; press: string }
+  // The team's own words (CONTRACT § 5, "The team's words"): app → shell, this view marks them, and one was pressed; shell → app, the
+  // explained words of the workspace the view works in (none: an empty list). `mini.words`. An older shell ignores the first two.
+  | { mini: 1; type: "words.want" }
+  | { mini: 1; type: "words.open"; word: string }
+  | { mini: 1; type: "words"; words: KnownWord[] }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -968,6 +1222,10 @@ export type BridgeMessage =
   // The view moved to another slot (the iframe is not reloaded) / the app token was renewed (24 h lifetime): use it for later calls and WebSockets.
   | { mini: 1; type: "slot"; slot: Slot }
   | { mini: 1; type: "token"; token: string }
+  // app → shell: the host refused this view's token (401 with `detail.reason: "token_refused"`), as after a night asleep. The shell asks the
+  // host for a new one, sends it as `token`, and then answers whether it did. The SDK sends it. An older shell does not answer.
+  | { mini: 1; type: "token.refused"; id: string }
+  | { mini: 1; type: "token.refused.result"; re: string; ok: boolean }
   // The shell sidebar was shown or hidden (`visible: false` also in a narrow window where it is a sheet).
   | { mini: 1; type: "sidebar"; visible: boolean }
   // Settings › General › Motion; `@mini/kit` applies it to the frame.
@@ -991,6 +1249,59 @@ export type BridgeMessage =
   // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
   // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
   | { mini: 1; type: "kin.open"; tabId: string; ref: string }
+  // Projects (labs, core setting `labs.projects`): the person pressed on an environment the Agent proposed in its answer. The shell reads
+  // it only from an Agent frame with the lab on, and only opens that project's environment filled in with it: saving is the person's.
+  | ({ mini: 1; type: "project.environment"; project: string } & ProjectEnv)
+  // Projects (labs, core setting `labs.projects`): the Agent asks for the names of the person's projects, or of the things in the one named
+  // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
+  // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
+  | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Projects (labs, core setting `labs.projectdesk`): the person picked a project, or none, at the front of the Editor's or Terminal's tabs.
+  // Heard only from those two with the lab on, and it only turns the sidebar to a project of the active workspace. The projects themselves
+  // reach them as `command labs.projectDesk {workspace, here, projects}` (`@mini/kit` projectDesk.ts), each with that app's own ids only.
+  | { mini: 1; type: "project.go"; project: string | null }
+  // Projects (labs, `labs.projectdesk`): which project each running session of Terminal is of, session id to project id (at most 200), the
+  // whole of it each time it changes. Heard only from a Terminal frame of the workspace in front, kept in memory, and used only for the
+  // sidebar's rows. What the person does there comes back as `command labs.projectDesk.put {workspace, project, sessions, in}`.
+  | { mini: 1; type: "project.sessions"; sessions: Record<string, string> }
+  // Projects (labs, `labs.projectdesk`): Terminal asks the shell to set the project's variables in a session it just started and said is
+  // of that project. The shell types the line that sets them, as its own "New terminal" does, and answers `command labs.projectDesk.vars
+  // {session, set}`. Terminal is told that a project has variables (`vars: true` in `labs.projectDesk`), never which.
+  | { mini: 1; type: "project.vars"; session: string; project: string }
+  // Projects (labs): the Agent asks whether the chat `chat`, in one project, may ask the project named `project`, and with `allow`, sent only
+  // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
+  // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
+  | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): an app made one of its own things (`id`, as its sidebar row has it) for a project: the one
+  // named, or without it the one the window is in. The shell puts it in once it is listed, only for the sender's own app, in the workspace in
+  // front, and says nothing back.
+  | { mini: 1; type: "project.keep"; id: string; project?: string }
+  // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
+  // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
+  // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
+  // With `here` they go in the project the window is in, without the picker and with the shell's Undo; heard only from Schedule.
+  | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number }; here?: true }
+  // "Choose from People" beside a box for names (`@mini/types/contactPick`). The shell opens its own list of the person's contacts, and
+  // hands over the name of the one they press with `command contact.picked {id, name}`. Heard only from the apps the shell told
+  // `command contact.pick.may {on: true}`, right after a press in that frame. A list closed without a press is not told.
+  | { mini: 1; type: "contact.pick"; id: string; at?: { x: number; y: number } }
+  // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
+  // only. No items: the drag is over.
+  | { mini: 1; type: "project.carry"; items: PickItem[] }
+  // Your events from other workspaces (labs, core setting `labs.otherSchedules`): Schedule names the days it shows (at most 42), and the shell
+  // answers that view alone with `command labs.otherSchedules.places {places}`, titles and times of the person's own events elsewhere, or `{}`
+  // while someone else may be looking. `open` opens one where it lives, only in a place that view was told about. Heard only from Schedule.
+  | { mini: 1; type: "schedule.others"; from: string; to: string }
+  | { mini: 1; type: "schedule.others.open"; place: string; id: string; day: string }
+  // Copy to another workspace (labs, the Files setting `labsOtherWorkspace`): Files names what the person means and the shell asks which
+  // workspace in its own panel. Heard only from the Files frame the person is using, offered while the shell says `command
+  // labs.places.copy {on: true}`, and answered with `command labs.places.picked {id, to?, name?}`: one destination, after the press.
+  | ({ mini: 1; type: "place.pick" } & PlaceAsk)
+  // Copy to another workspace (labs): what Files made there, what an Undo took back, and a press on Show. Heard only for a destination the
+  // shell handed that frame.
+  | ({ mini: 1; type: "place.copied" } & PlaceCopied)
+  | { mini: 1; type: "place.undone"; id: string; paths: string[] }
+  | { mini: 1; type: "place.show"; id: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
@@ -1006,7 +1317,7 @@ export type BridgeMessage =
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
   | { mini: 1; type: "widgets.suggest.result"; re: string; accepted: boolean; reason?: string }
-  | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
+  | { mini: 1; type: "suggestions"; cards: SuggestionCard[]; /** The goals started in this workspace (startGoals.ts), oldest first. */ goals?: string[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
   // Dashboard that writes itself (labs.dashwrite): shell → the Dashboard `dashwrite {on, hints}` (what Mini noticed on this device, per
@@ -1027,6 +1338,8 @@ export type BridgeMessage =
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }
+  /** App → shell: where the person types and its buttons, in the app viewport's CSS pixels, so the shell's toasts stay off them (`mini.ui.keepClear`, CONTRACT § 5). At most 4; an empty list lets go. */
+  | { mini: 1; type: "keepClear"; rects: { x: number; y: number; w: number; h: number }[] }
   // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   // App → shell, first-party Browser only (flow BRW-21): its right-click menu ran a Lasso shortcut on the selected text, as a press on the
@@ -1055,6 +1368,8 @@ export type BridgeMessage =
   | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
   | { mini: 1; type: "surface.open"; id: string; app: string }
   | { mini: 1; type: "surface.restore"; id: string; place: { scope: string; item: string; where: string; params: Record<string, string> } }
+  | { mini: 1; type: "surface.long"; id: string; long: boolean }
+  | { mini: 1; type: "surface.choose"; id: string; rev: number; pick: number }
   // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
   // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
   | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
@@ -1097,13 +1412,25 @@ export type BridgeMessage =
   // App → shell: the app's own navigation bar for the top band (`./toolbar`, docs/design/browser-chrome-in-topbar.md). `state: null` takes it back;
   // `toolbar.omnibox` asks the band to open its address field. The shell answers nothing; it sends `command`s named `toolbar.*` for presses.
   | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }
+  // `toolbar.page` (`focus`): a menu, a dialog or Find closed, so the page this view shows gets the keyboard back; `button`: the band
+  // button that was pressed by key to open it does. `shown`: a page came up, which gets it only when no control has it.
+  // `leave`: a menu of the app opens over the page (a right-click in it), so the app gets the keyboard from the page.
   | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
+  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" | "leave" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
-  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean>; arrive?: "glow" }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
+  // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
+  | { mini: 1; type: "links.of"; id: string; ids: string[] }
+  | { mini: 1; type: "links.result"; re: string; links: LinkAnswer[] }
+  | { mini: 1; type: "links.open"; handle: string }
+  | { mini: 1; type: "addons.menu"; id: string; point: string }
+  | { mini: 1; type: "addons.menu.result"; re: string; items: AddOnMenuItem[] }
+  | { mini: 1; type: "addons.run"; id: string; point: string; item: string; input: unknown }
+  | { mini: 1; type: "addons.run.result"; re: string; ok: boolean; output?: unknown; error?: MiniError }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
   | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
   | { mini: 1; type: "mic.stop"; id: string }
@@ -1118,27 +1445,34 @@ export type BridgeMessage =
   | { mini: 1; type: "island.hold"; phase: "start" | "held" | "end" }
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
+  // The Browser, for a site that can't be shown inside Mini: its page in a tab of the browser Mini is shown in, right after a press.
+  | { mini: 1; type: "open.outside"; id: string; url: string }
+  | { mini: 1; type: "open.outside.result"; re: string; ok: boolean }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
-  // answers or cancels a `question` request that same app asked (never anything else), answered with `question.answer.result`.
+  // answers or cancels a `question` request that same app asked (never anything else; Canvas also one the Agent asked, on its Live board), answered with `question.answer.result`.
   | { mini: 1; type: "request.review"; requestId: string }
   | { mini: 1; type: "question.answer"; id?: string; requestId: string; decision: "answer" | "deny"; choiceId?: string; text?: string; done?: boolean }
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
-  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
-  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean }
+  | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; safeRight?: number; chip?: { right: number; width: number } }
+  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean; timers?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
-  // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.
+  // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status, mode, and `collab.who`: show who can see and change what is here.
   | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope; teamScope?: CollabScope }
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
-  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.keeps"; /** What the app calls it, up to 64 characters. */ room: string; /** Team changes the app keeps by itself, outside a room, until the Portal takes them; 0 when there are none. */ waiting: number }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
+  | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
   // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
   | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
+  // app → shell: the page of an app made in Builder holds changes that Mini has not stored (`on`), or everything is stored again.
+  | { mini: 1; type: "unsaved"; on: boolean }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }
@@ -1219,6 +1553,7 @@ export interface DesktopActionResult {
 }
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+export type { SnoozeRepeat } from "./snoozeRepeat";
 import type { ActionPreview } from "./actionPreview";
 export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")
 export { KIN_RELS, KIN_SOURCE_FIELD, MAX_KIN_LINKS, MAX_KIN_PAGE, checkEntryKin, kinCitedPage, kinSourceOf, stampKinSource, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)

@@ -8,11 +8,11 @@ import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
 import { BandLeft, STOP_DELAY_MS } from "./BrowserBand";
 import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
-import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
+import { apps, focusedId, layout, sidebarCollapsed, toasts, winW } from "../state/store";
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
-import { addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
-import { PILL_ICON_ONLY, parseToolbarState } from "@mini/types/toolbar";
+import { PASTE_MAX_SHELL, addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
+import { PILL_ICON_ONLY, parseSuggestions, parseToolbarState } from "@mini/types/toolbar";
 import { backdropHeld, occlusionReasons } from "../state/occlusion";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -142,11 +142,12 @@ it("hosts a solo pane's tabs only while the focused sidebar shows them", async (
     publish("b1");
     await tick();
     const toggle = () => must(q<HTMLButtonElement>(".th-workspace button"));
-    expect(toggle().textContent).toContain("Workspace");
+    expect(toggle().textContent).toBe("Show everything");
     expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(true);
     publish("b1", state({ hosted: true, hostedTabs: true }));
     act(() => toggle().click());
     await tick();
+    expect(toggle().textContent).toBe("Show only tabs");
     expect(calls("toolbar.hosted").at(-1)?.args.tabs).toBe(false);
     act(() => toggle().click());
     publish("b1", state({ hosted: true, hostedTabs: true }));
@@ -225,14 +226,14 @@ it("narrows in steps: Forward leaves first, then the band lets go below 720 px",
   expect(q(".bb-left")).toBeNull(); // the app keeps its own bar
 });
 
-it("More lists what did not fit or was placed in the menu, the app's own menu, and Customize", () => {
+it("More lists what did not fit or was placed in the menu, the app's own menu, and Customise", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   act(() => must(q<HTMLButtonElement>('[data-testid="band-more"]')).click());
   const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
   expect(menu.textContent).toContain("Reader mode");
   expect(menu.textContent).toContain("New tab");
-  expect(menu.textContent).toContain("Customize toolbar…");
+  expect(menu.textContent).toContain("Customise toolbar…");
   act(() => must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => must(b.textContent).includes("Reader mode"))).click());
   expect(must(calls("toolbar.item").at(-1)).args.id).toBe("reader");
 });
@@ -243,9 +244,11 @@ it("a lone Browser's own pane controls (pop out, view options) live in More, so 
   expect(q(".topband .tb-view")).toBeNull();
   act(() => must(q<HTMLButtonElement>('[data-testid="band-more"]')).click());
   const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
-  expect(menu.textContent).toContain("Open in new window");
+  // Its rows are in the View options menu, so More does not list two of them a second time.
+  for (const own of ["Open in new window", "Open beside"]) expect(menu.textContent).not.toContain(own);
   act(() => must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => must(b.textContent).includes("View options"))).click());
   expect(must(document.querySelector('[role="menu"][aria-label="View options"]')).textContent).toContain("Close view");
+  for (const own of ["Open in new window", "Open beside"]) expect(must(document.querySelector('[role="menu"][aria-label="View options"]')).textContent).toContain(own);
 });
 
 it("with several panes each pane keeps its own header, so More does not repeat the view controls", () => {
@@ -290,6 +293,96 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+it("a page the app offers by its bare address says why it is offered", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "url", title: "pier.test/times", url: "https://pier.test/times", label: "Go", sub: "Linked in Harbor walk · Note" }];
+  act(() => { input.value = "harbor"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(must(q('[role="option"]')).textContent).toContain("Linked in Harbor walk · Note");
+});
+
+describe("searching one site from the address field", () => {
+  const site = (over: Record<string, unknown> = {}) => ({ kind: "site", title: "Search Wikipedia", url: "https://en.wikipedia.org/", label: "Press Tab", scope: { id: "wikipedia", name: "Wikipedia", tab: true, ...over } });
+  const web1 = { kind: "search", title: "wiki", url: "https://s.test/?q=wiki", label: "Search the web", complete: "wikitravel.test/" };
+  const open = () => {
+    show({ mode: 1, items: [web] });
+    publish("b1");
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    return must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  };
+  const input = () => must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const put = (value: string) => act(() => { input().value = value; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = (k: string, over: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over });
+    act(() => { input().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  const chip = () => q<HTMLButtonElement>(".bb-scope");
+
+  it("Tab on the site's word starts it, the words go with its id, and Backspace at the start ends it", async () => {
+    open();
+    suggestRows = [web1, site()];
+    put("wiki"); await tick();
+    // Offered, not started: the text is still the person's own.
+    expect(chip()).toBeNull();
+    expect(must(q(".bb-foot")).textContent).toContain("search Wikipedia");
+    suggestRows = [{ kind: "history", title: "red pandas", url: "https://en.wikipedia.org/?s=red%20pandas", label: "Searched before" }];
+    expect(key("Tab")).toBe(true);
+    expect(must(chip()).textContent).toBe("Wikipedia");
+    expect([input().value, input().getAttribute("aria-label"), input().placeholder]).toEqual(["", "Search Wikipedia", "Search Wikipedia"]);
+    await tick();
+    expect(must(calls("toolbar.suggest").at(-1)).args).toEqual({ text: "", scope: "wikipedia" });
+    expect(root.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(key("Backspace")).toBe(true);
+    expect([chip(), input().value]).toEqual([null, "wiki"]);
+    suggestRows = [site()]; await tick();
+    key("Tab"); suggestRows = []; put("red pandas");
+    act(() => input().setSelectionRange(3, 3));
+    expect(key("Backspace")).toBe(false);
+    key("Enter");
+    expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "red pandas", row: null, scope: "wikipedia", alt: false, meta: false });
+  });
+
+  it("Tab pressed before the rows came back waits for them, and only an exact word takes it", async () => {
+    open();
+    suggestRows = [web1, site()];
+    put("wiki");
+    expect(key("Tab")).toBe(true);
+    expect(chip()).toBeNull();
+    await tick();
+    expect(chip()?.textContent).toBe("Wikipedia");
+    act(() => must(chip()).click());
+    expect(chip()).toBeNull();
+    // A site the text only begins: Tab finishes the address, as before.
+    suggestRows = [web1, site({ tab: false })];
+    put("wik"); await tick();
+    key("Tab");
+    expect([chip(), input().value]).toEqual([null, "wikitravel.test/"]);
+  });
+
+  it("picking the row starts it with the words already typed, and an ordinary commit says nothing of a site", async () => {
+    open();
+    suggestRows = [web1, site({ tab: false, text: "red pandas" })];
+    put("wiki red pandas"); await tick();
+    act(() => must([...root.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)).click());
+    expect(calls("toolbar.commit")).toHaveLength(0);
+    expect([chip()?.textContent, input().value]).toEqual(["Wikipedia", "red pandas"]);
+    act(() => must(chip()).click());
+    expect(input().value).toBe("red pandas");
+    key("Enter");
+    expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "red pandas", row: null, alt: false, meta: false });
+  });
+
+  it("takes a site only in the shape it knows", () => {
+    const parse = (scope: unknown) => parseSuggestions({ rows: [{ ...web1, scope }] })[0]?.scope;
+    expect(parse({ id: "h:shop.test:8080", name: "Shop", text: "ink", tab: true, more: 1 })).toEqual({ id: "h:shop.test:8080", name: "Shop", text: "ink", tab: true });
+    for (const bad of [null, "wikipedia", { id: "wikipedia" }, { id: "a b", name: "x" }, { id: 4, name: "x" }, { id: "x", name: " " }]) expect(parse(bad)).toBeUndefined();
+  });
+});
+
 it("a row the app gave a note wears it, and the footer says what Return does there", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
@@ -308,7 +401,7 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, note: { text: "2 changes since Tue", title: "Changed since Tue." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web", enter: true }];
   await type("ledge");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(1);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
   expect(must(q(".bb-foot")).textContent).toContain("open at the change");
@@ -316,7 +409,15 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true }];
   await type("ledg");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
+  // The footer names this computer's keys: words on key caps on Windows, plain glyphs on a Mac.
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+  await type("led");
+  expect([...must(q(".bb-foot")).querySelectorAll(".kbd")].map((k) => k.textContent)).toEqual(expect.arrayContaining(["Enter", "Alt+Enter", "Ctrl+Enter"]));
+  vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+  await type("ledg");
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go⌥↵ open beside⌘↵ ask the agent");
+  vi.unstubAllGlobals();
 });
 
 it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the footer says Return asks, and Return hands the row back", async () => {
@@ -330,13 +431,31 @@ it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the foote
   await tick();
   const options = [...root.querySelectorAll<HTMLElement>('[role="option"]')];
   expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining(`Ask Mini: ${words}`), expect.stringContaining("Search the web")]);
-  expect(must(q(".bb-foot")).textContent).toContain("↵ ask Mini");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) ask Mini/);
   // Moving onto the search row: Return goes there instead.
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: words, row: { kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, alt: false, meta: false });
+});
+
+it("a job row says Return starts it and that it runs in the background, and Return hands the row back", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const words = "find the ferry times for Sunday";
+  const job = { kind: "job", title: `Let Mini do it: ${words}`, url: "", label: "In the background" };
+  suggestRows = [{ kind: "search", title: words, url: "https://s.test/?q=ferries", label: "Search the web", enter: true }, job];
+  act(() => { input.value = words; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) go/);
+  // Return keeps its meaning until the person moves to the job.
+  for (let i = 0; i < 2 && !/start it/.test(must(q(".bb-foot")).textContent ?? ""); i++) act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).toMatch(/(↵|Enter) start it/);
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ text: words, row: job, meta: false });
 });
 
 it("leaves modified arrows to text editing in the hosted address instead of selecting history", async () => {
@@ -401,6 +520,19 @@ it("completes a suggestion only with plain Tab and leaves tab switching to the s
   }
   tab({});
   expect(input.value).toBe("a.test");
+});
+
+it("a page the team collected has the team's sign, not the globe of a plain address", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "url", title: "a.test", url: "https://a.test/", label: "Open" }, { kind: "team", title: "Tide tables", url: "https://b.test/", label: "From the team" }];
+  act(() => { input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const signs = [...document.querySelectorAll('[data-testid="band-address"] [role="option"] svg')].map((e) => e.innerHTML);
+  expect(signs).toHaveLength(2);
+  expect(signs[1]).not.toBe(signs[0]);
 });
 
 it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
@@ -749,84 +881,14 @@ it("the pill makes room for the change chip", () => {
   expect(after).toBeLessThan(before);
 });
 
-// Engine as a lens (the Browser's Labs switch): the ring is on the Browser's own address field, which steps aside for the band.
-const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. This tab uses the engine you chose in Settings." } as const;
-
-it("rings the address pill for the engine the app names, with a mark that says it in words and opens the app's lens", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect(pill.classList.contains("lens")).toBe(true);
-  expect(pill.classList.contains("lens-chromium")).toBe(true);
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.closest('[data-testid="band-pill"]')).toBe(pill);
-  expect(b.closest(".bb-text")).toBeNull(); // beside the address button, never inside it
-  expect(b.getAttribute("aria-label")).toBe(LENS.label);
-  expect(b.title).toBe(LENS.label);
-  act(() => { b.click(); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // Another engine: the colour class follows, and a remembered site is said.
-  publish("b1", state({ lens: { ...LENS, kind: "webkit", name: "WebKit", site: true } }));
-  const turned = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([turned.classList.contains("lens-webkit"), turned.classList.contains("lens-chromium")]).toEqual([true, false]);
-});
-
-it("no ring and no mark when the app says nothing (the switch is off) or the page is a built-in one", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  expect(q('[data-testid="band-lens"]')).not.toBeNull();
-  publish("b1");
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-  publish("b1", state({ lens: LENS, web: false, url: "mini://history" }));
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
-});
-
-it("says the engine's name in the mark's name and tooltip even when the app's sentence leaves it out", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: { ...LENS, kind: "builtin", name: "Built-in", label: "This tab opened here." } }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.getAttribute("aria-label")).toBe("Engine lens: Built-in. This tab opened here.");
-  expect(b.title).toBe(b.getAttribute("aria-label"));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens-builtin")).toBe(true);
-});
-
-it("the mark is a real button in the pill: it takes focus, and Enter presses it like a click", () => {
-  show({ mode: 1, items: [web] });
-  publish("b1", state({ lens: LENS }));
-  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
-  expect(b.tagName).toBe("BUTTON");
-  expect(b.getAttribute("type")).toBe("button");
-  expect(b.tabIndex).toBe(0);
-  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
-  b.focus();
-  expect(document.activeElement).toBe(b);
-  // A native button turns Enter and Space into a click; the band answers the click by asking the app for its lens.
-  act(() => { b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
-  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
-  // The dot is drawn for the eye only: the name is in the mark's text and its accessible name.
-  expect(must(b.querySelector(".bb-lens-dot")).getAttribute("aria-hidden")).toBe("true");
-  expect(b.textContent).toContain("Chromium");
-});
-
-it("without a lens the pill is exactly as before, and it goes back to that when the lens goes", () => {
+// Engine as a lens was a Labs switch, now gone. An older Browser with it saved on may still send the field.
+it("never rings or marks the pill for an engine, even when an older Browser still sends its lens", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   const plain = must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML;
-  publish("b1", state({ lens: LENS }));
-  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).not.toBe(plain);
-  publish("b1");
+  const lens = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium." };
+  publish("b1", must(parseToolbarState({ ...state(), lens })));
   expect(must(q<HTMLElement>('[data-testid="band-pill"]')).outerHTML).toBe(plain);
-});
-
-it("an engine kind the shell does not know never rings the pill (the field is dropped, the rest of the bar stays)", () => {
-  show({ mode: 1, items: [web] });
-  act(() => { toolbarStates.value = { b1: must(parseToolbarState({ ...state(), lens: { ...LENS, kind: "gecko" } })) }; });
-  expect(q('[data-testid="band-lens"]')).toBeNull();
-  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
-  expect([...pill.classList].some((c) => c.startsWith("lens"))).toBe(false);
-  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
 });
 
 // An app can say an item is an empty place (the Browser's extension-shaped hole, Labs): the band draws that one dashed, and only that one.
@@ -1499,12 +1561,14 @@ describe("the address dropdown keeps the page live: a backdrop hold and a click 
   });
 });
 
-it("writes the page's colour as three variables on the root while a Browser is hosted, and removes them after", () => {
+it("writes the page's colour as three variables on the shell, never the root, while a Browser is hosted, and removes them after", () => {
   const vars = ["--card-strip", "--card-ink", "--card-ink-muted"];
-  const read = () => vars.map((v) => document.documentElement.style.getPropertyValue(v));
+  const on = (el: HTMLElement) => vars.map((v) => el.style.getPropertyValue(v));
+  const read = () => on(must(must(q(".topband")).closest<HTMLElement>(".shell")));
   show({ mode: 1, items: [web] });
   publish("b1", state({ color: "#f1f3f4" }));
   expect(read().every((v) => v !== "")).toBe(true);
+  expect(on(document.documentElement)).toEqual(["", "", ""]);
   show({ mode: 1, items: [notes] });
   expect(read()).toEqual(["", "", ""]);
 });
@@ -1653,4 +1717,176 @@ it("does not present an unrelated cold toolbar while the narrow stage is still u
   expect(calls("toolbar.commit")).toEqual([]);
   measureStage();
   expect(must(q('[data-testid="band-pill"] .bb-t')).textContent).toBe("browser-b.invalid");
+});
+// ------------------------------------------------------------------ address gestures: Shift+Return, Paste and go, Copy link
+describe("address gestures", () => {
+  const PASTE_FAIL = "Mini could not read the clipboard. Paste into the address field yourself.";
+  const clip = (readText: () => Promise<string>) => { Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true }); };
+  const menuItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const labels = () => menuItems().map((i) => i.textContent?.trim());
+  const item = (label: string) => must(menuItems().find((i) => i.textContent?.trim() === label));
+  const said = (text: string) => toasts.value.some((t) => t.text === text);
+  const rightClick = (el: Element) => { const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }); act(() => { el.dispatchEvent(e); }); return e; };
+  const press = async (label: string) => { await act(async () => { item(label).click(); await Promise.resolve(); await Promise.resolve(); }); };
+  const openField = () => { act(() => must(q<HTMLButtonElement>(".bb-text")).click()); return must(q<HTMLInputElement>('[data-testid="band-address"] input')); };
+  const key = (el: Element, init: KeyboardEventInit) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+  const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  beforeEach(() => { toasts.value = []; show({ mode: 1, items: [web] }); });
+  afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); toasts.value = []; });
+
+  describe("Shift+Return", () => {
+    it("sends shift, and no row, even after arrowing to a suggestion", async () => {
+      publish("b1");
+      const input = openField();
+      suggestRows = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true }];
+      await type(input, "github.com");
+      await tick();
+      await key(input, { key: "ArrowDown" });
+      await key(input, { key: "Enter", shiftKey: true });
+      expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "github.com", row: null, alt: false, meta: false, shift: true });
+      expect(q('[data-testid="band-address"]')).toBeNull();
+    });
+
+    it("keeps Alt with it for a new tab beside, and Command for Ask Mini", async () => {
+      publish("b1");
+      let input = openField();
+      await type(input, "github.com");
+      await key(input, { key: "Enter", shiftKey: true, altKey: true });
+      expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ alt: true, shift: true });
+      input = openField();
+      await type(input, "what is this");
+      await key(input, { key: "Enter", shiftKey: true, metaKey: true });
+      expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ meta: true });
+    });
+
+    it("sends no shift field on plain Return", async () => {
+      publish("b1");
+      const input = openField();
+      await type(input, "github.com");
+      await key(input, { key: "Enter" });
+      expect(must(calls("toolbar.commit").at(-1)).args).not.toHaveProperty("shift");
+    });
+  });
+
+  describe("the pill's menu", () => {
+    it("opens on right-click with Paste and go and Copy link, and cancels the native menu", () => {
+      publish("b1");
+      const e = rightClick(must(q(".bb-text")));
+      expect(e.defaultPrevented).toBe(true);
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+    });
+
+    it("opens with Shift+F10, which a Mac turns into no right-click", async () => {
+      publish("b1");
+      await key(must(q(".bb-text")), { key: "F10", shiftKey: true });
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await key(openField(), { key: "F10", shiftKey: true });
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
+    });
+
+    it("has only Paste and go on a page that is not on the web", () => {
+      publish("b1", state({ url: "mini://newtab", text: "", web: false }));
+      rightClick(must(q(".bb-text")));
+      expect(labels()).toEqual(["Paste and go"]);
+    });
+
+    it("reads the clipboard only on the press and sends the text, with the tab it was pressed on", async () => {
+      publish("b1", state({ tabId: "t4" }));
+      const read = vi.fn(async () => "  github.com/mini \n");
+      clip(read);
+      rightClick(must(q(".bb-text")));
+      expect(read).not.toHaveBeenCalled();
+      await press("Paste and go");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(must(calls("toolbar.paste").at(-1)).args).toEqual({ text: "  github.com/mini \n", tabId: "t4" });
+      expect(menuItems()).toEqual([]);
+    });
+
+    it.each([
+      ["cannot be read", async () => { throw new Error("denied"); }, PASTE_FAIL],
+      ["is not offered at all", undefined, PASTE_FAIL],
+      ["is empty", async () => "  \n ", "The clipboard has no text to open."],
+      ["holds too much text", async () => "x".repeat(PASTE_MAX_SHELL + 1), "The clipboard has too much text to open or search."],
+    ])("says so and sends nothing when the clipboard %s", async (_what, read, words) => {
+      publish("b1");
+      if (read) clip(read); else Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      rightClick(must(q(".bb-text")));
+      await press("Paste and go");
+      expect(calls("toolbar.paste")).toHaveLength(0);
+      expect(said(words)).toBe(true);
+    });
+
+    it("sends the most the shell allows", async () => {
+      publish("b1");
+      clip(async () => "y".repeat(PASTE_MAX_SHELL));
+      rightClick(must(q(".bb-text")));
+      await press("Paste and go");
+      expect(calls("toolbar.paste")).toHaveLength(1);
+    });
+
+    it("copies the link through the app's own Copy link item", async () => {
+      publish("b1");
+      rightClick(must(q(".bb-text")));
+      await press("Copy link");
+      expect(must(calls("toolbar.item").at(-1)).args).toMatchObject({ id: "menu:copyLink" });
+      expect(menuItems()).toEqual([]);
+    });
+  });
+
+  describe("the open field's menu", () => {
+    it("replaces the native menu, and offers Copy link only while the address is untouched", async () => {
+      publish("b1");
+      const input = openField();
+      expect(rightClick(input).defaultPrevented).toBe(true);
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await type(input, "git");
+      rightClick(input);
+      expect(labels()).toEqual(["Paste and go"]);
+    });
+
+    it("keeps the field open while the menu is used, and goes with the pasted text", async () => {
+      publish("b1", state({ tabId: "t4" }));
+      clip(async () => "mini roadmap");
+      const input = openField();
+      await type(input, "git");
+      rightClick(input);
+      act(() => { item("Paste and go").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); item("Paste and go").focus(); });
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
+      await press("Paste and go");
+      expect(must(calls("toolbar.paste").at(-1)).args).toEqual({ text: "mini roadmap", tabId: "t4" });
+      expect(calls("toolbar.commit")).toHaveLength(0);
+      expect(q('[data-testid="band-address"]')).toBeNull();
+    });
+
+    it("leaves the right-click alone while composing text", () => {
+      publish("b1");
+      const input = openField();
+      act(() => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+      expect(rightClick(input).defaultPrevented).toBe(false);
+      expect(menuItems()).toEqual([]);
+    });
+
+    it("copies the link from the field's menu", async () => {
+      publish("b1");
+      const input = openField();
+      rightClick(input);
+      await press("Copy link");
+      expect(must(calls("toolbar.item").at(-1)).args).toMatchObject({ id: "menu:copyLink" });
+    });
+
+    it("leaves the field open and the draft as it was when the menu is dismissed", async () => {
+      publish("b1");
+      const input = openField();
+      await type(input, "git");
+      rightClick(input);
+      act(() => { document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); window.dispatchEvent(new PointerEvent("pointerup")); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 220)); }); // the menu's backdrop lets go of the press a moment after the release
+      expect(menuItems()).toEqual([]);
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
+      expect(input.value).toBe("git");
+    });
+  });
 });

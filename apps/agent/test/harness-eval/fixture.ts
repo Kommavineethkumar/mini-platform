@@ -3,7 +3,7 @@ import { runTurn } from "../../src/core/loop";
 import { createGoal } from "../../src/core/goal";
 import { AgentStore } from "../../src/core/store";
 import type { AgentPlatform, Conversation, Goal, PlanArtifact, RunOptions } from "../../src/core/types";
-import { FakePlatform, opts } from "../fake";
+import { type FakePlatform, opts } from "../fake";
 
 export type Result = Awaited<ReturnType<typeof runTurn>>;
 export class Evaluation {

@@ -24,7 +24,7 @@ export type TrashItem = { id: string; name: string; from: string; kind: string; 
 
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
-export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. */ source?: string };
+export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. Any other text file has it when `files.read.v1` was asked for `source`. */ source?: string };
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
@@ -35,6 +35,11 @@ const ext = (path: string) => {
 };
 export const isPdf = (path: string) => ext(path) === "pdf";
 export const isImage = (path: string) => imageExt.has(ext(path));
+const wordless = new Set(["heic", "tif", "tiff", "ico", "mp3", "m4a", "wav", "ogg", "flac", "aac", "mp4", "mov", "webm", "mkv", "avi", "zip", "gz", "tar", "7z", "rar", "dmg", "woff", "woff2", "ttf", "otf"]);
+/** A search inside files has nothing to look for here. An SVG picture is text. */
+export const holdsNoWords = (name: string) => ext(name) !== "svg" && (imageExt.has(ext(name)) || wordless.has(ext(name)));
+/** It holds words, and Files' search cannot read them. */
+export const wordsOutOfReach = (name: string) => ["pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp", "pages", "numbers", "epub"].includes(ext(name));
 
 export function previewOf(path: string, text: string, size = new TextEncoder().encode(text).byteLength, max = MAX_PREVIEW_BYTES): Preview {
   const extension = ext(path);
@@ -43,7 +48,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   if (imageExt.has(extension)) return { kind: "image", size, summary: `${extension.toUpperCase()} image · ${formatBytes(size)}` };
   // A PDF is not text: never decode it here (no 1 MB limit, no "binary" dead end). The Reader app reads it.
   if (extension === "pdf") return { kind: "pdf", size, summary: `PDF document · ${formatBytes(size)}`, hint: "Read it with the Reader app: reader.text.v1 or reader.outline.v1 with this path." };
-  if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
+  if (size > max) return { kind: "oversize", size, summary: tooLarge(size) };
   // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
   if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
   if (["csv", "tsv"].includes(extension)) {
@@ -63,21 +68,46 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   return { kind: codeExt.has(extension) ? "code" : "text", size, content: text, ...(codeExt.has(extension) ? { language: extension.toUpperCase() } : {}) };
 }
 
-export function parseDelimited(text: string, delimiter: string): string[][] {
+/** Rows of cells. It stops one row past `maxRows`, so the caller can tell that there are more. */
+export function parseDelimited(text: string, delimiter: string, maxRows = MAX_TABLE_PREVIEW_ROWS): string[][] {
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false, rowStart = 0;
-  for (let i = 0; i < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS; i++) {
-    const c = text[i]!;
-    if (quoted && c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-    else if (c === '"') quoted = !quoted;
-    else if (c === delimiter && !quoted) { row.push(cell); cell = ""; }
-    else if ((c === "\n" || c === "\r") && !quoted) {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); rows.push(row); row = []; cell = ""; rowStart = i + 1;
-    } else cell += c;
+  const len = text.length;
+  const delimCode = delimiter.charCodeAt(0);
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let rowStart = 0;
+  let segStart = 0;
+  for (let i = 0; i < len && rows.length <= maxRows; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 34 /* " */) {
+      if (i > segStart) cell += text.slice(segStart, i);
+      if (quoted && i + 1 < len && text.charCodeAt(i + 1) === 34) {
+        cell += '"';
+        i++;
+      } else {
+        quoted = !quoted;
+      }
+      segStart = i + 1;
+    } else if (!quoted && code === delimCode) {
+      row.push(cell.length === 0 ? text.slice(segStart, i) : cell + text.slice(segStart, i));
+      cell = "";
+      segStart = i + 1;
+    } else if (!quoted && (code === 10 /* \n */ || code === 13 /* \r */)) {
+      row.push(cell.length === 0 ? text.slice(segStart, i) : cell + text.slice(segStart, i));
+      rows.push(row);
+      row = [];
+      cell = "";
+      if (code === 13 && i + 1 < len && text.charCodeAt(i + 1) === 10) i++;
+      rowStart = i + 1;
+      segStart = rowStart;
+    }
   }
   // A final quoted empty cell still occupies a record even though its decoded text is empty.
-  if (rowStart < text.length && rows.length <= MAX_TABLE_PREVIEW_ROWS) { row.push(cell); rows.push(row); }
+  if (rowStart < len && rows.length <= maxRows) {
+    row.push(cell.length === 0 ? text.slice(segStart, len) : cell + text.slice(segStart, len));
+    rows.push(row);
+  }
   return rows;
 }
 
@@ -94,22 +124,59 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
   if (before.length + after.length > 200_000) return "Diff too large to display safely.";
   const a = before.split("\n", maxLines + 1), b = after.split("\n", maxLines + 1);
   if (a.length > maxLines || b.length > maxLines || a.length * b.length >= 360_000) return "Diff too large to display safely.";
-  const table = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i]![j] = a[i] === b[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+  // Trim identical leading and trailing lines before running LCS DP so small edits in large files are O(N) instead of O(N^2).
+  let prefix = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefix < minLen && a[prefix] === b[prefix]) prefix++;
+  let aEnd = a.length;
+  let bEnd = b.length;
+  while (aEnd > prefix && bEnd > prefix && a[aEnd - 1] === b[bEnd - 1]) { aEnd--; bEnd--; }
+
   const out = ["--- checkpoint", "+++ current"];
-  let i = 0, j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) { out.push(` ${a[i]}`); i++; j++; }
-    else if (j < b.length && (i === a.length || table[i]![j + 1]! >= table[i + 1]![j]!)) out.push(`+${b[j++]}`);
-    else out.push(`-${a[i++]}`);
+  for (let k = 0; k < prefix; k++) {
+    out.push(` ${a[k]}`);
+    if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
+  }
+
+  const m = aEnd - prefix;
+  const n = bEnd - prefix;
+  if (m > 0 || n > 0) {
+    const stride = n + 1;
+    const table = new Uint16Array((m + 1) * stride);
+    for (let i = m - 1; i >= 0; i--) {
+      const ai = a[prefix + i];
+      const rowOff = i * stride;
+      const nextOff = (i + 1) * stride;
+      for (let j = n - 1; j >= 0; j--) {
+        if (ai === b[prefix + j]) {
+          table[rowOff + j] = table[nextOff + j + 1]! + 1;
+        } else {
+          const down = table[nextOff + j]!;
+          const right = table[rowOff + j + 1]!;
+          table[rowOff + j] = Math.max(down, right);
+        }
+      }
+    }
+    let i = 0, j = 0;
+    while (i < m || j < n) {
+      if (i < m && j < n && a[prefix + i] === b[prefix + j]) { out.push(` ${a[prefix + i]}`); i++; j++; }
+      else if (j < n && (i === m || table[i * stride + j + 1]! >= table[(i + 1) * stride + j]!)) out.push(`+${b[prefix + j++]}`);
+      else out.push(`-${a[prefix + i++]}`);
+      if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
+    }
+  }
+
+  for (let k = aEnd; k < a.length; k++) {
+    out.push(` ${a[k]}`);
     if (out.length > 1200) return `${out.slice(0, 1200).join("\n")}\n… diff truncated`;
   }
   return out.join("\n");
 }
 
 // Step on what is shown: 1023.95 KB and up would round to "1024.0 KB", so it reads in MB.
+/** A file over the preview's limit, in words: how large it is, not the limit. */
+export const tooLarge = (size: number) => `At ${formatBytes(size)}, it is too large to show here.`;
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes / 1024 < 1023.95 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => entry.kind === "dir" ? "folder" : imageExt.has(ext(entry.name)) ? "image" : "file";
 
 const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);
 const dataExt = new Set(["json", "jsonc", "csv", "tsv", "yaml", "yml", "toml", "xml", "ini", "env", "lock"]);
@@ -122,12 +189,23 @@ export const fileTone = (entry: Pick<FileEntry, "kind" | "name">): FileTone => {
   return imageExt.has(e) ? "image" : toneCodeExt.has(e) ? "code" : dataExt.has(e) ? "data" : docExt.has(e) ? "doc" : "file";
 };
 
+const paperExt = new Set(["log", "odt", "pages", "xls", "xlsx", "ods", "numbers", "ppt", "pptx", "odp", "key", "epub"]);
+const packExt = new Set(["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar"]);
+const soundExt = new Set(["mp3", "m4a", "wav", "flac", "ogg", "oga", "aac", "opus"]);
+const filmExt = new Set(["mp4", "mov", "webm", "mkv", "avi", "m4v"]);
+/** The picture beside a name, so a list can be scanned by kind. The Editor's own list uses the same ones for code, writing and pictures. */
+export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => {
+  const tone = fileTone(entry), e = ext(entry.name);
+  return tone === "folder" ? "folder" : tone === "image" ? "image" : tone === "code" || (tone === "data" && e !== "csv" && e !== "tsv") ? "code"
+    : tone === "doc" || tone === "data" || paperExt.has(e) ? "doc" : packExt.has(e) ? "box" : soundExt.has(e) ? "speaker" : filmExt.has(e) ? "play" : "file";
+};
+
 /** The outcome of `mini.intents.send` that matters here (the SDK's `IntentResult`, narrowed). */
 export interface SendResult { ok: boolean; handler: string | null; status?: string }
 
 type PdfHandoffOutcome = "opened" | "cancelled" | "pending" | "denied" | "unavailable" | "unconfirmed";
 
-function handledIntent(result: SendResult | null): PdfHandoffOutcome {
+export function handledIntent(result: SendResult | null): PdfHandoffOutcome {
   if (result?.ok === true) return "opened";
   const status = result?.status;
   if (status === "cancelled" || status === "pending" || status === "denied") return status;
@@ -150,36 +228,70 @@ export async function handOffPdf(send: (req: { intent: string; data: Record<stri
  * file's extension. A number the name already ends in stays, unless the name without it is taken too (a copy of a copy). Names that differ only by case count as taken (the default macOS and Windows disks treat them as one).
  */
 export function nextFreeName(name: string, taken: Iterable<string>, kind = "file"): string {
-  const used = new Set([...taken].map((n) => n.toLowerCase()));
+  const used = new Set<string>();
+  for (const t of taken) used.add(t.toLowerCase());
   if (!used.has(name.toLowerCase())) return name;
   const dot = kind === "dir" ? -1 : name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
   // "report 2" beside a taken "report" is a copy, so count on from it. "Budget 2024" with no "Budget" keeps its number.
   const counted = stem.replace(/ \d{1,6}$/, "");
   const base = counted && counted !== stem && used.has(`${counted}${extension}`.toLowerCase()) ? counted : stem;
+  const baseLower = base.toLowerCase();
+  const extLower = extension.toLowerCase();
+  let baseChars: string[] | null = null;
   for (let n = 2; ; n++) {
     const suffix = ` ${n}${extension}`;
-    const next = `${[...base].slice(0, Math.max(1, 255 - suffix.length)).join("")}${suffix}`;
-    if (!used.has(next.toLowerCase())) return next;
+    const maxBase = Math.max(1, 255 - suffix.length);
+    if (base.length <= maxBase) {
+      if (!used.has(`${baseLower} ${n}${extLower}`)) return `${base}${suffix}`;
+    } else {
+      if (!baseChars) baseChars = [...base];
+      const next = `${baseChars.slice(0, maxBase).join("")}${suffix}`;
+      if (!used.has(next.toLowerCase())) return next;
+    }
   }
 }
 
 export type SortBy = "name" | "date" | "size";
 export const SORT_CHOICES: readonly SortBy[] = ["name", "date", "size"];
 export const isSortBy = (value: unknown): value is SortBy => SORT_CHOICES.includes(value as SortBy);
+/** What the list is ordered by, and whether the other way round: Z to A, the oldest or the smallest first. */
+export interface Order { by: SortBy; back: boolean }
+const BACK = ":back";
+/** An order as it is kept, "date" or "date:back"; anything else is by name. */
+export const readOrder = (saved: unknown): Order => {
+  const by = typeof saved === "string" && saved.endsWith(BACK) ? saved.slice(0, -BACK.length) : saved;
+  return isSortBy(by) ? { by, back: by !== saved } : { by: "name", back: false };
+};
+export const keptOrder = ({ by, back }: Order): string => (back ? `${by}${BACK}` : by);
+const ORDER_WORDS: Record<SortBy, readonly [string, string]> = { name: ["A to Z", "Z to A"], date: ["Newest first", "Oldest first"], size: ["Largest first", "Smallest first"] };
+export const orderWords = ({ by, back }: Order): string => ORDER_WORDS[by][back ? 1 : 0];
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-/** Folders first, always. Then A to Z, newest first, or largest first (folders have no size, so they go by name); ties go by name. Returns a new list. */
-export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(entries: readonly T[], by: SortBy): T[] {
+/** Folders first, always. Then A to Z, newest first, or largest first (folders have no size, so they go by name); ties go by name. `back` turns it round, the folders still first. Returns a new list. */
+export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(entries: readonly T[], by: SortBy, back = false): T[] {
+  const way = back ? -1 : 1;
   const name = (a: T, b: T) => byName.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   return [...entries].sort((a, b) => {
     const folders = Number(b.kind === "dir") - Number(a.kind === "dir");
     if (folders) return folders;
-    if (by === "date") return (b.mtime ?? -Infinity) - (a.mtime ?? -Infinity) || name(a, b);
-    if (by === "size" && a.kind !== "dir") return b.size - a.size || name(a, b);
-    return name(a, b);
+    if (by === "date") { const [x, y] = [a.mtime ?? -Infinity, b.mtime ?? -Infinity]; return x === y ? name(a, b) : y > x ? way : -way; }
+    if (by === "size" && a.kind !== "dir") return (b.size - a.size) * way || name(a, b);
+    return name(a, b) * (by === "name" ? way : 1);
   });
 }
+
+/** A folder as the host lists it: folders first and by name already, but letter by letter, which puts "photo 10" before "photo 2". */
+export const sortListing = <T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(rows: T[], by: SortBy, back = false): T[] =>
+  by === "name" && !back && !rows.some((row) => /\d/.test(row.name)) ? rows : sortEntries(rows, by, back);
+
+/** What a search found, in the order of the list: names before words, or the newest or largest first. */
+export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy, back = false): T[] {
+  if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
+  return sortEntries(rows.map((row) => ({ row, name: row.path.split("/").at(-1) ?? row.path, kind: row.kind, size: row.size, mtime: row.mtime ?? null })), by, back).map(({ row }) => row);
+}
+/** The line under a search that looked at some files by name only. Nothing when it looked inside all of them. */
+export const nameOnlyWords = (files: number | undefined): string => !files ? "" : files === 1 ? "1 PDF, Office or large file was searched by name only." : `${files} PDF, Office or large files were searched by name only.`;
 
 /** "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", then a short date. Empty when the time is unknown. */
 export function relativeTime(at: number | null | undefined, now = Date.now()): string {
@@ -199,6 +311,7 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
     ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
 
+const many = (n: number): string => n.toLocaleString("en-US");
 /** A quiet line under the list: how many folders and files it shows and how much the files hold, like "2 folders · 5 files · 1.2 MB". */
 export function folderSummary(rows: readonly { kind: string; size: number }[]): string {
   let folders = 0, files = 0, bytes = 0;
@@ -207,12 +320,15 @@ export function folderSummary(rows: readonly { kind: string; size: number }[]): 
     else { files++; bytes += Number.isFinite(row.size) && row.size > 0 ? row.size : 0; }
   }
   const parts: string[] = [];
-  if (folders) parts.push(`${folders} ${folders === 1 ? "folder" : "folders"}`);
-  if (files) parts.push(`${files} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
+  if (folders) parts.push(`${many(folders)} ${folders === 1 ? "folder" : "folders"}`);
+  if (files) parts.push(`${many(files)} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
   return parts.join(" · ");
 }
 
 /** The same quiet line during a search: how many matches the list shows, like "3 matches". */
 export function matchSummary(count: number): string {
-  return count > 0 ? `${count} ${count === 1 ? "match" : "matches"}` : "";
+  return count > 0 ? `${many(count)} ${count === 1 ? "match" : "matches"}` : "";
 }
+
+/** `relativeTime` where a row has little room: "2 min ago" and "3 h ago", the words the kit's own lists use, so the name keeps more of its letters. */
+export const rowTime = (at: number | null | undefined, now = Date.now()): string => relativeTime(at, now).replace(/ minutes? ago$/, " min ago").replace(/ hours? ago$/, " h ago");

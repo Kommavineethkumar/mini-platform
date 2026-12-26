@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-let responses: Record<string, unknown> = {};
+const responses: Record<string, unknown> = {};
 
 beforeAll(() => {
   const mem = new Map<string, string>();
@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) => {
     const path = String(url).replace(/^https?:\/\/[^/]+/, "");
     calls.push(`${init?.method ?? "GET"} ${path}`);
-    const body = responses[path.split("?")[0]!] ?? [];
+    const body = responses[path.split("?")[0]] ?? [];
     return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
   });
 });
@@ -28,13 +28,14 @@ afterEach(() => { vi.useRealTimers(); });
 const ev = (type: string, extra: Record<string, unknown> = {}) => ({ type, at: Date.now(), ...extra }) as any;
 
 describe("host events in the shell store", () => {
+  // The first test here loads the whole store, about 4 s alone.
   it("activity.appended bumps the tick that live pages watch", async () => {
     const s = await import("./store");
     const before = s.activityTick.value;
     s.handleEvent(ev("activity.appended", { activity: { id: "act_1" } }));
     s.handleEvent(ev("activity.appended", { activity: { id: "act_2" } }));
     expect(s.activityTick.value).toBe(before + 2);
-  });
+  }, 60_000);
 
   it("request.created and request.decided refetch the pending requests (debounced)", async () => {
     const s = await import("./store");
@@ -195,7 +196,7 @@ describe("host events in the shell store", () => {
     s.handleEvent(ev("rules.changed"));
     s.handleEvent(ev("mcp.changed"));
     s.handleEvent(ev("vault.status", { locked: true }));
-    expect([s.modelsTick.value, s.rulesTick.value, s.mcpTick.value, s.vaultTick.value]).toEqual([t0[0]! + 1, t0[1]! + 2, t0[2]! + 1, t0[3]! + 1]);
+    expect([s.modelsTick.value, s.rulesTick.value, s.mcpTick.value, s.vaultTick.value]).toEqual([t0[0] + 1, t0[1] + 2, t0[2] + 1, t0[3] + 1]);
     expect(s.vaultLocked.value).toBe(true);
     s.handleEvent(ev("vault.status", { locked: false }));
     expect(s.vaultLocked.value).toBe(false);
@@ -209,6 +210,43 @@ describe("host events in the shell store", () => {
     expect(s.rulesTick.value).toBe(t0 + 1);
   });
 
+  it("a reminder that comes waits a minute to be read and offers to come again", async () => {
+    const s = await import("./store"), { api } = await import("../api/client");
+    const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok" } as never);
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: 5-minute timer is up", deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Reminder: not one of Mini's" }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(s.toasts.value.map((t) => [t.text, t.action, t.private, t.source])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true, { app: "core" }]]);
+    s.toasts.value[0].onAction!();
+    expect(invoke).toHaveBeenCalledWith({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up", at: new Date(Date.now() + 600_000).toISOString() } });
+    const { second } = s.toasts.value[0];
+    expect(second?.label).toBe("In 1 hour");
+    second!.run();
+    expect(invoke).toHaveBeenLastCalledWith({ action: "platform.reminder.set.v1", input: { text: "1-hour timer is up", at: new Date(Date.now() + 3_600_000).toISOString() } });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(s.toasts.value).toEqual([]);
+    invoke.mockRestore();
+  });
+
+  it("a reminder that ran out unread still knows what it opens", async () => {
+    const s = await import("./store"), { wentOff } = await import("./reminderWent");
+    s.toasts.value = []; wentOff.value = [];
+    const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+    s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: Look at the venue list", view: { appId: "dev.mini.platform", params: { about } } }));
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(wentOff.value).toEqual([{ text: "Look at the venue list", at: expect.any(Number), about }]);
+    wentOff.value = []; s.toasts.value = [];
+  });
+
+  it("a notice an app gives of its own accord waits like a reminder; one with an Undo, or one that answers a press, does not", async () => {
+    const s = await import("./store");
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.mini.bills", text: "1 bill is due today", action: "Open", view: { appId: "dev.mini.bills", viewId: "main" }, deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Tidied up", action: "Undo", undo: { action: "t.undo.v1" }, deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Saved" }));
+    expect(s.toasts.peek().map((t) => [t.icon, t.ttl])).toEqual([["bell", 60_000], [undefined, 7000], [undefined, 4500]]);
+  });
   it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
     const s = await import("./store");
     s.toasts.value = [];
@@ -304,6 +342,40 @@ describe("host events in the shell store", () => {
     expect(s.layout.value.items).toEqual([]);
     deliver();
     expect(s.layout.value.items.map(i => i.viewId)).toEqual([viewId]);
+  });
+
+  it("launcher.open shows the launcher at a row or with text, for this computer only, and forgets the row when it closes", async () => {
+    const s = await import("./store");
+    s.handleEvent(ev("launcher.open", { row: "own:plan", relaySession: "mrs_1" }));
+    expect(s.paletteOpen.value).toBe(false);
+    s.handleEvent(ev("launcher.open", { row: "own:plan", query: "plan" }));
+    expect([s.paletteOpen.value, s.paletteRow.value, s.paletteSeed.value]).toEqual([true, "own:plan", "plan"]);
+    s.handleEvent(ev("launcher.open", { query: "notes" }));
+    expect([s.paletteOpen.value, s.paletteRow.value, s.paletteSeed.value]).toEqual([true, null, "notes"]);
+    s.handleEvent(ev("launcher.open", { row: "app:dev.mini.notes" }));
+    s.paletteOpen.value = false;
+    expect(s.paletteRow.value).toBeNull();
+    s.paletteOpen.value = true;
+    expect(s.paletteRow.value).toBeNull();
+    s.paletteOpen.value = false; s.paletteSeed.value = "";
+  });
+
+  it("launcher.show brings a list to the launcher, over what it shows, for this computer only, and never while Mini is locked", async () => {
+    const s = await import("./store"), { protection } = await import("./lock");
+    const list = { title: "Ways", items: [], from: null };
+    s.handleEvent(ev("launcher.show", { ...list, relaySession: "mrs_1" }));
+    protection.value = { state: "locked" } as never;
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteOpen.value, s.paletteList.value]).toEqual([false, null]);
+    protection.value = null;
+    s.paletteOpen.value = true; s.paletteSeed.value = "half a word";
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteSeed.value, s.paletteList.value]).toEqual(["half a word", expect.objectContaining(list)]);
+    s.paletteOpen.value = false; s.paletteSeed.value = "";
+    expect(s.paletteList.value).toBeNull();
+    s.handleEvent(ev("launcher.show", list));
+    expect([s.paletteOpen.value, s.paletteList.value]).toEqual([true, expect.objectContaining(list)]);
+    s.paletteOpen.value = false;
   });
 
   it("decouples view.open and layout saves between Host and Mini Relay unless Follow App Opens is enabled", async () => {

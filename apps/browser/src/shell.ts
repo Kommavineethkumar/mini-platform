@@ -46,6 +46,12 @@ let settleLive: (() => void) | null = null;
 let run = 0;
 /** At the latest this long after a pop-up opens it is shown, even when the page could not be put away in time. */
 export const OCCLUDE_READY_MS = 450;
+/**
+ * At the latest this long after a pop-up opens the shell is told, even when the Browser's own page is still up. It is much
+ * longer than `OCCLUDE_READY_MS` on purpose: told too early, the shell takes a picture of the Browser's own page and paints it
+ * above the Browser's own pop-up, where it stays until the pop-up closes (a slow computer: Add bookmark opened out of sight).
+ */
+export const OCCLUDE_TELL_MS = 4000;
 /** The reasons the kit holds with for a menu or dialog that has a backdrop (state: ui/kit `Popover`, `Dialog`). */
 const LIVE_REASONS: ReadonlySet<string> = new Set(["menu-backdrop", "dialog-backdrop"]);
 
@@ -75,7 +81,8 @@ const afterLift = () => new Promise<void>((r) => {
 });
 
 function syncOcclusion() {
-  if (holders.size === 0) return end();
+  if (holders.size === 0) { if (mode !== "off") closed(); return end(); }
+  if (mode === "off") opened();
   if (mode === "off") return void (everyLive() && canGoLive() ? startLive() : startPictures());
   if (mode === "live" && !everyLive()) startPictures(); // a pop-up that needs pictures joined
 }
@@ -92,6 +99,54 @@ function end() {
   if (was === "pictures") try { void Promise.resolve(local?.(false)).catch(() => {}); } catch { /* best effort */ }
 }
 
+// ---------------------------------------------------------------- the keyboard goes back to the page
+//
+// A menu or dialog that was opened with the pointer, or from the page itself, gives the keyboard back to the page when it closes.
+// One opened by a key on a control gives it back to that control (the kit does), or to the band's button in the shell.
+
+/** Presses in this document so far: a dialog that opens with no press since a menu closed belongs to that menu. */
+let presses = 0;
+type By = "key" | "band" | null;
+/** What the last press was: a key here, a key on one of the band's buttons, or anything else (the pointer, a key in the page). */
+let by: By = null;
+let openedBy: By = null;
+let closedAt = -1;
+let toPage: (() => void) | null = null;
+/** Long enough for a menu's row to open its dialog, and for the page to be back on screen. */
+export const PAGE_BACK_MS = 150;
+export function setPageBack(fn: (() => void) | null) { toPage = fn; }
+/** One of the band's buttons was pressed: by a key, or not. */
+export function bandPressed(key: boolean) { presses++; by = key ? "band" : null; }
+/** Whether the last press in this document was a key, whatever had the keyboard since. */
+let keyed = false;
+/** The control the person last used by key here is still the one with focus: asked when something over this view that a key opened closes. */
+export const keyOnControl = () => keyed && !!document.activeElement && document.activeElement !== document.body;
+
+function opened() {
+  if (presses !== closedAt) openedBy = by;
+  closedAt = -1;
+}
+function closed() {
+  const from = openedBy;
+  closedAt = presses;
+  // After the press that closed it: that one may reach the menu before it is counted here.
+  setTimeout(() => {
+    if (closedAt < 0) return; // something else opened
+    const at = closedAt = presses;
+    if (from === "key") return;
+    setTimeout(() => {
+      if (closedAt !== at || presses !== at) return; // the person went on, or something else opened
+      if (from === "band") post({ type: "toolbar.page", op: "button" }); else toPage?.();
+    }, PAGE_BACK_MS);
+  });
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => { presses++; by = "key"; keyed = true; }, true);
+  window.addEventListener("pointerdown", () => { presses++; by = null; keyed = false; }, true);
+  // The keyboard went to the page or to the shell: what opens next was not opened by a key here.
+  window.addEventListener("blur", () => { by = null; });
+}
+
 /** Pictures: the page is put away first, then the shell is told. Returns when that is done. */
 function startPictures(): Promise<void> {
   const id = ++run;
@@ -105,7 +160,8 @@ function startPictures(): Promise<void> {
   try { step = Promise.resolve(local(true)).catch(() => {}); } catch { step = Promise.resolve(); }
   const done = Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_READY_MS))]);
   ready = done;
-  void done.then(() => { if (id === run && ready === done) { tellOcclude(true); finish(); } });
+  // The shell waits for the page itself, not for the pop-up's shorter limit (`OCCLUDE_TELL_MS`).
+  void Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_TELL_MS))]).then(() => { if (id === run && mode === "pictures") { tellOcclude(true); finish(); } });
   void done.then(() => settled?.());
   return done;
 }

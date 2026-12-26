@@ -16,6 +16,34 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
     Ok(b)
 }
 
+/// Cryptographically random 192-bit XChaCha20 nonce from a thread-local ChaCha12 CSPRNG seeded from `OsRng`
+/// and reseeded every 65,536 nonces. Keys and salts still draw directly from `OsRng` via [`random`].
+pub(crate) fn random_nonce() -> Result<[u8; 24]> {
+    use rand::{rngs::StdRng, RngCore, SeedableRng};
+    use std::cell::RefCell;
+
+    const RESEED_EVERY: u32 = 65_536;
+    thread_local! {
+        static NONCE_RNG: RefCell<Option<(StdRng, u32)>> = const { RefCell::new(None) };
+    }
+    NONCE_RNG.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let needs_seed = match slot.as_ref() {
+            None => true,
+            Some((_, left)) => *left == 0,
+        };
+        if needs_seed {
+            let seed = random::<32>()?;
+            *slot = Some((StdRng::from_seed(*seed), RESEED_EVERY));
+        }
+        let (rng, left) = slot.as_mut().expect("seeded");
+        *left -= 1;
+        let mut nonce = [0u8; 24];
+        rng.fill_bytes(&mut nonce);
+        Ok(nonce)
+    })
+}
+
 pub(crate) fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
@@ -26,6 +54,69 @@ pub(crate) fn b64_append(b: &[u8], out: &mut String) {
 
 pub(crate) fn unb64(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(s).ok()
+}
+
+pub(crate) fn unb64_slice(s: &str, out: &mut [u8]) -> Option<usize> {
+    base64::engine::general_purpose::STANDARD.decode_slice(s, out).ok()
+}
+
+const B64_DEC_LUT: [u8; 256] = {
+    let mut t = [0xFFu8; 256];
+    let mut i = 0u8;
+    while i < 26 {
+        t[(b'A' + i) as usize] = i;
+        t[(b'a' + i) as usize] = i + 26;
+        i += 1;
+    }
+    let mut d = 0u8;
+    while d < 10 {
+        t[(b'0' + d) as usize] = d + 52;
+        d += 1;
+    }
+    t[b'+' as usize] = 62;
+    t[b'/' as usize] = 63;
+    t
+};
+
+/// Validates RFC 4648 canonical standard base64 (matching `base64::STANDARD`) and returns its exact decoded byte
+/// length with zero heap allocation.
+pub(crate) fn valid_b64_decoded_len(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let len = b.len();
+    if len == 0 {
+        return Some(0);
+    }
+    if (len & 3) != 0 {
+        return None;
+    }
+    let body = &b[..len - 4];
+    let (chunks, _) = body.as_chunks::<4>();
+    for chunk in chunks {
+        let m = B64_DEC_LUT[chunk[0] as usize]
+            | B64_DEC_LUT[chunk[1] as usize]
+            | B64_DEC_LUT[chunk[2] as usize]
+            | B64_DEC_LUT[chunk[3] as usize];
+        if m >= 64 {
+            return None;
+        }
+    }
+    let tail = &b[len - 4..];
+    let v0 = B64_DEC_LUT[tail[0] as usize];
+    let v1 = B64_DEC_LUT[tail[1] as usize];
+    if (v0 | v1) >= 64 {
+        return None;
+    }
+    let decoded = (len >> 2) * 3;
+    if tail[2] == b'=' && tail[3] == b'=' {
+        ((v1 & 0x0f) == 0).then_some(decoded - 2)
+    } else if tail[3] == b'=' {
+        let v2 = B64_DEC_LUT[tail[2] as usize];
+        (v2 < 64 && (v2 & 0x03) == 0).then_some(decoded - 1)
+    } else {
+        let v2 = B64_DEC_LUT[tail[2] as usize];
+        let v3 = B64_DEC_LUT[tail[3] as usize];
+        ((v2 | v3) < 64).then_some(decoded)
+    }
 }
 
 pub(crate) fn hex(b: &[u8]) -> String {

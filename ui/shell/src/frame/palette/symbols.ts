@@ -1,7 +1,8 @@
 // Emoji and symbols for the command palette (flow SRC-11): a static list kept in the repo, nothing downloaded. Each entry has
 // a searchable name, a few aliases (what people type: "->", "ne", "alt", "rupee") and its group; the group and the code point
 // are searchable too ("greek", "U+2192"). The palette's Emoji scope lists them all; the All scope shows only a few strong matches.
-import { tokenScore } from "../../state/rank";
+import { asciiMask, tokenScore } from "../../state/rank";
+import { fold } from "../../state/words";
 
 export type SymbolGroup = "Emoji" | "Arrows" | "Maths" | "Currency" | "Typography" | "Keyboard" | "Greek";
 export interface SymbolEntry { name: string; value: string; aliases: string[]; group: SymbolGroup }
@@ -358,6 +359,10 @@ export const symbolWords = (s: SymbolEntry): string[] => [s.name, ...s.aliases, 
 /** The least a word must match by (a word starts with it, or it is inside) for a symbol to show in the All scope. */
 const STRONG = 45;
 
+/** The words of every symbol with the letters each has: made at the first search, then kept, since no key changes them. */
+let read: { words: { text: string; mask: number }[] }[] | null = null;
+const readSymbols = () => (read ??= SYMBOLS.map((s) => ({ words: symbolWords(s).map((text) => ({ text, mask: asciiMask(fold(text)) })) })));
+
 /**
  * Symbols every typed word matches strongly (each word starts or is inside the name, an alias, the group or the code point),
  * best first, at most `limit`: what the All scope shows, so a few hundred symbols never crowd out apps and actions. Needs two
@@ -366,15 +371,18 @@ const STRONG = 45;
 export function symbolMatches(query: string, limit = 5): SymbolEntry[] {
   const q = query.trim();
   if (!q) return [];
-  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+  // A word without one of the letters typed cannot match as well as `STRONG` asks, so it is not scored.
+  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean).map((text) => ({ text, mask: asciiMask(text) }));
+  const symbols = readSymbols();
   const scored: { s: SymbolEntry; score: number; i: number }[] = [];
   SYMBOLS.forEach((s, i) => {
     if (q === s.value) { scored.push({ s, score: 1000, i }); return; }
     if (q.length < 2) return;
-    const words = symbolWords(s);
+    const { words } = symbols[i];
     let total = 0;
     for (const tk of tokens) {
-      const best = Math.max(...words.map((w) => tokenScore(tk, w)));
+      let best = 0;
+      for (const w of words) if ((w.mask & tk.mask) === tk.mask) best = Math.max(best, tokenScore(tk.text, w.text));
       if (best < STRONG) return;
       total += best;
     }

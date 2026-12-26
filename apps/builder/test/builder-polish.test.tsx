@@ -133,6 +133,8 @@ describe("the dry run", () => {
     await act(async () => { button(r, "Send mention").click(); });
     const log = must(r.querySelector('[role="log"]'));
     expect(log.textContent).toContain("Event: mention");
+    // It scrolls inside its box, so the keyboard has to be able to stand on it.
+    expect(log.getAttribute("tabindex")).toBe("0");
     const actions = must(log.querySelector('[aria-label="Actions it took"]'));
     expect([...actions.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "Woke on mention (When someone mentions the bot)",
@@ -178,11 +180,11 @@ describe("polish (build plan phase P)", () => {
 
   it("closes the More and Publish menus on Escape", async () => {
     const r = await mount(h(Header, {
-      name: "Tally", onRename: () => {}, canUndo: false, canRedo: false, onUndo: () => {}, onRedo: () => {},
+      name: "Tally", onName: () => {}, canUndo: false, canRedo: false, onUndo: () => {}, onRedo: () => {},
       scope: { visual: false, bot: false, org: false }, onOpen: () => {},
       publish: h(PublishMenu, { draft: draftOf("focus"), busy: false, check: () => new Promise<SmokeResult>(() => {}), keep: () => {}, onFix: () => {} }),
     }));
-    const menuNamed = (label: string) => document.querySelector(`[role="menu"][aria-label="${label}"]`);
+    const menuNamed = (label: string) => document.querySelector(`:is([role="menu"], [role="dialog"])[aria-label="${label}"]`);
     const pressEscape = () => act(async () => {
       (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });

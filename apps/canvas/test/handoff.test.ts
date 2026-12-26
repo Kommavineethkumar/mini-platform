@@ -3,7 +3,8 @@
 // Make an app from this or Start a session about this. Nothing else of the board leaves.
 import { describe, expect, it, vi } from "vitest";
 import { Layout } from "../src/spatial";
-import type { BoxShape as Shape, Doc, ShapeId } from "../src/model";
+import { buildTree, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
+import { slideOrder } from "../src/slides";
 import {
   addSeen, APPS_PATH, ARRIVAL_SPACE, arrivalCount, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, BOARD_LIMITS, builderPrefill, HANDOFF_MAX_AGE_MS, HANDOFF_SEEN_MAX,
   handoffId, readBoardArrival, readSeen, selectionOutline, sendTo, sourceLine, toBuilder, toCreative, type BoardArrival, withoutVotes,
@@ -267,5 +268,35 @@ describe("opening the other app", () => {
     expect(await sendTo("creative", {}, h)).toEqual({ ok: true });
     const bad = { request: vi.fn(async () => null), openView: vi.fn(() => { throw new Error("Not granted"); }) };
     expect(await sendTo("creative", {}, bad)).toEqual({ ok: false, message: "Creative could not be opened: Not granted" });
+  });
+});
+
+describe("Creative's selected cards as slides", () => {
+  const groups = [{ title: "Ideas", items: ["Boat trip\nif it is dry", "Photo book\n\n2 votes"] }, { title: "Decided", items: [`Garden, 2 pm. ${"Long words about it. ".repeat(20)}`] }];
+  const put = (h: Record<string, unknown>) => {
+    const a = arrived(readBoardArrival(sent({ title: "Mum's 60th", about: "Brainstorm · 3 cards", groups, ...h }), NOW)), layout = new Layout(new Map() as Doc);
+    let n = 0;
+    const r = arrivalOps(a, { doc: layout.doc, tree: layout.tree, beside: null, anchor: { x: 0, y: 0 }, nextId: () => `t:${++n}` as ShapeId, source: "From Creative" });
+    return { a, r, doc: new Map(r.ops.flatMap((o) => (o.op === "create" ? [[o.id, o.shape as Shape] as const] : []))) };
+  };
+  it("are a frame for the title and one for each card, in order, each with its words inside it", () => {
+    const { a, r, doc } = put({ slides: true });
+    expect(r.frames).toBe(4);
+    expect(r.ops).toHaveLength(arrivalSize(a));
+    const deck = slideOrder(doc, buildTree(doc)).map((id) => doc.get(id)?.text);
+    expect(deck.map((t) => t?.slice(0, 12))).toEqual(["Mum's 60th", "Boat trip if", "Photo book", "Garden, 2 pm"]);
+    for (const s of doc.values()) {
+      const frame = s.parent.id === "root" ? null : doc.get(s.parent.id as ShapeId);
+      if (frame) { expect(s.y).toBeGreaterThanOrEqual(0); expect(s.y + s.h).toBeLessThanOrEqual(frame.h); expect(s.x + s.w).toBeLessThanOrEqual(frame.w); }
+    }
+    // A vote count is no part of what is presented.
+    expect([...doc.values()].some((s) => /votes/.test(s.text ?? ""))).toBe(false);
+    expect(arrivalSentence(r.frames, r.notes, r.parts, a.slides)).toBe("4 slides are on the board, ready to present.");
+  });
+  it("are notes as before without the mark, from another app, or with nothing to show", () => {
+    expect(put({}).r).toMatchObject({ frames: 2, notes: 3 });
+    expect(arrived(readBoardArrival(sent({ from: "builder", slides: true }), NOW)).slides).toBeUndefined();
+    expect(arrived(readBoardArrival(sent({ slides: "yes" }), NOW)).slides).toBeUndefined();
+    expect(arrived(readBoardArrival(sent({ slides: true, groups: [{ title: "Ideas", items: [] }] }), NOW)).slides).toBeUndefined();
   });
 });

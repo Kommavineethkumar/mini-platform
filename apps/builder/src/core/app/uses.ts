@@ -183,6 +183,8 @@ export function effectiveUses(html: string, declared: readonly AppUse[] | undefi
   return (declared ?? []).filter((use) => called.includes(use.id));
 }
 
+/** An address written inside `mini.open(` is opened by the person, not called (links.ts). */
+const OPENED_RE = /(?<![\w$.])mini\s*\.\s*open\s*\(\s*(["'`])[^"'`]*\1/g;
 const URL_HOST_RE = /https?:\/\/([^/"'`\s?#\\$<>)]+)/gi;
 /** Hosts that appear in every page as a namespace, never as a call. */
 const NAMESPACE_HOSTS = new Set(["www.w3.org"]);
@@ -213,7 +215,7 @@ export function checkUses(html: string, declared: readonly AppUse[] | undefined,
   if (net && called.includes("net.fetch")) {
     const hosts = net.hosts ?? [];
     const seen = new Set<string>();
-    for (const m of scriptText(html).matchAll(URL_HOST_RE)) {
+    for (const m of scriptText(html).replace(OPENED_RE, "").matchAll(URL_HOST_RE)) {
       const host = (m[1] ?? "").toLowerCase().replace(/^[^@]*@/, "");
       if (NAMESPACE_HOSTS.has(host) || hosts.includes(host) || seen.has(host)) continue;
       seen.add(host);

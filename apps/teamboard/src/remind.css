@@ -1,0 +1,9 @@
+/* An ask nobody answered (Remind.tsx): one quiet line, and what to do about it under it. */
+.rm { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+.rm .btn { max-width: 100%; }
+.rm-else { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.rm-else > .ho-note, .rm-else > [role="alert"] { flex: 1 0 100%; }
+.done-note > .rm { align-self: stretch; margin-top: var(--sp-05); }
+@media (pointer: coarse) { .rm .btn { min-height: 44px; } }
+/* Alone in its row, a quiet button's words stand in line with the words above. */
+.rm > .ho-acts > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }

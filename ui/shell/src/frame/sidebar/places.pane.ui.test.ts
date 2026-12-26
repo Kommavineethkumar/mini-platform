@@ -82,16 +82,18 @@ describe("which pane a place opens in", () => {
     expect(heard).toEqual(["notes-l:activate"]);
   });
 
-  it("keeps the old choice with the lab off, for a row that is no place, and when the focused pane is another app's", async () => {
+  it("opens in the pane the person is in with the lab off too, and for a row that is no place", async () => {
     labGravity.value = false;
+    focusedId.value = "notes-r";
     await sidebarCommand(note("q"), "activate");
-    expect(heard).toEqual(["notes-l:activate"]);
+    expect(heard).toEqual(["notes-r:activate"]);
     labGravity.value = true;
     heard.length = 0;
-    focusedId.value = "notes-r";
     await sidebarCommand(note("plain", { actions: [{ id: "unpin", label: "Unpin" }] }), "activate");
-    expect(heard).toEqual(["notes-l:activate"]);
-    heard.length = 0;
+    expect(heard).toEqual(["notes-r:activate"]);
+  });
+
+  it("opens in the app's first pane on screen when another app is in front", async () => {
     focusedId.value = "ed";
     await sidebarCommand(note("q"), "activate");
     expect(heard).toEqual(["notes-l:activate"]);

@@ -1,0 +1,89 @@
+/* Arrive where you were sent (trailArrive.tsx, docs/design/trail.md): what Trail handed over settles into its new room with a
+   ring in the sender's tint, and one quiet line says where it came from. Tokens only, so it reads in light and dark and every
+   theme pack restyles it.
+
+   One clock for the ring, like Unfold's (--dur-loop-slow), in percent of it:
+     0-14   it lands with the thing: up the last --motion-shift from below and the last few percent of its size, on the
+            settling curve (--ease-settle), about --dur-settle long;
+     14-62  it holds, so the eye finds it;
+     62-100 it breathes out by as much as it settled in and clears, the way Unfold's warm layer opens into the window.
+   The line arrives a beat after the landing (--dur-settle), the place's name a beat after that (--dur-base), as the trail's
+   chips do; it stays while the app's words are read (TRAIL_ARRIVE_HOLD_MS) and fades (--dur-slow). */
+
+/* The sender's tint. Mini has no colour per app, so each app's is the kit hue nearest the app's own icon: Canvas the indigo,
+   Creative the violet-pink, Builder the blue. They follow light and dark with the presence hues they come from. */
+.mini-trail-arrive { --trail-tint: var(--accent); --trail-wash: color-mix(in srgb, var(--trail-tint) 16%, transparent); }
+.mini-trail-arrive[data-from="canvas"] { --trail-tint: var(--peer-6, var(--accent)); }
+.mini-trail-arrive[data-from="creative"] { --trail-tint: var(--peer-3, var(--accent)); }
+.mini-trail-arrive[data-from="builder"] { --trail-tint: var(--peer-1, var(--accent)); }
+
+/* Over everything the app draws, under its dialogs; it never takes a pointer. */
+.mini-trail-arrive { position: fixed; inset: 0; z-index: calc(var(--z-dialog-scrim) - 1); overflow: hidden; pointer-events: none; }
+.mini-trail-arrive-at { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.mini-trail-arrive[data-edge] .mini-trail-arrive-at { inset: 0; width: auto; height: auto; }
+
+.mini-trail-arrive-ring {
+  position: absolute; inset: calc(-1 * var(--sp-1)); border-radius: var(--r-md);
+  outline: 2px solid var(--trail-tint); box-shadow: 0 0 0 var(--sp-1) var(--trail-wash);
+  transform-origin: center; animation: mini-trail-arrive-ring var(--dur-loop-slow) var(--ease-settle) both;
+}
+/* A whole screen: the ring lights the inside of the window's edge, as Unfold's glass lights where it meets the window. */
+.mini-trail-arrive[data-edge] .mini-trail-arrive-ring {
+  inset: 0; border-radius: 0; outline-offset: calc(-1 * var(--sp-05)); box-shadow: inset 0 0 var(--sp-8) var(--trail-wash);
+  animation-name: mini-trail-arrive-edge;
+}
+@keyframes mini-trail-arrive-ring {
+  0% { opacity: 0; transform: translateY(var(--motion-shift)) scale(var(--motion-settle)); }
+  14% { opacity: 1; transform: none; }
+  62% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scale(calc(2 - var(--motion-settle-sm))); }
+}
+@keyframes mini-trail-arrive-edge { 0% { opacity: 0; } 14% { opacity: 1; } 62% { opacity: 1; } 100% { opacity: 0; } }
+
+/* The line: the trail's next chip, at the thing's top-left corner (under it when there is no room above), or at the foot of
+   a whole screen. */
+.mini-trail-arrive-tag { position: absolute; left: 0; top: 0; max-width: min(28em, 100vw); transform: translateY(calc(-100% - var(--sp-2))); }
+.mini-trail-arrive-tag[data-below] { top: 100%; transform: translateY(var(--sp-2)); }
+.mini-trail-arrive[data-edge] .mini-trail-arrive-tag { left: 50%; top: auto; bottom: var(--sp-4); transform: translateX(-50%); }
+.mini-trail-arrive-line {
+  display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box;
+  padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--raised); color: var(--muted);
+  box-shadow: var(--pill-shadow), inset 0 0 0 1px var(--trail-tint);
+  font-size: var(--fs-meta); white-space: nowrap;
+  animation: mini-trail-arrive-in var(--dur-slow) var(--ease) both; animation-delay: var(--dur-settle);
+}
+.mini-trail-arrive-line > svg { flex: none; color: var(--trail-tint); }
+.mini-trail-arrive-app { flex: none; color: var(--ink); }
+.mini-trail-arrive-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; animation: mini-trail-arrive-in var(--dur-slow) var(--ease) both; animation-delay: calc(var(--dur-settle) + var(--dur-base)); }
+.mini-trail-arrive-place::before { content: "·" / ""; margin-right: var(--sp-1); color: var(--faint); }
+.mini-trail-arrive[data-leaving] .mini-trail-arrive-line { animation: mini-trail-arrive-out var(--dur-slow) var(--ease-exit) both; }
+.mini-trail-arrive[data-leaving] .mini-trail-arrive-place { animation: none; }
+@keyframes mini-trail-arrive-in { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-1))) } to { opacity: 1; transform: none } }
+@keyframes mini-trail-arrive-out { from { opacity: 1 } to { opacity: 0 } }
+@keyframes mini-trail-arrive-fade { from { opacity: 0 } to { opacity: 1 } }
+
+/* The arrived thing lifts the last few pixels into place (trailArrive.tsx marks it for one --dur-settle). */
+[data-trail-arriving] { transform-origin: center; animation: mini-trail-arrive-lift var(--dur-settle) var(--ease-settle) backwards; }
+@keyframes mini-trail-arrive-lift { from { opacity: 0; transform: translateY(var(--motion-shift)) scale(var(--motion-settle-sm)); } }
+
+/* Reduced motion: nothing moves. The ring is drawn still and fades; the line fades in and out. */
+@keyframes mini-trail-arrive-still { 0%, 62% { opacity: 1; } 100% { opacity: 0; } }
+.mini-trail-arrive[data-still] .mini-trail-arrive-ring { animation-name: mini-trail-arrive-still; }
+.mini-trail-arrive[data-still]:not([data-leaving]) :is(.mini-trail-arrive-line, .mini-trail-arrive-place) { animation-name: mini-trail-arrive-fade; }
+:root[data-motion="reduced"] .mini-trail-arrive-ring { animation-name: mini-trail-arrive-still; }
+:root[data-motion="reduced"] .mini-trail-arrive:not([data-leaving]) :is(.mini-trail-arrive-line, .mini-trail-arrive-place) { animation-name: mini-trail-arrive-fade; }
+:root[data-motion="reduced"] [data-trail-arriving] { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-trail-arrive-ring { animation-name: mini-trail-arrive-still; }
+  :root:not([data-motion="full"]) .mini-trail-arrive:not([data-leaving]) :is(.mini-trail-arrive-line, .mini-trail-arrive-place) { animation-name: mini-trail-arrive-fade; }
+  :root:not([data-motion="full"]) [data-trail-arriving] { animation: none; }
+}
+/* Nobody is looking at a hidden frame. */
+:root[data-frame-hidden] .mini-trail-arrive { display: none; }
+:root[data-frame-hidden] [data-trail-arriving] { animation: none; }
+
+@media (forced-colors: active) {
+  .mini-trail-arrive-ring { outline-color: Highlight; box-shadow: none; }
+  .mini-trail-arrive-line { border: 1px solid CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
+  .mini-trail-arrive-line > svg, .mini-trail-arrive-app { color: CanvasText; }
+}

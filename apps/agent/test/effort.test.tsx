@@ -34,13 +34,13 @@ describe("effort ↔ thinking", () => {
   });
 });
 
-function fakeMini(kv: Map<string, unknown>, reqs: any[], settings: Record<string, unknown> = {}) {
+function fakeMini(kv: Map<string, unknown>, reqs: unknown[], settings: Record<string, unknown> = {}) {
   return {
     context: { workspace: "w" }, settings, on: () => () => {},
     kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, v), delete: async (k: string) => void kv.delete(k) },
     model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 100_000 }, { id: "m2", provider: "p" }] },
     cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
-    capStream: async function* (_c: string, _o: string, req: any) {
+    capStream: async function* (_c: string, _o: string, req: unknown) {
       reqs.push(structuredClone(req));
       yield { type: "text", text: "ok" };
       yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 10, outputTokens: 2 } };
@@ -190,25 +190,19 @@ describe("composer model + effort selector", () => {
     expect(trigger().getAttribute("aria-label")).toMatch(/effort High$/);
   });
 
-  it("still steps effort with no models, and keeps the zero-model guidance", async () => {
+  it("with no model, the model button and the empty chat both offer to connect one", async () => {
     const c = composerCtl();
     await show(c, composerState({ models: [], model: "" }));
-    expect(trigger().getAttribute("aria-label")).toBe("Model: none, effort Medium");
-    expect(trigger().textContent).toContain("No model");
-    expect(present(root.querySelector("textarea")).disabled).toBe(true);
-    expect(present(root.querySelector("textarea")).placeholder).toContain("Settings › Models");
-    await act(() => { trigger().click(); });
-    const dlg = present(root.querySelector('[role="dialog"]'));
-    expect(dlg.querySelectorAll('[role="radio"]').length).toBe(0);
-    expect(dlg.textContent).toContain("No models yet");
-    await act(() => { present(dlg.querySelector<HTMLElement>('[role="slider"]')).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
-    expect(c.setEffort).toHaveBeenLastCalledWith("low");
-    const settings = present([...dlg.querySelectorAll("button")].find((b) => b.textContent?.includes("Model settings")));
-    await act(() => { settings.click(); });
-    expect(c.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
-    // the empty state for a new chat still offers Settings › Models
+    const add = present([...root.querySelectorAll("button")].find((b) => b.textContent === "Connect a model"));
+    expect(present(root.querySelector("textarea")).disabled).toBe(false);
+    expect(present(root.querySelector("textarea")).placeholder).toContain("waits for a model");
+    // Nothing to pick and no effort to set: one press opens the sheet that connects one, over this chat.
+    await act(() => { add.click(); });
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(c.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "models", connect: "found" }) }));
+    // the empty state for a new chat offers the ways to one
     await act(async () => { render(<NoModels c={c as never} />, root); });
-    expect(root.textContent).toContain("Open Settings › Models");
+    expect(root.textContent).toContain("Connect a model to start");
   });
 });
 

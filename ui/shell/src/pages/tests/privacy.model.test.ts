@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DataProtectionStatus } from "../../api/client";
 import {
-  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, restoreRows, restoreSummary, sizeLabel, storeName, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
+  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, sizeLabel, storeName, ownerCheckFirst, ownerCheckHelp, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
 } from "../settings/privacyModel";
 
 type S = Pick<DataProtectionStatus, "state" | "reason" | "unlockedBy" | "keystore" | "hasOsSlot">;
@@ -86,12 +86,26 @@ describe("auto-lock decisions", () => {
     expect(unlockHint(touch(true))).toContain("Touch ID");
     expect(unlockHint(touch(false))).not.toContain("Touch ID");
     expect(unlockHint(touch(true, false))).not.toContain("Touch ID");
+    // The words follow the computer Mini runs on, not the one the page is open on.
+    const linux = { hasPassphrase: true, hasOsSlot: true, touchId: { name: "your computer password", available: true, enabled: true, canUnlock: false } };
+    expect(unlockHint(linux)).toBe("To open Mini again you use your computer password, or enter your passphrase or recovery key.");
+    expect(ownerCheckFirst(linux)).toBe("Your computer password");
+    expect(ownerCheckHelp(linux)).toBe("Your system asks in its own window. Mini never sees what you enter.");
+    expect(ownerCheckHelp(touch(true))).toContain("account password");
+    expect(ownerCheckHelp({ ...linux, hasOsSlot: false })).toContain("does not keep Mini's key");
   });
 });
 
 describe("backup helpers", () => {
   it("names the file by date with the .minibackup extension", () => {
     expect(backupFileName(new Date("2026-03-04T10:00:00Z"))).toBe("mini-backup-2026-03-04.minibackup");
+  });
+  it("names it by the person's own day, not the one in London", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      expect(backupFileName(new Date("2026-12-25T02:00:00Z"))).toBe("mini-backup-2026-12-24.minibackup");
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
   it("checks the passphrase before anything is sent", () => {
     expect(backupSecretProblem("short", "short")).toContain("at least 8");
@@ -101,11 +115,6 @@ describe("backup helpers", () => {
   it("tells what a file needs before asking", () => {
     expect(backupNeeds({ version: 1, createdAt: 0, wrap: "passphrase", producer: "mini 0.1.0" })).toContain("passphrase");
     expect(backupNeeds({ version: 1, createdAt: 0, wrap: "recovery", recoveryFingerprint: "1CE1-6CFB", producer: "mini 0.1.0" })).toContain("key check 1CE1-6CFB");
-  });
-  it("sums up a restore in one sentence", () => {
-    expect(restoreSummary({ kv: { restored: 3, skipped: 1 }, history: { restored: 2, skipped: 0 }, vault: { restored: 1, skipped: 0 } })).toBe("Added 3 items, 2 history entries, 1 vault items. 1 already here and left as they are.");
-    expect(restoreSummary({ kv: { restored: 0, skipped: 4 } })).toBe("Nothing new was added. 4 already here and left as they are.");
-    expect(restoreSummary({})).toBe("Nothing new was added.");
   });
   it("formats sizes", () => {
     expect(sizeLabel(900)).toBe("900 bytes");
@@ -129,17 +138,5 @@ describe("Delete browsing data reaches back as far as the chosen range", () => {
     expect(CLEAR_RANGES.map((r) => r.label)).toEqual(["Last hour", "Last day", "Last 7 days", "All time"]);
     expect(clearTitle("all")).toBe("Delete all browsing history?");
     expect(clearTitle("week")).toBe("Delete browsing history from the last 7 days?");
-  });
-});
-
-describe("the restore report counts what was added, skipped and changed", () => {
-  it("adds up every section and never reports a change", () => {
-    const rows = restoreRows({ kv: { restored: 3, skipped: 2 }, history: { restored: 41, skipped: 7 }, vault: { restored: 0, skipped: 0 } });
-    expect(rows).toEqual([
-      { label: "Added", detail: "3 items, 41 history entries", count: "+44" },
-      { label: "Skipped", detail: "Already here with the same id", count: "9" },
-      { label: "Changed", detail: "Nothing was overwritten", count: "0" },
-    ]);
-    expect(restoreRows({})[0]).toEqual({ label: "Added", detail: "Nothing new", count: "0" });
   });
 });

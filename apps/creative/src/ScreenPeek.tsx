@@ -30,6 +30,7 @@ import { appOutlineId, isAppOutline, type AppOutline, type CardAbout, type Kind,
 import { aboutCountText, aboutCounts, aboutKey, aboutOf, PART_WORD, writeAboutLabel } from "./aboutPart";
 import { IN_STEP_APP } from "./sessionInStep";
 import { trailLab } from "./trail";
+import { onDevice } from "./kept";
 import { sinceText } from "./peekSince";
 import { usePeekSince } from "./usePeekSince";
 import { keptSketch } from "./sketchSession";
@@ -46,12 +47,13 @@ export { PART_WORD };
 const KEY = (session: string) => `creative.screenPeek.${session}`;
 /** Whether the person opened (true) or closed (false) the sketch in this session on this device; null when they did neither. */
 export function peekChosen(session: string): boolean | null {
-  try { const v = localStorage.getItem(KEY(session)); return v === "1" ? true : v === "0" ? false : null; } catch { return null; }
+  const v = onDevice.getItem(KEY(session));
+  return v === "1" ? true : v === "0" ? false : null;
 }
 /** Whether the person opened the sketch in this session on this device. */
 export const peekOpen = (session: string): boolean => peekChosen(session) === true;
 function keepPeek(session: string, open: boolean): void {
-  try { localStorage.setItem(KEY(session), open ? "1" : "0"); } catch { /* no storage: it lasts this visit */ }
+  onDevice.setItem(KEY(session), open ? "1" : "0");
 }
 
 /** What the session keeps of the Builder app, when it has a screen; else null. */
@@ -164,7 +166,8 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
         {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={clearSeen}>Seen</LinkButton>}
       </div>
       {open && (
-        <figure class="screen-peek-card" aria-label={figureName} aria-describedby={describedBy}>
+        // With no part to press in it, the sketch itself takes focus so the keyboard can scroll it.
+        <figure class="screen-peek-card" tabIndex={onPart ? undefined : 0} aria-label={figureName} aria-describedby={describedBy}>
           {both && (
             <div class="screen-peek-side">
               <Segmented<PeekSide> label="Show" items={(Object.keys(PEEK_SIDES) as PeekSide[]).map((v) => ({ value: v, label: PEEK_SIDES[v] }))} value={side} onChange={setSide} />

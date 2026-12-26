@@ -2,6 +2,7 @@
 // Cursor chat (Labs, cursorSay.ts, SayBubble.tsx): the words that ride beside a pointer, what travels in presence, and
 // the composer's keys: typing sends as you go, Enter lets go and lingers, Mod+Enter keeps a sticky, Escape takes it down.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { liveOf } from "../src/collab";
@@ -114,7 +115,7 @@ describe("Cursor chat: on the stage", () => {
     expect(cue()?.textContent).toBe("Shared as you type");
     expect(cue()?.id).toBe(noticeId);
     expect(document.getElementById(must(keysId, "keys ID"))?.textContent).toBe(
-      "Escape hides the bubble but does not take back words already seen. Ctrl+Enter or Command+Enter tries to keep a sticky note.",
+      `Escape hides the bubble but does not take back words already seen. ${isApplePlatform() ? "Ctrl+Enter or Command+Enter" : "Ctrl+Enter"} tries to keep a sticky note.`,
     );
     expect(host.querySelector("[aria-live]")).toBeNull();
     expect(document.activeElement).toBe(input);

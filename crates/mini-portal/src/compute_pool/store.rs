@@ -1,7 +1,6 @@
 //! Storage seam of the shared compute pool (Prompt 53). Reached through `Tx::pool()`, so the rest of the portal's `Tx`
 //! trait stays untouched; the SQLite implementation lives in `sqlite.rs` next to this file.
 
-use mini_contract::MiniResult;
 
 #[derive(Debug, Clone)]
 pub struct PoolRow {
@@ -87,53 +86,4 @@ pub struct ClosedSubmission {
     pub pool_id: String,
     pub team_org_id: String,
     pub closed_at: i64,
-}
-
-pub trait PoolTx {
-    fn pool_insert(&mut self, p: &PoolRow) -> MiniResult<()>;
-    fn pool_get(&mut self, id: &str) -> MiniResult<Option<PoolRow>>;
-    fn pools_owned_by(&mut self, org_id: &str) -> MiniResult<Vec<PoolRow>>;
-    fn fixture_pool_choices(&mut self, org: &str, limit: i64) -> MiniResult<Vec<(String, String)>>;
-    fn pools_granted_to(&mut self, team_org_id: &str) -> MiniResult<Vec<PoolRow>>;
-    fn pool_set_status(&mut self, id: &str, status: &str) -> MiniResult<()>;
-    /// Increments and returns the pool's claim counter.
-    fn pool_next_tick(&mut self, id: &str) -> MiniResult<i64>;
-    /// The next admission number of the pool.
-    fn pool_next_seq(&mut self, id: &str) -> MiniResult<i64>;
-
-    fn grant_put(&mut self, g: &GrantRow) -> MiniResult<()>;
-    fn grant_get(&mut self, pool_id: &str, team_org_id: &str) -> MiniResult<Option<GrantRow>>;
-    fn grants_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<GrantRow>>;
-    fn grant_delete(&mut self, pool_id: &str, team_org_id: &str) -> MiniResult<bool>;
-    fn grant_serve(&mut self, pool_id: &str, team_org_id: &str, tick: i64) -> MiniResult<()>;
-
-    fn runner_insert(&mut self, r: &RunnerRow) -> MiniResult<()>;
-    fn runner_get(&mut self, id: &str) -> MiniResult<Option<RunnerRow>>;
-    fn runner_by_token_hash(&mut self, hash: &str) -> MiniResult<Option<RunnerRow>>;
-    fn runners_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<RunnerRow>>;
-    fn runner_update(&mut self, r: &RunnerRow) -> MiniResult<()>;
-
-    fn submission_receipt(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<SubmissionReceipt>>;
-    fn closed_submission(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<ClosedSubmission>>;
-    fn insert_closed_submission(&mut self, actor: &str, id: &str, closed: &ClosedSubmission, expires_at: i64) -> MiniResult<()>;
-    fn prune_and_count_submission_receipts(&mut self, pool: &str, team: &str, actor: &str, now: i64) -> MiniResult<i64>;
-    fn insert_submission_receipt(&mut self, actor: &str, id: &str, receipt: &SubmissionReceipt, expires_at: i64) -> MiniResult<()>;
-
-    fn job_insert(&mut self, j: &JobRow) -> MiniResult<()>;
-    fn job_get(&mut self, id: &str) -> MiniResult<Option<JobRow>>;
-    fn job_update(&mut self, j: &JobRow) -> MiniResult<()>;
-    /// A team's jobs in a pool (every pool when `None`), newest first, at most `limit`.
-    fn jobs_for_team(&mut self, team_org_id: &str, pool_id: Option<&str>, limit: i64) -> MiniResult<Vec<JobRow>>;
-    /// Every job of a pool in `state`, oldest admission first.
-    fn jobs_in_state(&mut self, pool_id: &str, state: &str) -> MiniResult<Vec<JobRow>>;
-    fn queued_count(&mut self, pool_id: &str) -> MiniResult<i64>;
-    fn queued_before(&mut self, pool_id: &str, team_org_id: &str, seq: i64) -> MiniResult<i64>;
-    /// Jobs of a team in a pool in `state`: how many.
-    fn job_count(&mut self, pool_id: &str, team_org_id: &str, state: &str) -> MiniResult<i64>;
-    /// Leased jobs whose lease ran out before `now`, across every pool.
-    fn jobs_with_expired_lease(&mut self, now: i64) -> MiniResult<Vec<JobRow>>;
-    /// The job a runner currently holds, if any.
-    fn job_leased_by(&mut self, runner_id: &str) -> MiniResult<Option<JobRow>>;
-    /// Runner identifiers only; never materializes another team’s job input or result.
-    fn leased_runner_ids(&mut self, pool_id: &str) -> MiniResult<Vec<String>>;
 }

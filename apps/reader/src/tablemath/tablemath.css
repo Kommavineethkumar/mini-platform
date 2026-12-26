@@ -1,0 +1,71 @@
+/* Work with a table on the page (Labs: labsTableMath; src/tablemath/): a figure pencilled under a column, in the page's own ink, so
+   it reads on a light, dark or sepia page whatever Mini's theme is. Tokens only. One fine guide and one small number. */
+.tm-frame, .tm-sheet, .tm-run, .tm-own, .tm-mark, .tm-under { position: absolute; pointer-events: none; }
+.tm-frame { inset: 0; --tm-ink: color-mix(in srgb, var(--ink-read) 78%, var(--page-bg)); --tm-guide: color-mix(in srgb, var(--accent) 62%, var(--ink-read)); }
+/* The page as it is meant to be seen, turned over the drawn one from its own corner. */
+.tm-sheet { top: 0; left: 0; transform-origin: 0 0; }
+/* A turned sheet is a layer of its own, so all of it has to stand over the words for its buttons to be reached. */
+.tm-sheet[data-turned] { z-index: 4; /* style-ok: over the page's words and links, under the panels */ }
+
+.tm-run { margin-inline: calc(-1 * var(--sp-1)); padding-inline: var(--sp-1); background: color-mix(in srgb, var(--tm-guide) 11%, transparent); box-sizing: content-box; border-radius: var(--r-2xs); }
+.tm-run::after { content: ""; position: absolute; inset: 1px -1px 1px auto; width: 4px; box-sizing: border-box; border: 1px solid var(--tm-guide); border-left: 0; }
+.tm-own { box-sizing: border-box; border-bottom: 1px solid var(--tm-ink); }
+.tm-own[data-off] { border-bottom-style: dashed; }
+.tm-own svg { position: absolute; left: calc(100% + 3px); top: 50%; width: 11px; height: 11px; transform: translateY(-50%); fill: none; stroke: var(--tm-ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The column takes the keyboard, never a press: its words stay selectable. */
+.tm-col { position: absolute; margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); background: transparent; pointer-events: none; }
+.tm-col:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+
+/* Under the last figure; where that is out of sight, at the bottom of what is seen. */
+.tm-under { display: flex; flex-direction: column; align-items: flex-end; }
+.tm-under::before { content: ""; flex: none; height: var(--tm-rows); }
+.tm-under:has([data-from="start"]) { align-items: flex-start; }
+.tm-pencil { position: sticky; bottom: var(--sp-3); z-index: 4; /* style-ok: over the page's words and links, under the panels */ box-sizing: border-box; width: max-content; min-width: calc(100% + 2 * var(--sp-1)); margin-block-start: 1px; margin-inline: calc(-1 * var(--sp-1)); padding: 1px var(--sp-1); border-top: 1px solid var(--tm-ink); background: color-mix(in srgb, var(--page-bg) 92%, transparent); color: var(--tm-ink); font-family: var(--sans); font-variant-numeric: tabular-nums; text-align: end; pointer-events: auto; }
+.tm-sheet[data-turned] .tm-pencil { position: relative; bottom: auto; }
+.tm-figure { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--tm-size); font-style: italic; line-height: 1.3; text-align: inherit; white-space: nowrap; cursor: pointer; }
+.tm-figure:hover { color: var(--ink-read); }
+.tm-note { display: block; max-width: 260px; margin-inline-start: auto; font-size: var(--tm-note); line-height: 1.3; }
+.tm-pencil[data-from="start"] { text-align: start; }
+[data-from="start"] > .tm-note { margin-inline-start: 0; }
+.tm-do { position: absolute; top: 0; left: 100%; display: flex; }
+[data-side="left"] > .tm-do { left: auto; right: 100%; }
+.tm-do > button { display: inline-grid; place-items: center; width: 26px; height: 26px; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: color-mix(in srgb, var(--page-bg) 92%, transparent); color: var(--tm-ink); cursor: pointer; }
+.tm-do > button:hover { background: color-mix(in srgb, var(--ink-read) 10%, var(--page-bg)); color: var(--ink-read); }
+:is(.tm-figure, .tm-do > button, .tm-in):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+/* While cells are being added up, the drag is theirs and not the words'. */
+.pages[data-adding], .pages[data-adding] * { -webkit-user-select: none; user-select: none; }
+
+/* By a table that was saved for Tables, over its left corner. */
+.tm-mark { width: 0; height: 0; }
+.tm-in { position: absolute; z-index: 3; /* style-ok: over the page's words and links, as the Copy table button */ left: 0; bottom: 4px; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-15); border: 1px solid color-mix(in srgb, var(--ink-read) 22%, var(--page-bg)); border-radius: var(--r-sm); background: var(--page-bg); color: color-mix(in srgb, var(--ink-read) 78%, var(--page-bg)); font: var(--fw-medium) var(--fs-meta)/1 var(--sans); white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.tm-in:hover:not(:disabled) { color: var(--ink-read); }
+.tm-in[data-gone] { border-style: dashed; }
+.tm-in:disabled { cursor: default; }
+
+/* The same figures in words, in the dialog and the list. */
+.tm-figures { display: flex; flex-direction: column; gap: var(--sp-2); }
+.tm-figures[data-list] { gap: var(--sp-05); padding: 0 var(--sp-25) var(--sp-2); }
+.tm-figures .labs-note { margin: 0; overflow-wrap: anywhere; }
+.tm-head { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.tm-figures dl { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 132px; margin: 0; overflow: auto; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tm-figures dl > div { display: flex; flex-wrap: wrap; column-gap: var(--sp-2); }
+.tm-figures dt { font-weight: var(--fw-medium); }
+.tm-figures dd { margin: 0; color: var(--muted); }
+.tm-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.tm-open > .labs-note { flex: 1 1 180px; }
+.tm-open > .labs-note:empty { display: none; }
+.tm-open > .labs-note[data-problem] { color: var(--danger-ink); }
+.tm-open > .btn { flex: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) :is(.tm-pencil, .tm-run) { animation: tm-in var(--dur-fast) var(--ease); }
+}
+@keyframes tm-in { from { opacity: 0; } }
+@media (forced-colors: active) {
+  .tm-run { background: transparent; }
+  .tm-run::after { border-color: Highlight; }
+  .tm-own, .tm-pencil { border-color: CanvasText; }
+  .tm-own svg { stroke: CanvasText; }
+  .tm-pencil, .tm-do > button, .tm-in { background: Canvas; color: CanvasText; }
+}

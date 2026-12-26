@@ -35,13 +35,13 @@ vi.mock("@mini/sdk", async original => {
 
 const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 /** Every `prop: value` declaration in the stylesheet, comments removed. */
-const decls = [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)].map((m) => ({ prop: m[1]!, value: m[2]!.trim() }));
+const decls = [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)].map((m) => ({ prop: m[1], value: m[2].trim() }));
 /** A value with its var(...) parts removed, fallbacks and all. */
 const bare = (v: string) => { let s = v; for (let i = 0; i < 4; i++) s = s.replace(/var\([^()]*(\([^()]*\))*[^()]*\)/g, ""); return s; };
 /** The rules inside every block of one media query, joined. */
 const media = (q: string) => css.split(`@media ${q} {`).slice(1)
   // A one-line block ends on its own line; a longer one at the first line that is only "}".
-  .map((part) => part.startsWith("\n") ? part.slice(0, part.indexOf("\n}")) : part.split("\n")[0]!).join("\n");
+  .map((part) => part.startsWith("\n") ? part.slice(0, part.indexOf("\n}")) : part.split("\n")[0]).join("\n");
 
 describe("the stylesheet", () => {
   it("has no raw colours: no hex and no rgb() or hsl() outside the kit's tokens", () => {
@@ -75,8 +75,9 @@ describe("the stylesheet", () => {
   });
 
   it("lifts rows, cards and the stage with the kit's shadows, which follow light, dark and more contrast", () => {
-    for (const sel of [".session-row:hover", ".card:hover", ".kind-start:hover:not(:disabled)"]) {
-      expect(css).toMatch(new RegExp(`${sel.replace(/[.()]/g, "\\$&")} \\{[^}]*box-shadow: var\\(--hover-shadow\\)`));
+    // A row and a kind are raised cards, so pointing at one takes the step above the card's own shadow; a card in a lane is flat until then.
+    for (const [sel, lift] of [[".session-row:hover", "card-lift"], [".card:hover", "hover-shadow"], [".kind-start:hover:not(:disabled)", "card-lift"]] as const) {
+      expect(css).toMatch(new RegExp(`${sel.replace(/[.()]/g, "\\$&")} \\{[^}]*box-shadow: var\\(--${lift}\\)`));
     }
     expect(css).toMatch(/\.creative-app \.stage \{[^}]*box-shadow: var\(--hover-shadow\)/);
   });

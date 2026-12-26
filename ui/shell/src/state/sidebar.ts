@@ -1,22 +1,26 @@
 // The core sidebar's state: entries published by apps (`shell.sidebar`, GET /api/v1/sidebar), the layout the person
 // picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
 // Pure layout logic lives in sidebarModel.ts.
+import { appNameFromId, isMiniAppId } from "@mini/types/appNames";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
-import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, isRuntimeWindow, layout, peerWindows, readSetting, sessions, sidebarFocused } from "./store";
+import { isLayout, keyOf, needsPerson, pinnedRow, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
-import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
+import { appViewsNow, viewRows, watchUsedViews, type AppViews } from "./viewRows";
+import { runsByChat, topPhase, type RunPhase } from "./agentRow";
+import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, usesTwoEngines, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
 import { startAskPulse } from "./askPulse";
 import { closedAtOf, isClosedRow } from "./sidebarHistory";
+import { hydrateTidyOfferMin } from "./tidyOffer";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -99,6 +103,7 @@ export function hydrateSidebarPrefs(core?: Record<string, unknown> | null) {
     const next = parseRowShow(stored);
     if (!sameRowShow(next, rowShow.value)) { rowShow.value = next; store.set(local, ROW_SHOW_KEY, next); }
   }
+  hydrateTidyOfferMin(core);
 }
 /** Is the sidebar open in this detached window. Closed at first: a detached window looks like a standalone app. */
 export const runtimeSidebarOpen = signal(false);
@@ -110,6 +115,8 @@ export function toggleRuntimeSidebar(force?: boolean) { runtimeSidebarOpen.value
 
 export const sidebarEntries = signal<SbEntry[]>([]);
 export const sidebarLoaded = signal(false);
+/** Views closed in this window. One that was at work cannot say it stopped, so its row is not drawn as at work any more. */
+export const endedViews = signal<ReadonlySet<string>>(new Set());
 /** Optimistic changes until the app republishes: hidden (closed) entries and snooze times. */
 const hidden = signal<ReadonlySet<string>>(new Set());
 // An unrelated app can publish while the Browser is still processing a close.
@@ -119,6 +126,18 @@ const snoozed = signal<Record<string, number>>({});
 let seq = 0;
 let rowsWorkspace: string | undefined;
 let hasSnapshot = false;
+const SIDEBAR_CACHE_MAX = 12;
+const sidebarCache = new Map<string, SbEntry[]>();
+function rememberSidebar(workspace: string | undefined, rows: SbEntry[]) {
+  if (!workspace) return;
+  if (sidebarCache.has(workspace)) sidebarCache.delete(workspace);
+  sidebarCache.set(workspace, rows);
+  while (sidebarCache.size > SIDEBAR_CACHE_MAX) {
+    const oldest = sidebarCache.keys().next().value;
+    if (oldest === undefined) break;
+    sidebarCache.delete(oldest);
+  }
+}
 export async function refreshSidebar() {
   const my = ++seq;
   hasSnapshot = false;
@@ -131,6 +150,7 @@ export async function refreshSidebar() {
     rowsWorkspace = workspace;
     hasSnapshot = Array.isArray(body.entries);
     const next = Array.isArray(body.entries) ? body.entries : [];
+    if (hasSnapshot) rememberSidebar(workspace, next);
     if (closing.size) {
       // Close and reopen can share one publication. The restored tab reuses its ID.
       const present = new Map<string, SbEntry>();
@@ -154,36 +174,79 @@ export async function refreshSidebar() {
   }
 }
 
+/** Are the rows this window has those of the workspace in front? */
+const rowsAreHere = () => rowsWorkspace === activeWorkspaceId.peek();
+/**
+ * The rows the launcher's search may read: of the workspace in front, of apps that are on, and never a private one or any while
+ * Mini is locked. All apps' rows, also where the sidebar itself is narrowed to the apps of its window.
+ */
+export function searchRows(): SbEntry[] {
+  if (!rowsAreHere() || audienceContext.peek().locked) return [];
+  const on = appById.peek(), gone = hidden.peek();
+  return sidebarEntries.peek().filter((e) => {
+    const app = on.get(e.appId);
+    return !!app?.enabled && !gone.has(keyOf(e)) && !e.redacted && !(e.private ?? isManifestPrivate(app.manifest));
+  });
+}
+/**
+ * The same rows, read from the host first where this window does not follow their changes: the floating launcher, which hears no
+ * events, and a window whose sidebar was never shown. Null when they could not be read and
+ * while Mini is locked.
+ */
+export async function freshSearchRows(): Promise<SbEntry[] | null> {
+  const ready = () => hasSnapshot && rowsAreHere();
+  if (!wired || !ready()) {
+    const mine = seq + 1;
+    await refreshSidebar();
+    // A newer read took over from this one: its answer is the one to wait for.
+    if (!ready() && seq !== mine) await refreshSidebar();
+  }
+  return ready() && !audienceContext.peek().locked ? searchRows() : null;
+}
+
 /** How long entries that came with the first load stand in for the first `GET /api/v1/sidebar`. */
 const SEED_FRESH_MS = 10_000;
 let seeded: { workspace: string; at: number } | null = null;
 /**
  * The entries `GET /api/v1/bootstrap` carried for `workspace` (the host's active one), in the shape of `GET /api/v1/sidebar`.
- * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one.
+ * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one. The
+ * sidebar may be mounted later than that (it is closed or hidden), and until then nothing follows the changes: one that is heard
+ * meanwhile makes them stale.
  */
 export function seedSidebar(body: { entries?: unknown }, workspace: string) {
   seeded = { workspace, at: Date.now() };
+  if (!wired) eventTaps.add(seedChanged);
   resetRows(workspace, Array.isArray(body.entries) ? body.entries as SbEntry[] : []);
 }
 
+function seedChanged(ev: MiniEvent) {
+  if (ev.type === "events.lagged" || (ev.type === "sidebar.changed" && (typeof ev.workspace !== "string" || ev.workspace === seeded?.workspace))) seeded = null;
+}
+
 function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
+  if (rowsWorkspace && hasSnapshot && rowsWorkspace !== workspace) {
+    rememberSidebar(rowsWorkspace, sidebarEntries.peek());
+  }
   ++seq; // Invalidate older requests, even when switching away and back.
   rowsWorkspace = workspace;
   hasSnapshot = rows !== undefined;
+  if (rows !== undefined) rememberSidebar(workspace, rows);
+  const cached = rows === undefined && workspace ? sidebarCache.get(workspace) : undefined;
   for (const { timeout } of closing.values()) clearTimeout(timeout);
   closing.clear();
   batch(() => {
-    sidebarEntries.value = rows ?? [];
+    sidebarEntries.value = rows ?? cached ?? [];
     hidden.value = new Set();
     snoozed.value = {};
-    sidebarLoaded.value = hasSnapshot;
+    sidebarLoaded.value = hasSnapshot || cached !== undefined;
   });
 }
 /** True once, for the first read after a seed that still describes `workspace`. */
 function takeSeed(workspace: string | undefined): boolean {
   const s = seeded;
   seeded = null;
-  return !!s && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
+  // A window of its own is opened as a tab moves into it, so its rows may tell of the tab before the move was heard of at all.
+  return !!s && !isRuntimeWindow && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
 }
 
 /** Running PTYs from GET /sessions, for apps that do not publish their own session entries (older Terminal). */
@@ -205,6 +268,28 @@ function isManifestPrivate(manifest: object): boolean {
 }
 
 /**
+ * A row as the views on screen show it. An app's views publish one list between them, so `active` is what the last one to publish
+ * shows; with every view on screen saying what it shows, that decides instead. A row with no view of its own (a chat, a session)
+ * takes the one of several panes that shows it, so the pane map, the row's menu and a press on it find the right pane.
+ */
+function asShown(e: SbEntry, v: AppViews | undefined): SbEntry {
+  if (!v) return e;
+  const by = v.by.get(e.id);
+  const active = !!by || (!v.sure && !!e.state?.active);
+  const owner = by && v.count > 1 && !e.ownerInstance ? by : undefined;
+  if (active === !!e.state?.active && !owner) return e;
+  return { ...e, state: { ...e.state, active }, ...(owner ? { ownerInstance: owner } : {}) };
+}
+
+/** The hidden views with an open item (joined, so it is the same value, and the list below is not built again, until one of them comes or goes). */
+const waitingViews = computed(() => {
+  const owners = new Set<string>();
+  for (const e of sidebarEntries.value) if (e.kind === "item" && e.state?.active && e.ownerInstance) owners.add(e.ownerInstance);
+  if (owners.size) for (const i of layout.value.items) owners.delete(i.id);
+  return [...owners].join("\n");
+});
+
+/**
  * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
  * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
@@ -224,6 +309,11 @@ const published = computed<SbEntry[]>(() => {
   const f = focused.value;
   const focusedAppId = f?.appId;
   const focusedId = f?.id;
+  const views = appViewsNow.value;
+  const said = focusedId ? viewRows.value.get(focusedId) : undefined;
+  const ended = endedViews.value;
+  const here = ended.size ? new Set(layout.value.items.map((i) => i.id)) : ended;
+  const waiting = new Set(waitingViews.value.split("\n"));
   const out: SbEntry[] = [];
   const process = (list: readonly SbEntry[]) => {
     for (const e0 of list) {
@@ -234,11 +324,15 @@ const published = computed<SbEntry[]>(() => {
       // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
       if (!kinOn && kinOnlyRow(e0)) continue;
       const snoozeAt = hasZ ? z[k] : undefined;
-      const e = snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0;
+      let e = asShown(snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0, views.get(e0.appId));
+      // Open in a view that waits hidden: that view says `active`, but nothing on screen shows it, so a fold may take the row.
+      if (e.kind === "item" && e.state?.active && e.ownerInstance && waiting.has(e.ownerInstance)) e = { ...e, state: { ...e.state, active: false } };
+      if (e.state?.loading && e.ownerInstance && ended.has(e.ownerInstance) && !here.has(e.ownerInstance)) e = { ...e, subtitle: undefined, state: { ...e.state, loading: false } };
       const r = redactSidebarEntry(e, isManifestPrivate(app.manifest), ctx);
       if (r.level !== "hidden" && r.entry) {
         const entry = r.entry;
-        const isSelected = !!(entry.state?.active && entry.appId === focusedAppId && (!entry.ownerInstance || entry.ownerInstance === focusedId));
+        const isSelected = !!(entry.state?.active && entry.appId === focusedAppId
+          && (said !== undefined ? said === e.id : !entry.ownerInstance || entry.ownerInstance === focusedId));
         let shown: SbEntry;
         if (isSelected) {
           shown = entry.selected === true ? entry : { ...entry, selected: true };
@@ -264,10 +358,37 @@ const published = computed<SbEntry[]>(() => {
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
 
+/** The run each chat's row carries as its mark (state/agentRow.ts), by the chat's key. */
+export const chatRuns = computed(() => runsByChat(entries.value));
+/** How each app's runs stand (state/agentRow.ts `topPhase`), also for one that goes on with no view of it open here. */
+export const appRuns = computed<ReadonlyMap<string, RunPhase>>(() => {
+  const by = new Map<string, SbEntry[]>();
+  for (const run of chatRuns.value.values()) by.set(run.appId, [...(by.get(run.appId) ?? []), run]);
+  const out = new Map<string, RunPhase>();
+  for (const [appId, runs] of by) { const p = topPhase(runs); if (p) out.set(appId, p); }
+  return out;
+});
+
+/** The open Browser tabs use two or more engines: only then does a row carry the engine's dot (state/rowFacts.ts). */
+export const enginesMixed = computed(() => usesTwoEngines(entries.value));
+
+/**
+ * Rows (`keyOf`) that were there only because something was open in an app the person closed (state/openApps.ts): a file, a PDF, a page.
+ * They leave the sidebar with the app and are back when it is; the app keeps them, and the search still finds them.
+ */
+export const putAway = signal<ReadonlySet<string>>(new Set());
+/** Is the row there only because the thing is open? Its app gave it a × (CONTRACT § 3.4), and it is not pinned, at work or waiting. */
+export const onlyOpenRow = (e: SbEntry): boolean =>
+  e.kind === "item" && !!e.actions?.some((a) => a.id === "close") && !pinnedRow(e) && !e.pinned && !needsPerson({ ...e, selected: false, state: { ...e.state, active: false } });
+
 /** Changing tab placement must never look like a tab closing to activity or permission tracking. */
 export const sidebarLayoutEntries = computed(() => {
-  const horizontal = horizontalTabApps.value;
-  return horizontal.size ? entries.value.filter(e => e.kind !== "tab" || !horizontal.has(e.appId)) : entries.value;
+  const horizontal = horizontalTabApps.value, away = putAway.value, all = listedOnce(entries.value, sidebarLayout.value);
+  if (!horizontal.size && !away.size) return all;
+  // An app closed here may still be open in a window of its own.
+  const elsewhere = new Set(away.size ? peerWindows.value.flatMap((p) => p.views.map((v) => v.appId)) : []);
+  const list = all.filter((e) => (e.kind !== "tab" || !horizontal.has(e.appId)) && !(away.has(keyOf(e)) && !elsewhere.has(e.appId) && onlyOpenRow(e)));
+  return list.length === all.length ? all : list;
 });
 /**
  * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
@@ -275,6 +396,17 @@ export const sidebarLayoutEntries = computed(() => {
  * and a past hour offers no Restore or Reopen this hour, even if a Browser that has not heard the switch yet still sends some.
  */
 export const closedRows = computed<SbEntry[]>(() => (labClosedTabs.value ? published.value.filter(isClosedRow) : []));
+
+/**
+ * What a chat made and its own app lists too (a note) stands once in a plain list: as the app's own row. Rooms draws the links,
+ * so there it stays under its chat as well.
+ */
+export function listedOnce(list: SbEntry[], layout: SidebarLayout): SbEntry[] {
+  if (layout === "rooms" || !list.some(kinOnlyRow)) return list;
+  const own = new Set(list.flatMap((e) => (e.kind === "item" && !kinOnlyRow(e) ? [e.title] : [])));
+  const once = list.filter((e) => !kinOnlyRow(e) || !own.has(e.title));
+  return once.length === list.length ? list : once;
+}
 
 /** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
 export function kinOnlyRow(e: SbEntry): boolean {
@@ -295,6 +427,16 @@ export function hideOptimistically(e: SbEntry) {
   }, 1500);
   closing.set(key, { timeout, openedAt: e.openedAt });
 }
+/** The app kept the row ("Stop the command and close?"): it is back at once, not with the app's next word on its rows. */
+export function showKept(e: SbEntry) {
+  const key = keyOf(e);
+  clearTimeout(closing.get(key)?.timeout);
+  closing.delete(key);
+  if (!hidden.peek().has(key)) return;
+  const next = new Set(hidden.peek());
+  next.delete(key);
+  hidden.value = next;
+}
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
 
@@ -312,9 +454,29 @@ function readLenses(): Record<string, Lens> {
 }
 /** The lens (Day, Stacks, Tabs) the person picked for each app. An app without a choice follows `defaultLens`. */
 export const lensByApp = signal<Record<string, Lens>>(readLenses());
+/** How long an app that comes to the front may still change the view its entries suggest: it has just opened and is filling its list. */
+export const LENS_SETTLE_MS = 2000;
+/** The app in front, since when, and the view Mini chose for it. */
+let stay: { front: string; since: number; lens?: Lens } | null = null;
+/** The stay of the app in front. An app that comes to the front, also for the second time, starts a new one. */
+function stayNow() {
+  const front = `${activeWorkspaceId.value}/${sidebarFocused.value?.appId ?? ""}`;
+  if (stay?.front !== front) stay = { front, since: Date.now() };
+  return stay;
+}
+/**
+ * What an app's entries suggest. For the app in front it is chosen once and then kept until another app comes to the front: a row
+ * that arrives by itself (a routine that ran) must not turn the whole list into another one under the person's eyes.
+ */
+function autoLens(appId: string | null | undefined): Lens {
+  const lens = defaultLens(appId, sidebarLayoutEntries.value), at = stayNow();
+  if (!appId || !sidebarLoaded.value || appId !== sidebarFocused.value?.appId) return lens;
+  if (!at.lens || Date.now() - at.since < LENS_SETTLE_MS) at.lens = lens;
+  return at.lens;
+}
 /** The lens for an app: the person's choice, else what its entries suggest. Reads signals, so a component using it follows both. */
 export function lensFor(appId: string | null | undefined): Lens {
-  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : defaultLens(appId, sidebarLayoutEntries.value));
+  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : autoLens(appId));
 }
 /** True while the lens is the app's own default ("auto"): the person has not picked one for it. */
 export const lensIsAuto = (appId: string | null | undefined) => lensByApp.value[lensKey(appId)] === undefined;
@@ -338,9 +500,18 @@ export function toggleFold(key: string) {
   store.set(local, FOLD_KEY, [...s]);
 }
 
-const siteKey = () => `mini.sidebar.site.${activeWorkspaceId.value}`;
-export const chosenSite = signal<string | null>(null);
-export function chooseSite(host: string) { chosenSite.value = host; store.set(session, siteKey(), host); }
+/** The key the widgets block folds under (frame/sidebar/Widgets.tsx). */
+export const WIDGETS_FOLD = "widgets";
+/** Unfold a section, so what was just put in it is seen. */
+export function unfold(key: string) { if (folded.peek().has(key)) toggleFold(key); }
+/** Put several folds as they should be at once, whatever they were. */
+export function setFolds(keys: Readonly<Record<string, boolean>>) {
+  const s = new Set(folded.peek());
+  for (const [key, on] of Object.entries(keys)) if (on) s.add(key); else s.delete(key);
+  if (s.size === folded.peek().size && [...s].every((k) => folded.peek().has(k))) return;
+  folded.value = s;
+  store.set(local, FOLD_KEY, [...s]);
+}
 
 const pileKey = () => `mini.sidebar.pile.${activeWorkspaceId.value}`;
 export const chosenPile = signal<string | null>(null);
@@ -350,7 +521,7 @@ export function choosePile(id: string | null) { chosenPile.value = id; store.set
 export const now = signal(Date.now());
 
 /** Display name of an app. */
-export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId.split(".").pop() ?? appId;
+export const appName = (appId: string) => appById.value.get(appId)?.manifest.name ?? (isMiniAppId(appId) ? appNameFromId(appId) : appId.split(".").pop() ?? appId);
 
 // ---------------------------------------------------------------- wiring
 
@@ -479,6 +650,8 @@ function applySidebarDelta(ev: MiniEvent): boolean {
 export function wireSidebar() {
   if (wired) return;
   wired = true;
+  eventTaps.delete(seedChanged);
+  watchUsedViews();
   // Labs, Ask from where it asked: a permission card waiting in a background tab is announced once (state/askPulse.ts).
   startAskPulse(entries);
   eventTaps.add((ev: MiniEvent) => {
@@ -489,7 +662,7 @@ export function wireSidebar() {
       }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow") || keys.includes("sidebar.tidyOfferMin")) void readDefault();
     } else if (ev.type === "events.lagged") soon();
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).
@@ -499,11 +672,12 @@ export function wireSidebar() {
     void apps.value;
     if (rowsWorkspace !== workspace) resetRows(workspace);
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
-    chosenSite.value = store.get<string | null>(session, siteKey(), null);
     // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.
     if (!takeSeed(workspace)) soon();
   });
   void readDefault();
+  // An app that came to the front while the sidebar was hidden ends the stay of the one before it all the same (`lensFor`).
+  effect(() => { stayNow(); });
   // The coarse clock may still predate a tab that just closed. Catch up when that
   // row arrives so Earlier can offer Reopen now. Never advance to an app's future time.
   effect(() => {

@@ -7,7 +7,7 @@
 // - No single score: the self-rated value of an hour is never summarised here.
 // - Neutral verbs for change: "rose", "fell", "up from", "down from". No "only", "just", "too", "should", no exclamation marks.
 // - Every figure in a sentence is a tappable number that names where it comes from.
-import { categories, weeklyAnalytics, type Row, type Weekly } from "./core";
+import { categories, categoryName, weeklyAnalytics, type Row, type Weekly } from "./core";
 
 /** A piece of a sentence: plain text, or a number that points at the figure it came from. */
 export type Part = string | { n: string; fig: string };
@@ -55,13 +55,12 @@ export function twoWeeks(hours: Row[], today: string): Weeks {
 }
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const weekday = (date: string) => WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
-const short = (date: string) => { const d = new Date(`${date}T00:00:00Z`); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+const short = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const span = (w: Weekly) => (w.days.length ? `${short(w.days[0].date)} to ${short(w.days[w.days.length - 1].date)}` : "");
 const hrs = (n: number) => (n === 1 ? "hour" : "hours");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const cat = (c: string) => c.toLowerCase();
+const cat = (c: string) => categoryName(c).toLowerCase();
 const num = (n: number, fig: string): Part => ({ n: String(n), fig });
 const BANDS = { morning: "the morning", afternoon: "the afternoon", evening: "the evening" } as const;
 
@@ -124,7 +123,7 @@ export function plainSentences({ now, before }: Weeks): Sentence[] {
     const leaders = categories.filter((c) => (now.categoryCounts[c] ?? 0) === top);
     if (top >= 2 && leaders.length === 1) {
       const c = leaders[0];
-      const f: Figure = { id: "lead", label: c, now: top, ref: catRef(c) };
+      const f: Figure = { id: "lead", label: categoryName(c), now: top, ref: catRef(c) };
       const tot: Figure = { id: "lead-of", label: "Closed hours", now: now.count, ref: "closed" };
       const lead = top * 2 > now.count ? `More than half went to ${cat(c)}: ` : `The largest share went to ${cat(c)}: `;
       add(1, 2, { id: "lead", parts: [lead, num(top, "lead"), " of ", num(now.count, "lead-of"), " hours."], figures: [f, tot], why: `The category with the most closed hours ${thisWeek}, named when no other category ties it.` });
@@ -140,7 +139,7 @@ export function plainSentences({ now, before }: Weeks): Sentence[] {
     }
     if (best) {
       const { c, a, b } = best;
-      const f: Figure = { id: "move", label: c, now: a, before: b, ref: catRef(c) };
+      const f: Figure = { id: "move", label: categoryName(c), now: a, before: b, ref: catRef(c) };
       const name = cap(cat(c));
       const parts: Part[] = b === 0 ? [`${name} went from none to `, num(a, "move"), ` ${hrs(a)}.`]
         : a === 0 ? [`${name} went from `, num(b, "move"), ` ${hrs(b)} to none.`]

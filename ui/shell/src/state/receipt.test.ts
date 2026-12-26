@@ -34,7 +34,7 @@ describe("registry", () => {
     const off = reg.add(first);
     reg.add({ id: "x", order: 1, read: () => line({ id: "x", count: 5 }) });
     off(); // the first was already replaced: nothing goes
-    expect((await reg.read(ctx)).lines[0]!.count).toBe(5);
+    expect((await reg.read(ctx)).lines[0].count).toBe(5);
     expect(reg.sources()).toHaveLength(1);
   });
 });
@@ -63,9 +63,9 @@ describe("totals", () => {
     const f = async () => ({ forgot: true });
     const lines = [line({ id: "a", count: 3, forget: f }), line({ id: "b", count: 0, forget: f }), line({ id: "c", count: 9 }), line({ id: "d", keptBy: { appId: "x", name: "X" } })];
     expect(totals(lines)).toEqual({ lines: 4, forgettable: 1, keptByApps: 1, empty: 1 });
-    expect(canForget(lines[0]!)).toBe(true);
-    expect(canForget(lines[1]!)).toBe(false); // nothing in it
-    expect(canForget(lines[2]!)).toBe(false); // no forget here
+    expect(canForget(lines[0])).toBe(true);
+    expect(canForget(lines[1])).toBe(false); // nothing in it
+    expect(canForget(lines[2])).toBe(false); // no forget here
   });
 });
 
@@ -86,10 +86,10 @@ describe("receipt text", () => {
     expect(t).toContain("  On this Mac, for 90 days. 6 from today");
     expect(t).toContain("  No page text.");
     expect(t).toMatch(/^Agent memory notes \.+ Kept by Agent$/m);
-    expect(t).toMatch(/^You can forget here \.+ 1$/m);
+    expect(t).toMatch(/^You can delete here \.+ 1$/m);
     expect(t).toMatch(/^Kept by apps \.+ 1$/m);
     expect(t).toContain("Mini could not read one line just now.");
-    expect(rows.at(-1)).toBe("Thank you for using a browser that tells you.");
+    expect(rows.at(-1)).toMatch(/^(- )+-$/);
     // every dotted row is the same width
     const dotted = rows.filter((r) => / \.+ /.test(r));
     expect(new Set(dotted.map((r) => r.length)).size).toBe(1);

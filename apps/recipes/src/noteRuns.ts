@@ -4,6 +4,7 @@
 // Pure: the worker passes the reads in.
 import { KEPT_LIMITS, type KeptItem, type KeptList, type KeptListInput, type KeptSource } from "@mini/sdk/kept";
 import { NOTE_ID, RUN_KEY, mayRunNote, parseRecipeNote, parseScheduleForm, type NoteScheduleForm, type NoteScheduleView } from "@mini/sdk/runs";
+import { NOT_IN_NOTES, isQuestion } from "./question";
 import { APP_ID, type Recipe, type Routine, type ScheduleForm, validateRecipe } from "./core";
 
 /** Why a note may not be run by this caller, in plain words. */
@@ -11,9 +12,12 @@ export const NOT_YOURS = "Only you can run a recipe note, from Notes or Recipes.
 
 const bad = (message: string, code = "invalid_input") => Object.assign(new Error(message), { code });
 
+/** The same for stopping any run, a recipe's or a routine's too. */
+export const NOT_YOURS_TO_STOP = "Only you can stop a run, from Recipes or Notes. An agent can keep a routine from running by itself with recipes.routine.pause.v1.";
+
 /** The caller may run, stop or read a note's runs (the person, Notes' view or Recipes' own; never an agent run). */
-export function checkNoteCaller(actor: unknown, task: unknown): void {
-  if (!mayRunNote(actor as { kind?: unknown; appId?: unknown }, task, APP_ID)) throw bad(NOT_YOURS, "forbidden");
+export function checkNoteCaller(actor: unknown, task: unknown, no = NOT_YOURS): void {
+  if (!mayRunNote(actor as { kind?: unknown; appId?: unknown }, task, APP_ID)) throw bad(no, "forbidden");
 }
 
 export function noteIdOf(v: unknown): string {
@@ -21,9 +25,9 @@ export function noteIdOf(v: unknown): string {
   return v;
 }
 
-export function runKeyOf(v: unknown): string | undefined {
+export function runKeyOf(v: unknown, field = "runKey"): string | undefined {
   if (v === undefined || v === null) return undefined;
-  if (typeof v !== "string" || !RUN_KEY.test(v)) throw bad('"runKey" must be 8 to 64 letters, digits, "_" or "-".');
+  if (typeof v !== "string" || !RUN_KEY.test(v)) throw bad(`"${field}" must be 8 to 64 letters, digits, "_" or "-".`);
   return v;
 }
 
@@ -43,6 +47,8 @@ export function recipeFromNote(text: unknown, noteId: string): Recipe {
     const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : "";
     throw bad(`${p.line ? `Line ${p.line}: ` : ""}${p.message}${more}.`);
   }
+  const asks = recipe.steps.find(isQuestion);
+  if (asks) throw bad(`Line ${asks.line}: this step ${NOT_IN_NOTES}.`);
   return validateRecipe({
     id: noteRecipeId(noteId), title: recipe.title, description: recipe.description, icon: "note", category: "other",
     inputs: recipe.inputs, prompt: recipe.prompt, mode: recipe.mode, actions: recipe.actions, apps: [],

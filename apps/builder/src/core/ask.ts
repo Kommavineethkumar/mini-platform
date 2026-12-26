@@ -48,12 +48,15 @@ export const askedLine = (to: readonly AskPlace[]): string =>
 export const ASKED_LINE = askedLine(["creative"]);
 /** What it says when Creative would not take it (a view-only or ended session, or three questions still waiting). */
 export const ASK_REFUSED_LINE = "The review session can't take a question now.";
-/** What it says when Creative did not answer. */
-export const ASK_ABSENT_LINE = "Creative isn't open. Open it and try again.";
+/**
+ * What it says when Creative did not answer: Builder's own observation, never a claim about Creative ("isn't open" was one; it
+ * may be older, have its lab off, or be late). Say only what was confirmed (docs/design/trail.md).
+ */
+export const ASK_ABSENT_LINE = "Creative didn't answer. Open it and try again.";
 /** What it says when Canvas would not take it (a view-only board, its history, presenting, or three questions still open). */
 export const BOARD_ASK_REFUSED_LINE = "The board can't take a question now.";
-/** What it says when Canvas did not answer. */
-export const BOARD_ASK_ABSENT_LINE = "Canvas isn't open. Open it and try again.";
+/** What it says when Canvas did not answer, in the same way. */
+export const BOARD_ASK_ABSENT_LINE = "Canvas didn't answer. Open it and try again.";
 
 /** What one press did, per place it asked. */
 export type AskResults = Partial<Record<AskPlace, WorkAsked>>;

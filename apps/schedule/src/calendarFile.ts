@@ -21,4 +21,4 @@ export function downloadText(name: string, text: string, type: string): boolean 
 }
 
 /** "3 events", "1 event". */
-export const eventsSaid = (n: number): string => `${n} ${n === 1 ? "event" : "events"}`;
+export const eventsSaid = (n: number): string => `${n.toLocaleString()} ${n === 1 ? "event" : "events"}`;

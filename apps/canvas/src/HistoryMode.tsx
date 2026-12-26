@@ -4,15 +4,18 @@
 //
 // Keys, while it is open: Left and Right step, Space plays and pauses, Home and End jump, Escape leaves. The board's own
 // keys do not reach it underneath.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton } from "@mini/kit";
+import { Button, Dialog, IconButton, platformKind, useExit } from "@mini/kit";
 import { boundsOfAll, fitViewport } from "./fit";
 import { diffDocs, diffText, type MomentId, type MomentInfo, type Timeline, unreadWords } from "./history";
 import type { Doc, ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw } from "./render";
 import { Layout, hitTest } from "./spatial";
+import { showMomentChange } from "./momentChange";
 import type { Viewport } from "./tools";
+import { wheelZoom } from "./wheelZoom";
 
 /** How long each moment is shown while playing. */
 export const PLAY_MS = 900;
@@ -45,6 +48,8 @@ export interface HistoryModeProps {
   onCopy: (id: MomentId, ids: readonly ShapeId[]) => void;
   copyEpoch?: number;
   copyStatus?: "pending" | "unconfirmed" | null;
+  /** Under the moments: what more is known of the one on show (WayBar.tsx). */
+  foot?: (moment: MomentInfo) => ComponentChildren;
   onExit: () => void;
 }
 
@@ -53,7 +58,7 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreStatus, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreStatus, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, foot, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
@@ -76,6 +81,9 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; vp: Viewport; moved: boolean } | null>(null);
+  useExit(root);
+  /** The moment the canvas shows, and what `momentChange.ts` keeps of when it last changed. */
+  const drawn = useRef<{ id: MomentId | undefined; at: number }>({ id: undefined, at: Number.NEGATIVE_INFINITY });
 
   const indexOf = (id: MomentId | null) => {
     const found = id === null ? -1 : moments.findIndex((m) => m.id === id);
@@ -102,7 +110,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const before = useMemo(() => { const prev = moments[index - 1]; return (prev ? timeline.docAt(prev.id) : null) ?? NONE; }, [timeline, moments[index - 1]?.id]);
   const layout = useMemo(() => new Layout(doc), [doc]);
   const diff = useMemo(() => diffDocs(before, doc), [before, doc]);
-  const marked = useMemo(() => [...diff.added, ...diff.changed], [diff]);
+  // The first moment has nothing before it: outlining the whole board as changed would say nothing.
+  const marked = useMemo(() => (index > 0 ? [...diff.added, ...diff.changed] : []), [diff, index > 0]);
   const isLive = useMemo(() => { const d = diffDocs(doc, live); return !d.added.length && !d.changed.length && !d.removed.length; }, [doc, live]);
   const chosen = picked?.moment === moment?.id && picked?.epoch === copyEpoch ? picked.shapes.filter((id) => doc.has(id)) : [];
   useLayoutEffect(() => { if (picked && (picked.moment !== moment?.id || picked.epoch !== copyEpoch)) setPicked(null); }, [picked, moment?.id, copyEpoch]);
@@ -144,7 +153,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, n = now.current;
-      if (e.isComposing || t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
+      if (e.isComposing || t?.closest?.('[role="dialog"], [role="alertdialog"], form')) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") return;
       if (!mod && !e.altKey && e.key === "/" && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") return;
@@ -182,9 +191,14 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
     const g = c.getContext("2d");
     if (!g) return;
+    if (drawn.current.id !== moment?.id) {
+      const now = performance.now();
+      if (drawn.current.id && moment) showMomentChange(c, now - drawn.current.at);
+      drawn.current = { id: moment?.id, at: now };
+    }
     draw(g, {
-      layout, moved: new Map(), selection: chosen, peers: marked.length ? [{ hue: 0, name: "Changed", selection: marked }] : [],
-      marquee: null, draft: null, editing: null, handles: false,
+      layout, moved: new Map(), selection: chosen, peers: marked.length ? [{ hue: 0, name: diff.changed.length ? "Changed" : "Added", selection: marked }] : [],
+      marquee: null, draft: null, editing: null, handles: false, crisp: true, depth: true,
     }, vp, { w, h, dpr }, readPalette(el));
   }, [layout, vp, size, marked, chosen.join(" ")]);
 
@@ -193,7 +207,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (!(e.ctrlKey || e.metaKey)) { setVp({ ...vp, x: vp.x + e.deltaX / vp.zoom, y: vp.y + e.deltaY / vp.zoom }); return; }
-    const p = local(e), z = clampZoom(vp.zoom * Math.exp(-e.deltaY * 0.01));
+    const p = local(e), z = clampZoom(vp.zoom * wheelZoom(e.deltaY, platformKind()));
     setVp({ zoom: z, x: vp.x + p.x / vp.zoom - p.x / z, y: vp.y + p.y / vp.zoom - p.y / z });
   };
   const onDown = (e: PointerEvent) => { if (e.button === 0) drag.current = { x: e.clientX, y: e.clientY, vp, moved: false }; };
@@ -295,12 +309,13 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           <IconButton icon="left" label="Earlier moment" shortcut="Left" disabled={index <= 0} onClick={() => { setPlaying(false); step(-1); }} />
           <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause" : "Play"} shortcut="Space" disabled={moments.length < 2} onClick={toggle} />
           <IconButton icon="right" label="Later moment" shortcut="Right" disabled={index >= moments.length - 1} onClick={() => { setPlaying(false); step(1); }} />
-          <input ref={scrubber} class="canvas-history-scrub" type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
+          <input ref={scrubber} class="mini-range canvas-history-scrub" style={{ "--p": `${moments.length > 1 ? (index / (moments.length - 1)) * 100 : 0}%` }} type="range" min={0} max={Math.max(0, moments.length - 1)} step={1} value={index} disabled={moments.length < 2}
             aria-label="Moment" aria-valuetext={`${position}, ${label}`}
             onInput={(e) => { setPlaying(false); go(Number((e.target as HTMLInputElement).value)); }} />
           <span class="canvas-history-count num">{index + 1} / {moments.length}</span>
         </div>
       )}
+      {moment && foot?.(moment)}
       {paused && <p class="canvas-history-paused" role="status">This board's history is full, so new moments are not being recorded.</p>}
       {reviewedMoment && (
         <Dialog alert width={420} title="Restore this moment?" sub={momentLabel(reviewedMoment)} onClose={() => { if (!busy) retireRestore(); }}

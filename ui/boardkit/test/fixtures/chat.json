@@ -1,0 +1,289 @@
+{
+ "board": {
+  "title": "Live chat for tutoring",
+  "goal": "Live chat on the tutoring website that stays quick with about 20,000 students online at once.",
+  "decision": {
+   "title": "One gateway keeps every chat open",
+   "note": "Both apps share one way in, and the accounts service stays as it is.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "How a message travels",
+   "parts": [
+    {
+     "id": "web",
+     "kind": "part",
+     "title": "Web app",
+     "note": "Students chat here in the browser.",
+     "object": {
+      "is": "screen",
+      "shows": "text"
+     }
+    },
+    {
+     "id": "phone",
+     "kind": "part",
+     "title": "Phone app",
+     "note": "The same chat, on a phone.",
+     "object": {
+      "is": "phone",
+      "shows": "text"
+     }
+    },
+    {
+     "id": "gateway",
+     "kind": "limit",
+     "title": "Gateway",
+     "value": "5,000 connections per server",
+     "note": "Keeps the connections open. Four servers carry 20,000 students, and a fifth is spare.",
+     "object": {
+      "is": "ports",
+      "count": 4,
+      "max": 5
+     }
+    },
+    {
+     "id": "accounts",
+     "kind": "outside",
+     "title": "Accounts service",
+     "note": "Checks each sign-in for the gateway. It already exists.",
+     "object": {
+      "is": "lock"
+     }
+    },
+    {
+     "id": "queue",
+     "kind": "part",
+     "title": "Message queue",
+     "note": "New messages line up here until the message service takes them.",
+     "object": {
+      "is": "belt",
+      "size": "small"
+     }
+    },
+    {
+     "id": "service",
+     "kind": "part",
+     "title": "Message service",
+     "note": "Saves each message and sends it to the right gateway server.",
+     "object": {
+      "is": "chat"
+     }
+    },
+    {
+     "id": "filter",
+     "kind": "part",
+     "title": "Filter for under 16s",
+     "note": "Blocks phone numbers and links in messages from students under 16.",
+     "object": {
+      "is": "filter"
+     }
+    },
+    {
+     "id": "db",
+     "kind": "store",
+     "title": "Message database",
+     "note": "Keeps every saved message.",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "notify",
+     "kind": "part",
+     "title": "Notification service",
+     "note": "Sends a push to the phone when someone is offline.",
+     "object": {
+      "is": "letter"
+     }
+    }
+   ],
+   "links": [
+    [
+     "web",
+     "gateway"
+    ],
+    [
+     "phone",
+     "gateway"
+    ],
+    [
+     "gateway",
+     "accounts",
+     "side"
+    ],
+    [
+     "gateway",
+     "queue"
+    ],
+    [
+     "queue",
+     "service"
+    ],
+    [
+     "service",
+     "filter",
+     "side"
+    ],
+    [
+     "service",
+     "db"
+    ],
+    [
+     "service",
+     "gateway"
+    ],
+    [
+     "service",
+     "notify",
+     "side"
+    ],
+    [
+     "notify",
+     "phone",
+     "side"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true before it goes live",
+   "items": [
+    {
+     "id": "speed",
+     "title": "Messages arrive quickly",
+     "value": "Under 300 ms",
+     "note": "It took 180 ms in a small test. It is not yet measured with 20,000 students.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 180,
+      "limit": 300,
+      "max": 400,
+      "unit": "ms"
+     }
+    },
+    {
+     "id": "crowd",
+     "title": "Everyone can be online at once",
+     "value": "20,000 students at once",
+     "note": "The gateway has been tested with 5,000 fake students so far.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "5,000",
+      "b": "20,000"
+     }
+    },
+    {
+     "id": "safe",
+     "title": "Under 16s cannot share contacts",
+     "value": "No phone numbers or links",
+     "note": "This can be checked once the filter is built.",
+     "state": "todo",
+     "object": {
+      "is": "filter"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Draw the design",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Test the gateway",
+    "note": "5,000 fake students",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Write the message service",
+    "note": "Saves messages and sends them on",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "title": "Build the filter",
+    "note": "For messages from students under 16",
+    "state": "todo"
+   },
+   {
+    "id": "s5",
+    "title": "Test with 20,000 students",
+    "note": "Checks the speed and the gateway at full size",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Turn it on for one school",
+    "note": "This needs your yes before it happens.",
+    "state": "wait"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "Should teachers see deleted messages?",
+    "note": "I am not sure, and the design does not settle it. Please tell me what you want."
+   },
+   {
+    "id": "n2",
+    "kind": "thought",
+    "title": "Why five gateway servers?",
+    "note": "20,000 students at 5,000 per server needs four. The fifth covers for one that fails."
+   },
+   {
+    "id": "n3",
+    "kind": "noticed",
+    "title": "The small test left room to spare",
+    "note": "180 ms is 120 ms under the limit, but a full crowd could use up some of that."
+   },
+   {
+    "id": "n4",
+    "kind": "thought",
+    "title": "What I left alone",
+    "note": "The accounts service does not change. The gateway only asks it to check sign-ins."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "recent",
+     "kind": "suggestion",
+     "title": "Keep recent messages in fast memory",
+     "value": "Last 50 messages of each chat",
+     "note": "Ravi's agent suggests this so that a chat opens quicker. It is not accepted yet.",
+     "object": {
+      "is": "store"
+     },
+     "why": "Added because Ravi's agent suggested it"
+    }
+   ],
+   "links": [
+    [
+     "recent",
+     "service",
+     "suggest"
+    ]
+   ]
+  },
+  "steps": [
+   {
+    "id": "s3",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "state": "doing"
+   }
+  ]
+ }
+}

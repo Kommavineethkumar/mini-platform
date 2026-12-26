@@ -1,0 +1,43 @@
+/* Read later (ReadLater.tsx) and its few rows on the new tab page (StartLater.tsx). Tokens only. */
+.rl-page { container: read-later / inline-size; }
+/* The copy of a row that leaves is placed in the list. The line that says what was done then slides the list, which must not become a new measure for it. */
+.rl-page .hist-rows { position: relative; }
+.rl-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.rl-tools:empty { display: none; }
+.rl-tools .lff { flex: 1 1 12rem; max-width: 320px; }
+.rl-said { display: flex; align-items: center; gap: var(--sp-15); }
+.rl-said:empty { display: none; }
+.rl-more { display: flex; justify-content: center; }
+/* A reading list is read, not scanned: every row has its title on one line and where it is from on the next. */
+.hist-row.rl-row { height: auto; min-height: 48px; padding-block: var(--sp-1); }
+.hist-row.rl-row .lnk { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; min-height: 40px; }
+.hist-row.rl-row .lnk .ho { max-width: 100%; }
+.rl-row.read .lnk .ti { color: var(--muted); font-weight: var(--fw-regular); }
+/* A button that is always there keeps its own room, so the title ends before it and the row's other controls stand beside it, not under it. */
+.rl-page .hist-rows .hist-row.rl-row .row-acts { position: static; padding-left: 0; background: none; }
+.rl-page .hist-rows .hist-row.rl-row .row-acts::before { content: none; }
+/* Marking a page as read is what the list is for, so its button is always there; the others wait for the pointer or the keyboard. */
+.rl-row .row-acts.rl-done { opacity: 1; }
+@container read-later (max-width: 40em) {
+  .rl-word { display: none; } /* the check mark keeps the button's name and its hover words */
+  .rl-row .row-acts { opacity: 1; } /* there is no room to leave empty for a button that hides */
+  .rl-row .rl-trash { display: none; } /* Remove is in the row's More menu too */
+  .rl-tools .lff { max-width: none; }
+  .hist-row.rl-row .lnk .ho { white-space: normal; }
+}
+/* How far a started page was read: a short line before the words "3 min left". */
+.rl-prog { display: inline-block; width: 36px; height: 3px; margin-inline-end: var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; vertical-align: middle; }
+.rl-prog i { display: block; height: 100%; background: var(--accent); }
+/* A saved copy (LaterReading.tsx): one quiet bar, and Reader's paper under it. */
+.rl-read { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); container: read-later / inline-size; }
+.rl-bar { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border-block-end: 1px solid var(--line); }
+.rl-when { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); padding-inline: var(--sp-1); }
+.rl-paper { position: relative; flex: 1; min-height: 0; }
+.rl-note { padding: var(--sp-5) var(--sp-6); color: var(--muted); display: flex; align-items: center; gap: var(--sp-25); }
+.rl-end { position: absolute; inset-inline: 0; bottom: var(--sp-3); display: flex; justify-content: center; pointer-events: none; }
+.rl-end-card { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--c-pop-c, var(--pop)); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-body); animation: rl-end-in var(--dur-fast) var(--ease); }
+@keyframes rl-end-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .rl-end-card { animation: none; } }
+@media (forced-colors: active) { .rl-end-card { border: 1px solid CanvasText; } .rl-prog { border: 1px solid CanvasText; } .rl-prog i { background: Highlight; } }
+/* "You reached the end" stands over the foot of the page: the last highlight and its buttons scroll clear of it. */
+.rl-paper .reader.gathered .hl-rail { padding-bottom: calc(var(--sp-12) * 1.5); }

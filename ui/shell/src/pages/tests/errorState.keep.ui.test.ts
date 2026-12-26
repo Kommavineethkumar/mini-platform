@@ -63,7 +63,7 @@ describe("Undo kept past leaving the page", () => {
     expect(one(".mini-fail-title", card).textContent).toBe("Fixed");
     expect([...card.querySelectorAll(".mini-fail-diff li")].map((li) => li.textContent))
       .toEqual(["− Agent tasks: claude-sonnet-4-5 (Anthropic)", "+ Agent tasks: gpt-5 (OpenAI)"]);
-    expect(one(".mini-fix-horizon", card).textContent).toMatch(/^You ran this fix earlier\. Mini kept its Undo on this device until \d\d:\d\d\.$/);
+    expect(one(".mini-fix-horizon", card).textContent).toMatch(/^You ran this fix earlier\. Mini kept its Undo on this device until \d{1,2}:\d\d(?:\s[AP]M)?\.$/);
 
     await act(async () => { button("Undo").click(); });
     await settle();
@@ -125,7 +125,7 @@ describe("no model connected, on the Models page", () => {
     expect(one('.mini-fail-fact[data-step="3"] dd', card).textContent)
       .toBe("Connect Ollama on this computer, with its model, so the agent can think. Nothing leaves this computer, and no key is stored.");
     expect([...card.querySelectorAll(".mini-fail-diff li")].map((li) => li.textContent))
-      .toEqual(["− Providers: none", "+ Providers: Ollama at 127.0.0.1:11434 (llama3.3)"]);
+      .toEqual(["− AI services: none", "+ AI services: Ollama at 127.0.0.1:11434 (llama3.3)"]);
     expect(connect).not.toHaveBeenCalled();
 
     await act(async () => { button("Fix it").click(); });

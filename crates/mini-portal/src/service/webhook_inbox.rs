@@ -80,11 +80,11 @@ fn not_found() -> MiniError {
 }
 
 /// The caller's own inbox. Anyone else's, whoever asks (a colleague, an administrator, the operator), is "not found".
-fn owned(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<WebhookInbox> {
+fn owned(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<WebhookInbox> {
     tx.webhook_inbox(id)?.filter(|i| i.user_id == user.id).ok_or_else(not_found)
 }
 
-fn view(tx: &mut dyn Tx, inbox: &WebhookInbox, limits: &Limits, now: i64) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, inbox: &WebhookInbox, limits: &Limits, now: i64) -> MiniResult<Value> {
     let (pending, bytes) = tx.webhook_inbox_usage(&inbox.id, now - limits.max_age_ms)?;
     Ok(json!({
         "id": inbox.id,
@@ -104,7 +104,7 @@ fn has_control(s: &str) -> bool {
 }
 
 /// `POST /me/webhook-inboxes` `{label?, verifyToken}`. The address is in the answer and nowhere afterwards.
-pub fn create(tx: &mut dyn Tx, user: &User, body: &Value, limits: &Limits, public_url: Option<&str>, now: i64) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, body: &Value, limits: &Limits, public_url: Option<&str>, now: i64) -> MiniResult<Value> {
     // Never quote what was sent: one of these fields is a secret.
     let verify = body.get("verifyToken").and_then(Value::as_str).filter(|t| (MIN_VERIFY_TOKEN_BYTES..=MAX_VERIFY_TOKEN_BYTES).contains(&t.len()) && !has_control(t)).ok_or_else(|| {
         MiniError::invalid(format!("verifyToken must be {MIN_VERIFY_TOKEN_BYTES} to {MAX_VERIFY_TOKEN_BYTES} bytes of text without control characters."))
@@ -142,7 +142,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, body: &Value, limits: &Limits, publi
 }
 
 /// `GET /me/webhook-inboxes`.
-pub fn list(tx: &mut dyn Tx, user: &User, limits: &Limits, now: i64) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, limits: &Limits, now: i64) -> MiniResult<Value> {
     let mut out = Vec::new();
     for inbox in tx.webhook_inboxes_of(&user.id)? {
         out.push(view(tx, &inbox, limits, now)?);
@@ -151,7 +151,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, limits: &Limits, now: i64) -> MiniResu
 }
 
 /// `DELETE /me/webhook-inboxes/{id}`: the inbox and everything waiting in it.
-pub fn delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let inbox = owned(tx, user, id)?;
     tx.webhook_inbox_delete(&inbox.id)?;
     audit(tx, None, Some(user), "webhook_inbox.delete", "webhook_inbox", &inbox.id, json!({}))?;
@@ -175,7 +175,7 @@ fn delivery_view(d: WebhookDelivery) -> Value {
 /// It does move the inbox's read mark up to the last delivery of the page it answers with (the page as cut by `limit`
 /// and by [`MAX_PAGE_BYTES`], not the rows looked at), in this same transaction: that mark is what an acknowledgement
 /// may reach. So this takes a write transaction.
-pub fn pending(tx: &mut dyn Tx, user: &User, id: &str, limit: usize, limits: &Limits, now: i64) -> MiniResult<Value> {
+pub fn pending(tx: &mut Tx<'_>, user: &User, id: &str, limit: usize, limits: &Limits, now: i64) -> MiniResult<Value> {
     let inbox = owned(tx, user, id)?;
     let limit = limit.clamp(1, MAX_PAGE);
     let mut rows = tx.webhook_inbox_deliveries(&inbox.id, now - limits.max_age_ms, limit + 1)?;
@@ -212,7 +212,7 @@ pub fn pending(tx: &mut dyn Tx, user: &User, id: &str, limit: usize, limits: &Li
 /// read mark (`ack_past_read`): accepting either would discard deliveries no drain has returned, one that arrived
 /// after the host's last read among them. Every number past `last_seq` is also past the mark; `ack_past_last` is
 /// the answer then, being the more specific.
-pub fn ack(tx: &mut dyn Tx, user: &User, id: &str, body: &Value) -> MiniResult<Value> {
+pub fn ack(tx: &mut Tx<'_>, user: &User, id: &str, body: &Value) -> MiniResult<Value> {
     let inbox = owned(tx, user, id)?;
     let up_to = body.get("upTo").and_then(Value::as_i64).filter(|n| *n >= 0).ok_or_else(|| MiniError::invalid("upTo must be a sequence number."))?;
     if up_to > inbox.last_seq {
@@ -227,7 +227,7 @@ pub fn ack(tx: &mut dyn Tx, user: &User, id: &str, body: &Value) -> MiniResult<V
 }
 
 /// The inbox a public address belongs to, if any. The address is looked up by its hash, as tokens are.
-pub fn by_key(tx: &mut dyn Tx, key: &str) -> MiniResult<Option<WebhookInbox>> {
+pub fn by_key(tx: &mut Tx<'_>, key: &str) -> MiniResult<Option<WebhookInbox>> {
     tx.webhook_inbox_by_key(&hash_token(key))
 }
 
@@ -256,7 +256,7 @@ pub enum Received {
 }
 
 /// Stores one delivery if it fits. What is past its age is removed first, so stale deliveries never crowd out new ones.
-pub fn receive(tx: &mut dyn Tx, inbox_id: &str, headers: &str, body: &[u8], limits: &Limits, now: i64) -> MiniResult<Received> {
+pub fn receive(tx: &mut Tx<'_>, inbox_id: &str, headers: &str, body: &[u8], limits: &Limits, now: i64) -> MiniResult<Received> {
     let cutoff = now - limits.max_age_ms;
     // No bound of its own: an inbox never holds more than its limit.
     tx.webhook_deliveries_expire(Some(inbox_id), cutoff, usize::MAX >> 1)?;

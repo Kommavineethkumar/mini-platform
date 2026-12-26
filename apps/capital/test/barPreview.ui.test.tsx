@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The bar knows the pane, a dry run in the Capital pane (CONTRACT § 5): when the shell asks through `mini.bar.onPreview`,
-// Capital outlines the hour, opportunity or task a change would touch, draws a new one as a ghost row, says in a strip what
+// Capital outlines the hour, backlog item or task a change would touch, draws a new one as a ghost row, says in a strip what
 // would happen and whether Undo can take it back, tells the shell one sentence, takes it all away when asked, and calls,
 // writes and switches nothing for it.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -67,17 +67,17 @@ it("draws a new hour as a ghost row in time order on today's timeline", async ()
   const drawn = await ask("capital.hour.plan.v1", { intention: "Review the launch", category: "Learning", workMode: "human", date: today, startTime: "15:30" });
   expect(drawn?.label).toBe("Would plan an hour at 15:30 today");
   const rows = [...root.querySelectorAll("article")];
-  expect(rows[0]?.classList.contains("dry-ghost")).toBe(true);
-  expect(rows[0]?.getAttribute("aria-hidden")).toBe("true");
-  expect(rows[0]?.textContent).toContain("15:30 · Review the launch");
-  expect(rows[1]?.textContent).toContain("Write the Q3 summary");
+  expect(rows[0]?.textContent).toContain("Write the Q3 summary");
+  expect(rows[1]?.classList.contains("dry-ghost")).toBe(true);
+  expect(rows[1]?.getAttribute("aria-hidden")).toBe("true");
+  expect(rows[1]?.textContent?.replace(/\u00a0/g, " ")).toContain("3:30 PM · Review the launch");
   await act(async () => { drawn?.end(); });
   expect(root.querySelector(".dry-ghost")).toBeNull();
 });
 
-it("keeps the page shown and says where an opportunity's change shows", async () => {
+it("keeps the page shown and says where a backlog item's change shows", async () => {
   const drawn = await ask("capital.backlog.complete.v1", { id: "b1" });
-  expect(drawn?.label).toBe("Would mark the opportunity completed and take it off the open backlog");
+  expect(drawn?.label).toBe("Would mark the backlog item completed and take it off the open backlog");
   expect(tab("Today")?.getAttribute("aria-current")).toBe("page");
   expect(strip()?.textContent).toContain("It shows on the Backlog page.");
   await act(async () => { tab("Backlog")?.click(); });

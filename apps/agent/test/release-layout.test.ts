@@ -17,11 +17,11 @@ describe("Agent release layout", () => {
   });
 
   it("centres Retry on a failed run's error", () => {
-    expect(rule(".run-failed")).toContain("align-items: center");
+    expect(rule(".run-failed-acts")).toContain("align-items: center");
   });
 
   it("stacks the run view in a narrow pane", () => {
-    expect(read("../src/ui/RunView.tsx")).toContain('<div class="run"><div class="run-body">');
+    expect(read("../src/ui/RunView.tsx")).toContain('<div class="run"><div class="run-body"');
     expect(css).toMatch(/@container ag-run \(max-width: 760px\) \{\s*\.run-body \{ flex-direction: column;/);
   });
 

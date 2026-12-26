@@ -1,15 +1,18 @@
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, useListMotion } from "@mini/kit";
 import { explain } from "./core";
 import type { BlockedBy, Column, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { MAX_DEPENDENCIES, blockerCandidates } from "./plan";
 import { openBlockers } from "./triage";
+import { BlockerHolder, type AskContext } from "./TaskWaits";
 
 /** The calm question asked before a blocked task is started anyway. Without `onConfirm` (the reader does not run the
  *  board, so the portal would refuse the override) it only says why the card stays and what it waits on. */
-export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm }: {
+export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm, holder }: {
   title: string; columnName: string; blockers: BlockedBy[]; onCancel: () => void; onConfirm?: () => void;
+  /** Who has a blocker, in words; undefined when this person cannot see it. */
+  holder?: (id: string) => string | undefined;
 }) {
   const reviewed = useRef(true);
   const cancel = () => {
@@ -33,7 +36,7 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
         {blockers.length > 0 ? (
           <>
             <div class="cap">Waiting on</div>
-            <ul class="gate-list">{blockers.map((b, i) => <li key={b.id || i}>{b.title}</li>)}</ul>
+            <ul class="gate-list">{blockers.map((b, i) => <li key={b.id || i}>{b.title}{holder?.(b.id) && <span class="muted"> · {holder(b.id)}</span>}</li>)}</ul>
           </>
         ) : <p class="gate-p muted">Some of what it waits on is not visible to you.</p>}
       </div>
@@ -42,12 +45,16 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
 }
 
 /** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
-export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns }: {
+export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns, doneColumn, ask }: {
   task: Task; tasks: Task[]; api: Pick<BoardApi, "addDependency" | "removeDependency">; canEdit: boolean; onChanged: (t: Task) => void;
   /** Opens a blocker. Offered only for one on this board the reader can see (the portal lists no other). */
   onOpenTask?: (id: string) => void;
   /** Present only with the mounted Board's confirmed, non-optimistic task list. */
   confirmedColumns?: Column[];
+  /** A team board: says who has each blocker, and lets a person ask them about it. */
+  ask?: AskContext | undefined;
+  /** Where finished work sits: it is offered last. */
+  doneColumn?: string | undefined;
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
@@ -93,7 +100,8 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     }
     return { column: column[0].name, due };
   };
-  const matches = useMemo(() => blockerCandidates(tasks, task, query).slice(0, 6), [tasks, task, query]);
+  const matches = useMemo(() => blockerCandidates(tasks, task, query)
+    .sort((a, b) => Number(a.column === doneColumn) - Number(b.column === doneColumn)).slice(0, 6), [tasks, task, query, doneColumn]); // finished work holds nothing up: it comes last
   const full = blockers.length >= MAX_DEPENDENCIES;
   const latestTask = useRef(task);
   latestTask.current = task;
@@ -111,7 +119,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     try {
       const t = await api.addDependency(task.id, other.id);
       if (t?.id !== task.id || !Array.isArray(t.blockedBy) || !t.blockedBy.some(blocker => blocker?.id === other.id)) {
-        setError("Team Board could not confirm this blocker. Check the task before trying again.");
+        setError("Board could not confirm this blocker. Check the task before trying again.");
         return;
       }
       const current = latestTask.current;
@@ -137,7 +145,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
       if (t?.id !== task.id || t.boardId !== task.boardId || !Array.isArray(t.blockedBy) ||
           !t.blockedBy.every(blocker => typeof blocker?.id === "string" && blocker.id.trim() &&
             blocker.id !== b.id && typeof blocker.title === "string")) {
-        setError("Team Board could not confirm removing this blocker. Check the task before trying again.");
+        setError("Board could not confirm removing this blocker. Check the task before trying again.");
         return;
       }
       const current = latestTask.current;
@@ -157,13 +165,23 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     finally { pending.current = false; setBusy(false); }
   };
 
+  const listRef = useRef<HTMLUListElement>(null);
+  useListMotion(listRef, blockers.map((b) => b.id));
   if (!canEdit && blockers.length === 0) return null;
   const finder = canEdit && !full && (
     <div class="dep-add">
       <span class="tb-ctl dep-find">
-        <Icon name="search" size={13} />
+        <Icon name="search" size={14} />
         <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80} disabled={!finderAvailable}
           onInput={(e) => changeQuery(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            // Enter takes the first task found; Down goes into the list
+            if (e.isComposing || queryComposing || (e.key !== "Enter" && e.key !== "ArrowDown") || !query.trim()) return;
+            e.preventDefault();
+            const first = matches[0];
+            if (e.key === "ArrowDown") e.currentTarget.closest(".dep-add")?.querySelector<HTMLElement>(".dep-opt")?.focus();
+            else if (first && !busy && !e.repeat) void add(first);
+          }}
           onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
       </span>
       {!queryComposing && query.trim() && (
@@ -171,7 +189,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
               <li key={m.id}><button type="button" class="dep-opt" disabled={busy || !finderAvailable} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
             ))}</ul>
-          : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
+          : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches" />
       )}
     </div>
   );
@@ -179,19 +197,20 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     <div class="blockers" role="group" aria-label="Blocked by">
       {blockers.length > 0 && <div class="cap">{open.length ? "Blocked by" : "Was blocked by"}</div>}
       {blockers.length > 0 && (
-        <ul class="dep-list">
+        <ul ref={listRef} class="dep-list">
           {blockers.map((b) => {
             const status = statusOf(b.id);
             return (
-            <li key={b.id} class={b.done ? "done" : ""}>
+            <li key={b.id} data-flip-key={b.id} class={b.done ? "done" : ""}>
               {onOpenTask && onBoard.has(b.id)
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
-              {status && <details class="dep-status">
+              {status && <details class="set-disc dep-status">
                 <summary>Why it is waiting</summary>
                 <span>Last confirmed on this board: {status.column} · {status.due ? `Due ${status.due}` : "No due date"}</span>
               </details>}
               {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy} onClick={() => void remove(b)} />}
+              {ask && <BlockerHolder task={task} blocker={b} tasks={tasks} ask={ask} canAsk={canEdit} />}
             </li>
           ); })}
         </ul>
@@ -199,7 +218,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
       {/* Keep the finder mounted so it retains its text. Closed controls must not win the task sheet's initial focus. */}
       <details class="set-disc" open={hasBlockers || undefined} onToggle={(event) => setFinderExpanded(event.currentTarget.open)}>
         <summary hidden={hasBlockers}>Add a blocker</summary>
-        {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
+        {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up" />}
         {finder}
       </details>
       {canEdit && full && <div class="muted dep-none">A task can wait on at most {MAX_DEPENDENCIES} others.</div>}

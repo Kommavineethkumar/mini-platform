@@ -13,13 +13,13 @@ const code = strip(readFileSync(join(here, "tokens.css"), "utf8"));
 
 /** Every `--name: value;` in the text, in source order. */
 function declarations(text: string): [string, string][] {
-  return [...text.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)[;}]/g)].map((m) => [m[1]!, m[2]!.trim()]);
+  return [...text.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)[;}]/g)].map((m) => [m[1], m[2].trim()]);
 }
 /** The bodies of every rule whose selector is exactly `:root` (braces balanced). */
 function rootBodies(): string[] {
   const out: string[] = [];
   for (const m of code.matchAll(/^:root \{/gm)) {
-    const open = m.index! + m[0].length - 1;
+    const open = m.index + m[0].length - 1;
     let depth = 0;
     for (let i = open; i < code.length; i++) {
       if (code[i] === "{") depth++;
@@ -61,7 +61,8 @@ const ladders: Record<string, string[]> = {
   radius: ["--r-2xs", "--r-xs", "--r-sm", "--r-md", "--r-lg", "--r-xl", "--r-2xl", "--r-3xl", "--r-pill"],
   spacing: ["--sp-05", "--sp-1", "--sp-15", "--sp-2", "--sp-25", "--sp-3", "--sp-35", "--sp-4", "--sp-5", "--sp-6", "--sp-8", "--sp-10", "--sp-12"],
   "border width": ["--bw", "--bw-md", "--bw-strong", "--bw-heavy"],
-  opacity: ["--op-disabled", "--op-dim", "--op-soft", "--op-strong"],
+  // --op-disabled is not a step: it is the least that keeps a disabled label readable (disabledRead.test.ts).
+  opacity: ["--op-dim", "--op-soft", "--op-strong"],
   "duration (UI)": ["--dur-fast", "--dur-base", "--dur-layout", "--dur-enter", "--dur-slow"],
   "duration (loop)": ["--dur-loop-fast", "--dur-loop", "--dur-loop-slow"],
 };
@@ -70,11 +71,15 @@ describe("scale tokens are declared exactly once, in :root", () => {
   for (const [scale, names] of Object.entries(added)) {
     it(`${scale}: ${names.join(" ")}`, () => {
       for (const name of names) {
-        expect(countAll(name), `${name} declarations in tokens.css`).toBe(1);
+        expect(countAll(name), `${name} declarations in tokens.css`).toBe(name === "--bw-md" ? 2 : 1); // and once more below a 2x screen, checked next
         expect(countRoot(name), `${name} declarations in :root`).toBe(1);
       }
     });
   }
+});
+
+it("below a 2x screen the middle line width is a whole pixel, the only other place it is set", () => {
+  expect(code).toContain("@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}");
 });
 
 describe("the scales climb strictly", () => {
@@ -86,7 +91,7 @@ describe("the scales climb strictly", () => {
         return num(rootValue(n));
       });
       values.forEach((v, i) => {
-        if (i > 0) expect(v, `${names[i]} (${v}) must exceed ${names[i - 1]} (${values[i - 1]})`).toBeGreaterThan(values[i - 1]!);
+        if (i > 0) expect(v, `${names[i]} (${v}) must exceed ${names[i - 1]} (${values[i - 1]})`).toBeGreaterThan(values[i - 1]);
       });
     });
   }
@@ -97,7 +102,7 @@ describe("the scales climb strictly", () => {
   });
 
   it("every type size multiplies by --text-scale, like the existing --fs-* tokens", () => {
-    for (const name of ladders["type size"]!) expect(rootValue(name), name).toMatch(/^calc\(\d+(\.\d+)?px \* var\(--text-scale\)\)$/);
+    for (const name of ladders["type size"]) expect(rootValue(name), name).toMatch(/^calc\(\d+(\.\d+)?px \* var\(--text-scale\)\)$/);
   });
 });
 
@@ -133,12 +138,25 @@ describe("nothing declared before the scales has changed", () => {
       "--sel-strong: rgba(0,0,0,.08)", "--sel-strong: rgba(255,255,255,.115)",
       // The system font is the default text face; Google Sans is an explicit choice (textFont.ts), so --sans no longer starts with it.
       '--sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+      // --mono gained the CJK faces (var(--cjk)) ahead of the generic family, like --sans (textFont.ts, tokens.css).
+      '--mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace',
       // White on the dark badge red was 3.6:1; the dark badge now uses the light red so its count reads at 4.5:1
       // (tokens.test.ts "badge" holds the floor).
       "--badge-red: #ff453a",
       // Increase Contrast no longer resets the focus ring to the raw accent, which undid its contrast clamp (C1;
       // tokens.test.ts holds that no contrast rule declares --focus-ring).
-      "--focus-ring: var(--sys-accent)"]);
+      "--focus-ring: var(--sys-accent)",
+      // Glass reads as glass: the overlay blur went from 12-16px to 20-30px, the range the design-system vision screens
+      // use (docs/design/mini-vision/screens/mini-ui.css); the opaque fills above keep text legible with no blur.
+      "--mat-thin-filter: blur(14px) saturate(1.5)", "--mat-regular-filter: blur(16px) saturate(1.6)",
+      "--mat-chrome-filter: blur(12px) saturate(1.3)", "--ns-glass-filter: blur(16px) saturate(1.4)",
+      // The six elevations are each a cut edge, a contact shadow and a soft one under it (elevation.test.ts holds their shape).
+      "--pill-shadow: 0 0 0 .5px rgba(0,0,0,.18),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight)",
+      "--hover-shadow: 0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight)",
+      "--card-shadow: 0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.06)", "--card-shadow: 0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045)",
+      "--pop-shadow: 0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26)",
+      "--win-shadow: 0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28)",
+      "--canvas-shadow: 0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06)"]);
     const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);
     expect(lost).toEqual([]);
   });
@@ -161,6 +179,14 @@ describe("nothing declared before the scales has changed", () => {
     // light and dark), and stops redeclaring the focus ring there so its contrast clamp holds (C1).
     more["--sel-strong-line"] = (more["--sel-strong-line"] ?? 0) + 4;
     more["--focus-ring"] = (more["--focus-ring"] ?? 0) - 4;
+    // Below a 2x screen the raised surfaces are drawn once more with a whole-pixel ring: a half pixel one loses its top and left.
+    for (const k of ["--pill-shadow", "--hover-shadow", "--ns-pill-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow", "--ns-card-rim"]) more[k] = (more[k] ?? 0) + 1;
+    // On a 2x screen the dark edges are drawn once more, as one device pixel (elevation.test.ts).
+    for (const k of ["--pill-shadow", "--hover-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow"]) more[k] = (more[k] ?? 0) + 1;
+    // Linux gets the three materials as solid colours (Settings says "a tinted solid"): the web view there may draw no blur.
+    for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome"]) more[k] = (more[k] ?? 0) + 1;
+    // Increase Contrast draws a clear edge round menus and dialogs as well (the same four blocks as the pill's edge).
+    for (const k of ["--pop-shadow", "--win-shadow"]) more[k] = (more[k] ?? 0) + 4;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

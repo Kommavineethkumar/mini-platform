@@ -19,6 +19,7 @@ import { broadcast, handleCentrally, onFrameReady, post } from "./bridge";
 import { callsToggled } from "./callView";
 import { openCallLine, wireCallOpen } from "./callOpen";
 import { TERMINAL, wireCallTerminal } from "./callTerminal";
+import { wireLabBroadcast } from "./labBroadcast";
 import { wirePastedDash } from "./pastedDash";
 
 /** The Agent app (the same id as `AGENT_APP` in state/labs.ts, kept here so this module stays small). */
@@ -28,7 +29,6 @@ export const DASHBOARD = "dev.mini.dashboard";
 /** The command both apps listen for (apps/agent/src/ui/copyCall.tsx, apps/dashboard/src/ui/copyCall.tsx). */
 export const COPYCALL_COMMAND = "labs.copycall";
 
-const message = (on: boolean) => ({ type: "command", name: COPYCALL_COMMAND, args: { on } });
 const dashMessage = (on: boolean, shown: boolean) => ({ type: "command", name: COPYCALL_COMMAND, args: { on, shown: on && shown } });
 
 let wired = false;
@@ -36,15 +36,7 @@ let wired = false;
 export function wireCallAgent(): void {
   if (wired) return;
   wired = true;
-  let last: boolean | undefined;
-  effect(() => {
-    const on = labCopyCall.value;
-    // The first run only records the state: a frame that is already ready heard nothing yet, and an off lab needs no word.
-    if (last === undefined && !on) { last = on; return; }
-    if (last === on) return;
-    last = on;
-    broadcast(message(on), (c) => c.appId === AGENT || c.appId === TERMINAL);
-  });
+  wireLabBroadcast(labCopyCall, COPYCALL_COMMAND, (id) => id === AGENT || id === TERMINAL);
   let lastDash: string | undefined;
   effect(() => {
     const on = labCopyCall.value;
@@ -55,11 +47,8 @@ export function wireCallAgent(): void {
     lastDash = key;
     broadcast(dashMessage(on, shown), (c) => c.appId === DASHBOARD);
   });
-  // A new document (first load or a reload) starts off; it hears only when the lab is on.
   onFrameReady((ctx) => {
-    if (!labCopyCall.peek()) return;
-    if (ctx.appId === AGENT || ctx.appId === TERMINAL) post(ctx, message(true));
-    else if (ctx.appId === DASHBOARD) post(ctx, dashMessage(true, callsToggled.peek()));
+    if (ctx.appId === DASHBOARD && labCopyCall.peek()) post(ctx, dashMessage(true, callsToggled.peek()));
   });
   // The chord or Escape pressed with the keyboard in the Dashboard's frame: the window's toggle follows.
   handleCentrally("calls.show", (ctx, msg) => {

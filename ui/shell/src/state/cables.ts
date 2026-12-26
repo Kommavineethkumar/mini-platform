@@ -119,10 +119,10 @@ export type PlugRefusal = "bad" | "same" | "twice" | "full" | "locked";
 /** Words for a refused plug. */
 export const PLUG_WORDS: Record<PlugRefusal, string> = {
   bad: "That input does not take what this output gives.",
-  same: "A cable goes from one pane to another, not back into itself.",
-  twice: "That cable is already plugged in.",
-  full: `At most ${MAX_CABLES} cables at once. Unplug one first.`,
-  locked: "That pane is lent to you view only, so nothing can be plugged into it.",
+  same: "A connection goes from one pane to another, not back into itself.",
+  twice: "Those two are already connected.",
+  full: `At most ${MAX_CABLES} connections at once. Disconnect one first.`,
+  locked: "That pane is lent to you view only, so nothing can be connected to it.",
 };
 
 /** Whether `from` can be plugged into `to`. `locked` are panes that take no input (a view-only lend, Passing paper). */
@@ -137,7 +137,7 @@ export function canPlug(cables: readonly Cable[], from: unknown, to: unknown, lo
 }
 
 // Invisible and direction-changing characters a page could use to hide what crosses (bidi overrides, isolates, marks).
-const HIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+const HIDDEN = /(?![\t\n\r])[\p{Cc}​-‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
 
 /** What a cable carries: hidden characters dropped, spaces within lines collapsed, blank lines squeezed, trimmed, cut to `max`. */
 export function cleanText(raw: unknown, max = MAX_TEXT): string {
@@ -204,7 +204,7 @@ export function cableLine(c: Pick<Cable, "from" | "to">, nameOf: (app: string) =
 export function replyOutcome(reply: { output?: unknown; error?: { code?: string; message?: string } }, appName: string, undo = false): { ok: true } | { ok: false; note: string } {
   if (reply.error) {
     const code = reply.error.code;
-    if (code === "not_found") return { ok: false, note: undo ? `${appName} in this pane can't take it back.` : `${appName} in this pane can't take a cable yet.` };
+    if (code === "not_found") return { ok: false, note: undo ? `${appName} in this pane can't take it back.` : `${appName} in this pane can't be connected yet.` };
     if (code === "timeout") return { ok: false, note: `${appName} did not answer in time.` };
     return { ok: false, note: previewOf(reply.error.message || `${appName} could not take it.`, 140) };
   }

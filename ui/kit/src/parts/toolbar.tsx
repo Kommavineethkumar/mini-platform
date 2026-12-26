@@ -279,7 +279,7 @@ export function ToolbarButton({ children, icon, glyph, label, title, kind = "gho
  */
 export function ToolbarGroup({ children, label, radio, class: cls, ...rest }: Omit<JSX.HTMLAttributes<HTMLDivElement>, "role" | "label" | "aria-label"> & { children?: ComponentChildren; label: string; radio?: boolean }) {
   const ctx = useContext(Ctx);
-  // biome-ignore lint/a11y/useSemanticElements: the toolbar pattern's group is a plain container; a fieldset brings a form's box and disabled semantics
+  // The toolbar pattern's group is a plain container; a fieldset brings a form's box and disabled semantics
   return <div {...rest} role={radio ? "radiogroup" : "group"} class={["mini-tb-group", cls].filter(Boolean).join(" ")} aria-label={label} data-orientation={ctx?.orientation ?? "horizontal"}>{children}</div>;
 }
 

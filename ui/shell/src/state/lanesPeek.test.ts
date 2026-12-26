@@ -64,7 +64,7 @@ describe("peekLanes", () => {
     const p = peekLanes(r, [], []);
     expect(peekName(must(p.groups[0]?.items[0]))).toBe("An item with no saved title");
     expect(p.missing).toEqual([
-      "Its stack's tabs are not open now, and the room does not keep them one by one.",
+      "Its group's tabs are not open now, and the room does not keep them one by one.",
       "Each of its panes keeps only its latest 7 tabs, so older ones are not listed.",
       "1 item that is not open was saved without a title.",
     ]);

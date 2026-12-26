@@ -14,11 +14,16 @@ type IntentReply = { ok: boolean; status?: string; error?: { message: string } }
 let reply: IntentReply | Promise<IntentReply> = { ok: true };
 const sent: { intent: string; data: Record<string, unknown> }[] = [];
 const opened: { app: string; view: string; slot: string; params: Record<string, unknown> }[] = [];
+const boards = () => opened.filter((o) => o.app === "dev.mini.canvas").map((o) => o.params.handoff as Record<string, unknown>);
 const listeners = new Map<string, (e: unknown) => void>();
 /** Notes' capture sheet as the rail opened it ("Save to Notes"). */
 const sheets = () => opened.filter((o) => o.app === "dev.mini.notes" && o.view === "capture");
 const sheet = (i = 0) => (sheets()[i]?.params ?? {}) as { capture?: Record<string, unknown>; kinFrom?: string; kinPage?: string };
+const CANVAS = { id: "dev.mini.canvas", enabled: true };
+/** The apps installed here, as the host lists them. */
+let apps: unknown = [CANVAS];
 vi.mock("../mini", () => ({ mini: {
+  request: async (_m: string, path: string) => (path === "/api/v1/apps?context=current" ? apps : null),
   kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" },
   intents: { send: async (i: { intent: string; data: Record<string, unknown> }) => { sent.push(i); return reply; } },
   ui: { openView: (v: (typeof opened)[number]) => { opened.push(v); } },
@@ -36,6 +41,11 @@ vi.mock("../clipboard", async actual => {
     return true;
   } };
 });
+const rich: string[] = [];
+vi.mock("../clipboardRich", async () => {
+  const { copyText } = await import("../clipboard");
+  return { copyRich: (r: { text: string; html: string }, current?: () => boolean) => { rich.push(r.html); return copyText(r.text, current); } };
+});
 const posted: Record<string, unknown>[] = [];
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
@@ -44,6 +54,8 @@ const { selectionParts, offsetWithin } = await import("./Highlights");
 const S = await import("../highlights");
 const K = await import("../kinPage");
 
+/** The page under a copied highlight, in the line Notes reads as a source. */
+const CITED = "> — Source: [Where I Lived](https://example.com/walden)";
 const article: Article & { url: string } = {
   url: "https://example.com/walden",
   title: "Where I Lived",
@@ -86,7 +98,7 @@ beforeEach(() => {
   kv = memKv();
   S.resetHighlightsForTests(kv);
   settings.value = { ...DEFAULT_SETTINGS, labsGathered: true };
-  reply = { ok: true }; sent.length = 0; toasts.length = 0; copied.length = 0; opened.length = 0; openedPages.length = 0;
+  apps = [CANVAS]; reply = { ok: true }; sent.length = 0; toasts.length = 0; copied.length = 0; opened.length = 0; openedPages.length = 0;
 });
 afterEach(() => { render(null, root); root.remove(); document.getSelection()?.removeAllRanges(); });
 
@@ -94,8 +106,8 @@ describe("reading a selection", () => {
   it("counts characters through marks inside a block", () => {
     const p = document.createElement("p");
     p.innerHTML = "Our <mark>life</mark> is frittered";
-    expect(offsetWithin(p, p.childNodes[2]!, 4)).toBe(12);
-    expect(offsetWithin(p, p.childNodes[1]!.firstChild!, 2)).toBe(6);
+    expect(offsetWithin(p, p.childNodes[2], 4)).toBe(12);
+    expect(offsetWithin(p, p.childNodes[1].firstChild!, 2)).toBe(6);
     expect(offsetWithin(p, p, 2)).toBe(8);
   });
 
@@ -126,11 +138,11 @@ describe("with the switch on", () => {
     expect(mark.className).toContain("hl-blue");
     const cards = root.querySelectorAll(".hl-card");
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.textContent).toContain("Our life is frittered away by detail.");
+    expect(cards[0].textContent).toContain("Our life is frittered away by detail.");
     expect(root.querySelector(".hl-head")!.textContent).toContain("Highlights · 1");
     // Kept on this device, under the page's address.
     const stored = kv.m.get(KV.highlights) as Record<string, { items: unknown[] }>;
-    expect(stored["https://example.com/walden"]!.items).toHaveLength(1);
+    expect(stored["https://example.com/walden"].items).toHaveLength(1);
   });
 
   it("keeps one highlight when colour buttons are clicked before the toolbar closes", async () => {
@@ -203,19 +215,41 @@ describe("with the switch on", () => {
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
     const card = root.querySelector(".hl-card")!;
     await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Copy"]')!.click(); }); await settle();
-    expect(copied).toEqual(["> live deliberately."]);
-    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Share…"]')!.click(); }); await settle();
-    expect(sent[0]).toEqual({ intent: "share.text", data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser" } });
+    expect(copied).toEqual([`> live deliberately.\n\n${CITED}`]);
+    expect(rich.at(-1)).toBe('<blockquote><p>live deliberately.</p></blockquote><p>Source: <a href="https://example.com/walden">Where I Lived</a></p>');
+    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Send to…"]')!.click(); }); await settle();
+    expect(sent[0]).toEqual({ intent: "share.text", choose: true, data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser", back: { view: "main", params: { url: article.url } } } });
     await press("Send all highlights to Notes");
     expect(sent).toHaveLength(1);
     expect(sheets()).toHaveLength(1);
     expect(sheets()[0]).toMatchObject({ slot: "pane" });
     expect(sheet().capture).toEqual({ url: article.url, title: "Where I Lived", selection: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", quoted: true, kind: "clip", app: "Browser", prefer: "clip" });
+    await press("Put on a board");
+    expect(boards()).toHaveLength(1);
+    expect(boards()[0]).toMatchObject({ v: 1, from: "browser", title: "Where I Lived", groups: [{ title: "Where I Lived", items: [
+      { text: "“live deliberately.”", from: { kind: "page", url: article.url, title: "Where I Lived", quote: "live deliberately." } }, { text: "“Time”" }] }] });
     // One highlight on its own, from its card.
     await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Save to Notes"]')!.click(); }); await settle();
     expect(sheet(1).capture).toMatchObject({ url: article.url, title: "Where I Lived", selection: "> \u{1F7E1} live deliberately.\n\n#highlights", quoted: true, kind: "clip" });
     await press("Copy all highlights");
-    expect(copied[1]).toBe("> live deliberately.\n\n> Time");
+    expect(copied[1]).toBe(`> live deliberately.\n\n> Time\n\n${CITED}`);
+  });
+
+  it("takes the page's highlights into a session, in reading order, only while Creative is here", async () => {
+    const TALK = "Talk about these in a session";
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    expect([!!byLabel("Send all highlights to Notes"), byLabel(TALK)]).toEqual([true, null]);
+    apps = [{ id: "dev.mini.creative", enabled: true }];
+    await act(async () => { listeners.get("apps.changed")?.({}); }); await settle();
+    await press(TALK);
+    expect(opened).toMatchObject([{ app: "dev.mini.creative", view: "main", params: { handoff: { from: "browser", title: "Where I Lived", cards: [
+      { text: "live deliberately.", from: { kind: "page", url: article.url, title: "Where I Lived", quote: "live deliberately." } }, { text: "Time" },
+    ] } } }]);
+    apps = [{ id: "dev.mini.creative", enabled: false }];
+    await act(async () => { listeners.get("apps.changed")?.({}); }); await settle();
+    expect(byLabel(TALK)).toBeNull();
   });
 
   it.each(["current rail", "closed rail", "replaced page"] as const)("scopes a deferred highlight copy fallback to its original rail (%s)", async (scope) => {
@@ -233,7 +267,7 @@ describe("with the switch on", () => {
     useClipboardImplementation = true;
     try {
       await press("Copy");
-      expect(writeText).toHaveBeenCalledExactlyOnceWith("> live deliberately.");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(`> live deliberately.\n\n${CITED}`);
       if (scope === "closed rail") await show(undefined);
       if (scope === "replaced page") {
         const other = { ...article, title: "Replacement", url: "https://other.invalid/" };
@@ -241,7 +275,7 @@ describe("with the switch on", () => {
       }
       await act(async () => { refuse(new Error("Fixture clipboard denied")); await platform.catch(() => {}); });
       expect(fallback).toHaveBeenCalledTimes(scope === "current rail" ? 1 : 0);
-      expect(toasts).toEqual(scope === "current rail" ? ["Highlight copied"] : []);
+      expect(toasts).toEqual(scope === "current rail" ? ["Highlight copied with its source"] : []);
     } finally {
       useClipboardImplementation = false;
       refuse(new Error("Fixture cleanup"));
@@ -409,6 +443,24 @@ describe("a thought beside a highlight", () => {
       expect(second.querySelector("textarea")?.value).toBe("");
       expect(write).toHaveBeenCalledTimes(kind === "typed draft" ? 1 : 0);
     } finally { write.mockRestore(); }
+  });
+
+  it("keeps a thought that was being written while another page is in front, except on a private one", async () => {
+    const gather = { url: article.url, title: article.title }, away = () => show(undefined, { ...article, url: "https://example.com/other", title: "Other" }, { id: "t2" });
+    await show(gather, article, { id: "t1" });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "Half a thought");
+    await away();
+    expect(root.querySelector("textarea")).toBeNull();
+    await show(gather, article, { id: "t1" });
+    const box = must(root.querySelector("textarea"), "The thought field");
+    expect(box.value).toBe("Half a thought");
+    expect(document.activeElement).not.toBe(box);
+    await key(box, "Enter"); await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Half a thought");
+    await away(); await show(gather, article, { id: "t1" });
+    expect(root.querySelector("textarea")).toBeNull();
   });
 
   it("keeps deliberate newer focus when a thought save finishes", async () => {
@@ -693,6 +745,9 @@ describe("gathered across your reading", () => {
     await press("Send these highlights to Notes");
     expect(sheets()).toHaveLength(1);
     expect(sheet().capture?.title).toBe("Highlights from example.org: writer");
+    // What is on screen goes on a board too, a group for each page.
+    await press("Put these on a board");
+    expect(boards()).toEqual([expect.objectContaining({ from: "browser", title: "Highlights from example.org: writer", groups: [expect.objectContaining({ title: "Durable queues" })] })]);
     expect(sheet().capture?.selection).toContain("https://example.org");
     expect(sheet().capture?.selection).not.toContain("Where I Lived");
     opened.length = 0;
@@ -883,7 +938,7 @@ describe("with the switch off, or a private tab", () => {
   it("the store refuses a highlight while the switch is off or the page is private", async () => {
     const parts = [{ block: 0, start: 0, end: 6, text: "I went" }];
     expect(await S.highlight({ url: article.url, title: "", private: true }, parts, "yellow")).toBeNull();
-    settings.value = { ...DEFAULT_SETTINGS };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false };
     expect(await S.highlight({ url: article.url, title: "" }, parts, "yellow")).toBeNull();
     expect(kv.m.size).toBe(0);
   });

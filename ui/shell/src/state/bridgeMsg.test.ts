@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
-import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFromApp } from "./bridgeMsg";
+import { ANNOUNCE_MAX, ANSWER_LIMITS, COLLAB_LOCAL_MAX, parseAppMessage, questionDecision, requestFrom, requestFromApp } from "./bridgeMsg";
 
 const win = {};
 const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = {}) => ({ data, source: win, origin: "null", ...over });
@@ -28,9 +28,18 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.dismiss", by: "key" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.dismiss" })).toBeNull();
   });
-  it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
+  it("accepts a forwarded run key only as a short name: a default key or the name of a chord the person moved", () => {
+    expect(ok({ mini: 1, type: "shell.run", key: "Alt+3" })).toEqual({ type: "shell.run", key: "Alt+3" });
+    expect(ok({ mini: 1, type: "shell.run", key: "Mod+Shift+Y", code: "KeyY", ctrlKey: true })).toEqual({ type: "shell.run", key: "Mod+Shift+Y" });
+    expect(ok({ mini: 1, type: "shell.run", key: "" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.run", key: "x".repeat(41) })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.run", key: 3 })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.run" })).toBeNull();
+  });
+  it("accepts a forwarded lab key only by its name (the plan's, the Commons' and the desk's keys)", () => {
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+D" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+D" });
     // A reserved combo is not a lab key, and a lab key is not a reserved combo.
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+K" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+Shift+G" })).toBeNull();
@@ -104,9 +113,24 @@ describe("bridge message validation", () => {
       expect(m).not.toHaveProperty("undoName");
     }
     expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("undoName");
+    // `arrive: "glow"`: the new pane arrives with the light. Any other word is left out, the open still goes.
+    expect(ok({ mini: 1, type: "openView", app: "dev.mini.canvas", view: "main", slot: "pane", arrive: "glow" })).toMatchObject({ view: "main", arrive: "glow" });
+    for (const bad of ["Glow", "slide", "", true, 1, null, ["glow"], undefined]) {
+      const m = ok({ mini: 1, type: "openView", view: "m", arrive: bad });
+      expect(m).toMatchObject({ view: "m" });
+      expect(m).not.toHaveProperty("arrive");
+    }
     for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
+  });
+  it("openView beside: only true or false, and only with a place to open in", () => {
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: true })).toMatchObject({ context, beside: true });
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: false })).not.toHaveProperty("beside");
+    expect(ok({ mini: 1, type: "openView", view: "main", beside: true })).not.toHaveProperty("beside");
+    for (const bad of ["true", 1, null, {}, [], "right"]) expect(ok({ mini: 1, type: "openView", view: "main", context, beside: bad })).toBeNull();
+    expect(ok({ mini: 1, type: "openView", view: "main", context: { workspace: "" }, beside: true })).toBeNull();
   });
   it("openView ifOpen and closeView", () => {
     expect(ok({ mini: 1, type: "openView", app: "dev.mini.notes", view: "about", ifOpen: true })).toMatchObject({ view: "about", ifOpen: true });
@@ -117,6 +141,10 @@ describe("bridge message validation", () => {
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
     expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    // Words that nobody else has any more, for a button that copies them. An app's own button comes first.
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", tone: "error", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", tone: "error", copy: "My words" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", copy: "  " })).toEqual({ type: "toast", text: "Not sent" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", action: "Open", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", action: "Open" });
     expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
@@ -145,18 +173,6 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "commandResult", re: "c1", output: { a: 1 } })).toMatchObject({ re: "c1", output: { a: 1 } });
     expect(ok({ mini: 1, type: "commandResult", re: "c1", error: { code: "x", message: "bad" } })).toMatchObject({ error: { code: "x", message: "bad" } });
     expect(ok({ mini: 1, type: "commandResult" })).toBeNull();
-  });
-  it("toolbar.state keeps the engine lens the Browser names, and drops one it can't draw without dropping the state", () => {
-    const state = { v: 1, url: "https://huddle.example/", text: "huddle.example", security: "secure", web: true, items: [], menu: [] };
-    const lens = { id: "engine", kind: "webkit", name: "WebKit", label: "Engine lens: WebKit. WebKit is the engine new tabs use." };
-    const kept = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: { ...lens, pageTitle: "Secret plans" } } });
-    expect(kept).toMatchObject({ type: "toolbar.state", state: { lens } });
-    expect((kept as { state: { lens: object } }).state.lens).toEqual(lens); // a field the contract does not name never reaches the band
-    for (const bad of [{ ...lens, kind: "gecko" }, { ...lens, kind: "WEBKIT" }, { ...lens, name: "" }, { ...lens, id: "back" }]) {
-      const out = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: bad } }) as { state: { lens?: unknown; url: string } } | null;
-      expect(out?.state.url, JSON.stringify(bad)).toBe(state.url);
-      expect(out?.state.lens, JSON.stringify(bad)).toBeUndefined();
-    }
   });
   it("recognizes only an explicit full-width page declaration", () => {
     const msg = { mini: 1, type: "webview.bounds", pageId: "cef_test", bounds: { x: 3, y: 48, w: 800, h: 600 } };
@@ -259,6 +275,18 @@ describe("an app's own thread: request.review and question.answer", () => {
   });
   const msg = (o: Record<string, unknown> = {}) => ({ requestId: "req_q", decision: "answer" as const, ...o });
 
+  it("Canvas may answer for the Agent, whose board it holds, and for nobody else; and nobody else may", () => {
+    const board = { forAgent: true };
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.canvas", board)).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.canvas")).toMatchObject({ ok: false, reason: expect.stringContaining("another app") });
+    expect(questionDecision(question({ actor: { kind: "agent", runId: "run_2", appId: "dev.mini.browser" } }), msg({ choiceId: "tue" }), "dev.mini.canvas", board).ok).toBe(false);
+    expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.notes", board).ok).toBe(false);
+    expect(questionDecision(question(), msg({ choiceId: "never" }), "dev.mini.canvas", board).ok).toBe(false);
+    for (const kind of ["action", "capability", "credential", "install", "update", "agent_connect"] as const) for (const decision of ["answer", "deny"] as const)
+      expect(questionDecision(question({ kind }), msg({ choiceId: "tue", decision }), "dev.mini.canvas", board).ok).toBe(false);
+    expect(requestFrom(question(), "dev.mini.canvas", board)).toBe(true);
+    expect(requestFrom(question(), "dev.mini.canvas")).toBe(false);
+  });
   it("questionDecision answers only a pending question the same app asked", () => {
     expect(questionDecision(question(), msg({ choiceId: "tue" }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "tue" } });
     expect(questionDecision(question(), msg({ choiceId: "wed", text: "  after lunch " }), "dev.mini.agent")).toEqual({ ok: true, decision: "answer", answer: { choiceId: "wed", text: "after lunch" } });
@@ -361,6 +389,25 @@ describe("stain.forgot (the Agent's memory sheet forgot a value it put into Mini
   });
 });
 
+describe("what a built app could not save", () => {
+  const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
+  it("takes `unsaved` with a yes or no only", () => {
+    expect(m("unsaved", { on: true })).toEqual({ type: "unsaved", on: true });
+    expect(m("unsaved", { on: false })).toEqual({ type: "unsaved", on: false });
+    expect(m("unsaved", { on: "yes" })).toBeNull();
+    expect(m("unsaved", {})).toBeNull();
+  });
+  it("hears an app made before 1.8.0, whose message is no envelope, and keeps none of its words", () => {
+    const win = {}, old = (data: unknown, source: unknown = win, origin = "null") => parseAppMessage({ data, source, origin }, win, "http://127.0.0.1:7410");
+    expect(old({ type: "app-storage-error", message: "Could not save: <b>x</b>" })).toEqual({ type: "old.unsaved", reading: false });
+    expect(old({ type: "app-storage-error", message: "Could not load saved data: offline" })).toEqual({ type: "old.unsaved", reading: true });
+    expect(old({ type: "app-storage-error" })).toBeNull();
+    expect(old({ type: "app-error", message: "x" })).toBeNull();
+    expect(old({ type: "app-storage-error", message: "Could not save" }, {})).toBeNull();
+    expect(old({ type: "app-storage-error", message: "Could not save" }, win, "https://example.net")).toBeNull();
+  });
+});
+
 describe("app.error", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
   it("takes a kind, a blank flag and a short plain message", () => {
@@ -404,6 +451,9 @@ describe("collab and announce messages", () => {
     });
     const base = { room: "main", status: "offline", readOnly: true, peers: [] };
     expect(m("collab.status", base)).toMatchObject({ status: "offline", readOnly: true, peers: [] });
+    expect(m("collab.status", { ...base, waiting: 3 })).toMatchObject({ waiting: 3 });
+    expect(m("collab.status", { ...base, waiting: 0 })).not.toHaveProperty("waiting");
+    for (const waiting of [-1, 1.5, "3", null]) expect(m("collab.status", { ...base, waiting })).toBeNull();
     expect(m("collab.status", { ...base, room: undefined })).toBeNull();
     expect(m("collab.status", { ...base, status: "busy" })).toBeNull();
     expect(m("collab.status", { ...base, readOnly: "yes" })).toBeNull();
@@ -421,6 +471,19 @@ describe("collab and announce messages", () => {
     expect(m("collab.mode", { mode: "team" })).toEqual({ type: "collab.mode", mode: "team" });
     expect(m("collab.mode", { mode: "solo" })).toBeNull();
     expect(m("collab.mode")).toBeNull();
+  });
+  it("collab.keeps counts whole changes under a name", () => {
+    expect(m("collab.keeps", { room: "tasks", waiting: 2 })).toEqual({ type: "collab.keeps", room: "tasks", waiting: 2 });
+    expect(m("collab.keeps", { room: "tasks", waiting: 0 })).toEqual({ type: "collab.keeps", room: "tasks", waiting: 0 });
+    for (const bad of [{ waiting: 1 }, { room: "", waiting: 1 }, { room: "tasks" }, { room: "tasks", waiting: -1 }, { room: "tasks", waiting: 1.5 }, { room: "x".repeat(65), waiting: 1 }]) expect(m("collab.keeps", bad)).toBeNull();
+  });
+
+  it("collab.who keeps one plain line for the name and asks only on `true`", () => {
+    expect(m("collab.who")).toEqual({ type: "collab.who" });
+    expect(m("collab.who", { item: " Price\n\u202elist ", ask: true })).toEqual({ type: "collab.who", item: "Price list", ask: true });
+    expect(m("collab.who", { item: "\u200b", ask: "yes" })).toEqual({ type: "collab.who" });
+    expect(m("collab.who", { item: "x".repeat(400) })).toEqual({ type: "collab.who", item: "x".repeat(120) });
+    expect(m("collab.who", { item: 7 })).toEqual({ type: "collab.who" });
   });
 
   it("announce takes up to 200 characters and a known priority", () => {
@@ -464,7 +527,37 @@ describe("selection", () => {
     expect(sel({ editable: true })).toMatchObject({ editable: true });
     expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
   });
+  it("keeps the note words can go into as one short line, with words that are not private", () => {
+    expect(sel({ addTo: { name: "Harbour\u202e notes", shared: true, id: "n_1" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "Harbour notes", shared: true } });
+    expect(sel({ addTo: { name: "x".repeat(500), shared: "yes" } })).toEqual({ type: "selection", text: "hi", addTo: { name: "x".repeat(80) } });
+    for (const bad of ["Harbour", { name: "" }, { name: 3 }, null]) expect(sel({ addTo: bad })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ addTo: { name: "Harbour" }, private: true })).toEqual({ type: "selection", text: "", private: true });
+  });
+  it("keeps whereFrom only as true, with words that are not private", () => {
+    expect(sel({ whereFrom: true })).toEqual({ type: "selection", text: "hi", whereFrom: true });
+    expect(sel({ whereFrom: "yes" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ whereFrom: true, text: "" })).toEqual({ type: "selection", text: "" });
+    expect(sel({ whereFrom: true, private: true })).toEqual({ type: "selection", text: "", private: true });
+  });
   it("forces the text empty when private", () => {
     expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
+  });
+});
+
+// Your events from other workspaces (labs; state/otherSchedulesMsg.ts). Who may send them is the frame's (frame/otherScheduleFrames.ui.test.ts).
+describe("schedule.others", () => {
+  const place = "p0123456789abcdef";
+  it("reads the days shown, at most 42 of them, and nothing sent along", () => {
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-12-21", to: "2026-12-27", workspace: "ws" })).toEqual({ type: "schedule.others", from: "2026-12-21", to: "2026-12-27" });
+    expect(ok({ mini: 1, type: "schedule.others", from: "2026-01-01", to: "2026-02-11" })).not.toBeNull();
+    for (const bad of [{}, { from: "2026-12-21" }, { from: "2026-12-27", to: "2026-12-21" }, { from: "2026-01-01", to: "2026-02-12" }, { from: "2026-02-30", to: "2026-03-01" }, { from: "2026-1-1", to: "2026-01-02" }, { from: 1, to: 2 }]) {
+      expect(ok({ mini: 1, type: "schedule.others", ...bad })).toBeNull();
+    }
+  });
+  it("opens only by a place's key, an event's id and a day", () => {
+    expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", app: "dev.mini.notes" })).toEqual({ type: "schedule.others.open", place, id: "e1", day: "2026-12-24" });
+    for (const bad of [{ place: "local:me" }, { place: `${place}0` }, { id: "" }, { id: "a\nb" }, { id: "x".repeat(257) }, { day: "today" }, { day: undefined }]) {
+      expect(ok({ mini: 1, type: "schedule.others.open", place, id: "e1", day: "2026-12-24", ...bad })).toBeNull();
+    }
   });
 });

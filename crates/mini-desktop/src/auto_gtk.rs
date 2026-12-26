@@ -107,6 +107,26 @@ pub fn attach(view: &wry::WebView, a: Attach) {
     });
 }
 
+/// Tell when the page's own load failed before anything of it came, with its address and the engine's words. WebKit's own error
+/// page still comes, under the Browser's card: it keeps the failed address and the page before it in the history, so Try again and
+/// Back go where they say. A load that was stopped, replaced by another, or became a download is no failure.
+pub fn on_not_opened(view: &wry::WebView, tell: impl Fn(&str, &str) + 'static) {
+    view.webview().connect_load_failed(move |_, at, url, error| {
+        if not_opened(at, error) {
+            tell(url, error.message());
+        }
+        false
+    });
+}
+
+fn not_opened(at: webkit2gtk::LoadEvent, error: &gtk::glib::Error) -> bool {
+    use webkit2gtk::{LoadEvent, NetworkError, PolicyError};
+    matches!(at, LoadEvent::Started | LoadEvent::Redirected)
+        && !error.matches(NetworkError::Cancelled)
+        && !error.matches(gtk::gio::IOErrorEnum::Cancelled)
+        && error.kind::<PolicyError>().is_none()
+}
+
 fn on_dialog(a: &Attach, dialog: &webkit2gtk::ScriptDialog) -> bool {
     use webkit2gtk::ScriptDialogType as T;
     let ty = dialog.dialog_type();
@@ -249,9 +269,9 @@ fn on_file_chooser(a: &Attach, wk: &webkit2gtk::WebView, req: &webkit2gtk::FileC
     a.shared.raise(
         &a.page,
         PromptKind::FileChooser,
-        json!({ "multiple": multiple, "accept": accept }),
+        json!({ "multiple": multiple, "accept": &accept }),
         Box::new(move |ans, reply| match ans {
-            AnswerArgs::FileChooser { pick: true } => pick_files(&wk, req, multiple, reply),
+            AnswerArgs::FileChooser { pick: true } => pick_files(&wk, req, multiple, &accept, reply),
             _ => {
                 req.cancel();
                 let _ = reply.send(Ok(json!({ "picked": 0 })));
@@ -263,35 +283,19 @@ fn on_file_chooser(a: &Attach, wk: &webkit2gtk::WebView, req: &webkit2gtk::FileC
 
 /// Show the system's open dialog to the person, in the page's window, and give the page what they pick.
 /// The app never sees the paths.
-fn pick_files(wk: &webkit2gtk::WebView, req: webkit2gtk::FileChooserRequest, multiple: bool, reply: Reply) {
+fn pick_files(wk: &webkit2gtk::WebView, req: webkit2gtk::FileChooserRequest, multiple: bool, accept: &[String], reply: Reply) {
     let parent = wk.toplevel().and_then(|t| t.downcast::<gtk::Window>().ok());
-    let chooser = gtk::FileChooserNative::new(Some("Choose a file"), parent.as_ref(), gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
-    chooser.set_select_multiple(multiple);
-    if let Some(filter) = req.mime_types_filter() {
-        chooser.add_filter(filter);
-    }
-    // The chooser keeps itself alive through this slot until it answers.
-    let keep: Rc<RefCell<Option<gtk::FileChooserNative>>> = Rc::new(RefCell::new(Some(chooser.clone())));
-    let reply = RefCell::new(Some(reply));
-    chooser.connect_response(move |c, response| {
-        let mut picked = 0;
-        if response == gtk::ResponseType::Accept {
-            let paths: Vec<String> = c.filenames().iter().map(|p| p.to_string_lossy().to_string()).collect();
-            if !paths.is_empty() {
-                let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-                req.select_files(&refs);
-                picked = paths.len();
-            }
-        }
-        if picked == 0 {
+    let filter = crate::picker::page_filter(accept, req.mime_types_filter());
+    let done = move |paths: Vec<std::path::PathBuf>| {
+        let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+        if paths.is_empty() {
             req.cancel();
+        } else {
+            req.select_files(&paths.iter().map(String::as_str).collect::<Vec<_>>());
         }
-        if let Some(tx) = reply.borrow_mut().take() {
-            let _ = tx.send(Ok(json!({ "picked": picked })));
-        }
-        keep.borrow_mut().take();
-    });
-    chooser.show();
+        let _ = reply.send(Ok(json!({ "picked": paths.len() })));
+    };
+    crate::picker::pick_gtk(parent.as_ref(), multiple, filter, Box::new(done));
 }
 
 fn on_resource(a: &Attach, wk: &webkit2gtk::WebView, res: &webkit2gtk::WebResource, req: &webkit2gtk::URIRequest) {
@@ -350,6 +354,18 @@ pub fn apply_policy(view: &wry::WebView, policy: CookiePolicy) {
     cm.set_accept_policy(match policy {
         CookiePolicy::Allow => CookieAcceptPolicy::Always,
         CookiePolicy::Block => CookieAcceptPolicy::NoThirdParty,
+    });
+}
+
+/// `clearStore`: delete everything the view's store keeps, cookies and caches included.
+pub fn clear_store(view: &wry::WebView, done: Box<dyn FnOnce(Result<(), String>)>) {
+    use webkit2gtk::{WebsiteDataManagerExtManual as _, WebsiteDataTypes};
+    let Some(m) = view.webview().website_data_manager() else { return done(Err("This profile has no data manager to clear.".into())) };
+    // The binding asks for `Send`; WebKit answers on this thread, and the guard panics if that ever changes.
+    let done = gtk::glib::thread_guard::ThreadGuard::new(done);
+    // A time span of 0 means all of it, whatever its age.
+    m.clear(WebsiteDataTypes::ALL, gtk::glib::TimeSpan(0), None::<&gtk::gio::Cancellable>, move |r| {
+        (done.into_inner())(r.map_err(|e| format!("The engine could not clear this profile: {}", e.message())))
     });
 }
 
@@ -790,4 +806,25 @@ fn encode(surface: &gtk::cairo::Surface, area: &CaptureArea, zoom: f64, format: 
     }
     .map_err(|e| engine_error("Could not encode the capture", e))?;
     Ok(crate::automation::capture_result(format.mime(), base64::engine::general_purpose::STANDARD.encode(bytes), out_w, out_h, per_css))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_opened;
+    use gtk::glib::Error;
+    use webkit2gtk::{LoadEvent, NetworkError, PolicyError};
+
+    #[test]
+    fn only_a_page_that_never_came_is_told_as_not_opened() {
+        let no_address = Error::new(gtk::gio::ResolverError::NotFound, "Error resolving “site.example”: Name or service not known");
+        assert!(not_opened(LoadEvent::Started, &no_address));
+        assert!(!not_opened(LoadEvent::Committed, &no_address), "part of the page is there: it stays");
+        for stopped in [
+            Error::new(NetworkError::Cancelled, "Load request cancelled"),
+            Error::new(gtk::gio::IOErrorEnum::Cancelled, "Operation was cancelled"),
+            Error::new(PolicyError::FrameLoadInterruptedByPolicyChange, "Frame load was interrupted"),
+        ] {
+            assert!(!not_opened(LoadEvent::Started, &stopped), "stopped, replaced or a download: {stopped}");
+        }
+    }
 }

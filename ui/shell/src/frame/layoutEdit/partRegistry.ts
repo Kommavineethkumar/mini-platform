@@ -1,8 +1,9 @@
 // "Change it by pointing" (docs/design/mini-vision/settings.html#point, BUILD.md queue row 3): the part registry. Each shell region
 // (`data-mini-region="shell.*"`, shellRegions.ts) names the few Settings rows that style it, as (section, row) pairs that Settings
 // search can open and light (pages/settings/search.ts ROW_IDS, `data-setting` in SettingsUi.tsx). Pure, so the pointing overlay and
-// a test that every id resolves both read the same table.
-import { ROW_IDS } from "../../pages/settings/search";
+// a test that every id resolves both read the same table. The main window loads this at start-up, so it does not import Settings'
+// own table: whether a pair resolves is partRows.ts, which only the Settings page and the tests load.
+import { onLinux, rowHere } from "../../state/desktopWords";
 import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
 import { REMOTE_LABEL } from "../../pages";
 import { LAYOUTS } from "../../state/sidebarModel";
@@ -35,8 +36,8 @@ const LAYOUT_NAMES = ((names: string[]) => `${names.slice(0, -1).join(", ")} or 
 // The rows, worded once and shared by the parts that use them.
 const S = {
   look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
-  theme: { section: "appearance", row: "theme", title: "Theme", sub: "Light, dark, or follow your Mac." },
-  accent: { section: "appearance", row: "accent", title: "Accent color", sub: "Buttons, selection and focus rings." },
+  theme: { section: "appearance", row: "theme", title: "Theme", sub: onLinux("Light, dark, or follow your system.", "Light, dark, or follow your Mac.") },
+  accent: { section: "appearance", row: "accent", title: "Accent colour", sub: "Buttons, selection and focus rings." },
   density: { section: "appearance", row: "density", title: "Density", sub: "Compact tightens rows and controls." },
   textSize: { section: "appearance", row: "text-size", title: "Text size", sub: "Scales Mini's text on this device." },
   contrast: { section: "appearance", row: "contrast", title: "Increase contrast", sub: "Stronger borders and secondary text." },
@@ -44,22 +45,22 @@ const S = {
   appLooks: { section: "appearance", row: "app-looks", title: "Per-app looks", sub: "An app's own accent on its pane." },
   sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
-  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
-  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },
+  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or hiding details from others." },
+  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar colour", sub: "Tint the sidebar's glass." },
   sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
   island: { section: "appearance", row: "island", title: "Live activity in the top bar", sub: "What the island in the top bar shows." },
   islandNotch: { section: "general", row: "island-notch", title: "Show the island at the notch", sub: "Live activity at the notch." },
   layoutMode: { section: "general", row: "layout-mode", title: "Layout mode", sub: "The full workspace, or one surface." },
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
   // What shows in the top bar (the hub's "a band that is too busy"): each changes in place only with Change it in place (labs.pointlive).
-  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search entry", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
-  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
+  topbarSearch: { section: "appearance", row: "topbar-search", title: "Search button", sub: "Shows Search button. It opens the same bar as the shortcut." },
+  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Remote access button", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
   topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
   topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
 } satisfies Record<string, PartSetting>;
 
 /** Every registered part, by its region id. A region not listed here falls back to its nearest registered parent. */
-export const PARTS: Readonly<Record<string, Part>> = {
+const ALL_PARTS: Readonly<Record<string, Part>> = {
   // The whole top bar lists what shows in it first, as the hub's Top band panel does ("a band that is too busy"), then its look. The
   // island's own row stays on the island, the part that draws it, so the bar keeps to six.
   "shell.topband": { name: "Top bar", settings: [S.topbarSearch, S.topbarRelay, S.topbarVoice, S.look, S.transparency, S.myLayout] },
@@ -80,17 +81,14 @@ export const PARTS: Readonly<Record<string, Part>> = {
   "shell.pane-body": { name: "Pane", settings: [S.textSize, S.contrast, S.theme] },
 };
 
+/** The parts with the rows this desktop shows: a Linux desktop has no Look (glass) or notch row to open. */
+export const PARTS: Readonly<Record<string, Part>> = Object.fromEntries(Object.entries(ALL_PARTS).map(([id, p]) => [id, { ...p, settings: p.settings.filter((s) => rowHere(s.section, s.row)) }]));
+
 /** The registry entry for a region id, if it has one. A top-bar action (`shell.topbar-action.<app>.<id>`) is part of the top-bar controls. */
 export function partFor(id: string): Part | undefined {
   if (Object.hasOwn(PARTS, id)) return PARTS[id];
   if (id.startsWith(TOPBAR_ACTION_PREFIX)) return PARTS["shell.topband.right"];
   return undefined;
-}
-
-/** Whether a (section, row) pair is one Settings search opens and lights (a value of `ROW_IDS[section]`). */
-export function rowResolves(section: string, row: string): boolean {
-  const rows = ROW_IDS[section];
-  return !!rows && Object.values(rows).includes(row);
 }
 
 /** Every (part, setting) pair, for checks. */

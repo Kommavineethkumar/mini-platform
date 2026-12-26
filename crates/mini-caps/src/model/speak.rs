@@ -22,7 +22,7 @@ pub const MAX_SPEAK_CHARS: usize = 4096;
 pub const MAX_SPEECH_BYTES: u64 = 25 * 1024 * 1024;
 const OPENAI_DEFAULT_MODEL: &str = "gpt-4o-mini-tts";
 const OPENAI_DEFAULT_VOICE: &str = "alloy";
-const NOT_SET_UP: &str = "no voice for speaking is set up yet; add an OpenAI provider, or declare a text-to-speech model on an OpenAI-compatible one, in Settings › Models";
+const NOT_SET_UP: &str = "no voice for speaking is set up yet; add an OpenAI provider, or declare a text-to-speech model on an OpenAI-compatible one, in Settings › Agent › Models";
 
 /// The audio container asked of the provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,7 +168,7 @@ pub fn select_speaker<'a>(
         .or_else(|| (provider.kind == Kind::OpenAi).then(|| OPENAI_DEFAULT_MODEL.to_string()))
         .ok_or_else(|| {
             MiniError::invalid(format!(
-                "provider `{}` declares no text-to-speech model; set one in Settings › Models or name a model",
+                "provider `{}` declares no text-to-speech model; set one in Settings › Agent › Models or name a model",
                 provider.id
             ))
         })?;

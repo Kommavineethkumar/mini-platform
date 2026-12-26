@@ -1,4 +1,4 @@
-import type { ActionInfo, AskResult, KvStore, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
+import type { ActionInfo, AskResult, CallOutcome, KvStore, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
 
 const FALLBACK_READ_LIMIT = 8;
 const REFUSED_READS = new Set([
@@ -65,9 +65,26 @@ export function islandText(text: string, runs: Iterable<Run>): string {
   for (const r of runs) if (r.title === title) run = r;
   const steps = run?.steps ?? [];
   let last: Run["steps"][number] | undefined;
-  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
+  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i].kind === "tool") last = steps[i];
   if (!last) return `${title} · working`;
   return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
+}
+
+const ENDED = / · (?:done|failed|stopped)$/;
+/**
+ * The last line of a run whose chat is on screen names that chat, not the message that started the run. The shell holds back
+ * its "Agent finished" notice for the chat in front, and knows that chat by the title of its view (ui/shell
+ * state/agentAttention.ts `chatInFront`); a chat's second message has other words than its title. `nameOnScreen` answers the
+ * title of the run's chat while the person can see it. Any other line is as it came.
+ */
+export function endedText(text: string, runs: Iterable<Run>, nameOnScreen: (run: Run) => string | undefined): string {
+  const m = ENDED.exec(text);
+  if (!m) return text;
+  const title = text.slice(0, m.index);
+  let run: Run | undefined;
+  for (const r of runs) if (r.title === title) run = r;
+  const name = run && nameOnScreen(run);
+  return name ? `${name}${m[0]}` : text;
 }
 
 export function asActions(v: unknown): ActionInfo[] {
@@ -86,6 +103,8 @@ export function asModels(v: unknown): ModelInfo[] {
       providerKind: typeof m.kind === "string" ? m.kind : undefined,
       contextWindow: typeof m.contextWindow === "number" ? m.contextWindow : undefined,
       default: m.default === true,
+      ...(m.local === true ? { local: true } : {}),
+      ...(m.gateway === true ? { gateway: true } : {}),
     }));
 }
 
@@ -105,11 +124,12 @@ export function asProviderGroups(v: unknown): ProviderGroup[] {
 
 export { modelKey, parseModelKey } from "../core/tools";
 
-/** The context window of the model a run will use: the chosen one, else the host's default model. */
-export function windowFor(models: ModelInfo[], provider?: string, model?: string): number | undefined {
-  const m = model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
-  return m?.contextWindow;
+/** The model a run will use: the chosen one, else the host's default model. */
+export function modelFor(models: ModelInfo[], provider?: string, model?: string): ModelInfo | undefined {
+  return model ? models.find((x) => x.id === model && (!provider || x.provider === provider)) ?? models.find((x) => x.id === model) : models.find((x) => x.default) ?? models[0];
 }
+/** Its context window. */
+export const windowFor = (models: ModelInfo[], provider?: string, model?: string): number | undefined => modelFor(models, provider, model)?.contextWindow;
 
 /** The request id out of what `actions.invoke/ask` returns (`{request}`: an id or the request itself). */
 export function requestId(v: unknown): string | undefined {
@@ -117,6 +137,15 @@ export function requestId(v: unknown): string | undefined {
   if (typeof r === "string") return r;
   if (r && typeof r === "object" && typeof (r as { id?: unknown }).id === "string") return (r as { id: string }).id;
   return undefined;
+}
+
+const CALL_STATES = ["not_started", "running", "done", "unknown"] as const;
+/** The host's word on how a call went. Anything it did not plainly say is no word at all. */
+export function asCallOutcome(v: unknown): CallOutcome | undefined {
+  const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const state = CALL_STATES.find((s) => s === r.state);
+  if (!state || (state === "done" && r.outcome !== "ok" && r.outcome !== "error")) return undefined;
+  return { state, ...(state === "done" ? { outcome: r.outcome as "ok" | "error" } : {}), ...(typeof r.errorCode === "string" ? { errorCode: r.errorCode.slice(0, 60) } : {}) };
 }
 
 /** What a decided question means: an answer, a cancel (deny), or nobody answered in time. */

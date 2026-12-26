@@ -5,11 +5,17 @@
 ## Data flow
 
 - `files.list.v1` lists a single directory and returns file metadata plus an explicit blocked-path marker. Git metadata and hidden files are omitted by default.
-- `files.search.v1` walks at most eight folder levels and 2,000 files, reads only text-sized candidates, and observes a caller byte budget capped at 5 MB. Binary and unreadable files are skipped.
-- `files.read.v1` makes bounded previews for plain text, code, Markdown, JSON, delimited text and HTML text. Images, binary data and oversize files return metadata, never unbounded content.
+- `files.search.v1` walks at most eight folder levels and 2,000 files, reads only text-sized candidates, and observes a caller byte budget capped at 5 MB. Binary and unreadable files are skipped. With `since` or `until` it lists only files last changed in that time, newest first, and needs no words (the launcher's "files changed today").
+- `files.read.v1` makes bounded previews for plain text, code, Markdown, JSON, delimited text and HTML text. Images, binary data and oversize files return metadata, never unbounded content. With `source: true` the text comes along exactly as it was read (`preview.source`), a table's too, for a caller that edits it under the `revision`.
 - `files.write.v1` creates a checkpoint of an existing file before the write unless the caller opts out. The UI uses this action for edits too.
 - `files.checkpoint.*` create, list, diff and restore snapshots. Restore takes a safety checkpoint of the current file before replacing it.
 - Recent file records, workspace-relative bookmarks, checkpoint records and snapshot text live in the app's workspace-scoped `storage.kv` namespace.
+
+## Open places in Mini's sidebar
+
+Each Files view that shows a file or folder the person chose has one row in Mini's sidebar, and each row has its own view (`src/openPlaces.ts`, over `@mini/sdk/openItems`). The row's key is the file's path, or the folder's path with a `/` after it; a view is opened on a place with `{ path }` or `{ folder }`. Moving around in a view, a rename and a move keep the same row under its new name. The top folder, with no file or only the one Files opened by itself, is home and has no row. Closing a row with unsaved edits asks first.
+
+Mini lets hidden views go to save memory. On `lifecycle discarding` Files keeps an unsaved edit in `storage.kv` (`files:draft:<hash of the path>`, `src/draftKeep.ts`), never in the file, and brings it back when the file is opened again. If the file changed meanwhile, saving still stops at the conflict. The copy is deleted once the edit is saved or discarded.
 
 ## Off-limits paths
 

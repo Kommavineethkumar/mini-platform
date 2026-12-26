@@ -33,3 +33,6 @@ export function patchSetupDraft(patch: Partial<SetupDraft>): void {
 export function clearSetupDraft(): void {
   setupDraft.value = null;
 }
+
+/** Setup's last screen, with the starter apps in: the sidebar beside it is a real one now, and opening something there is leaving setup. */
+export const setupIsIn = signal(false);

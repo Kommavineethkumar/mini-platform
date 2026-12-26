@@ -16,6 +16,7 @@ vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: {
 } }));
 
 const root = document.createElement("div");
+const menuRow = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === label);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".mini-sheet button")]
   .find(b => b.textContent?.trim() === label);
 afterEach(() => { render(null, root); root.remove(); });
@@ -99,14 +100,18 @@ it("keeps Task Sheet edits through repeated Escape and an old Discard after Keep
     render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
       onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
   });
-  const title = root.querySelector<HTMLInputElement>('input[aria-label="Task title"]') as HTMLInputElement;
+  const title = root.querySelector<HTMLInputElement>('[aria-label="Task title"]') as HTMLInputElement;
   await act(() => { title.value = "Do not lose this draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const pressEscape = (repeat = false) => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat }));
   const oldSave = must(button("Save"));
   await act(() => { must(button("Cancel")).click(); oldSave.click(); });
   expect(updateTask).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(must(button("Keep editing")));
   await act(() => { pressEscape(true); pressEscape(); });
   expect(close).not.toHaveBeenCalled();
+  // Escape answers "keep editing", so what was asked is gone and has to be asked again.
+  expect(button("Discard")).toBeUndefined();
+  await act(() => must(button("Cancel")).click());
   const oldDiscard = must(button("Discard"));
   await act(() => { must(button("Keep editing")).click(); oldDiscard.click(); });
   expect(close).not.toHaveBeenCalled();
@@ -162,7 +167,7 @@ it("lets only one Team Board approval action claim the selected task", async () 
   try {
     await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, approveTask, rejectTask }} today="2026-12-12" meId="me" agents={[]} canApprove
       onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
-    const approve = must(button("Approve for Agent")), reject = must(button("Reject"));
+    const approve = must(button("Approve for Agent")), reject = must(button("Send back"));
     await act(() => { approve.click(); reject.click(); approve.click(); });
     expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, task.updatedAt);
     expect(rejectTask).not.toHaveBeenCalled();
@@ -181,7 +186,7 @@ it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage 
     set: async (key, value) => { store.set(key, structuredClone(value)); },
   }, { workspace: "local:fixture" });
   const data = await api.board();
-  const task = data.tasks[0]!;
+  const task = data.tasks[0];
   const closed = vi.fn();
   const saved = vi.fn();
   let finish!: () => void;
@@ -196,7 +201,7 @@ it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage 
     render(<TaskSheet task={task} data={data} api={{ ...api, updateTask: update }} today="2026-12-08" meId="me" agents={[]}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root);
   });
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Task title"]')!;
   await act(() => { input.value = "Exactly this reviewed title"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { const save = button("Save")!; save.click(); save.click(); });
   expect(update).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Exactly this reviewed title" });
@@ -265,7 +270,7 @@ it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pend
     render(<TaskSheet task={task} data={data} api={api} today="2026-12-08" meId={me.user.id} agents={[]}
       onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root);
   });
-  const title = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  const title = document.querySelector<HTMLInputElement>('[aria-label="Task title"]')!;
   await act(() => { title.value = "Exact shared edit"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { const save = button("Save")!; save.click(); save.click(); });
   expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Exact shared edit", base: expect.objectContaining({ id }) }));
@@ -454,7 +459,7 @@ it.each(["confirmed", "refused"] as const)("locks draft editing until a pending 
   document.body.append(root);
   await act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
     onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
-  const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+  const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
   const notes = must(root.querySelector<HTMLTextAreaElement>("#ts-notes"));
   const column = must(root.querySelector<HTMLSelectElement>("#ts-col"));
   expect(title.readOnly).toBe(false);
@@ -480,10 +485,9 @@ it.each(["confirmed", "refused"] as const)("locks draft editing until a pending 
   }
 });
 
-it.each([
-  { action: "Approve for Agent", route: "approve", status: "approved" },
-  { action: "Reject", route: "reject", status: "rejected" },
-] as const)("binds $action to the exact task version the person reviewed", async ({ action, route, status }) => {
+// Sending back binds to it the same way: test/approvalwords.ui.test.tsx.
+it("binds an approval to the exact task version the person reviewed", async () => {
+  const action = "Approve for Agent", route = "approve", status = "approved" as const;
   const personal = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const base = await personal.board();
   const reviewed = { ...must(base.tasks[0]), approvalStatus: "pending" as const, risk: "high" as const, updatedAt: 40 };
@@ -550,7 +554,7 @@ it.each(["new decision", "new revision with the same decision", "late acknowledg
     }
 
     expect(panel().textContent).toContain(outcome === "new revision with the same decision"
-      ? "Approved for an agent run by Reviewer." : "An approver declined an agent run.");
+      ? "Approved for an agent run by Reviewer." : "An approver sent this back.");
     expect(panel().textContent).not.toContain(oldReceipt);
     expect(approveTask).toHaveBeenCalledExactlyOnceWith(pending.id, pending.updatedAt);
     expect(onSaved).toHaveBeenCalledExactlyOnceWith(approved);
@@ -632,7 +636,7 @@ it.each(["confirmed", "lost", "incomplete list"])("waits for fresh reaction stat
     expect(react().disabled).toBe(true);
     await vi.waitFor(() => expect(comments).toHaveBeenCalledTimes(2));
     if (outcome !== "confirmed") {
-      if (outcome === "incomplete list") expect(root.textContent).toContain("Team Board received an incomplete comments list.");
+      if (outcome === "incomplete list") expect(root.textContent).toContain("Board received an incomplete comments list.");
       expect(root.textContent).toContain("Showing the last loaded comments.");
       expect(react().disabled).toBe(true);
       await act(() => must(button("Retry comments")).click());
@@ -671,8 +675,8 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(saved).not.toHaveBeenCalled();
   expect(root.textContent).not.toContain("Approved. An agent may run this task now.");
   expect(approve.disabled).toBe(true);
-  expect(must(button("Reject")).disabled).toBe(true);
-  await act(() => { approve.click(); must(button("Reject")).click(); });
+  expect(must(button("Send back")).disabled).toBe(true);
+  await act(() => { approve.click(); must(button("Send back")).click(); });
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 
@@ -958,7 +962,7 @@ it.each([
     expect(fx.closed).not.toHaveBeenCalled();
     expect(fx.saved).not.toHaveBeenCalled();
     expect(input.value).toBe(wanted ?? "");
-    expect(root.textContent).toContain("Team Board could not confirm this due date.");
+    expect(root.textContent).toContain("Board could not confirm this due date.");
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
@@ -1058,7 +1062,7 @@ it.each(["stale title", "same title on another task", "exact", "Portal-trimmed"]
       expect(fx.closed).not.toHaveBeenCalled();
       expect(fx.saved).not.toHaveBeenCalled();
       expect(field.value).toBe(raw);
-      expect(root.textContent).toContain("Team Board could not confirm this title change.");
+      expect(root.textContent).toContain("Board could not confirm this title change.");
       expect(must(button("Save")).disabled).toBe(false);
     }
   },
@@ -1108,7 +1112,8 @@ it.each([false, true])("preserves the latest shared labels when toggling the Dec
   const first = { ...fx.first, labels: marked ? ["Docs", "Decision"] : ["Docs"] };
   await fx.show(first);
   const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
-  const decision = must(button(marked ? "Unmark decision" : "Mark as decision"));
+  await act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="More task actions"]')).click());
+  const decision = must(menuRow(marked ? "Unmark decision" : "Mark as decision"));
   const wanted = marked ? ["Docs", "Release team"] : ["Docs", "Release team", "Decision"];
   await act(() => {
     editTaskText(input, marked ? "Docs, Release team, Decision" : "Docs, Release team");
@@ -1127,14 +1132,17 @@ it("waits for the labels input method before staging a Decision label", async ()
   const first = { ...fx.first, labels: ["Docs"] };
   await fx.show(first);
   const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
-  const mark = must(button("Mark as decision"));
+  const openMenu = () => act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="More task actions"]')).click());
+  await openMenu();
+  const mark = must(menuRow("Mark as decision"));
   await act(() => {
     input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     editTaskText(input, "Docs, 候補");
     mark.click();
   });
   expect(input.value).toBe("Docs, 候補");
-  expect(mark.disabled).toBe(true);
+  await openMenu();
+  expect(must(menuRow("Mark as decision")).disabled).toBe(true);
   expect(must(button("Save")).disabled).toBe(true);
   expect(fx.updateTask).not.toHaveBeenCalled();
 
@@ -1142,7 +1150,7 @@ it("waits for the labels input method before staging a Decision label", async ()
     input.value = "Docs, 設計";
     input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
   });
-  await act(() => mark.click());
+  await act(() => must(menuRow("Mark as decision")).click());
   expect(input.value).toBe("Docs, 設計, Decision");
   await act(async () => must(button("Save")).click());
   expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { labels: ["Docs", "設計", "Decision"], base: first });
@@ -1216,7 +1224,7 @@ it.each([
     expect(fx.closed).not.toHaveBeenCalled();
     expect(fx.saved).not.toHaveBeenCalled();
     expect(field.value).toBe(wanted);
-    expect(root.textContent).toContain("Team Board could not confirm these notes.");
+    expect(root.textContent).toContain("Board could not confirm these notes.");
     expect(must(button("Save")).disabled).toBe(false);
   }
 });
@@ -1285,7 +1293,7 @@ it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] 
     const combined = "Publish the agenda\nKeep the meeting short\nSign off the checklist";
     const peerEdit = { ...first, notes: peerDraft, updatedAt: 11 };
     const returned = { ...peerEdit, updatedAt: 12,
-      notes: receipt === "only teammate" ? peerDraft : receipt === "unexpected merge" ? combined + "\nAnother change" : combined };
+      notes: receipt === "only teammate" ? peerDraft : receipt === "unexpected merge" ? `${combined}\nAnother change` : combined };
     await fx.show(first);
     const field = fx.notes();
     await act(() => editTaskText(field, myDraft));
@@ -1304,7 +1312,7 @@ it.each(["known merge", "only teammate", "unseen teammate", "unexpected merge"] 
       expect(fx.saved).not.toHaveBeenCalled();
       expect(fx.closed).not.toHaveBeenCalled();
       expect(field.value).toBe(myDraft);
-      expect(root.textContent).toContain("Team Board could not confirm these notes.");
+      expect(root.textContent).toContain("Board could not confirm these notes.");
     }
   },
 );
@@ -1335,7 +1343,7 @@ it.each(["old status", "different task", "different board", "exact status"] as c
       expect(fx.saved).not.toHaveBeenCalled();
       expect(fx.closed).not.toHaveBeenCalled();
       expect(status.value).toBe("doing");
-      expect(root.textContent).toContain("Team Board could not confirm this status change.");
+      expect(root.textContent).toContain("Board could not confirm this status change.");
       expect(must(button("Save")).disabled).toBe(false);
     }
   },

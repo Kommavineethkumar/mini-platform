@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, effectiveMode, effectiveView, nextLineHeight, NARROW_PX } from "../src/core";
-import { basename, isBlockedPath, normalizePath, requirePdfPath } from "../src/policy";
+import { basename, isBlockedPath, normalizePath, requirePdfPath, WORKSPACE } from "../src/policy";
 
 describe("preferences", () => {
   it("drops unknown keys and fixes wrong types", () => {
@@ -32,6 +32,9 @@ describe("preferences", () => {
     expect(effectiveView("auto", 0)).toBe("page");
     expect(effectiveView("page", 320)).toBe("page");
     expect(effectiveView("reflow", 1600)).toBe("reflow");
+    // A scan has no text to lay out: only its pages, unless the person asked for the reading view.
+    expect(effectiveView("auto", 320, true)).toBe("page");
+    expect(effectiveView("reflow", 320, true)).toBe("reflow");
   });
   it("line height cycles tight, cosy, airy and wraps", () => {
     expect([1.45, 1.7, 2.0].map(nextLineHeight)).toEqual([1.7, 2.0, 1.45]);
@@ -54,6 +57,7 @@ describe("paths", () => {
     expect(() => requirePdfPath("a/readme.md")).toThrow(/not a PDF/);
     expect(isBlockedPath("keys/server.pem")).toMatch(/private-key/);
     expect(isBlockedPath("Library/Application Support/Mini/x.pdf")).toMatch(/Mini's private/);
+    expect(isBlockedPath("AppData/Roaming/Mini/x.pdf")).toMatch(/Mini's private/);
     expect(() => requirePdfPath(".ssh/x.pdf")).toThrow(/Credential/);
   });
 });
@@ -62,7 +66,7 @@ import { openTarget } from "../src/policy";
 describe("openTarget (view params, open.file, open.pdf)", () => {
   it("reads the path and page from every shape that reaches the view", () => {
     expect(openTarget({ path: "a.pdf", page: 4 })).toEqual({ path: "a.pdf", page: 4 });
-    expect(openTarget({ intent: "open.file", data: { path: "${workspace}/a.pdf", mime: "application/pdf" } })).toEqual({ path: "${workspace}/a.pdf" });
+    expect(openTarget({ intent: "open.file", data: { path: `${WORKSPACE}/a.pdf`, mime: "application/pdf" } })).toEqual({ path: `${WORKSPACE}/a.pdf` });
     expect(openTarget({ intent: "open.pdf", data: { path: "b.pdf", page: 2 } })).toEqual({ path: "b.pdf", page: 2 });
     expect(openTarget(null)).toEqual({ path: "" });
     expect(openTarget({ data: { path: 5 } })).toEqual({ path: "" });

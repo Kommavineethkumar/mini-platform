@@ -21,7 +21,7 @@ import { labKin } from "../../state/labs";
 import { kinGraph } from "../../state/rooms";
 import { kinSeenNames, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { entries, now, sidebarLayoutEntries } from "../../state/sidebar";
-import { keyOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
+import { keyOf, pilesOf, presentFlat, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 import { STACK_UNDO_MS, stackTabs } from "./kinStack";
 
@@ -41,7 +41,7 @@ export function looseThreadsNow(loose: readonly SbEntry[]): LooseThread[] {
 export const kinTidyHint = (loose: readonly SbEntry[]): string[] => kinTidyLines(looseThreadsNow(loose));
 
 /** The offer's words, on the tray's Stack button and in the palette: "Stack 3 tabs from the Ring buffers thread". */
-export const looseOfferLabel = (t: LooseThread) => `Stack ${looseThreadWords(t)}`;
+export const looseOfferLabel = (t: LooseThread) => `Group ${looseThreadWords(t)}`;
 
 /**
  * The palette's "Stack 3 tabs from the … thread" rows (frame/roomsCommands.ts `kinLoosePaletteCommands`): the sets the loose
@@ -50,7 +50,7 @@ export const looseOfferLabel = (t: LooseThread) => `Stack ${looseThreadWords(t)}
  */
 export function looseOffersNow(): LooseThread[] {
   if (!labKin.value) return [];
-  const { loose } = pilesOf(present(sidebarLayoutEntries.value, now.value));
+  const { loose } = pilesOf(presentFlat(sidebarLayoutEntries.value, now.value));
   if (loose.length < 2) return [];
   const hidden = looseNotNow.value;
   return looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value)).filter((t) => !hidden.has(t.id));
@@ -74,10 +74,10 @@ export function looseOfferLabels(threads: readonly LooseThread[]): string[] {
  */
 export function notNowLoose(t: LooseThread): void {
   looseNotNow.value = new Set([...looseNotNow.peek(), t.id]);
-  announce(`Not now. ${looseThreadWords(t)} stay loose.`);
+  announce(`Not now. ${looseThreadWords(t)} stay ungrouped.`);
   const label = looseOfferLabel(t);
   // Round two hundred and ninety-four: quiet, since the status line has just said it, naming the tabs (said once, not twice).
-  toast(`Not now. These ${t.tabs.length} tabs stay loose.`, {
+  toast(`Not now. These ${t.tabs.length} tabs stay ungrouped.`, {
     action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true, quiet: true,
     onAction: () => { undoNotNowLoose(t.id, label); },
   });
@@ -98,6 +98,16 @@ export function undoNotNowLoose(id: string, label: string): void {
 const pullKey = (t: LooseThread) => keyOf(t.anchor);
 
 /**
+ * The sets the offer lines show now: none with Kin off, and none the person said Not now to. The quiet Tidy offer
+ * (TidyOffer.tsx) stays away while any of these shows, so the tray never carries two offers at once.
+ */
+export function shownLooseThreads(loose: readonly SbEntry[], given?: readonly LooseThread[]): readonly LooseThread[] {
+  if (!labKin.value) return [];
+  const hidden = looseNotNow.value;
+  return (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value))).filter((t) => !hidden.has(t.id));
+}
+
+/**
  * The offer lines. The loose tray passes its loose tabs; the Rooms hallway (Rooms.tsx), which has no tray, passes the sets the
  * palette offers (`threads`, frame/roomsCommands.ts `kinLooseTargets`) and its own bar (`home`), so its lines are the
  * palette's rows, in the tray's order, and a Not now in one hides it in all.
@@ -105,9 +115,7 @@ const pullKey = (t: LooseThread) => keyOf(t.anchor);
 export function KinLooseOffers({ loose, threads: given, canShow = true, home = ".sb-loose button" }: {
   loose: readonly SbEntry[]; threads?: readonly LooseThread[]; canShow?: boolean; home?: string;
 }) {
-  if (!labKin.value) return null;
-  const hidden = looseNotNow.value;
-  const threads = (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value, undefined, kinSeenNames.value))).filter((t) => !hidden.has(t.id));
+  const threads = shownLooseThreads(loose, given);
   if (!threads.length) return null;
   /** The offer goes once pressed: the keyboard moves to the next offer (after Not now) or to the bar above (`home`). */
   const focusAfter = (from: EventTarget | null, nextOffer: boolean) => {
@@ -127,7 +135,7 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
     notNowLoose(t);
   };
   return (
-    <ul class="kin-loose" aria-label="Loose tabs that came from one another">
+    <ul class="kin-loose" aria-label="Ungrouped tabs that came from one another">
       {threads.map((t) => {
         const words = looseThreadWords(t);
         const shown = kinShown.value === pullKey(t);
@@ -141,13 +149,13 @@ export function KinLooseOffers({ loose, threads: given, canShow = true, home = "
             ) : (
               <span class="t" title={t.tabs.map((x) => x.title).join(", ")}>{words}</span>
             )}
-            <button type="button" class="rm-ghost kin-loose-stack" title={`Put these ${t.tabs.length} Browser tabs in one stack`}
+            <button type="button" class="rm-ghost kin-loose-stack" title={`Put these ${t.tabs.length} Browser tabs in one group`}
               aria-label={looseOfferLabel(t)} onClick={(ev) => { void stack(t, ev); }}>
-              <Icon name="layers" size={12} />Stack them
+              <Icon name="layers" size={12} />Group them
             </button>
-            <button type="button" class="rm-ghost kin-loose-not" title="Not now" aria-label={`Not now, keep ${words} loose`}
+            <button type="button" class="rm-ghost kin-loose-not" title="Not now" aria-label={`Not now, keep ${words} ungrouped`}
               onClick={(ev) => { notNow(t, ev); }}>
-              <Icon name="x" size={11} />
+              <Icon name="x" size={12} />
             </button>
           </li>
         );

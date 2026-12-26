@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Pill, Section } from "@mini/kit";
 import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, withFreshPortalReads, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
-import { Async, EmptyState, Note, useResource } from "../kitx";
+import { FitTable } from "../fitTable";
+import { Async, EmptyState, Failed, Note, useResource } from "../kitx";
 import { PILOT_PILL, pilotGate, pilotState } from "../pilotGate";
 
 const STAGE: Record<string, string> = {
@@ -15,7 +16,7 @@ const STAGE: Record<string, string> = {
 
 const PORTAL_WORKFLOW = new Map([
   ["canvasWorkshopPublicationV1", "Canvas workshop publishing"],
-  ["browserPacketRevisionsV1", "Browser research packet revision history"],
+  ["browserPacketRevisionsV1", "Browser research packet version history"],
 ]);
 
 const usableCheck = (check: unknown): check is PromotionCheck => {
@@ -356,12 +357,15 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
               <li key={r.id} style={{ padding: "var(--sp-3) 0", listStyle: "none" }}>
                 <h3>{r.subject.id}</h3>
                 <p>{r.fromVersion ? `Previous: ${r.fromVersion} · ` : "No previous version · "}Target: {r.toVersion}</p>
-                <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>
+                <div class="pt-rollout-line">
+                  <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>
+                  {r.stage === "pilot" && (hasFreshList
+                    ? <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>
+                    : <Pill kind="neutral">{res.loading ? "Checking promotion readiness…" : "Promotion readiness unverified"}</Pill>)}
+                </div>
                 {r.portalRequirement && <p>Required Portal workflow: {PORTAL_WORKFLOW.get(r.portalRequirement) ?? "Unrecognized feature"}</p>}
-                {r.stage === "pilot" && (hasFreshList ? <>
-                  <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>
-                  <GateCard rollout={r} />
-                </> : <Pill kind="neutral">{res.loading ? "Checking promotion readiness…" : "Promotion readiness unverified"}</Pill>)}
+                {r.stage === "pilot" && hasFreshList && <GateCard rollout={r} />}
+                <div class="pt-rollout-line">
                 {(r.stage === "pilot" || r.stage === "paused") && (
                   <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
@@ -370,6 +374,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                     if (active() && !sending.current && hasFreshList && !blocked(r)) reviewPromotion(r);
                   }}>Review promotion…</Button>
                 )}
+                </div>
                 {active() && supportsAttempt(r) && attempts.filter(row => row.rolloutId === r.id).map(marker =>
                   <div key={marker.attemptId}>
                     <p role="status">{unknown && sameAttempt(unknown, marker)
@@ -379,9 +384,9 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                     {unknown && sameAttempt(unknown, marker) && <Button size="sm" disabled={busy}
                       onClick={() => setCloseReview(marker)}>Review closing this attempt…</Button>}
                   </div>)}
-                <Table rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
+                <FitTable label="Pilot workspaces" rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
                   { key: "workspace", title: "Pilot workspace", render: (p) => p.name ?? p.workspaceId },
-                  { key: "works", title: "Works", render: (p) => { const pill = PILOT_PILL[pilotState(p)]; return <Pill kind={pill.kind}>{pill.text}</Pill>; } },
+                  { key: "works", title: "Works", narrow: "keep", render: (p) => { const pill = PILOT_PILL[pilotState(p)]; return <Pill kind={pill.kind}>{pill.text}</Pill>; } },
                   { key: "check", title: "Latest check", render: (p) => p.check
                     ? <Pill kind={p.check.ok ? "ok" : "warn"}>{p.check.ok ? "Check passed" : "Check failed"}</Pill>
                     : "Waiting for check" },
@@ -394,7 +399,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                       return <Pill kind="warn">Not checked</Pill>;
                     },
                   }] : []),
-                  { key: "note", title: "Note", render: (p) => p.check?.note ?? "—" },
+                  { key: "note", title: "Note", blank: (p) => !p.check?.note, render: (p) => p.check?.note ?? "—" },
                 ]} />
               </li>
             ))}
@@ -407,8 +412,8 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           <p><strong>{choice.subject.id}</strong> · {choice.toVersion}</p>
           <p>{pause ? "The catalog will stop offering this version. Installed copies stay as they are."
             : "Only the pilot workspaces will be offered this version. Everyone else keeps their existing offer."}</p>
-          {res.error ? <p role="alert">Could not check the rollout. Close this dialog and refresh before continuing.</p>
-            : !stillCurrent && <p role="alert">This rollout changed. Close this dialog and check the new state before continuing.</p>}
+          {res.error ? <Failed error="Could not check the rollout. Close this dialog and refresh before continuing." />
+            : !stillCurrent && <Failed error="This rollout changed. Close this dialog and check the new state before continuing." />}
         </Dialog>
       )}
       {active() && closeReview && (
@@ -436,7 +441,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           </li>)}</ul>}
           {checkedPilotReview === promotion && res.loading && <p role="status">Checking current pilot results…</p>}
           {checkedPilotReview === promotion && res.error && <p role="status">Could not verify current pilot results.</p>}
-          {(!hasFreshList || !currentPromotion || invalidated === promotion) && <p role="alert">Review the latest pilot checks before promoting.</p>}
+          {(!hasFreshList || !currentPromotion || invalidated === promotion) && <Failed error="Review the latest pilot checks before promoting." />}
         </Dialog>
       )}
     </Section>

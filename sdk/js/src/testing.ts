@@ -4,7 +4,7 @@
 // allowed, fails in a test with the code and the words it fails with in Mini.
 //
 // For tests only. Nothing in the SDK's runtime entries imports this file, so it never reaches an app's `worker.js` or view.
-import type { Actor, Context } from "@mini/types";
+import { notAllowedText, type Actor, type Context } from "@mini/types";
 import { MiniApiError } from "./errors";
 import type { WorkerCtx } from "./worker";
 
@@ -24,7 +24,7 @@ export interface TestHostOptions extends TestCaller {
    * The app's `manifest.json`. Its `capabilities` become what the app declares, so a test fails when the worker uses one the
    * manifest leaves out. Without it the app is "Test app" and declares `storage.kv` and whatever `caps` answers.
    */
-  manifest?: { id?: string; name?: string; capabilities?: readonly { id: string }[] };
+  manifest?: { id?: string; name?: string; capabilities?: readonly { id: string; actions?: readonly string[] }[]; actions?: readonly { id: string }[] };
   /** Capability ids the app declares, in place of the manifest's list. */
   capabilities?: readonly string[];
   /** Capability ids the person has allowed. Default: every declared one. Change later with `grant` and `revoke`. */
@@ -91,6 +91,7 @@ const invalid = (message: string, detail?: unknown) => new MiniApiError("invalid
 const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
 /** A value as the host keeps it: JSON, with `undefined` stored as null. */
 const asJson = (v: unknown): string => JSON.stringify(v === undefined ? null : v) ?? "null";
+const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 /** Equality as the host has it: parsed JSON, where the order of an object's keys says nothing. */
 const canon = (v: unknown): string =>
@@ -219,7 +220,9 @@ function kvCall(store: Map<string, unknown>, workspace: string, op: string, a: u
 export function createTestHost(options: TestHostOptions = {}): TestHost {
   const appName = options.manifest?.name ?? "Test app";
   const handlers = options.caps ?? {};
-  const declared = new Set<string>(options.capabilities ?? options.manifest?.capabilities?.map((c) => c.id) ?? ["storage.kv", ...Object.keys(handlers)]);
+  const declared = new Set<string>(options.capabilities ?? options.manifest?.capabilities?.map((c) => c.id) ?? ["storage.kv", ...(options.actions ? ["actions.invoke"] : []), ...Object.keys(handlers)]);
+  const own = new Set(options.manifest?.actions?.map((a) => a.id));
+  const reach = options.capabilities ? undefined : options.manifest?.capabilities?.find((c) => c.id === "actions.invoke")?.actions;
   const granted = new Set<string>(options.grants ?? declared);
   const without = options.kvWithout ?? [];
   const defaults = {
@@ -267,7 +270,15 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
   const check = (capability: string) => {
     if (!declared.has(capability)) return new MiniApiError("capability_not_declared", `${appName} did not declare ${capability} in its manifest.`, 403);
     if (AUTO_GRANTED.includes(capability) || granted.has(capability)) return null;
-    return new MiniApiError("capability_not_granted", `${appName} has not been allowed to use ${capability}.`, 403);
+    return new MiniApiError("capability_not_granted", notAllowedText(appName, capability), 403, { capability });
+  };
+
+  /** Another app's action needs `actions.invoke`, and one it lists when it lists `actions` (dispatch.rs `check_invoke_scope`). */
+  const checkInvoke = (action: string) => {
+    if (own.has(action)) return null;
+    const refused = check("actions.invoke");
+    if (refused || !reach || reach.some((p) => (p.startsWith("*.") ? action.endsWith(p.slice(1)) : p === action))) return refused;
+    return new MiniApiError("forbidden", `${appName} may only use some actions of other apps, and ${action} is not one of them.`, 403, { reason: "action_not_declared", action });
   };
 
   const ctxFor = (caller: TestCaller = {}): WorkerCtx => {
@@ -292,6 +303,8 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
         invoked.push({ action, input, at: time });
         const handler = options.actions?.[action];
         if (!handler) throw new MiniApiError("not_found", `No installed app provides ${action} here.`, 404);
+        const refused = checkInvoke(action);
+        if (refused) throw refused;
         return (await handler(input, ctx)) as T;
       },
     };
@@ -316,4 +329,29 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
     allows: (capability) => check(capability) === null,
     clock,
   };
+}
+
+/**
+ * What an action answered against the `output` its manifest declares: a needed field that is missing, or a value of another
+ * type. `[]` when it keeps its word. Mini does not check answers, but other apps, Mini's agent and Builder read the schema to
+ * know what they will get, so a test should:
+ *
+ * ```ts
+ * const def = manifest.actions.find((a) => a.id === "water.log.v1");
+ * expect(answerProblems(def.output, await host.run(worker, "water.log.v1", { ml: 250 }))).toEqual([]);
+ * ```
+ */
+export function answerProblems(schema: unknown, answer: unknown, at = "answer"): string[] {
+  if (!isMap(schema)) return [];
+  const value = answer === undefined ? undefined : copy(answer); // as it arrives: JSON, without what is undefined
+  const types = (Array.isArray(schema.type) ? schema.type : [schema.type]).filter((t): t is string => typeof t === "string");
+  const is = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+  const fits = (t: string) => t === is || (t === "integer" && Number.isInteger(value)) || (t === "number" && is === "number");
+  if (types.length && !types.some(fits)) return [`${at} is ${is}, not ${types.join(" or ")}`];
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [`${at} is ${JSON.stringify(value)}, which the schema does not list`];
+  if (Array.isArray(value)) return value.flatMap((v, i) => answerProblems(schema.items, v, `${at}[${i}]`));
+  if (!isMap(value)) return [];
+  const missing = (Array.isArray(schema.required) ? schema.required : []).filter((k) => !Object.hasOwn(value, String(k))).map((k) => `${at}.${String(k)} is missing`);
+  const inside = Object.entries(isMap(schema.properties) ? schema.properties : {}).flatMap(([k, s]) => (Object.hasOwn(value, k) ? answerProblems(s, value[k], `${at}.${k}`) : []));
+  return [...missing, ...inside];
 }

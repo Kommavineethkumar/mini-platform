@@ -13,21 +13,21 @@
 //! Inside the worker, `ctx.cap(...)` and `ctx.invoke(...)` are bridged to the host's
 //! [`HostEnv::cap`] / [`HostEnv::invoke`]; their futures run on the host's tokio runtime.
 
-use convert::ConvertError;
+use convert::{ConvertError, Text};
 use mini_contract::{
     now_ms, ActivityEvent, Actor, CapOutput, Context, ErrorCode, Handler, HostEnv, InstalledApp,
     InvokeRequest, InvokeResponse, MiniError, MiniResult, RunStats, WorkerExecutor,
 };
 use rquickjs::{
-    function::Async, Array, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Ctx, Function,
-    Module, Object, Promise, TypedArray, Value as JsValue,
+    function::Async, Array, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Coerced, Ctx,
+    Function, Module, Object, Promise, TypedArray, Value as JsValue,
 };
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, oneshot, Notify};
@@ -37,6 +37,7 @@ pub use mini_contract;
 mod budget;
 mod convert;
 mod tz;
+mod weburl;
 
 const PRELUDE: &str = include_str!("prelude.js");
 // The `Intl` shim is a module of its own, evaluated in a context only when the worker first uses `Intl`.
@@ -46,6 +47,7 @@ static PRELUDE_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
 static INTL_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
 const MAX_POOLED_RUNTIMES_PER_THREAD: usize = 4;
 const MAX_CACHED_BYTECODE: usize = 256;
+const MAX_CACHED_BYTECODE_BYTES: usize = 32 * 1024 * 1024;
 const IDLE_RUNTIME_TRIM_SECS: u64 = 30;
 const GC_THRESHOLD_BYTES: usize = 2 * 1024 * 1024;
 
@@ -138,9 +140,9 @@ pub struct QuickJsExecutor {
 struct Inner {
     limits: Limits,
     pool: OnceLock<Vec<PoolThread>>,
-    cache: std::sync::RwLock<HashMap<String, CacheEntry>>,
-    /// Verified canonical worker paths keyed by `"dir\0rel"` to avoid 2× `canonicalize()` per call.
-    path_cache: std::sync::RwLock<HashMap<(PathBuf, String), PathBuf>>,
+    cache: std::sync::RwLock<HashMap<CacheMapKey, CacheEntry>>,
+    /// Verified canonical worker paths keyed by `(dir, rel)` with zero-alloc borrowed lookups to avoid 2× `canonicalize()` per call.
+    path_cache: std::sync::RwLock<HashMap<PathCacheKey, PathBuf>>,
     /// Calls in flight: `(call id, app id, cancel token)`, so `stop(app)` can cancel them immediately.
     running: Mutex<Vec<(u64, String, Arc<CancelToken>)>>,
     next_call: AtomicUsize,
@@ -277,13 +279,106 @@ struct CacheEntry {
     last_used_ms: std::sync::atomic::AtomicU64,
 }
 
-#[inline]
-fn cache_map_key(app_id: &str, rel_worker: &str) -> String {
-    let mut k = String::with_capacity(app_id.len() + 1 + rel_worker.len());
-    k.push_str(app_id);
-    k.push('\0');
-    k.push_str(rel_worker);
-    k
+#[derive(Clone, PartialEq, Eq)]
+struct CacheMapKey(String, String);
+
+trait CacheMapKeyLike {
+    fn parts(&self) -> (&str, &str);
+}
+
+impl CacheMapKeyLike for CacheMapKey {
+    #[inline]
+    fn parts(&self) -> (&str, &str) {
+        (self.0.as_str(), self.1.as_str())
+    }
+}
+
+impl CacheMapKeyLike for (&str, &str) {
+    #[inline]
+    fn parts(&self) -> (&str, &str) {
+        (self.0, self.1)
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn CacheMapKeyLike + 'a> for CacheMapKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn CacheMapKeyLike + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn CacheMapKeyLike + '_ {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn CacheMapKeyLike + '_ {}
+
+impl std::hash::Hash for dyn CacheMapKeyLike + '_ {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+impl std::hash::Hash for CacheMapKey {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct PathCacheKey(PathBuf, String);
+
+trait PathCacheKeyLike {
+    fn parts(&self) -> (&Path, &str);
+}
+
+impl PathCacheKeyLike for PathCacheKey {
+    #[inline]
+    fn parts(&self) -> (&Path, &str) {
+        (self.0.as_path(), self.1.as_str())
+    }
+}
+
+impl PathCacheKeyLike for (&Path, &str) {
+    #[inline]
+    fn parts(&self) -> (&Path, &str) {
+        (self.0, self.1)
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn PathCacheKeyLike + 'a> for PathCacheKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn PathCacheKeyLike + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn PathCacheKeyLike + '_ {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn PathCacheKeyLike + '_ {}
+
+impl std::hash::Hash for dyn PathCacheKeyLike + '_ {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+impl std::hash::Hash for PathCacheKey {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
 }
 
 #[inline]
@@ -399,12 +494,11 @@ impl QuickJsExecutor {
 
     /// Drop cached bytecode for an app (e.g. on uninstall or update). Versions are also checked on every call.
     pub fn invalidate(&self, app_id: &str) {
-        let prefix = format!("{app_id}\0");
         self.inner
             .cache
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .retain(|k, _| !k.starts_with(&prefix));
+            .retain(|k, _| k.0 != app_id);
         self.inner
             .path_cache
             .write()
@@ -523,7 +617,7 @@ impl Inner {
         }
     }
 
-    /// Zero-stat lookup for immutable installed packages (`source != "dev"` and non-empty `sha256`).
+    /// Zero-stat, zero-alloc lookup for immutable installed packages (`source != "dev"` and non-empty `sha256`).
     fn lookup_immutable(
         &self,
         app_id: &str,
@@ -533,9 +627,9 @@ impl Inner {
     ) -> Option<Arc<Vec<u8>>> {
         let now = now_u64();
         let idle_ms = self.limits.idle_ms;
-        let key = cache_map_key(app_id, rel_worker);
+        let query = (app_id, rel_worker);
         let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
-        match c.get(&key) {
+        match c.get(&query as &dyn CacheMapKeyLike) {
             Some(e)
                 if now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms
                     && e.key.version == version
@@ -551,10 +645,10 @@ impl Inner {
     fn lookup(&self, app_id: &str, rel_worker: &str, key: &CacheKey) -> Option<Arc<Vec<u8>>> {
         let now = now_u64();
         let idle_ms = self.limits.idle_ms;
-        let map_key = cache_map_key(app_id, rel_worker);
+        let query = (app_id, rel_worker);
         let stale = {
             let c = self.cache.read().unwrap_or_else(|e| e.into_inner());
-            match c.get(&map_key) {
+            match c.get(&query as &dyn CacheMapKeyLike) {
                 Some(e)
                     if &e.key == key
                         && now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms =>
@@ -570,26 +664,38 @@ impl Inner {
             self.cache
                 .write()
                 .unwrap_or_else(|e| e.into_inner())
-                .remove(&map_key);
+                .remove(&query as &dyn CacheMapKeyLike);
         }
         None
     }
 
     fn store_bytecode(&self, app_id: String, rel_worker: String, key: CacheKey, bc: Vec<u8>) {
         let now = now_u64();
-        let map_key = cache_map_key(&app_id, &rel_worker);
+        let incoming_bytes = bc.len();
+        let map_key = CacheMapKey(app_id, rel_worker);
         let mut c = self.cache.write().unwrap_or_else(|e| e.into_inner());
-        if c.len() >= MAX_CACHED_BYTECODE && !c.contains_key(&map_key) {
-            // Evict expired entries first, then the single oldest entry.
+        // Drop an existing copy of this key first so count and byte totals reflect the replacement accurately.
+        c.remove(&map_key);
+        let total_bytes: usize = c.values().map(|e| e.bytecode.len()).sum();
+        if c.len() >= MAX_CACHED_BYTECODE
+            || total_bytes.saturating_add(incoming_bytes) > MAX_CACHED_BYTECODE_BYTES
+        {
             let idle_ms = self.limits.idle_ms;
             c.retain(|_, e| now.saturating_sub(e.last_used_ms.load(Ordering::Relaxed)) < idle_ms);
-            if c.len() >= MAX_CACHED_BYTECODE {
-                if let Some(oldest) = c
+            let mut cur_bytes: usize = c.values().map(|e| e.bytecode.len()).sum();
+            while !c.is_empty()
+                && (c.len() >= MAX_CACHED_BYTECODE
+                    || cur_bytes.saturating_add(incoming_bytes) > MAX_CACHED_BYTECODE_BYTES)
+            {
+                let Some(oldest) = c
                     .iter()
                     .min_by_key(|(_, e)| e.last_used_ms.load(Ordering::Relaxed))
                     .map(|(k, _)| k.clone())
-                {
-                    c.remove(&oldest);
+                else {
+                    break;
+                };
+                if let Some(removed) = c.remove(&oldest) {
+                    cur_bytes = cur_bytes.saturating_sub(removed.bytecode.len());
                 }
             }
         }
@@ -626,13 +732,13 @@ impl Inner {
                 "entry.worker must be a relative path inside the package",
             ));
         }
-        let cache_key = (app.dir.clone(), rel.to_string());
         if app.source != "dev" {
+            let query = (app.dir.as_path(), rel);
             if let Some(p) = self
                 .path_cache
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
-                .get(&cache_key)
+                .get(&query as &dyn PathCacheKeyLike)
             {
                 return Ok(p.clone());
             }
@@ -653,7 +759,7 @@ impl Inner {
             if map.len() > 256 {
                 map.clear();
             }
-            map.insert(cache_key, full.clone());
+            map.insert(PathCacheKey(app.dir.clone(), rel.to_string()), full.clone());
         }
         Ok(full)
     }
@@ -777,11 +883,10 @@ impl WorkerExecutor for QuickJsExecutor {
                     "action {action} is handled by the app's UI, not its worker"
                 )));
             }
+            // The app's small worker for what its widgets read, when it has one: loading the file is most of what such a call costs.
             let rel_worker = app
                 .manifest
-                .entry
-                .worker
-                .as_deref()
+                .worker_for(&action)
                 .ok_or_else(|| MiniError::invalid(format!("{} has no worker", app.manifest.name)))?
                 .to_string();
             let rel_path = Path::new(&rel_worker);
@@ -859,6 +964,54 @@ struct Bridge {
     max_log_lines: usize,
     /// The most a value the worker hands to the host may cost (`Limits::heap_bytes`).
     max_value_bytes: usize,
+    /// Streams this call reads as they come (`ctx.capStream`), by the number the worker holds. Dropped with the call.
+    streams: Mutex<HashMap<u32, Arc<OpenStream>>>,
+}
+
+/// One capability stream a worker is reading. Dropping it stops the host's side of it.
+struct OpenStream {
+    rx: tokio::sync::Mutex<StreamEnd>,
+    host: AbortOnDrop,
+}
+
+struct StreamEnd {
+    rx: tokio::sync::mpsc::UnboundedReceiver<MiniResult<Value>>,
+    /// An error that came after chunks the worker has not had yet: told on its next read.
+    failed: Option<MiniError>,
+}
+
+/// Counts what a stream hands to a worker. All of it together has the limit of one value handed across.
+struct StreamLimit {
+    max_bytes: usize,
+    bytes: usize,
+    chunks: usize,
+}
+
+impl StreamLimit {
+    fn new(max_bytes: usize) -> Self {
+        Self {
+            max_bytes,
+            bytes: 0,
+            chunks: 0,
+        }
+    }
+
+    fn take(&mut self, chunk: &Value) -> MiniResult<()> {
+        if self.chunks >= MAX_STREAM_CHUNKS {
+            return Err(MiniError::invalid(
+                "capability stream is too long for a worker",
+            ));
+        }
+        self.chunks += 1;
+        self.bytes = self.bytes.saturating_add(json_len(chunk));
+        if self.bytes > self.max_bytes {
+            return Err(MiniError::invalid(format!(
+                "capability stream is too large for a worker (limit {} MB)",
+                self.max_bytes / (1024 * 1024)
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// The call a context is running, if any. The bridge functions are installed when the context is built, ahead
@@ -882,6 +1035,8 @@ impl Drop for AbortOnDrop {
 }
 
 const MAX_STREAM_CHUNKS: usize = 100_000;
+/// Streams one worker call may read at once with `ctx.capStream`.
+const MAX_OPEN_STREAMS: usize = 8;
 
 /// How many bytes `v` is as JSON, without building the text.
 fn json_len(v: &Value) -> usize {
@@ -954,33 +1109,6 @@ fn arg_stopped<'js>(
     }
 }
 
-/// The UTF-8 of a JS string, U+FFFD for each lone surrogate (what `TextEncoder.encode` answers).
-fn utf8_bytes(text: &rquickjs::String<'_>) -> rquickjs::Result<Vec<u8>> {
-    let ctx = text.ctx().as_raw().as_ptr();
-    let mut len = std::mem::MaybeUninit::uninit();
-    // SAFETY: `text` is a live string of `ctx`; the C string is copied and freed before anything else runs.
-    let mut bytes = unsafe {
-        let ptr = rquickjs::qjs::JS_ToCStringLen(ctx, len.as_mut_ptr(), text.as_raw());
-        if ptr.is_null() {
-            return Err(rquickjs::Error::Exception);
-        }
-        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len.assume_init()).to_vec();
-        rquickjs::qjs::JS_FreeCString(ctx, ptr);
-        bytes
-    };
-    // QuickJS writes a lone surrogate as the three bytes ED A0..BF xx, which UTF-8 never contains otherwise.
-    let mut i = 0;
-    while i + 2 < bytes.len() {
-        if bytes[i] == 0xED && bytes[i + 1] >= 0xA0 {
-            bytes[i..i + 3].copy_from_slice(&[0xEF, 0xBF, 0xBD]);
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    Ok(bytes)
-}
-
 impl Bridge {
     fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
@@ -1018,20 +1146,9 @@ impl Bridge {
                     use futures_util::StreamExt;
                     let mut chunks = Vec::new();
                     // The chunks become one value in the worker: the same byte limit as any value handed across.
-                    let mut bytes = 0usize;
+                    let mut limit = StreamLimit::new(max_bytes);
                     while let Some(c) = s.next().await {
-                        if chunks.len() >= MAX_STREAM_CHUNKS {
-                            return Err(MiniError::invalid(
-                                "capability stream is too long for a worker",
-                            ));
-                        }
-                        bytes = bytes.saturating_add(json_len(&c));
-                        if bytes > max_bytes {
-                            return Err(MiniError::invalid(format!(
-                                "capability stream is too large for a worker (limit {} MB)",
-                                max_bytes / (1024 * 1024)
-                            )));
-                        }
+                        limit.take(&c)?;
                         chunks.push(c);
                     }
                     Ok(Value::Array(chunks))
@@ -1039,6 +1156,95 @@ impl Bridge {
             }
         })
         .await
+    }
+
+    /// `ctx.capStream`: starts the same capability call as [`Bridge::cap`] and answers the number to read it by.
+    fn stream_open(&self, capability: String, op: String, args: Value) -> MiniResult<Value> {
+        let mut streams = lock(&self.streams);
+        if streams.len() >= MAX_OPEN_STREAMS {
+            return Err(MiniError::invalid(format!(
+                "a worker call may read at most {MAX_OPEN_STREAMS} streams at once"
+            )));
+        }
+        let fut = self.env.cap(
+            self.actor.clone(),
+            self.app_id.clone(),
+            self.context.clone(),
+            capability,
+            op,
+            args,
+        );
+        let mut limit = StreamLimit::new(self.max_value_bytes);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let pump = async move {
+            match fut.await {
+                Err(e) => drop(tx.send(Err(e))),
+                Ok(CapOutput::Json(v)) => drop(tx.send(limit.take(&v).map(|()| v))),
+                Ok(CapOutput::Stream(mut s)) => {
+                    use futures_util::StreamExt;
+                    while let Some(c) = s.next().await {
+                        let part = limit.take(&c).map(|()| c);
+                        let over = part.is_err();
+                        if tx.send(part).is_err() || over {
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+        let task = match &self.host {
+            Some(h) => h.spawn(pump),
+            None => tokio::spawn(pump),
+        };
+        let id = streams.keys().max().map_or(1, |n| n.wrapping_add(1));
+        streams.insert(
+            id,
+            Arc::new(OpenStream {
+                rx: tokio::sync::Mutex::new(StreamEnd { rx, failed: None }),
+                host: AbortOnDrop(task.abort_handle()),
+            }),
+        );
+        Ok(json!(id))
+    }
+
+    /// Everything a stream has sent since the last read, waiting for the first of it; null once it is over.
+    async fn stream_next(&self, id: u32) -> MiniResult<Value> {
+        let Some(open) = lock(&self.streams).get(&id).cloned() else {
+            return Ok(Value::Null);
+        };
+        let mut end = open.rx.lock().await;
+        let first = match end.failed.take() {
+            Some(e) => Some(Err(e)),
+            None => end.rx.recv().await,
+        };
+        let mut chunks = match first {
+            Some(Ok(c)) => vec![c],
+            Some(Err(e)) => {
+                self.stream_close(id);
+                return Err(e);
+            }
+            None => {
+                self.stream_close(id);
+                return Ok(Value::Null);
+            }
+        };
+        while let Ok(part) = end.rx.try_recv() {
+            match part {
+                Ok(c) => chunks.push(c),
+                Err(e) => {
+                    end.failed = Some(e);
+                    break;
+                }
+            }
+        }
+        Ok(Value::Array(chunks))
+    }
+
+    fn stream_close(&self, id: u32) {
+        if let Some(open) = lock(&self.streams).remove(&id) {
+            // A read may still be waiting on it and hold it: stopping the host's side ends that read.
+            open.host.0.abort();
+        }
     }
 
     async fn invoke(&self, action: String, input: Value) -> MiniResult<Value> {
@@ -1058,8 +1264,10 @@ impl Bridge {
             task: self.task.clone(),
             wait_ms,
             stain: None,
+            private: None,
             claim: None,
             idempotency_key: None,
+            attended: false,
         };
         let fut = self.env.invoke(actor, req);
         self.on_host(async move {
@@ -1155,7 +1363,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     let s = slot.clone();
     g.set(
         "__mini_log",
-        Function::new(ctx.clone(), move |level: String, text: String| {
+        Function::new(ctx.clone(), move |Text(level): Text, Text(text): Text| {
             if let Ok(b) = active(&s) {
                 b.log(&level, &text);
             }
@@ -1167,7 +1375,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         Function::new(
             ctx.clone(),
             Async(
-                move |ctx: Ctx<'js>, capability: String, op: String, args: JsValue<'js>| {
+                move |ctx: Ctx<'js>, Text(capability): Text, Text(op): Text, args: JsValue<'js>| {
                     // The args are read now, while the worker's statement runs, as `JSON.stringify(args)` was.
                     let call = active(&s).map(|b| (read_arg(&ctx, args, b.max_value_bytes), b));
                     async move {
@@ -1183,10 +1391,50 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     )?;
     let s = slot.clone();
     g.set(
+        "__mini_stream_open",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, Text(capability): Text, Text(op): Text, args: JsValue<'js>| {
+                let call = active(&s).map(|b| (read_arg(&ctx, args, b.max_value_bytes), b));
+                match call {
+                    Ok((Ok(args), b)) => envelope(&ctx, b.stream_open(capability, op, args)),
+                    Ok((Err(stop), _)) => arg_stopped(&ctx, stop, "capability args"),
+                    Err(e) => envelope(&ctx, Err(e)),
+                }
+            },
+        )?,
+    )?;
+    let s = slot.clone();
+    g.set(
+        "__mini_stream_next",
+        Function::new(
+            ctx.clone(),
+            Async(move |ctx: Ctx<'js>, id: u32| {
+                let call = active(&s);
+                async move {
+                    match call {
+                        Ok(b) => envelope(&ctx, b.stream_next(id).await),
+                        Err(e) => envelope(&ctx, Err(e)),
+                    }
+                }
+            }),
+        )?,
+    )?;
+    let s = slot.clone();
+    g.set(
+        "__mini_stream_close",
+        Function::new(ctx.clone(), move |id: u32| {
+            if let Ok(b) = active(&s) {
+                b.stream_close(id);
+            }
+        })?,
+    )?;
+    let s = slot.clone();
+    g.set(
         "__mini_invoke",
         Function::new(
             ctx.clone(),
-            Async(move |ctx: Ctx<'js>, action: String, input: JsValue<'js>| {
+            Async(move |ctx: Ctx<'js>, Text(action): Text, input: JsValue<'js>| {
                 let call = active(&s).map(|b| (read_arg(&ctx, input, b.max_value_bytes), b));
                 async move {
                     match call {
@@ -1203,7 +1451,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         "__mini_widget_update",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, widget: String, input: JsValue<'js>, data: JsValue<'js>| {
+            move |ctx: Ctx<'js>, Text(widget): Text, input: JsValue<'js>, data: JsValue<'js>| {
                 let b = match active(&s) {
                     Ok(b) => b,
                     Err(e) => return envelope(&ctx, Err(e)),
@@ -1240,7 +1488,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     // Time-zone questions for the `Intl` shim (intl.js): undefined for a name that is not an IANA zone.
     g.set(
         "__mini_tz",
-        Function::new(ctx.clone(), |zone: String, epoch_ms: f64| {
+        Function::new(ctx.clone(), |Text(zone): Text, epoch_ms: f64| {
             tz::lookup(&zone, epoch_ms)
         })?,
     )?;
@@ -1271,6 +1519,34 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
             },
         )?,
     )?;
+    // `URL` in the prelude: the parts of an address in the prelude's order, or undefined when it is none.
+    g.set(
+        "__mini_url",
+        Function::new(
+            ctx.clone(),
+            |Text(text): Text, base: rquickjs::function::Opt<Option<Text>>| {
+                weburl::parse(&text, base.0.flatten().map(|t| t.0).as_deref())
+            },
+        )?,
+    )?;
+    g.set(
+        "__mini_url_set",
+        Function::new(
+            ctx.clone(),
+            |Text(href): Text, Text(part): Text, Text(value): Text| {
+                weburl::set(&href, &part, &value)
+            },
+        )?,
+    )?;
+    g.set(
+        "__mini_sha256",
+        Function::new(ctx.clone(), |bytes: TypedArray<'js, u8>| {
+            use sha2::Digest;
+            // SAFETY: no JS executes while `slice` is borrowed here.
+            let slice = unsafe { bytes.as_bytes() }.unwrap_or(&[]);
+            sha2::Sha256::digest(slice).to_vec()
+        })?,
+    )?;
     g.set(
         "__mini_uuid",
         Function::new(ctx.clone(), || uuid::Uuid::new_v4().to_string())?,
@@ -1298,7 +1574,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         Function::new(
             ctx.clone(),
             |ctx: Ctx<'js>, text: rquickjs::String<'js>| -> rquickjs::Result<TypedArray<'js, u8>> {
-                TypedArray::new(ctx, utf8_bytes(&text)?)
+                TypedArray::new(ctx, convert::utf8_bytes(&text)?)
             },
         )?,
     )?;
@@ -1308,23 +1584,23 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
 fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
     match e {
         CaughtError::Exception(exc) => {
-            let message = exc
-                .message()
-                .unwrap_or_else(|| "worker threw an error".into());
-            let stack = exc.stack();
             let obj: &Object<'js> = exc.as_object();
-            let name: Option<String> = obj.get::<_, Option<String>>("name").ok().flatten();
-            let code = obj
-                .get::<_, Option<String>>("code")
-                .ok()
-                .flatten()
+            // As `exc.message()` and `exc.stack()` read them, but half an emoji does not cost the whole text.
+            let coerced = |key: &str| {
+                let read = obj.get::<_, Option<Coerced<rquickjs::String>>>(key);
+                read.ok().flatten().and_then(|s| convert::text(&s.0).ok())
+            };
+            let message = coerced("message").unwrap_or_else(|| "worker threw an error".into());
+            let stack = coerced("stack");
+            let plain = |key: &str| obj.get::<_, Option<Text>>(key).ok().flatten().map(|t| t.0);
+            let name = plain("name");
+            let code = plain("code")
                 .and_then(|c| serde_json::from_value::<ErrorCode>(Value::String(c)).ok());
             let detail_in: Option<Value> = obj
                 .get::<_, JsValue<'js>>("detail")
                 .ok()
                 .filter(|v| !v.is_undefined())
-                .and_then(|v| ctx.json_stringify(v).ok().flatten())
-                .and_then(|s| s.to_string().ok())
+                .and_then(|v| convert::stringified(ctx, v))
                 .and_then(|s| serde_json::from_str(&s).ok());
             let mut detail = serde_json::Map::new();
             if let Some(s) = stack {
@@ -1340,12 +1616,8 @@ fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
                 .with_detail(Value::Object(detail))
         }
         CaughtError::Value(v) => {
-            let text = ctx
-                .json_stringify(v)
-                .ok()
-                .flatten()
-                .and_then(|s| s.to_string().ok())
-                .unwrap_or_else(|| "worker threw a value".into());
+            let text =
+                convert::stringified(ctx, v).unwrap_or_else(|| "worker threw a value".into());
             MiniError::new(ErrorCode::WorkerError, format!("worker threw {text}"))
         }
         CaughtError::Error(e) => MiniError::new(ErrorCode::WorkerError, e.to_string()),
@@ -1497,6 +1769,7 @@ async fn pristine(
         r.catch(&ctx).map_err(|e| caught_to_error(&ctx, e))
     })
     .await
+    .map_err(|e| MiniError::internal(format!("cannot prepare worker context: {e}")))?
     .map_err(|e| MiniError::internal(format!("cannot prepare worker context: {}", e.message)))?;
     Ok(Pristine {
         ctx,
@@ -1581,6 +1854,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         permit,
     } = job;
     let deadline = Instant::now() + timeout;
+    tz::follow_system();
     // The context first: a call that compiles the worker then holds the compile lock only while it compiles.
     // (Taken in its own statement: the pool's borrow must end before the `await` below.)
     let pooled = rt_pool.take();
@@ -1634,6 +1908,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         logs: logs.clone(),
         max_log_lines: limits.max_log_lines,
         max_value_bytes: limits.heap_bytes,
+        streams: Mutex::new(HashMap::new()),
     });
     let meta_val = json!({
         "actor": actor,
@@ -1643,6 +1918,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         // The org's published policy for this context (CONTRACT § 4), `{}` outside an org.
         "policy": env.org_policy(&context),
         "settings": settings_for(&app, env.as_ref(), &context),
+        "country": env.person_country(),
         "app": { "id": app.id, "version": app.version, "name": app.manifest.name },
     });
     let stats = Arc::new(Mutex::new(RunStats::default()));
@@ -1727,6 +2003,16 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
     let _ = reply.send(res.map(|v| (v, measured)));
     if let Some(used) = used {
         retire(used, limits, rt_pool).await;
+    }
+}
+
+/// How a worker's bytecode is kept. Without its source text: QuickJS puts a copy of each function's source into the bytecode, only for
+/// `Function.prototype.toString`, which doubled what a kept worker takes and what every call has to load. Line numbers stay, so an
+/// error still says where it happened.
+fn cached_form() -> rquickjs::module::WriteOptions {
+    rquickjs::module::WriteOptions {
+        strip_source: true,
+        ..Default::default()
     }
 }
 
@@ -1860,6 +2146,10 @@ async fn execute(
     let action = action.to_string();
     let heap_mb = limits.heap_bytes / (1024 * 1024);
     let max_value_bytes = limits.heap_bytes;
+    // Compiling the worker happens once for a version, on whichever call comes first after an install, an update or a start.
+    // It is Mini's work and not the action's, so it is measured apart and taken off what the call is said to have used.
+    let compiling = Arc::new(AtomicU64::new(0));
+    let compiled = compiling.clone();
 
     let fut = ctx.async_with(async move |ctx| -> MiniResult<Value> {
         let r: Result<Value, ConvertError> = async {
@@ -1868,9 +2158,11 @@ async fn execute(
                 // in this process (never read from disk or the network).
                 Code::Bytecode(bc) => unsafe { Module::load(ctx.clone(), &bc)? },
                 Code::Source(src, sink) => {
+                    let t = Instant::now();
                     let m = Module::declare(ctx.clone(), name.as_str(), src)?;
                     // Cached now, before the module runs: a worker whose evaluation or action throws still compiles once.
-                    sink.store(m.write(rquickjs::module::WriteOptions::default())?);
+                    sink.store(m.write(cached_form())?);
+                    compiling.fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed);
                     m
                 }
             };
@@ -1908,17 +2200,40 @@ async fn execute(
     };
     // The call is over: whatever it left in the runtime no longer reaches the host through the bridges.
     *lock(&slot) = None;
+    let job_failed = matches!(&ended, Some(Err(_)));
+    let ended = match ended {
+        Some(Ok(result)) => Some(result),
+        Some(Err(error)) => {
+            let error = ctx
+                .with(|ctx| match error.into_value(&ctx) {
+                    Ok(value) => {
+                        let thrown = ctx.throw(value);
+                        caught_to_error(&ctx, CaughtError::from_error(&ctx, thrown))
+                    }
+                    Err(_) => MiniError::new(ErrorCode::WorkerError, error.to_string()),
+                })
+                .await;
+            Some(Err(error))
+        }
+        None => None,
+    };
     // Measured before the reply on purpose: the host judges this call's heap against the app's budget from it.
     let heap_used = rt.memory_usage().await.memory_used_size.max(0) as u64;
-    lock(&stats).heap_bytes = heap_used;
+    {
+        let mut s = lock(&stats);
+        s.heap_bytes = heap_used;
+        s.cpu_micros = s
+            .cpu_micros
+            .saturating_sub(compiled.load(Ordering::Relaxed));
+    }
 
     let was_timed_out =
         timed_out.load(Ordering::Relaxed) || (ended.is_none() && !cancel.is_cancelled());
     let was_cancelled = cancel.is_cancelled();
     let exhausted = matches!(&ended, Some(Err(e)) if exhaustion_message(e, heap_mb).is_some());
     // A runtime serves the next context only after a call that ran to its end without hitting a limit: a result or
-    // an ordinary JS error. Out of heap or stack, a deadline, or a stop leave QuickJS in a state not worth trusting.
-    let reusable = ended.is_some() && !was_timed_out && !was_cancelled && !exhausted;
+    // an ordinary JS error. A failed queued job also retains its exception in the runtime. Retire that runtime.
+    let reusable = ended.is_some() && !was_timed_out && !was_cancelled && !exhausted && !job_failed;
     let failed = !matches!(ended, Some(Ok(_)));
     let used = Used {
         ctx,

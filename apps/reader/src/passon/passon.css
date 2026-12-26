@@ -1,0 +1,81 @@
+/* Turn words into a task, event or card (Labs: labsPassOn; src/passon/). Tokens only. The pen's colours are the kit's state hues
+   mixed with the reading mode's own ink, so a stroke keeps 3:1 and a note 4.5:1 on a light, dark or sepia page whatever Mini's
+   own theme is. The kind is always said in words too. */
+:is(.pass-slip, .pass-note, .pass-card-state, .pass-pen g)[data-kind="task"] { --pass-hue: var(--info); }
+:is(.pass-slip, .pass-note, .pass-card-state, .pass-pen g)[data-kind="event"] { --pass-hue: var(--warn); }
+:is(.pass-slip, .pass-note, .pass-card-state, .pass-pen g)[data-kind="card"] { --pass-hue: var(--ok); }
+
+/* ------------------------------------------------------------------ the pill by the words, and the slip it turns into */
+.pass-pill { position: absolute; z-index: 16; box-sizing: border-box; display: flex; align-items: center; min-width: 0; height: 32px; margin: 0; padding: 0 var(--sp-05); border: 0; border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); box-shadow: 0 0 0 1px var(--hair2); white-space: nowrap; /* style-ok: where Study's Excerpt button stands, over the pages */ }
+.pass-pill > button { display: inline-flex; align-items: center; gap: var(--sp-1); height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.pass-pill > button:hover { background: color-mix(in srgb, var(--on-ink) 14%, transparent); }
+.pass-pill > button:focus-visible { outline: 2px solid var(--on-ink); outline-offset: -3px; }
+.pass-pill kbd { color: inherit; opacity: .8; }
+
+.pass-slip { position: absolute; z-index: 17; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); width: min(400px, calc(100% - var(--sp-4))); max-height: calc(100% - 62px); overflow: auto; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); /* style-ok: over the pill it takes the place of */ }
+.pass-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pass-row:first-child { flex-wrap: nowrap; padding-inline-end: var(--sp-6); }
+.pass-row > .inp { flex: 1; min-width: 0; }
+.pass-kind { flex: none; display: inline-flex; color: var(--pass-hue); }
+.pass-close { position: absolute; top: var(--sp-25); inset-inline-end: var(--sp-15); }
+.pass-foot > .btn { margin-inline-start: auto; }
+.pass-when { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.pass-when > .inp { width: auto; font-variant-numeric: tabular-nums; }
+.pass-times { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pass-times .chip[data-on] { background: var(--accent-fill); color: var(--on-accent); }
+.pass-who, .pass-said { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.pass-said:empty { display: none; }
+.pass-said[data-problem] { color: var(--danger-ink); }
+@media (min-width: 760px) {
+  /* Room for one line: the words, what the kind needs, and the button. */
+  .pass-slip:not([data-kind="card"]) { flex-flow: row wrap; align-items: center; width: 660px; }
+  .pass-slip:not([data-kind="card"]) > .pass-row:first-child { flex: 1 1 200px; padding-inline-end: 0; }
+  .pass-slip:not([data-kind="card"]) > .pass-foot { flex: none; flex-wrap: nowrap; padding-inline-end: var(--sp-6); }
+  .pass-slip:not([data-kind="card"]) > :is(.pass-times, .pass-who, .pass-said) { flex: 1 0 100%; }
+}
+
+/* ------------------------------------------------------------------ the pen on the page */
+.pass-pens { position: absolute; inset: 0; pointer-events: none; }
+.pass-pen { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pass-pen path { fill: none; stroke: color-mix(in oklab, var(--pass-hue) 58%, var(--ink-read)); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pass-pen [data-draft] path { stroke: var(--ink-soft); stroke-width: 1; opacity: .7; }
+.pass-pen path.pass-tick { stroke-width: 2.2; }
+.pass-note { position: relative; display: inline-flex; align-items: flex-start; gap: var(--sp-05); box-sizing: border-box; min-width: 20px; min-height: 20px; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: var(--page-bg); color: color-mix(in oklab, var(--pass-hue) 36%, var(--ink-read)); font: italic var(--fw-medium) var(--fs-micro)/1.35 var(--sans); text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.pass-note > svg { flex: none; }
+.pass-note::after { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
+.pass-note[data-gone] { color: var(--ink-soft); }
+.pass-note:hover { text-decoration: underline; text-underline-offset: 2px; }
+.pass-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pass-pens > .pass-note { position: absolute; z-index: 3; pointer-events: auto; /* style-ok: over the link layer, as Study's margin dot, so the note takes its press */ }
+/* The reading view: the note stands before its paragraph, at its side, and out in the margin where the pane has one. A page that
+   has any is laid out whole, or its strokes and notes would be cut off at the text's edge. */
+.reflow .rpage:has(> .pass-pens) { position: relative; content-visibility: visible; }
+.reflow .pass-side { float: inline-end; clear: inline-end; display: flex; flex-direction: column; align-items: flex-start; max-width: 45%; margin-inline-start: var(--sp-2); }
+/* Wide enough for the ribbon of Read to here at the edge as well. */
+@container (min-width: 940px) { .reflow .pass-side { width: 116px; max-width: none; margin-inline: 0 calc(var(--sp-8) * -4); } }
+
+/* ------------------------------------------------------------------ the card of one mark */
+.pass-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2) var(--sp-1); }
+.pass-card p, .pass-card-more { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.pass-card .pass-card-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.pass-card-state { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
+.pass-card-state > svg { flex: none; color: var(--pass-hue); }
+.pass-card-more { color: var(--muted); font-size: var(--fs-meta); }
+.pass-card-foot { padding: var(--sp-05) var(--sp-2) var(--sp-1); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .pass-pill { animation: pass-in var(--dur-fast) var(--ease-pop) both; }
+  :root:not([data-motion="reduced"]) .pass-slip { animation: pass-in var(--dur-base) var(--ease) both; }
+  /* Drawn on once, when it was just made: each path is one unit long to its dashes. */
+  :root:not([data-motion="reduced"]) .pass-pen [data-fresh] path { stroke-dasharray: 1; animation: pass-draw calc(var(--dur-slow) * 3) var(--ease) both; }
+  :root:not([data-motion="reduced"]) .pass-note[data-fresh] { animation: pass-fade var(--dur-slow) var(--ease) calc(var(--dur-slow) * 2) both; }
+}
+@keyframes pass-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes pass-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes pass-fade { from { opacity: 0; } }
+@media (forced-colors: active) {
+  .pass-pill, .pass-slip { border: 1px solid CanvasText; }
+  .pass-pen path { stroke: Highlight; forced-color-adjust: none; }
+  .pass-note { border: 1px solid ButtonText; }
+}
+@media print { .pass-pens, .pass-pill, .pass-slip, .reflow .pass-side { display: none; } }

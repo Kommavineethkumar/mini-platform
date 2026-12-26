@@ -193,7 +193,7 @@ describe("a window that comes back never re-makes a live tab", () => {
     P.visible.value = false;
     await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith(id, { reason: "occluded" }));
     P.visible.value = true;
-    await vi.waitFor(() => expect(wv.show.mock.calls.filter((c: any[]) => c[0] === id).length).toBeGreaterThan(1));
+    await vi.waitFor(() => expect(wv.show.mock.calls.filter((c: unknown[]) => c[0] === id).length).toBeGreaterThan(1));
     await settle();
     expect(live("a")).toBe(id);
     expect(tab("a").sleeping).toBeFalsy();

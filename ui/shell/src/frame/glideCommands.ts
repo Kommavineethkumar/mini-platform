@@ -8,7 +8,7 @@ import { requestGlide } from "../state/glideStore";
 
 /** Open Glide with the next view chosen; it stays until Return, a click or Escape. */
 export function glideCommand(): void {
-  if (!labGlide.value) { announce("Glide is off. Turn it on in Settings, Labs."); return; }
+  if (!labGlide.value) { announce("Glide is off. Turn it on in Settings › Advanced › Labs."); return; }
   if (columns(layout.value).length < 2) { announce("Only one view is open, so there is nothing to glide to."); return; }
   // The palette is still closing and puts focus back as it goes: ask on the next frame, once its dialog is gone.
   requestAnimationFrame(() => requestGlide(1, false));

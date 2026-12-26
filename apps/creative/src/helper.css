@@ -15,12 +15,17 @@
 .creative-app .helper-head strong { color: var(--agent-ink); }
 .creative-app .helper-tag {
   padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink);
-  font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .02em;
+  font-size: var(--fs-meta); font-weight: var(--fw-semibold);
 }
 .creative-app .helper-idle, .creative-app .helper-text { margin: 0; }
 .creative-app .helper-text { color: var(--ink); line-height: var(--lh); text-wrap: pretty; }
-.creative-app .helper-note.prompt .helper-text { font-size: var(--fs-md, var(--fs-sm)); font-weight: var(--fw-medium); }
+.creative-app .helper-note.prompt .helper-text { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .creative-app .helper-actions { display: inline-flex; align-items: center; gap: var(--sp-05); }
+/* On a phone the helper's words take the line's width and its buttons stand under them, rather than squeezing a note to a few words a line. */
+@media (max-width: 480px) {
+  .creative-app .helper-strip { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--sp-1); }
+  .creative-app .helper-actions { grid-column: 2; margin-inline-start: calc(-1 * var(--sp-2)); }
+}
 
 /* Earlier notes lie as a stack of thin sheets under the line, one or two edges showing; "Earlier" fans them out below,
    each sliding out from behind the one above it. */
@@ -78,7 +83,7 @@
 .creative-app .helper-chip:active { transform: scale(.97); }
 .creative-app .helper-chip:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
 .creative-app .helper-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
-.creative-app .helper-chip-n { font-variant-numeric: tabular-nums; opacity: .8; }
+.creative-app .helper-chip-n { font-variant-numeric: tabular-nums; }
 
 /* The cards a theme is about glow in the agent colour, one after another, and lift a little toward each other. */
 .creative-app .card.helper-lit {
@@ -95,7 +100,7 @@
 }
 .creative-app .helper-guide > :first-child { scale: .8; transform-origin: top left; filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--agent) 35%, transparent)); } /* style-ok: a soft glow in the agent colour under a moving face, not an elevation */
 .creative-app .helper-guide-tag {
-  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent); color: var(--on-accent, var(--raised));
+  padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--agent-ink); color: var(--ground-solid);
   font-size: var(--fs-meta); font-weight: var(--fw-semibold); white-space: nowrap;
 }
 .creative-app .helper-guide.going { opacity: 0; }

@@ -124,7 +124,11 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
     if (ask?.at === "checked") focus("Let go of");
     else if (ask?.at === "refused") focus("Close");
   }, [ask?.at]);
-  useEffect(() => { if (done?.at === "done") focus("Undo"); }, [done?.at]);
+  useEffect(() => {
+    if (done?.at === "done") focus("Undo");
+    // Undo goes with its press, and the keyboard would fall to the page: on to the button that lists what is kept.
+    else if (done?.at === "undone" && (!document.activeElement || document.activeElement === document.body)) focus(open ? "Hide what" : "Show what");
+  }, [done?.at]);
   useEffect(() => {
     if (bulk?.at === "checked") focus("Let go of");
     else if (bulk?.at === "refused") focus("Close");
@@ -340,7 +344,7 @@ export function ReplayKept({ c, conv }: { c: KeptSource; conv: Conversation }) {
       </div>
       {(done?.at === "done" || done?.at === "undoing") && (
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" disabled={done.at === "undoing"} onClick={() => void undo()}
+          <Button size="sm" kind="ghost" icon="undo" disabled={done.at === "undoing"} onClick={() => void undo()}
             title="Keep these copies again, as they were">
             {done.at === "undoing" ? "Undoing…" : "Undo"}
           </Button>

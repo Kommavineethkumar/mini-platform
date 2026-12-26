@@ -1,12 +1,28 @@
 // The grid's controller. Cards are absolutely positioned and moved with `transform`, so reordering and resizing animate on the
 // compositor instead of re-flowing a CSS grid. Drag and keyboard changes preview live, then commit to the store once.
-import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, pack, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
+import { reducedMotion, arrive } from "@mini/kit";
+import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
 
 export const GAP = 14;
 export const ROW_H = 150;
+/** The room, with a line in it, between a project's own tiles and the rest. */
+const BAND_GAP = 26;
+/** A grid row at the text size in use: with larger text (Settings › General › Text size) the rows grow with it, so a tile's words are not cut. */
+export function rowHeight(root: HTMLElement = document.documentElement): number {
+  const s = Number.parseFloat(root.style.getPropertyValue("--text-scale"));
+  return Math.round(ROW_H * Math.min(1.6, Math.max(1, Number.isFinite(s) ? s : 1)));
+}
+/** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
+export const SHOWN_MS = 1600;
+/** What the day in one line takes in the greeting, at the common text size (ui/DayLine.tsx). */
+const DAY_H = 58;
+/** Narrower than any panel, wider than a scrollbar. */
+const PANEL_MIN = 120;
 const PHANTOM = "\u0000drop";
+/** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
+const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
 
 /** Where a widget of `size` lands when its centre is under the point (px, py), relative to the grid's top-left corner. */
 export function cellAtPoint(px: number, py: number, size: Size, m: Metrics): Cell {
@@ -44,29 +60,50 @@ export class GridCtl {
   private rects = new Map<string, Rect>();
   private ro: ResizeObserver | null = null;
   private quiet = 0;
+  private win = 0;
+  private rowH = rowHeight();
+  private scaleMo: MutationObserver | null = null;
+  /** Tiles with nothing in them but the line that says so: they take one row (Grid.tsx). None while editing, where a tile shows its own size. */
+  private rest: ReadonlySet<string> = new Set();
+  setRest(rest: ReadonlySet<string>): void { this.rest = rest; }
+
+  /** How many tiles, from the first, stand in a band of their own above the rest (ui/ProjectTiles.tsx). */
+  private band = 0;
+  setBand(n: number): void { this.band = n; }
+
+  /** The greeting holds the day in one line too. */
+  private day = false;
+  setDay(on: boolean): void { this.day = on; }
 
   constructor(private store: Store) {}
 
   get columns(): Cols { return this.cols; }
-  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: ROW_H }; }
+  metrics(): Metrics { return { width: this.width || 800, cols: this.cols, gap: GAP, rowH: this.rowH }; }
 
   attach(box: HTMLElement) {
     this.box = box;
     this.scroller = box.closest<HTMLElement>(".scroll");
-    this.width = box.clientWidth;
+    this.width = box.clientWidth; this.win = window.innerWidth;
     this.cols = columnsFor(this.width);
     this.ro = new ResizeObserver(() => {
       const w = box.clientWidth;
       if (w === this.width) return;
-      this.width = w; this.cols = columnsFor(w);
-      // A window being dragged narrower should follow at once, not trail 280 ms behind.
-      box.classList.add("noanim"); window.clearTimeout(this.quiet);
-      this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      const win = window.innerWidth, beside = win === this.win && Math.abs(w - this.width) > PANEL_MIN;
+      this.width = w; this.cols = columnsFor(w); this.win = win;
+      // A window being dragged narrower should follow at once, not trail 280 ms behind. The widget catalog coming in beside the
+      // grid, or leaving, is one step: the tiles glide to their new places.
+      if (!beside || reducedMotion()) {
+        box.classList.add("noanim"); window.clearTimeout(this.quiet);
+        this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      }
       this.layout();
     });
     this.ro.observe(box);
+    this.rowH = rowHeight();
+    this.scaleMo = new MutationObserver(() => { const h = rowHeight(); if (h !== this.rowH) { this.rowH = h; this.layout(); } });
+    this.scaleMo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
   }
-  detach() { this.ro?.disconnect(); this.ro = null; this.box = null; }
+  detach() { this.ro?.disconnect(); this.ro = null; this.scaleMo?.disconnect(); this.scaleMo = null; this.box = null; }
 
   register(id: string, el: HTMLElement | null) { if (el) this.els.set(id, el); else this.els.delete(id); }
 
@@ -78,7 +115,31 @@ export class GridCtl {
     // Outside edit mode a tile has no tabindex (a click on its blank space must not focus it and then ring the whole
     // tile at the next key press), so make it focusable just for this programmatic move.
     if (fid) { const el = this.els.get(fid); if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; el?.focus({ preventScroll: true }); this.store.focusId = null; }
+    const show = this.store.showId;
+    if (show) { this.store.showId = null; this.reveal(show); }
   }
+
+  /**
+   * Bring a tile into view and mark it for a moment, so the person sees which one it is. It scrolls to where the tile is going,
+   * not to where it is on its way there. False when the tile is not on the grid (kept for another part of the day).
+   */
+  reveal(id: string): boolean {
+    const r = this.rects.get(id), el = this.els.get(id), s = this.scroller, box = this.box;
+    if (!r || !el || !s || !box) return false;
+    const top = box.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop + r.y - GAP;
+    const h = r.h + 2 * GAP, view = s.clientHeight;
+    if (top < s.scrollTop || top + h > s.scrollTop + view) s.scrollTo?.({ top: Math.max(0, h > view ? top : top - (view - h) / 2), behavior: reducedMotion() ? "auto" : "smooth" });
+    el.removeAttribute("data-shown"); void el.offsetWidth; el.setAttribute("data-shown", "");
+    window.clearTimeout(this.shown.get(id));
+    this.shown.set(id, window.setTimeout(() => { el.removeAttribute("data-shown"); this.shown.delete(id); }, SHOWN_MS));
+    return true;
+  }
+  private shown = new Map<string, number>();
+
+  /** One row is enough: nothing in it but a line. */
+  private oneRow(i: Instance): boolean { return this.rest.has(i.id); }
+  /** A tile a press brought back: it fades in where it stands. */
+  arrive(id: string) { const el = this.els.get(id); if (el) arrive(el); }
 
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }
 
@@ -88,11 +149,17 @@ export class GridCtl {
     const by = new Map(this.items.map((i) => [i.id, i]));
     const ids = (order ?? this.items.map((i) => i.id)).filter((id) => by.has(id));
     const m = this.metrics();
-    const list = ids.map((id) => ({ id, size: this.sizeOf(by.get(id)!) }));
+    const list: Parameters<typeof packBand>[0] = ids.flatMap((id) => { const i = by.get(id); return i ? [{ id, size: this.sizeOf(i), low: isLow(i), rest: this.oneRow(i) }] : []; });
     if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
-    const { placed, rows } = pack(list, this.cols);
+    const { placed, rows, from } = packBand(list, this.cols, this.band);
+    const lower = from ? BAND_GAP : 0;
+    // The greeting fills its row, so what makes it taller moves every row below it down by as much.
+    const tall = this.day ? placed.find((p) => { const i = by.get(p.id); return !!i && isLow(i) && this.sizeOf(i) === "xl"; }) : undefined;
+    const more = tall ? Math.round((DAY_H * m.rowH) / ROW_H) : 0;
     for (const p of placed) {
       const r = rectOf(p, m);
+      if (lower && p.row >= from) r.y += lower;
+      if (tall && p === tall) r.h += more; else if (tall && p.row > tall.row) r.y += more;
       if (p.id === PHANTOM) { this.showSlot(r); continue; }
       this.rects.set(p.id, r);
       if (p.id === skip) continue;
@@ -105,7 +172,9 @@ export class GridCtl {
       el.dataset.size = this.sizeOf(by.get(p.id)!);
       if (fresh) { void el.offsetWidth; el.style.transition = ""; el.dataset.placed = "1"; }
     }
-    box.style.height = `${totalHeight(rows, m)}px`;
+    box.style.height = `${totalHeight(rows, m) + lower + more}px`;
+    box.toggleAttribute("data-band", lower > 0);
+    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2 + (tall && tall.row < from ? more : 0)}px`);
   }
 
   private rectList(order: string[]): Rect[] { return order.map((id) => this.rects.get(id)!); }
@@ -135,7 +204,7 @@ export class GridCtl {
     const m = this.metrics();
     if (px < -24 || px > br.width + 24 || py < -24 || py > Math.max(br.height, m.rowH) + 2 * (m.rowH + m.gap)) return null;
     const cell = cellAtPoint(px, py, size, m);
-    return { cell, index: insertIndexForCell(this.items.map((i) => ({ id: i.id, size: this.sizeOf(i) })), size, cell, this.cols) };
+    return { cell, index: insertIndexForCell(this.items.map((i) => ({ id: i.id, size: this.sizeOf(i), low: isLow(i), rest: this.oneRow(i) })), size, cell, this.cols) };
   }
 
   // ---------------------------------------------------------------- drag from the catalog
@@ -229,7 +298,7 @@ export class GridCtl {
       if (live) {
         el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
         const changed = order.some((x, i) => x !== this.items[i]?.id);
-        if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order); this.store.say(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
+        if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order, id); this.store.did(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
         else this.layout();
       }
     };
@@ -258,7 +327,7 @@ export class GridCtl {
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       const w = r0.w + (ev.clientX - sx), h = r0.h + (ev.clientY - sy);
-      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (ROW_H + GAP), allowed, this.cols);
+      const next = sizeForCells((w + GAP) / (cw + GAP), (h + GAP) / (this.rowH + GAP), allowed, this.cols);
       if (next !== this.sizeOf(inst)) { this.sizes.set(id, next); this.layout(); }
     };
     const end = (ev: PointerEvent) => {
@@ -266,9 +335,19 @@ export class GridCtl {
       handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", end); handle.removeEventListener("pointercancel", end);
       el.classList.remove("resizing");
       const final = this.sizes.get(id); this.sizes.delete(id);
-      if (final && final !== inst.size) { this.store.resize(id, final); this.store.say(`${this.store.titleOf(inst)}, size ${final.toUpperCase()}.`); } else this.layout();
+      if (final && final !== inst.size) { this.store.resize(id, final); this.store.did(`${this.store.titleOf(inst)}, size ${final.toUpperCase()}.`); } else this.layout();
     };
     handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", end); handle.addEventListener("pointercancel", end);
+  }
+
+  /** Remove a tile and keep the keyboard on the dashboard: on the tile that takes its place, or the one before. */
+  remove(id: string): void {
+    const at = this.items.findIndex((i) => i.id === id);
+    const inst = this.items[at]; if (!inst) return;
+    const title = this.store.titleOf(inst);
+    this.store.focusId = (this.items[at + 1] ?? this.items[at - 1])?.id ?? null;
+    this.store.remove(id);
+    this.store.did(`${title} removed.`);
   }
 
   // ---------------------------------------------------------------- keyboard
@@ -282,17 +361,17 @@ export class GridCtl {
       if (e.shiftKey) {
         const next = stepSize(inst.size, dir === "right" || dir === "down" ? 1 : -1, this.store.sizesOf(inst));
         if (next === inst.size) { this.store.say(`${title} is already the ${dir === "right" || dir === "down" ? "largest" : "smallest"} size.`); return true; }
-        this.store.focusId = id; this.store.resize(id, next); this.store.say(`${title}, size ${next.toUpperCase()}.`);
+        this.store.focusId = id; this.store.resize(id, next); this.store.did(`${title}, size ${next.toUpperCase()}.`);
         return true;
       }
       const ids = this.items.map((i) => i.id);
       const from = ids.indexOf(id);
       const to = keyboardTarget(this.rectList(ids), from, dir, GAP);
       if (to === from) { this.store.say(`${title} can't move ${dir}.`); return true; }
-      this.store.focusId = id; this.store.reorder(moveItem(ids, from, to)); this.store.say(`${title}, moved to position ${to + 1} of ${ids.length}.`);
+      this.store.focusId = id; this.store.reorder(moveItem(ids, from, to), id); this.store.did(`${title}, moved to position ${to + 1} of ${ids.length}.`);
       return true;
     }
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this.store.remove(id); this.store.say(`${title} removed.`); return true; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); this.remove(id); return true; }
     return false;
   }
 }

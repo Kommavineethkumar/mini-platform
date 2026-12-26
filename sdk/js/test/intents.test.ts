@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { createMini } from "../src/mini";
-import { checkWidgetData, intentOf } from "../src/index";
+import { checkWidgetData, intentOf, parseIntentBack } from "../src/index";
 import { INIT, fakeRoot, makeFetch, makeShell, readyMini, tick } from "./harness";
+
+describe("parseIntentBack", () => {
+  it("gives back a plain copy of the view and its params, and nothing else", () => {
+    const params = { noteId: "n1", at: { line: 3 } };
+    const back = parseIntentBack({ view: "main", params, app: "dev.mini.other" });
+    expect(back).toEqual({ view: "main", params });
+    expect(back?.params).not.toBe(params);
+  });
+  it("is null for anything that is not a way back", () => {
+    const loop: Record<string, unknown> = {}; loop.self = loop;
+    for (const bad of [undefined, null, "main", 1, [], {}, { view: "main" }, { params: {} }, { view: "", params: {} }, { view: "  ", params: {} }, { view: 3, params: {} }, { view: "x".repeat(65), params: {} },
+      { view: "main", params: [] }, { view: "main", params: "n1" }, { view: "main", params: { t: "é".repeat(2048) } }, { view: "main", params: loop }]) expect(parseIntentBack(bad)).toBeNull();
+  });
+});
 
 describe("mini.intents", () => {
   it("sends intent.send over the bridge and reads intent.result", async () => {
@@ -11,8 +25,16 @@ describe("mini.intents", () => {
     const sent = shell.fromApp.find((m) => m.type === "intent.send");
     expect(sent).toMatchObject({ mini: 1, intent: "share.url", data: { url: "https://a.example", title: "A" } });
     expect(sent.choose).toBeUndefined();
+    expect(sent).not.toHaveProperty("to");
     shell.send({ type: "intent.result", re: sent.id, ok: true, handler: "dev.mini.notes/notes.create.v1", output: { id: "n1" }, status: "ok" });
     expect(await p).toEqual({ ok: true, handler: "dev.mini.notes/notes.create.v1", output: { id: "n1" }, status: "ok" });
+  });
+
+  it("names the app the button names", async () => {
+    const { mini, shell } = await readyMini();
+    void mini.intents.send({ intent: "share.text", to: "dev.mini.notes", data: { text: "a" } }).catch(() => {});
+    await tick(10);
+    expect(shell.fromApp.find((m) => m.type === "intent.send")).toMatchObject({ intent: "share.text", to: "dev.mini.notes" });
   });
 
   it("reports a cancelled chooser and validates input", async () => {
@@ -26,8 +48,8 @@ describe("mini.intents", () => {
     expect(r.ok).toBe(false);
     expect(r.handler).toBeNull();
     expect(r.error?.code).toBe("not_found");
-    await expect(mini.intents.send({ intent: "Bad Name", data: {} } as any)).rejects.toMatchObject({ code: "invalid_input" });
-    await expect(mini.intents.send({ intent: "share.text", data: "x" } as any)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(mini.intents.send({ intent: "Bad Name", data: {} } as never)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(mini.intents.send({ intent: "share.text", data: "x" } as never)).rejects.toMatchObject({ code: "invalid_input" });
   });
 
   it("delivers the open intent once and later hand-offs to mini.on('intent')", async () => {
@@ -148,11 +170,24 @@ describe("mini.widgets", () => {
   it("checkWidgetData mirrors the host's rules", () => {
     expect(checkWidgetData({ kind: "list", items: [{ title: "A", tint: "ok", open: { app: "x" }, action: { id: "a.b.v1", label: "Go" } }] })).toBeNull();
     expect(checkWidgetData({ kind: "list", items: [{ title: "" }] })).toMatch(/title/);
+    const go = { id: "a.b.v1", label: "Go", icon: "check", done: "Done", undo: { id: "a.c.v1" } };
+    expect(checkWidgetData({ kind: "metric", value: 1, actions: [go], add: { id: "a.b.v1", label: "Add", field: "text", input: {} } })).toBeNull();
+    expect(checkWidgetData({ kind: "metric", value: 1, actions: [go, go, go, go] })).toMatch(/at most 3/);
+    expect(checkWidgetData({ kind: "metric", value: 1, actions: [{ ...go, undo: {} }] })).toMatch(/actions\[0\]/);
+    expect(checkWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add" } })).toMatch(/field/);
+    const box = (day: unknown) => checkWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add", field: "text", day } });
+    expect([box("due"), box(null)]).toEqual([null, null]);
+    for (const bad of ["", "text", 7, true]) expect(box(bad), String(bad)).toBe("add.day must name another field than add.field");
     expect(checkWidgetData({ kind: "chart", series: [{ name: "s", points: [["Mon", 1]] }] })).toBeNull();
     expect(checkWidgetData({ kind: "chart", series: [{ name: "s", points: [[1]] }] })).toMatch(/points/);
     expect(checkWidgetData({ kind: "table", columns: ["a"], rows: [[1, "x"]] })).toBeNull();
     expect(checkWidgetData({ kind: "empty", empty: { text: "None" } })).toBeNull();
     expect(checkWidgetData({ kind: "progress", progress: { value: 1 } })).toMatch(/max/);
     expect(checkWidgetData({ kind: "pie" })).toMatch(/kind/);
+    const later = (hint: unknown) => checkWidgetData({ kind: "list", items: [{ title: "A", more: [go, { ...go, hint }] }] });
+    for (const hint of [undefined, null, "", "Mon 28 Dec", "é".repeat(24)]) expect(later(hint)).toBeNull();
+    for (const hint of ["é".repeat(25), 28, {}]) expect(later(hint)).toBe("items[0].more[1].hint must be at most 24 characters");
+    expect(checkWidgetData({ kind: "metric", value: 1, endsAt: 1_766_570_400_000 })).toBeNull();
+    for (const endsAt of ["10:00", 0, -1, 1.5, 9e15]) expect(checkWidgetData({ kind: "metric", value: 1, endsAt })).toBe("endsAt must be a time in milliseconds");
   });
 });

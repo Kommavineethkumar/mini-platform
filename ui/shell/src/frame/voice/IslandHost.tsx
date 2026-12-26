@@ -13,24 +13,28 @@ import { frameById, post, tapFrameMessages, waitReady } from "../bridge";
 import { micActive, micBridge } from "../micRuntime";
 import { api } from "../../api/client";
 import { appById, apps, hooks, islandEntries, paletteOpen, sidebarMode, sidebarWidth, toast, winH, winW } from "../../state/store";
-import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp, type TakeoverMode } from "../../state/island";
+import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp } from "../../state/island";
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
 import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
 import { audienceContext } from "../../state/audience";
+import { canStartTimers } from "../../state/reminderTimers";
 import { effectiveLook } from "../../state/glass";
 import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, clipPath, dockRect, geometry, LIQUID_FLOAT, stageClip, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
-import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./shortcut";
-import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
+import { isDown, isUp, readShortcut, shortcutLabel } from "./shortcut";
+import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO_SYSTEM_KEYS_TOLD, pillW, refusedWords, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
+import { voiceFramesDue } from "./afterPage";
 import { fullScreen } from "../../state/fullScreen";
+import { windowChromePlatform } from "../../state/windowOps";
+import { CAPTION_W } from "../../state/windowState";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
-import { tailShown } from "../../state/pointerTailStore";
+import { islandTailed } from "../../state/pointerTailStore";
 import { appHold, ccOpen, ccPress } from "../../state/islandControlsStore";
 import { labIslandControls } from "../../state/labSignals";
 import { islandSettled, routeSettled, watchSettledExpiry } from "../../state/tideSettledIsland";
@@ -54,7 +58,7 @@ export function currentGeometry(): Geometry {
   const sbw = currentSlideW() ?? (m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0);
   // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`). Under Liquid Glass it floats
   // like the panels around it instead of running edge to edge against them.
-  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop: desktop && !fullScreen.value, sidebarFull: m === "full", keep: 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
+  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop: desktop && !fullScreen.value, sidebarFull: m === "full", keep: 0, right: windowChromePlatform() === "windows" ? CAPTION_W : 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */
@@ -133,6 +137,8 @@ export function IslandHost() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const appKey = `${app ? `${app.id}@${app.version}` : ""}|${voice ? `${voice.id}@${voice.version}` : ""}`;
 
+  const due = voiceFramesDue.value;
+
   useEffect(() => {
     wireIsland();
     void checkMigration();
@@ -146,11 +152,11 @@ export function IslandHost() {
       const w = wrapRef.current;
       if (!w || !ctrl || ctrl.busy || ctrl.settled !== "rest" || ctrl.target !== "rest") return;
       if (islandId !== ISLAND_ID) { w.dataset.box = "none"; return; } // the retired Voice Island has no dock
-      // Pointer tail (labs.pointertail): while the tail is the status (focused window, not touch), the docked pill steps aside
+      // Pointer tail (labs.pointertail): while the tail is the status (focused window, not touch), or there is none, the docked pill steps aside
       // like the built-in one; an open card stays. It is laid out unseen, as before it is shown, so it can still measure itself.
       // One island as a controller (labs.islandcc): while its control centre has the island's place, the docked pill steps aside the same way.
       // A press on the pill (the Island app's `island.hold`) keeps it where it is until it is let go or the control centre opens.
-      if (!docked() || (((tailShown.peek() && ccPress.peek() === "idle") || ccOpen.peek()) && dock.value.h <= 48)) {
+      if (!docked() || (((islandTailed.peek() && ccPress.peek() === "idle") || ccOpen.peek()) && dock.value.h <= 48)) {
         // Not shown yet (or nothing to show): the frame still gets laid out in the window, invisible, so it can measure itself and say what size it wants.
         w.dataset.box = "probe";
         w.style.clipPath = "";
@@ -179,14 +185,15 @@ export function IslandHost() {
       // offers Go to the pane the request came from when it is on screen and not in front (./tideIslandGoTo.ts).
       const items = tideWaitItems(tideGoToItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()])));
       // `hold`: One island as a controller (labs.islandcc) is on, so a press and hold on the app's pill opens the control centre.
-      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek() });
+      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek(), timers: canStartTimers.peek() });
       noteTidePushed();
     };
     let lastSig = "";
     const stopSettled = watchSettledExpiry();
     const stopState = effect(() => {
       const items = tideWaitItems(tideGoToItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()])));
-      const sig = `${labIslandControls.value ? 1 : 0}${JSON.stringify(items)}`;
+      // The presenter is in it: what was pushed before the app took the island over went nowhere, so it is told again.
+      const sig = `${presenter.value}${labIslandControls.value ? 1 : 0}${canStartTimers.value ? 1 : 0}${JSON.stringify(items)}`;
       if (sig === lastSig) return;
       lastSig = sig;
       pushState();
@@ -201,7 +208,7 @@ export function IslandHost() {
       } else if (msg.type === "hello" && fromHost) {
         // A (re)loaded app does not know where things stand: tell it as soon as it has its `init`.
         resetTideGuard();
-        void waitReady(host!, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
+        void waitReady(host, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
       } else if (msg.type === "island.start") {
         startVoice("home");
       } else if (msg.type === "island.dock" && fromHost) {
@@ -236,7 +243,7 @@ export function IslandHost() {
       if (ctrl.settled === "rest") placeDock();
       else ctrl.relayout();
     });
-    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value, ccOpen.value, ccPress.value]; scheduleDock(); });
+    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, islandTailed.value, ccOpen.value, ccPress.value]; scheduleDock(); });
 
     // ---- the shortcut, read from Voice's settings (validated: see shortcut.ts), and registered system-wide when the desktop can
     let alive = true;
@@ -317,10 +324,14 @@ export function IslandHost() {
       };
       shell.shortcutResult = (r) => {
         const x = r as { name?: string; ok?: boolean; reason?: string; accelerator?: string } | null;
-        if (!x || x.name !== "voice") return false;
+        if (!x || x.name !== "voice") return saved.shortcutResult?.(r) ?? false;
         if (x.ok) { lastGood = shortcut.value; markRegistered(); return true; }
         const failed = shortcut.value;
-        toast(`${shortcutLabel(failed)} could not be used${x.reason ? `: ${x.reason}` : ""}. Keeping ${shortcutLabel(lastGood)}.`, { icon: "warn" });
+        // A desktop without system-wide shortcuts (GNOME before 48, many Wayland desktops) refuses the usual key at every start. Nobody
+        // chose anything then, and the key works inside Mini: Settings › Voice says so, and no notice does.
+        if (failed === lastGood && !globalShortcut.value.supported) return true;
+        const said = refusedWords(failed, lastGood, x.reason, shortcutLabel);
+        if (said) toast(said, { icon: "warn" });
         if (failed !== lastGood) {
           shortcut.value = lastGood;
           const owner = settingsOwner();
@@ -334,7 +345,7 @@ export function IslandHost() {
         const supported = x.supported !== false;
         const was = globalShortcut.value.supported;
         globalShortcut.value = { supported, reason: supported ? undefined : String(x.reason ?? "").slice(0, 200), registered: globalShortcut.value.registered };
-        if (!supported && was) toast(`${x.reason || "System-wide shortcuts do not work in this session."} The voice shortcut works while Mini is the active window.`, { icon: "warn" });
+        if (!supported && was && firstTimeHere(NO_SYSTEM_KEYS_TOLD)) toast(`${x.reason || "System-wide shortcuts do not work in this session."} The voice shortcut works while Mini is the active window.`, { icon: "warn" });
         return true;
       };
     }
@@ -353,7 +364,7 @@ export function IslandHost() {
       ctrl.reset();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appKey]);
+  }, [appKey, due]); // `due`: the island's box is placed here, and before that there is no box to place
 
   // The presenter's link: the shell keeps the Island app's `bar` view mounted for as long as it is installed and enabled.
   const mic = micActive.value;
@@ -362,11 +373,11 @@ export function IslandHost() {
   const micLabel = micHere ? `Microphone in use by ${appById.value.get(mic.appId)?.manifest.name ?? "Voice"}. Stop listening` : "";
   const card = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h > 48;
   // The Island app's pill while the Pointer tail stands in for it (labs.pointertail): unseen, so out of the tab order and the reading order too.
-  const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((tailShown.value && ccPress.value === "idle") || ccOpen.value);
+  const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((islandTailed.value && ccPress.value === "idle") || ccOpen.value);
   return (
     <>
       <VoiceRim />
-      {voice && (
+      {due && voice && (
         // Voice's session view holds the microphone and the voice session. It is a real, shown frame (a hidden one may not use the
         // microphone) of one pixel, invisible and out of the tab order; the person sees the island, not this.
         <div class="vi-session" aria-hidden="true" {...({ inert: true } as object)}>
@@ -374,7 +385,7 @@ export function IslandHost() {
         </div>
       )}
       {card && <div class="vi-scrim" data-testid="island-scrim" aria-hidden="true" onClick={() => { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); }} />}
-      {app && (
+      {due && app && (
         <div ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} role="region" aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={tailed || (takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID)) ? "true" : undefined}
           {...(tailed ? { inert: true } : {})}>
           <AppFrame item={{ id: ISLAND_ITEM_ID, appId: app.id, viewId: "bar", slot: "pane" }} app={app} slotOverride="topbar-island" />

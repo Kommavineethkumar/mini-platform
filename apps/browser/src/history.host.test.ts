@@ -83,7 +83,7 @@ describe("visits are mirrored to the host", () => {
     S.noteVisit(tab(), "https://a.example/p", "a.example");
     S.noteTitle(tab(), "https://a.example/p", "A real title");
     await S.flushHistory();
-    expect(posts()[0]!.body.title).toBe("A real title");
+    expect(posts()[0].body.title).toBe("A real title");
   });
 
   it("keeps late titles and host matches in their own profile and agent run", async () => {

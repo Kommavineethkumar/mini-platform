@@ -36,13 +36,12 @@ async fn reveal(c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let dir = logfile::log_dir();
     std::fs::create_dir_all(&dir).map_err(|e| err(ErrorCode::Internal, format!("Could not create the log folder: {e}")))?;
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(windows) {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
+    let refused = |_| err(ErrorCode::UnsupportedRole, format!("This computer cannot open a folder window from Mini. The logs are in {}.", dir.display()));
+    if crate::os::Os::current().is_linux() {
+        crate::linux_desktop::open_folder(&dir).map_err(refused)?;
+        return Ok(Json(json!({ "dir": dir.display().to_string() })));
+    }
+    let program = if cfg!(windows) { "explorer" } else { "open" };
     // No shell is involved; the path is one argument.
     let mut child = std::process::Command::new(program)
         .arg(&dir)
@@ -50,7 +49,7 @@ async fn reveal(c: Caller) -> ApiResult<Json<Value>> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|_| err(ErrorCode::UnsupportedRole, format!("This computer cannot open a folder window from Mini. The logs are in {}.", dir.display())))?;
+        .map_err(refused)?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

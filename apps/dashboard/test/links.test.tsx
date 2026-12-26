@@ -16,14 +16,14 @@ vi.mock("@mini/sdk", async (original) => {
 
 const root = document.createElement("div");
 document.body.append(root);
-const store = { say: vi.fn(), open: vi.fn() } as unknown as Store;
+const store = { say: vi.fn(), open: vi.fn(), fixed: { value: true }, doc: { value: null } } as unknown as Store;
 afterEach(() => { render(null, root); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it("routes a URL tile through the Mini open.url chooser", async () => {
   const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: "dev.mini.browser" });
   const external = vi.spyOn(window, "open").mockReturnValue(null);
   await act(() => render(<StoreCtx.Provider value={store}><BuiltinView id="links" state={{ status: "ok" }} inst={{ id: "links", ref: { t: "builtin", id: "links" }, size: "m", input: { links: [{ id: "example", title: "Example", url: "https://example.org/page" }] } }} /></StoreCtx.Provider>, root));
-  await act(() => root.querySelector<HTMLButtonElement>('[role="listitem"]')!.click());
+  await act(() => root.querySelector<HTMLButtonElement>(".lk")!.click());
   expect(send).toHaveBeenCalledWith({ intent: "open.url", data: { url: "https://example.org/page" } });
   expect(external).not.toHaveBeenCalled();
 });

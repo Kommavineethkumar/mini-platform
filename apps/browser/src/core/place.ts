@@ -208,6 +208,22 @@ const LIT_CSS = "position:absolute;box-sizing:border-box;border-radius:6px;backg
 const LIT_HOST_CSS = "all:initial;position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147483647";
 
 /**
+ * `light(el)`, for the page scripts: light one element for `PLACE_LIT_MS`. A box drawn over the page in a closed shadow root that
+ * ignores the pointer and goes by itself; a new light replaces an old one, and nothing of the page is changed.
+ */
+export const LIGHT_FN = `function light(el){
+  var old=document.querySelectorAll('[${PLACE_LIT_ATTR}]');for(var o=0;o<old.length;o++)old[o].remove();
+  var r2=el.getBoundingClientRect(),host=document.createElement('div');host.setAttribute('${PLACE_LIT_ATTR}','');host.setAttribute('aria-hidden','true');
+  host.style.cssText=${lit(LIT_HOST_CSS)};
+  var root=host.attachShadow?host.attachShadow({mode:'closed'}):host,box=document.createElement('div');
+  var calm=false;try{calm=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){}
+  box.style.cssText=${lit(LIT_CSS)}+';left:'+Math.round(r2.left+(window.scrollX||0)-4)+'px;top:'+Math.round(r2.top+(window.scrollY||0)-4)+'px;width:'+Math.round(r2.width+8)+'px;height:'+Math.round(r2.height+8)+'px'+(calm?'':';transition:opacity ${PLACE_LIT_FADE_MS}ms ease');
+  root.appendChild(box);(document.documentElement||document.body).appendChild(host);
+  setTimeout(function(){if(calm){host.remove();return;}box.style.opacity='0';setTimeout(function(){host.remove();},${PLACE_LIT_FADE_MS});},${PLACE_LIT_MS});
+  return true;
+}`;
+
+/**
  * The script that brings the page back to `spot`. With `fallback` false it only acts on what it finds (a page still drawing
  * is tried again later); with `fallback` true it also scrolls to the kept offset when the passage is gone. Answers
  * `{sel, near: "found" | "missing" | "none", moved, lit}`.
@@ -220,6 +236,7 @@ const LIT_HOST_CSS = "all:initial;position:absolute;left:0;top:0;width:0;height:
 export function restoreSpotScript(spot: Spot, fallback: boolean, light = false): string {
   return `(function(){
 var S=${lit({ x: spot.x, y: spot.y, sel: spot.sel ?? "", pre: spot.pre ?? "", near: spot.near ?? "", nearTop: spot.nearTop ?? 0, pick: spot.pick === true && !!spot.near })},FB=${fallback ? "true" : "false"},B=${lit(BLOCKS)},LT=${light ? "true" : "false"};
+${LIGHT_FN}
 function fold(s){return String(s||'').replace(/\\s+/g,' ').trim();}
 var vh=window.innerHeight||0,res={sel:S.sel?'missing':'none',near:S.near?'missing':'none'};
 var nearEl=null;
@@ -238,6 +255,14 @@ if(S.sel){
   if(at>=0){var e=at+want.length-1;
     try{range=document.createRange();range.setStart(nodes[at],offs[at]);range.setEnd(nodes[e],offs[e]+1);
       var sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);res.sel='found';
+      // Words folded away, or in a part of the page that scrolls by itself, are not in view however far the window goes.
+      try{for(var up=range.startContainer.parentElement,below=null;up&&up!==body;below=up,up=up.parentElement){
+        if(up.nodeName==='DETAILS'&&!up.open&&!(below&&below.nodeName==='SUMMARY'))up.open=true;
+        if(up.getAttribute('hidden')==='until-found')up.removeAttribute('hidden');}
+      for(var box=range.startContainer.parentElement;box&&box!==body&&box!==document.documentElement;box=box.parentElement){
+        if(box.scrollHeight<=box.clientHeight+1||!/auto|scroll|overlay/.test(getComputedStyle(box).overflowY))continue;
+        var bb=box.getBoundingClientRect(),rr=range.getBoundingClientRect();
+        if(rr.top<bb.top||rr.bottom>bb.bottom)box.scrollTop+=Math.round(rr.top-bb.top-box.clientHeight/3);}}catch(x){}
       var rb=range.getBoundingClientRect();if(rb.top<0||rb.bottom>vh)window.scrollTo(S.x,Math.max(0,Math.round(rb.top+(window.scrollY||0)-vh/3)));}catch(x){range=null;res.sel='missing';}}}
 res.moved=res.sel==='missing'||(res.sel==='none'&&res.near==='missing');
 if(!res.moved&&res.sel==='none'&&res.near==='none'){var se=document.scrollingElement||document.documentElement;
@@ -247,14 +272,7 @@ res.lit=false;
 if(LT&&!res.moved){try{var blk=null;
   if(range){var c=range.startContainer;c=c&&c.nodeType===1?c:c&&c.parentElement;blk=c&&c.closest?c.closest(B):null;}
   else if(S.pick&&nearEl)blk=nearEl;
-  if(blk){var old=document.querySelectorAll('[${PLACE_LIT_ATTR}]');for(var o=0;o<old.length;o++)old[o].remove();
-    var r2=blk.getBoundingClientRect(),host=document.createElement('div');host.setAttribute('${PLACE_LIT_ATTR}','');host.setAttribute('aria-hidden','true');
-    host.style.cssText=${lit(LIT_HOST_CSS)};
-    var root=host.attachShadow?host.attachShadow({mode:'closed'}):host,box=document.createElement('div');
-    var calm=false;try{calm=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){}
-    box.style.cssText=${lit(LIT_CSS)}+';left:'+Math.round(r2.left+(window.scrollX||0)-4)+'px;top:'+Math.round(r2.top+(window.scrollY||0)-4)+'px;width:'+Math.round(r2.width+8)+'px;height:'+Math.round(r2.height+8)+'px'+(calm?'':';transition:opacity ${PLACE_LIT_FADE_MS}ms ease');
-    root.appendChild(box);(document.documentElement||document.body).appendChild(host);res.lit=true;
-    setTimeout(function(){if(calm){host.remove();return;}box.style.opacity='0';setTimeout(function(){host.remove();},${PLACE_LIT_FADE_MS});},${PLACE_LIT_MS});}}catch(e){}}
+  if(blk)res.lit=light(blk);}catch(e){}}
 return res;})()`;
 }
 

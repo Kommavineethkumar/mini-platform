@@ -55,7 +55,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); label = "Before 
 
 it("masks a card number in the checkpoint's name in the bar, and asks Files the same", async () => {
   label = "From the page: card 4242 4242 4242 4242";
-  await press("Diff"); await press("Last checkpoint");
+  await press("Changes"); await press("Last checkpoint");
   await vi.waitFor(() => expect(what()).toContain("→ file on disk"), { timeout: 3000 });
   expect(what().startsWith("From the page: card •••• 4242, ")).toBe(true);
   expect(what()).not.toContain("4242 4242");
@@ -69,7 +69,7 @@ it("masks a card number in the checkpoint's name in the bar, and asks Files the 
 it("masks a whole routing number as a name, and in \"on disk matches …\" when nothing changed", async () => {
   label = "021000021";
   diff = SAME;
-  await press("Diff"); await press("Last checkpoint");
+  await press("Changes"); await press("Last checkpoint");
   const empty = () => root.querySelector(".pane-body")?.textContent ?? "";
   await vi.waitFor(() => expect(empty()).toContain("No changes since the checkpoint"), { timeout: 3000 });
   expect(empty()).toContain("on disk matches •••••• 021, ");
@@ -79,7 +79,7 @@ it("masks a whole routing number as a name, and in \"on disk matches …\" when 
 
 it("shows a name with no card or routing number as Files gave it", async () => {
   label = "Before write, order 12345678, 2026-12-10";
-  await press("Diff"); await press("Last checkpoint");
+  await press("Changes"); await press("Last checkpoint");
   await vi.waitFor(() => expect(what()).toContain("→ file on disk"), { timeout: 3000 });
   expect(what().startsWith("Before write, order 12345678, 2026-12-10, ")).toBe(true);
 });

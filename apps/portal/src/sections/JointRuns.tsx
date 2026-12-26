@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, Failed, Note, Page, PageHead, run, type Resource, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { formatUsd } from "../gateway";
@@ -37,15 +37,13 @@ function JointRunsView({ account, person, org, reviewId }: { account: string; pe
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
         <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) { setStarting(false); void res.reload(); } })}>Check that the proposal was saved</Button>
       </Card>}
-      {proposal.error && <div role="alert">{proposal.error}{" "}
-        {proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}
-      </div>}
+      {proposal.error && <Failed error={proposal.error}>{proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}</Failed>}
       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}
       {starting && <Propose account={account} roster={wsRes} canSend={proposal.ready && !proposal.pending && !proposal.busy}
         busy={proposal.busy} awaitingReceipt={!!proposal.pending}
         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
       {reviewMatches && !selectedRun && <p role="status">The run selected in Approvals is not in the current list.</p>}
-      <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No joint runs" sub="Only the teams involved in a run see it." />}>
+      <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No runs with partners yet" sub="Work that your team and another share the cost of shows up here. Only the teams in it see it." />}>
         {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {(selectedRun ? [selectedRun, ...list.filter(r => r !== selectedRun)] : list).map(r =>
             <div key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} role={r === selectedRun ? "region" : undefined}
@@ -123,11 +121,9 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
     void onSubmit(body);
   };
   return (
-    <Card>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       {roster.loading && <p role="status">Checking workspaces…</p>}
-      {roster.error && <p role="alert">Couldn’t load workspaces for this proposal.{" "}
-        <Button size="sm" disabled={locked} onClick={() => void retryRoster()}>Retry workspaces</Button>
-      </p>}
+      {roster.error && <Failed error="Couldn’t load workspaces for this proposal."><Button size="sm" disabled={locked} onClick={() => void retryRoster()}>Retry workspaces</Button></Failed>}
       {rosterKnown && !workspaces.length && <p>There are no workspaces to choose for this proposal.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
         <Select label="Requesting workspace" disabled={locked || !rosterKnown || !workspaces.length} value={requesting} options={options} onChange={value => {
@@ -145,9 +141,7 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
         <Field label="Expected output tokens" disabled={locked} value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
       </div>
       {requesting && orderRes.loading && <p role="status">Checking accepted work orders…</p>}
-      {requesting && orderRes.error && <div role="alert">Couldn’t verify work orders for this workspace.{" "}
-        <Button size="sm" disabled={locked || orderRes.loading} onClick={() => void retryOrders()}>Retry work orders</Button>
-      </div>}
+      {requesting && orderRes.error && <Failed error="Couldn’t verify work orders for this workspace."><Button size="sm" disabled={locked || orderRes.loading} onClick={() => void retryOrders()}>Retry work orders</Button></Failed>}
       {requesting && !orderRes.loading && !orderRes.error && orderRes.data?.requesting === requesting && !orders.length &&
         <p>No accepted work orders sent by this workspace.</p>}
       {show && (err("requesting") || err("workOrderId") || err("sponsorId")) && <Note icon="warn">{err("requesting") ?? err("workOrderId") ?? err("sponsorId")}</Note>}
@@ -170,7 +164,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
   const cancel = () => void wrap(() => run({ done: "Cancelled." }, () => api.decideJointRun(account, org, r.id, "cancel"), onChanged));
   const st = r.statement;
   return (
-    <Card>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <strong style={{ flex: 1 }}>{r.workOrder.id}</strong>
         <Pill kind={r.state === "approved" || r.state === "reconciled" ? "ok" : r.state === "proposed" ? "warn" : "neutral"} dot>{stateLabel(r.state)}</Pill>
@@ -187,22 +181,18 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
           {r.estimate.exceedsCeiling ? " · above the ceiling" : ""}
         </div>
       )}
-      {r.roles.sponsor && r.state === "proposed" && <Note icon="info">{sponsorLine(r)}</Note>}
+      {r.roles.sponsor && r.state === "proposed" && sponsorLine(r) && <Note icon="info">{sponsorLine(r)}</Note>}
       {r.roles.sponsor && approval.pending && <div>
         <p>Saved approval check for {approval.pending.order} · ceiling {money(approval.pending.ceiling)}.</p>
         <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check that the approval was saved</Button>
       </div>}
-      {r.roles.sponsor && approval.error && <div role="alert">{approval.error}{" "}
-        {approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}
-      </div>}
+      {r.roles.sponsor && approval.error && <Failed error={approval.error}>{approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}</Failed>}
       {r.roles.sponsor && approval.receipt && <p role="status">Approval recorded for {approval.receipt.reviewed.order} · original reservation {money(approval.receipt.reviewed.ceiling)}.</p>}
       {settlement.pending && <div>
         <p>Saved settlement check for {settlement.pending.order}.</p>
         <Button disabled={settlement.busy} onClick={() => void settlement.check().then(ok => { if (ok) onChanged(); })}>Check that the costs were settled</Button>
       </div>}
-      {settlement.error && <div role="alert">{settlement.error}{" "}
-        {settlement.canRetryLoad && <Button size="sm" onClick={settlement.retryLoad}>Retry saved settlement check</Button>}
-      </div>}
+      {settlement.error && <Failed error={settlement.error}>{settlement.canRetryLoad && <Button size="sm" onClick={settlement.retryLoad}>Retry saved settlement check</Button>}</Failed>}
       {settlement.receipt && <p role="status">
         {settlement.receipt.result.settlementReceipt?.by === person ? "Settlement recorded" : "Another owner recorded settlement"}
         {" for "}{settlement.receipt.reviewed.order} · charged {ledgerMoney(settlement.receipt.result.statement?.chargedMicros)} · released {ledgerMoney(settlement.receipt.result.statement?.releasedMicros)}.
@@ -229,7 +219,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         </ul>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-        {can.decline && <Field label="" placeholder="Reason (optional)" value={note} onInput={setNote} />}
+        {can.decline && <div style={{ flex: "1 1 180px", minWidth: 0 }}><Field label="" placeholder="Reason (optional)" value={note} onInput={setNote} /></div>}
         {can.decline && <Button disabled={busy} onClick={() => void wrap(() => run({ done: "Declined. Nobody else pays instead." }, () => api.declineJointRun(account, org, r.id, note), onChanged))}>Decline</Button>}
         {can.approve && <Button kind="primary" disabled={busy || approval.busy || !approval.ready || !!approval.pending || r.capacity?.fits === false} onClick={() => void approval.submit(r).then(ok => { if (ok) onChanged(); })}>Approve and reserve</Button>}
         {can.reconcile && r.settlementReview && <Button

@@ -91,7 +91,7 @@ function ruleApplies(rule: PermissionRule, call: { action: string; input?: unkno
   if (!matchActionPattern(rule.actionPattern, call.action)) return false;
   if (rule.inputPrefix) {
     const text = mainInputText(call.input);
-    if (!text || !text.startsWith(rule.inputPrefix)) return false;
+    if (!text?.startsWith(rule.inputPrefix)) return false;
   }
   if (rule.host) {
     const h = (call.host ?? "").replace(/^www\./, "").toLowerCase();

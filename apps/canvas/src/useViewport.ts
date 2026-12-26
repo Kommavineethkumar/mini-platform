@@ -7,11 +7,12 @@
 // the board is going; only what is painted (`shownRef`) travels there. A wheel, a pinch, a pan or a press on the board
 // ends the easing on the spot, and with reduced motion there is none. A new destination while the picture is still on
 // its way starts from where the picture is, and keeps moving rather than stopping first (it eases out from there).
-import { reducedMotion } from "@mini/kit";
+import { platformKind, reducedMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { easeOutCubic, sameView, tweenViewport, ZOOM_EASE_MS } from "./motion";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
+import { restAtActual, WHEEL_REST_MS, wheelZoom } from "./wheelZoom";
 
 export const ZOOM_MIN = 0.1, ZOOM_MAX = 8, VP_DEBOUNCE_MS = 100;
 export const HOME: Viewport = { x: -40, y: -40, zoom: 1 };
@@ -21,6 +22,8 @@ export interface EaseHow {
   ms?: number;
   curve?: (t: number) => number;
   keepOnPress?: boolean;
+  /** How far down the page the stage itself goes with this change, in screen pixels: the picture sets off from where it is seen, not from where the stage carries it. */
+  stageBy?: number;
 }
 
 /** What the hook needs from the app. All of it is read when a call is made, never at render. */
@@ -101,7 +104,7 @@ export function useViewport(host: ViewportHost): ViewportApi {
   /** Go to `v` at once, and let the picture ease there from where it is now. */
   const easeTo = (v: Viewport, how: EaseHow = {}) => {
     const moving = ease.current !== null;
-    const from = shownRef.current, s = host.stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    const was = shownRef.current, from = how.stageBy ? { ...was, y: was.y + how.stageBy / was.zoom } : was, s = host.stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     setViewport(v, true);
     const to = vpRef.current;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
@@ -146,10 +149,19 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
     easeTo({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom });
   };
+  /** The zoom under way with the wheel or a pinch on a trackpad: where it began, how far it has really gone while the view rests at 100%, and the view it left. */
+  const wheeling = useRef<{ from: number; raw: number; at: number; view: Viewport } | null>(null);
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const v = vpRef.current;
-    if (e.ctrlKey || e.metaKey) { zoomAt(host.local(e), Math.exp(-e.deltaY * 0.01)); return; }
+    if (e.ctrlKey || e.metaKey) {
+      const was = wheeling.current, at = performance.now(), on = was && was.view === v && at - was.at < WHEEL_REST_MS ? was : null;
+      const from = on?.from ?? v.zoom, raw = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, (on?.raw ?? v.zoom) * wheelZoom(e.deltaY, platformKind()))), zoom = restAtActual(raw, from), p = host.local(e);
+      // The board point under the pointer stays under it.
+      setViewport({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom });
+      wheeling.current = { from, raw, at, view: vpRef.current };
+      return;
+    }
     // Like Mini's Shell, map a line to 16 CSS pixels. A page moves by the visible span of that axis.
     const mode = e.deltaMode;
     const line = mode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;

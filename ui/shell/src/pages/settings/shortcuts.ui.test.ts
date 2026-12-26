@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 vi.mock("../../frame/commandsLoader", () => ({
   runCommandSoon: () => true,
   loadCommands: async () => ({
-    PALETTE_COMMANDS: [{ name: "openInbox", title: "Open inbox", sub: "Mentions", keywords: ["inbox"] }, { name: "pane.dock", title: "Dock pane", keywords: ["dock"] }],
+    PALETTE_COMMANDS: [{ name: "openInbox", title: "Open inbox", sub: "Mentions", keywords: ["dock"] }, { name: "pane.dock", title: "Dock pane", keywords: ["dock"] }],
     COMMANDS: Object.fromEntries(["togglePalette", "openLauncher", "openSettings", "openShortcuts", "toggleSidebar", "toggleAgent", "closeView", "openInbox", "pane.dock", "pane.focus.1", "pane.focus.2"].map((n) => [n, () => {}])),
   }),
 }));
@@ -16,10 +16,20 @@ vi.mock("../../state/shortcuts", async (orig) => {
   return { ...m, saveShortcutPrefs: vi.fn(async (p: import("../../state/shortcutsModel").ShortcutPrefs) => { m.shortcutPrefs.value = p; return true; }) };
 });
 
+vi.mock("../../state/gestures", async (orig) => {
+  const m = await orig<typeof import("../../state/gestures")>();
+  return { ...m, saveGestures: vi.fn(async (p: import("../../state/gesturesModel").GesturePrefs) => { m.gesturePrefs.value = p; return true; }) };
+});
+
 import { labHyper } from "../../state/labs";
+import { gesturePrefs, saveGestures } from "../../state/gestures";
+import { EMPTY_GESTURES } from "../../state/gesturesModel";
 import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
+import { focusSettingSoon } from "./SettingsUi";
 import { Shortcuts } from "./Shortcuts";
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
 const nav = vi.fn();
 const toast = vi.fn();
@@ -40,6 +50,36 @@ beforeEach(async () => {
   await mount();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
+
+describe("gestures", () => {
+  const select = (label: string) => must(root.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`));
+  const choose = async (label: string, value: string) => { await act(async () => { const s = select(label); s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await flush(); };
+  afterEach(() => { gesturePrefs.value = EMPTY_GESTURES; });
+
+  it("shows the sidebar swipe on workspaces and everything else doing nothing", () => {
+    expect(select("Swipe sideways on the sidebar").value).toBe("workspace");
+    expect(select("Swipe sideways on the top bar").value).toBe("none");
+    expect(select("Double-click a pane's name").value).toBe("none");
+    expect(root.querySelector<HTMLDetailsElement>('details[data-more="gestures"]')?.open).toBe(false);
+  });
+
+  it("saves a choice, and only what differs from the default", async () => {
+    await choose("Swipe sideways on the sidebar", "room");
+    expect(vi.mocked(saveGestures).mock.lastCall?.[0]).toEqual({ swipes: { "sidebar.swipe": "room" }, presses: {} });
+    await choose("Swipe sideways on the sidebar", "workspace");
+    expect(vi.mocked(saveGestures).mock.lastCall?.[0]).toEqual({ swipes: {}, presses: {} });
+  });
+
+  it("offers every action the page lists, and resets them all at once", async () => {
+    expect([...select("Double-click a pane's name").options].map((o) => o.value)).toEqual(expect.arrayContaining(["none", "closeView", "pane.dock", "openInbox"]));
+    await choose("Double-click a pane's name", "pane.dock");
+    expect(gesturePrefs.value.presses).toEqual({ "pane.double": "pane.dock" });
+    expect(root.querySelector<HTMLDetailsElement>('details[data-more="gestures"]')?.open).toBe(true);
+    click("Reset");
+    await flush();
+    expect(gesturePrefs.value).toEqual(EMPTY_GESTURES);
+  });
+});
 
 describe("the list", () => {
   it("lists every action from the catalog by app, with its key", () => {
@@ -99,7 +139,7 @@ describe("recording", () => {
     press("KeyC", "c", mod);
     expect(rowOf("closeView").textContent).toContain("belongs to Copy, paste and undo");
     press("KeyJ", "j", { altKey: true });
-    expect(rowOf("closeView").textContent).toContain("Copy as call");
+    expect(rowOf("closeView").textContent).toContain(shortcutOs === "linux" ? "Alt on its own opens menus" : "shows the command behind an action");
     press("Escape", "Escape");
     expect(recBox()).toBeNull();
     expect(saveShortcutPrefs).not.toHaveBeenCalled();
@@ -117,8 +157,13 @@ describe("recording", () => {
 });
 
 describe("the Hyper key", () => {
-  it("is in Labs while the lab is off", () => {
+  it("is in Labs while the lab is off: the page says nothing of it until a search asks", async () => {
     expect(root.querySelector('[data-setting="hyper-caps"]')).toBeNull();
+    expect(root.querySelector('[data-setting="hyper-lab"]')).toBeNull();
+    let stop = () => {};
+    await act(() => { stop = focusSettingSoon("hyper-lab", root, { every: 1 }); });
+    await flush();
+    stop();
     click("Open Labs");
     expect(nav).toHaveBeenCalledWith("settings", { section: "labs", row: "lab-hyper" });
   });
@@ -153,16 +198,40 @@ describe("the Hyper key", () => {
     expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).not.toContain("Record a key");
   });
 
-  it("records a Hyper chord from a single key", async () => {
+  it("records a Hyper shortcut from a single key", async () => {
     labHyper.value = true;
     await flush();
     // The Hyper chord is recorded from the row's More menu; the row's one button stays Record.
-    expect(btn("Record a Hyper chord for Open inbox")).toBeUndefined();
+    expect(btn("Record a Hyper shortcut for Open inbox")).toBeUndefined();
     click("More for Open inbox");
-    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === "Record a Hyper chord");
-    if (!item) throw new Error("no Record a Hyper chord row");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === "Record a Hyper shortcut");
+    if (!item) throw new Error("no Record a Hyper shortcut row");
     act(() => item.click());
     press("KeyJ", "j");
     expect(shortcutPrefs.value.overrides).toEqual({ openInbox: { hyper: "Hyper+J" } });
   });
+
+  it("says where the workspace, stack and full screen keys work", () => {
+    expect(root.textContent).toContain("work inside an app or a page too");
+    expect(root.textContent).toContain("A workspace, group or sidebar key you change works inside an app and on a web page too");
+    expect(root.textContent).toContain("Other keys you change work while the sidebar or Mini's own window has the keyboard");
+    expect(root.textContent).not.toContain("not yet");
+  });
+});
+
+it("a new key lands in its row once the recording box has gone, and the rows under the box move for it", async () => {
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  const played: HTMLElement[] = [];
+  let y = 0;
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => { y = (y + 4) % 600; return { left: 0, top: y, right: 100, bottom: y + 40, width: 100, height: 40, x: 0, y, toJSON: () => ({}) } as DOMRect; });
+  proto.animate = function (this: HTMLElement) { played.push(this); return { cancel() {}, finish() {} }; };
+  try {
+    act(() => { rowOf("pane.dock").querySelector<HTMLElement>(".sc-ctl button")?.click(); });
+    expect(played.some((el) => el.matches(".sc-row"))).toBe(true);
+    played.length = 0;
+    press("KeyD", "d", { ...mod, shiftKey: true, altKey: true });
+    await flush();
+    expect(rowOf("pane.dock").querySelector(".sc-keys")).not.toBeNull();
+    expect(played.filter((el) => el.matches(".sc-keys, .sc-none")).map((el) => el.closest<HTMLElement>(".sc-row")?.dataset.cmd)).toEqual(["pane.dock"]);
+  } finally { delete proto.animate; rect.mockRestore(); }
 });

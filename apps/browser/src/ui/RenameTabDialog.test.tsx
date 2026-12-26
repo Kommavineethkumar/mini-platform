@@ -201,12 +201,15 @@ it("offers short names from the title as chips; one tap fills the field and Save
 
 it("shows no suggestions for a short title", async () => {
   await open({ current: "Weather" });
-  expect(root.ownerDocument.body.textContent).not.toContain("Suggestions from the title");
+  expect(root.ownerDocument.body.textContent).not.toContain("Suggestions");
 });
 
 it("counts the characters of the name and says plainly when a long one will be cut", async () => {
   await open({ current: "Trip" });
-  expect(root.ownerDocument.body.textContent).toContain("4 / 60");
+  // A short name shows no count: it is a number nobody asked for yet.
+  expect(root.ownerDocument.body.textContent).not.toContain("/ 60");
+  await type("x".repeat(50));
+  expect(root.ownerDocument.body.textContent).toContain("50 / 60");
   expect(root.ownerDocument.body.textContent).not.toContain("Only the first 60 characters are kept.");
   await type("x".repeat(70));
   expect(root.ownerDocument.body.textContent).toContain("60 / 60");

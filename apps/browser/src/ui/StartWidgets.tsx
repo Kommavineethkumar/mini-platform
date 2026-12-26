@@ -1,14 +1,12 @@
-// One row of the person's Dashboard widgets under the new tab page's tiles, drawn by the kit's widget renderer. Quiet: no row
-// at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
-// is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
+// One row of the person's Dashboard widgets at the foot of the new tab page, drawn by the kit's widget renderer. Quiet: no row
+// at all when there is nothing to show, one way to the Dashboard beside it when there is. When the Dashboard has widgets but none
+// is fresh, the row explains why and offers the Dashboard, never old numbers.
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
+import { GlanceBody, HiddenBody, Icon, RedactedBody, useCountdown, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
 import { settings } from "../state";
-import { StartClosed } from "./StartClosed";
-import { StartSlash } from "./StartSlash";
 import { DASHBOARD_APP, loadStartWidgets, START_WIDGETS_MAX_AGE_MS, startWidgets, startWidgetsContextChanged, startWidgetsEpoch, startWidgetsHere, startWidgetsStaleHere, type StartWidgetCard } from "../startWidgets";
 
 /** Who is looking (Presenting, a locked screen), so a card redraws when it changes. */
@@ -39,7 +37,7 @@ type Item = { title?: string; redacted?: boolean };
 /** One widget at the level the audience allows: `mini.redactWidget` decides, this only draws what it returns. */
 function Body({ w }: { w: StartWidgetCard }) {
   void audience.value; // subscribe: `mini.redactWidget` reads the current audience
-  const r: RedactedWidget = mini.redactWidget(w.data, w.privacy, "dashboard");
+  const r: RedactedWidget = mini.redactWidget(useCountdown(w.data), w.privacy, "dashboard"); // the time left is right at every level
   if (r.level === "hidden") return <HiddenBody text={hiddenText(r.limitedBy)} />;
   if (r.level === "glance") return r.glance?.text ? <GlanceBody text={r.glance.text} icon={r.glance.icon} tint={r.glance.tint} /> : <HiddenBody text={hiddenText(r.limitedBy)} />;
   const d = (r.data ?? {}) as Record<string, unknown>;
@@ -51,10 +49,6 @@ function Body({ w }: { w: StartWidgetCard }) {
 
 /** The row, or nothing. Not shown in a private tab (what the Dashboard holds is not for a page that promises to leave no trace) or an agent's tab (a page the agent can read does not carry the person's Dashboard; the caller passes both as `privateTab`), nor once the setting is off, even on a page already open. */
 export function StartWidgets({ privateTab }: { privateTab: boolean }) {
-  return <><StartClosed privateTab={privateTab} /><DashboardRow privateTab={privateTab} /><StartSlash /></>;
-}
-
-function DashboardRow({ privateTab }: { privateTab: boolean }) {
   const on = settings.value.startWidgets !== false;
   const epoch = startWidgetsEpoch.value;
   useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);
@@ -99,9 +93,9 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
     return (
       <section class="start-picks start-widgets" aria-label="Your Dashboard">
         <div class="start-picks-head">
-          <span />
+          <span class="start-note">Widgets are out of date here.</span>
           <button ref={openButton} type="button" class="start-link" onClick={openDashboard}>
-            Open Dashboard to bring your widgets back here <Icon name="right" size={12} />
+            Open Dashboard<Icon name="right" size={12} />
           </button>
         </div>
       </section>
@@ -110,9 +104,9 @@ function DashboardRow({ privateTab }: { privateTab: boolean }) {
   return (
     <section class="start-picks start-widgets" aria-label="Your Dashboard">
       <div class="start-picks-head">
-        <span />
-        <button ref={openButton} type="button" class="start-link" onClick={openDashboard}>
-          Open Dashboard <Icon name="right" size={12} />
+        <h2 class="start-picks-title">Dashboard</h2>
+        <button ref={openButton} type="button" class="start-link" aria-label="Open Dashboard" onClick={openDashboard}>
+          Open<Icon name="right" size={12} />
         </button>
       </div>
       <div ref={cards} class="start-widgets-row">

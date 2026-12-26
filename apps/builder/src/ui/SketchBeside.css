@@ -11,7 +11,7 @@
 }
 .bd-sb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .bd-sb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
-.bd-sb-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: inherit; }
+.bd-sb-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-sb-sum { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .bd-sb-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
 .bd-sb-list + .bd-sb-list { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
@@ -45,7 +45,8 @@ button.bd-sb-part:hover, .bd-sb-row:focus-within > button.bd-sb-part { backgroun
 .bd-sb-add { flex: none; min-height: var(--hit-sm); }
 .bd-sb:not([data-still]) { animation: bd-sb-in var(--dur-layout) var(--ease) both; }
 @keyframes bd-sb-in { from { opacity: 0; transform: translateX(var(--sp-2)) } to { opacity: 1; transform: none } }
-:root[data-motion="reduced"] .bd-sb, :root[data-frame="hidden"] .bd-sb { animation: none; }
+:root[data-motion="reduced"] .bd-sb, :root[data-frame-hidden] .bd-sb { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-sb { animation: none; } }
 /* Full width has no padding round the app, so the panel keeps its own distance from the edges. */
 .bd-stage-view:not(.phone):not(.tablet) > .bd-sb { margin: var(--sp-2); }
+@media (forced-colors: active) { .bd-sb { border: 1px solid CanvasText; } }

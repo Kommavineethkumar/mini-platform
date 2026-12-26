@@ -41,6 +41,11 @@ function show(back?: string) {
   const state = { entries: [...rows], peers: [], status: "live", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   return act(() => render(<Home room={room as unknown as Room<SessionInfo>} state={state} error={null} now={Date.now()} onOpen={onOpen} back={back} />, root));
 }
+/** Something in a row's own menu: "Rename", "Remove from this list". */
+const inRowMenu = async (title: string, item: string) => {
+  await act(async () => { [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === `More for ${title}`)?.click(); });
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith(item))?.click(); });
+};
 const named = (name: string) => [...root.querySelectorAll<HTMLElement>("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
 const rowOf = (id: string) => root.querySelector<HTMLElement>(`.sessions [data-session="${id}"]`);
 const ghosts = () => root.querySelectorAll<HTMLElement>(".session-row.leave");
@@ -67,7 +72,7 @@ afterEach(async () => {
 
 it("fades a removed row out where it was, as a still picture that cannot be pressed or read out", async () => {
   await show();
-  await act(async () => { named("Remove Planning from this list")?.click(); });
+  await inRowMenu("Planning", "Remove");
   expect(room.remove).toHaveBeenCalledWith("s1");
   expect(rowOf("s1")).toBeNull();
   const [ghost] = ghosts();
@@ -98,7 +103,7 @@ it("clips the row's picture to its place in the lists, and gives the lists the f
 it("leaves no picture under reduced motion", async () => {
   document.documentElement.setAttribute("data-motion", "reduced");
   await show();
-  await act(async () => { named("Remove Planning from this list")?.click(); });
+  await inRowMenu("Planning", "Remove");
   expect(rowOf("s1")).toBeNull();
   expect(ghosts()).toHaveLength(0);
 });
@@ -111,7 +116,7 @@ it("puts a row back with the arrival and brings it into view", async () => {
     vi.setSystemTime(1_800_000_005_000);
     await show();
     expect(rowOf("s1")?.classList.contains("arrive")).toBe(false);
-    await act(async () => { named("Remove Planning from this list")?.click(); });
+    await inRowMenu("Planning", "Remove");
     scroll.mockClear();
     await act(async () => { named("Undo")?.click(); await Promise.resolve(); await Promise.resolve(); });
     await act(async () => { vi.advanceTimersByTime(1); });

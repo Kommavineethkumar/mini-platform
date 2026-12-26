@@ -55,8 +55,8 @@ const run = (steps: Step[], o: Partial<Run> = {}): Run => ({
 });
 const conv = () => ({ id: "conv_1", title: "Trip", items: [{ id: "i1", kind: "run", runId: "r1" }], history: [], createdAt: 1, updatedAt: 1, lastRunId: "r1" }) as unknown as Conversation;
 
-async function setup(r: Run) {
-  const c = new Controller(stub({ labsGenUi: true }) as never, init);
+async function setup(r: Run, on = true) {
+  const c = new Controller(stub({ labsGenUi: on }) as never, init);
   controllers.push(c);
   await c.load();
   c.set({ runs: { [r.id]: r }, conv: conv() });
@@ -122,10 +122,60 @@ describe("SurfaceCard", () => {
     let outcome: SurfaceOutcome | undefined;
     void c.surfaceWaits.wait("trip").then((o) => { outcome = o; });
     await draw(c, r);
+    expect(root.querySelector('[aria-label="Save as slides"]')).toBeNull();   // it asks; it has nothing to show yet
     expect(root.textContent).toContain("Waiting for you.");
     await type("Oslo");
     await act(() => must(byText("Book it")).click());
     expect(outcome).toEqual({ status: "acted", name: "book", context: { where: "Oslo" }, dataModel: { where: "Oslo" }, sourceComponentId: "go" });
+  });
+
+  it("a card from before the switch went off still reads in the chat, with what was answered", async () => {
+    const r = run([step(shown({ acted: { name: "book", label: "Book it", context: { where: "Oslo" } }, dataModel: { where: "Oslo" } }), { status: "ok" })], { status: "done" });
+    const c = await setup(r, false);
+    await draw(c, r);
+    expect(must(root.querySelector("input")).value).toBe("Oslo");
+    expect(root.textContent).toContain("Book it");
+    expect(root.textContent).not.toContain("This can no longer be shown.");
+    expect(must(root.querySelector("fieldset")).disabled).toBe(true);
+  });
+
+  it("Esc skips a card the run waits on, the same as Skip", async () => {
+    const r = run([step(shown())]);
+    const c = await setup(r);
+    let outcome: SurfaceOutcome | undefined;
+    void c.surfaceWaits.wait("trip").then((o) => { outcome = o; });
+    await draw(c, r);
+    await act(() => { must(root.querySelector("input")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(outcome).toEqual({ status: "dismissed" });
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(must(root.querySelector('[role="status"]')).textContent).toBe("Skipped.");
+  });
+
+  it("Esc does nothing on a card no run waits on", async () => {
+    const r = run([step(shown())], { status: "done" });
+    const c = await setup(r);
+    const send = vi.spyOn(c, "surfaceActed");
+    await draw(c, r);
+    const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { must(root.querySelector("section")).dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("tells a screen reader the card arrived and that the answer was sent", async () => {
+    const r = run([step(shown())]);
+    const c = await setup(r);
+    void c.surfaceWaits.wait("trip");
+    await draw(c, r);
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    const live = must(root.querySelector('[role="status"]'));
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    expect(live.textContent).toBe("The agent asks: Trip");
+    expect(must(root.querySelector("section")).getAttribute("aria-label")).toBe("The agent shows: Trip");
+    await type("Oslo");
+    await act(() => must(byText("Book it")).click());
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(must(root.querySelector('[role="status"]')).textContent).toBe("Sent.");
   });
 
   it("Skip ends the wait without an action", async () => {
@@ -180,6 +230,22 @@ describe("SurfaceCard", () => {
     expect(must(root.querySelector("fieldset")).disabled).toBe(false);
   });
 
+  it("saves as slides with what was typed, once nothing waits for the answer", async () => {
+    const r = run([step(shown({ wait: false, dataModel: { where: "Oslo" } }), { id: "s_slides", status: "ok" })], { status: "done" });
+    const c = await setup(r);
+    let file: Blob | undefined, name = "";
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { file = b as Blob; return "blob:slides"; });
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+    await draw(c, r);
+    await act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Save as slides"]')).click());
+    await vi.waitFor(() => expect(name).toBe("Trip.pptx"));
+    const bytes = await must(file).text();
+    expect(bytes).toContain("<a:t>Oslo</a:t>");
+    expect(bytes).not.toContain("Book it");
+    vi.restoreAllMocks();
+  });
+
   it("a surface whose wait ended is read-only", async () => {
     const r = run([step(shown({ dataModel: { where: "Oslo" }, acted: { name: "book", context: { where: "Oslo" }, label: "Book it" } }), { status: "ok" })], { status: "done" });
     const c = await setup(r);
@@ -189,5 +255,89 @@ describe("SurfaceCard", () => {
     expect((root.querySelector("input") as HTMLInputElement).value).toBe("Oslo");
     await act(() => must(byText("Book it")).click());
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("a card that is drawn while it is written (Labs: live drawing)", () => {
+  const surface = shown({ dataModel: { where: "" } });
+  const { surfaceId: _id, ...input } = surface;
+  const json = JSON.stringify(input);
+  const upTo = (words: string) => json.slice(0, json.indexOf(words) + words.length);
+  const draft = (o: Partial<Step> = {}) => step({ surfaceId: "ui_draft", title: "", components: [], dataModel: {}, wait: false, drafting: true }, { countsTowardLimit: false, ...o });
+  const emit = (c: Controller, e: unknown) => act(() => (c as unknown as { onEvent(e: unknown): void }).onEvent(e));
+  const text = (t: string) => ({ type: "surface_draft", runId: "r1", stepId: "s1", text: t });
+  const later = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  const said = () => root.querySelector("[role=status]")?.textContent;
+
+  it("is there from the start, can be filled in early, and is the same card when it waits", async () => {
+    const c = await setup(run([], { status: "running" }));
+    const going = run([draft()], { status: "running" });
+    emit(c, { type: "run", run: going });
+    draw(c, going);
+    const card = must(root.querySelector("section"));
+    expect(card.getAttribute("aria-busy")).toBe("true");
+    expect(said()).toBe("The agent is drawing a card.");
+    emit(c, text(upTo('"/where"}}')));
+    await later();
+    expect(root.textContent).toContain("Where to");
+    expect(root.textContent).toContain("You can start filling this in.");
+    type("Oslo");
+    emit(c, text(json.slice(upTo('"/where"}}').length)));
+    await later();
+    expect((byText("Book it") as HTMLButtonElement).disabled).toBe(true);
+    // Not a word was read out for all of this.
+    expect(said()).toBe("The agent is drawing a card.");
+
+    const field = root.querySelector("input");
+    const whole = run([step(surface)], { status: "running" });
+    emit(c, { type: "run", run: whole });
+    draw(c, whole);
+    // Checked, but the run does not wait yet: the field stays open, the button off.
+    expect((must(root.querySelector("fieldset")) as HTMLFieldSetElement).disabled).toBe(false);
+    expect((byText("Book it") as HTMLButtonElement).disabled).toBe(true);
+    let outcome: SurfaceOutcome | undefined;
+    await act(async () => { void c.surfaceWaits.wait("trip").then((o) => { outcome = o; }); });
+    expect(root.querySelector("section")).toBe(card);
+    expect(root.querySelector("input")).toBe(field);
+    expect([card.getAttribute("aria-busy"), said()]).toEqual([null, "The agent asks: Trip"]);
+    await act(async () => must(byText("Book it")).click());
+    expect(outcome).toMatchObject({ status: "acted", name: "book", context: { where: "Oslo" }, dataModel: { where: "Oslo" } });
+  });
+
+  it("says when it is drawn again, and stays as it is when it never comes", async () => {
+    const going = run([draft()], { status: "running" });
+    const c = await setup(going);
+    emit(c, { type: "run", run: going });
+    draw(c, going);
+    emit(c, text(upTo('"/where"}}')));
+    emit(c, { type: "surface_draft", runId: "r1", stepId: "s1", again: true });
+    await later();
+    expect(root.textContent).toContain("That went wrong. Drawing it again.");
+    const ended = run([draft({ status: "stopped" })], { status: "stopped" });
+    emit(c, { type: "run", run: ended });
+    draw(c, ended);
+    expect(root.textContent).toContain("The agent did not finish this card.");
+    expect(root.textContent).toContain("Where to");
+    expect((must(root.querySelector("fieldset")) as HTMLFieldSetElement).disabled).toBe(true);
+  });
+
+  it("is one quiet line in a chat opened later, when it was never finished", async () => {
+    const ended = run([draft({ status: "stopped" })], { status: "stopped" });
+    const c = await setup(ended);
+    draw(c, ended);
+    expect(must(root.querySelector("section")).textContent).toBe("The agent did not finish this card.");
+  });
+
+  it("takes the place of the card it changes", async () => {
+    const before = step({ ...surface, wait: false }, { status: "ok" });
+    const going = run([before, draft({ id: "s2" })], { status: "running" });
+    const c = await setup(going);
+    emit(c, { type: "run", run: going });
+    const scene = () => surfaceMode(before, going, { runs: [going], last: true, waiting: false, replacing: c.liveSurfaces.replacing("trip", "s1") });
+    expect(scene()).toBe("closed");
+    emit(c, { type: "surface_draft", runId: "r1", stepId: "s2", text: '{"surfaceId":"trip","wait"' });
+    await later();
+    expect(scene()).toBe("hidden");
+    expect(c.liveSurfaces.get("s2")?.title).toBe("Trip");
   });
 });

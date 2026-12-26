@@ -35,9 +35,10 @@ import { validShape, type BoxShape as Shape, type ShapeId } from "../src/model";
 import type { KeptCompare } from "../src/sketchKept";
 import { TALK_LABEL, toCreativeTalk, type TalkCard } from "../src/talkOver";
 import {
-  addTalkLabel, keepTalk, newTalkCards, OPEN_TALK_LABEL, readTalks, sentAfter, storedTalks, talkAction, talkAgainIn, TALKED_LINE, talkFor, TALKS_KEY,
+  addTalkLabel, keepTalk, newTalkCards, OPEN_TALK_LABEL, readTalks, sentAfter, storedTalks, talkAction, talkAgainIn, talkFor, TALKS_KEY,
   TALKS_LIMITS, type TalkRecord,
 } from "../src/talkAgain";
+import { TALK_UNCONFIRMED } from "../src/talkGoing";
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -176,7 +177,7 @@ describe("the list's states", () => {
   it("a talk with nothing new: the line, and Open the talk, even with nothing differing now", async () => {
     for (const cards of [[NAME], []]) {
       const s = await shown(cards, talk());
-      expect(s.said).toBe(TALKED_LINE);
+      expect(s.said).toBe(TALK_UNCONFIRMED);
       expect(s.buttons.map((b) => b.textContent?.trim())).toEqual([OPEN_TALK_LABEL]);
       expect(s.buttons[0]?.title).toBe("Open the review session in Creative about this frame");
     }
@@ -184,7 +185,7 @@ describe("the list's states", () => {
 
   it("new differences: the line, and Add 2 new differences, which closes the list and picks the talk up", async () => {
     const s = await shown([NAME, DUE, EXPORT], talk());
-    expect(s.said).toBe(TALKED_LINE);
+    expect(s.said).toBe(TALK_UNCONFIRMED);
     expect(s.buttons.map((b) => b.textContent?.trim())).toEqual(["Add 2 new differences"]);
     await act(async () => { s.buttons[0]?.click(); });
     expect(s.onTalk).toHaveBeenCalledTimes(1);
@@ -307,7 +308,7 @@ describe("Talk it over twice, on a board (Labs, Trail)", () => {
     ] }]);
 
     const again = await press();
-    expect(again.said).toBe(TALKED_LINE);
+    expect(again.said).toBe(TALK_UNCONFIRMED);
     expect(again.label).toEqual([OPEN_TALK_LABEL]);
     expect(again.h.talk).toEqual({ v: 1, key: t.key, add: [] });
 

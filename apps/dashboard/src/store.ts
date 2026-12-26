@@ -1,30 +1,54 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
-import { batch, computed, signal, type Signal } from "@preact/signals";
-import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
+import { doneWithNext } from "@mini/kit";
+import type { Context } from "@mini/types";
+import { DashError, asDashError, whyNotRead, withoutTail, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
-import { normalizeWidgetData, emptyData } from "./core/data";
-import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
+import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
+import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, oddTiles, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, withOddTiles, toTop, type OddTiles } from "./core/doc";
+import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
+import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
+import { DayParts } from "./dayPartsState";
+import { ProjectTiles } from "./projectTilesState";
+import { Captures } from "./capturesState";
+import { Pins } from "./pinState";
+import { LOG_ROWS, readRecent } from "./recentState";
+import { isDone } from "./core/recent";
+import { pinTitle } from "./core/pins";
+import { LIVE_SEC, TASKS_MAX } from "./core/livePins";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
+import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
-import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
+import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, savedSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
+import { DATES_HIDDEN_KEY } from "./core/dates";
+import { GOALS_HIDDEN_KEY } from "./core/goals";
+import { TEAM_HIDDEN_KEY } from "./core/teamToday";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
 type TileReview = { id: string; label: string; body: string; ref: ActionTile; workspace: string; epoch: number };
 export interface WState<T = unknown> {
   status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
-  /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods) or `paused` (it overran its budget, with the reason). */
-  host?: { status: "stale" | "paused"; reason?: string; updatedAt?: number | null };
+  /** Still loading, and its first answer is taking long (core/firstAnswer.ts): what the tile says meanwhile. */
+  late?: string;
+  /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods), `paused` (it overran its budget, with the reason) or `error` (the last read failed, so this is what it said before). */
+  host?: { status: "stale" | "paused" | "error"; reason?: string; updatedAt?: number | null };
 }
 
 export interface StoreOptions { host: HostApi; kv: Kv; clock?: Clock; saveDelayMs?: number; now?: () => number; workspace?: () => string; contextKey?: () => string; inOrg?: () => boolean; /** This app's own settings (`mini.settings`): the person's choices. */ settings?: Record<string, unknown> }
+
+const UNREAD = "Your dashboard could not be read, so this is the usual one and changes to it are not saved. What you had is still kept: an update of Mini, or a backup, may bring it back. To begin again, reset the Dashboard.";
+/** Longer than the second in which Mini answers a second Refresh with what it has. */
+export const READ_AGAIN_MS = 1200;
+/** How long the first drawing waits for the first card (`beforeFirst`). */
+const FIRST_WAIT_MS = 600;
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -39,10 +63,22 @@ export class Store {
   readonly toastText = signal<string | undefined>(undefined);
   /** The toast's mark: a check for something done, a warning for something that failed or was refused. */
   readonly toastIcon = signal<"check" | "warn" | "info">("check");
-  /** The layout from before the last preset, while its toast still offers Undo. */
-  readonly presetUndo = signal<Doc | undefined>(undefined);
+  /** Counts the toasts, so the same words said twice stay up for the whole time twice. */
+  readonly toastN = signal(0);
+  /** What the toast's button offers: to take back the change it speaks of, or to do it again. */
+  readonly toastOffer = signal<"undo" | "redo" | undefined>(undefined);
+  /** What the toast's Undo does when it is not a step of the layout (Team links). */
+  readonly toastUndo = signal<(() => void) | undefined>(undefined);
+  /** The tile the toast says was just added, which it offers to keep for the project the person is in (ui/ProjectTiles.tsx). */
+  readonly toastAdded = signal<string | undefined>(undefined);
+  private added: string | undefined;
+  /** What the person changed on this dashboard since it opened here, for Undo and Redo. */
+  readonly history = signal<History>(NO_HISTORY);
+  readonly canUndo = computed(() => !this.fixed.value && this.history.value.undo.length > 0);
   /** The instance whose keyboard focus must survive a re-render. */
   focusId: string | null = null;
+  /** The tile to bring into view and mark for a moment once it is laid out: one just added, or changed back. */
+  showId: string | null = null;
   /** The organization's published Dashboard policy (D4). Absent outside an org. */
   readonly policy = signal<DashPolicy>(NO_POLICY);
   /** The person's own settings (manifest `settings`). */
@@ -56,6 +92,20 @@ export class Store {
    * word (`mini.on("access")`). A tile that needs one stops asking and says so; the word that it is back reads it again.
    */
   readonly takenAreas = signal<TakenRecord>({});
+  /** A dashboard for each part of the day (Labs, `labsDayparts`): the tiles kept for another part are neither drawn nor refreshed. */
+  readonly dayParts: DayParts;
+  /** Widgets kept for the project the person is in (docs/design/projects.md). */
+  readonly projectTiles: ProjectTiles;
+  /** Every tile that is not on screen now, whatever it is kept for: neither drawn nor refreshed. */
+  readonly aside = computed<{ readonly size: number; has(id: string): boolean }>(() => {
+    const day = this.dayParts.aside.value, project = this.projectTiles.aside.value;
+    return !project.size ? day : !day.size ? project : new Set([...day.keys(), ...project]);
+  });
+  /** Pin to Dashboard: what other apps send here. */
+  readonly pins: Pins;
+  /** What was written down in the box today. */
+  readonly captures: Captures;
+  private stopParts: () => void;
   /** The dashboard on screen is the team's, not yet the person's own (it is not saved until they change something). */
   private fromTeam = false;
   private team: TeamLayout | null = null;
@@ -63,7 +113,7 @@ export class Store {
 
   readonly host: HostApi;
   readonly scheduler: Scheduler;
-  private kv: Kv;
+  readonly kv: Kv;
   private states = new Map<string, Signal<WState>>();
   private runtime: "unknown" | "absent" = "unknown";
   private lastHost = new Map<string, { status: string; reason?: string; updatedAt?: number | null }>();
@@ -73,7 +123,7 @@ export class Store {
   private saveDelay: number;
   private now: () => number;
   private epoch = 0;
-  private workspace: () => string;
+  readonly workspace: () => string;
   private contextKey: () => string;
   private boardScopeEpoch = signal(0);
   private boardContextSeen: string;
@@ -111,7 +161,7 @@ export class Store {
     return promise;
   }
 
-  private cachedRequests(): Promise<RequestsResult> {
+  cachedRequests(): Promise<RequestsResult> {
     return this.deduped("requests", () => this.host.requests());
   }
 
@@ -119,8 +169,8 @@ export class Store {
     const stop = this.stopped(ACTIVITY_CAP);
     if (stop) return Promise.reject(stop);
     const now = this.now();
-    if (limit < 200) {
-      const full = this.dedupeCache.get("activity:200");
+    if (limit < LOG_ROWS) {
+      const full = this.dedupeCache.get(`activity:${LOG_ROWS}`);
       if (full && now - full.at < Store.DEDUPE_TTL_MS) {
         return (full.promise as Promise<ActivityRow[]>).then((rows) => rows.slice(0, limit));
       }
@@ -128,7 +178,7 @@ export class Store {
     return this.deduped(`activity:${limit}`, () => this.host.activity(limit));
   }
 
-  private cachedAgentRuns(limit = 20): Promise<unknown> {
+  cachedAgentRuns(limit = 20): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
     if (stop) return Promise.reject(stop);
     return this.deduped(`agent.runs.list.v1:${limit}`, () => this.host.invokeRead("agent.runs.list.v1", { limit }));
@@ -142,6 +192,12 @@ export class Store {
     this.inOrg = o.inOrg ?? (() => false);
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
+    this.dayParts = new DayParts(this, () => this.now());
+    this.projectTiles = new ProjectTiles(this);
+    this.pins = new Pins(this);
+    this.captures = new Captures(this, () => this.now());
+    // A tile set aside stops refreshing, and one that comes back reads at once.
+    this.stopParts = effect(() => { void this.aside.value; untracked(() => this.schedule()); });
   }
 
   // ---------------------------------------------------------------- loading
@@ -152,13 +208,15 @@ export class Store {
     if (workspace !== this.loadedWorkspace && this.pending.has(this.loadedWorkspace)) {
       this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.", "info");
     }
+    if (workspace !== this.loadedWorkspace) this.history.value = NO_HISTORY;
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
+    this.teamHidden.value = null; this.datesHidden.value = null; this.goalsHidden.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
     for (const id of [...this.registered.keys()]) this.scheduler.remove(id);
-    this.registered.clear(); this.states.clear(); this.dedupeCache.clear();
+    this.registered.clear(); this.states.clear(); this.dedupeCache.clear(); this.forgetAgain();
     this.lastResumeAt = -Infinity;
     this.loadError.value = undefined;
     type DocRead = { ok: true; value: unknown } | { ok: false; error: unknown };
@@ -176,10 +234,17 @@ export class Store {
       this.refreshDecls(false),
       this.readOrg(),
       inboxRead,
+      this.dayParts.read(workspace),
+      this.projectTiles.read(workspace),
+      this.beforeFirst(),
     ]);
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
     let stored: Doc | null = sanitizeDoc(docRes.value);
+    this.odd = oddTiles(docRes.value);
+    // Something is stored and it is no dashboard here: cut short, or made by a newer Mini. It is not written over by the usual one.
+    this.unread = !stored && docRes.value !== undefined && docRes.value !== null ? workspace : null;
+    if (this.unread !== null) this.say(UNREAD, "warn");
     stored = this.pending.get(workspace) ?? stored;
     this.stored = stored;
     const chosen = chooseDoc(stored, this.team, this.decls.value);
@@ -200,6 +265,7 @@ export class Store {
     if (inbox || this.pending.has(workspace)) this.saveSoon();
     this.sync();
     if (!this.hidden) this.scheduler.resume();
+    this.pins.loaded();
   }
 
   /** When the apps' widgets were last asked for: coming back to the window re-asks, but at most every 20 seconds. */
@@ -217,7 +283,7 @@ export class Store {
         if (next && JSON.stringify(next.items.map((i) => i.id)) !== JSON.stringify(doc.items.map((i) => i.id))) { this.doc.value = next; this.sync(); }
       } else if (doc && resync) {
         const next = reconcilePristine(doc, w.decls);
-        if (next !== doc) { this.doc.value = next; this.saveSoon(); }
+        if (next !== doc) { this.arrived(doc, next); this.doc.value = next; this.saveSoon(); }
         // A widget whose app came or went changes what its instance can load: `sync` notices through the declaration.
         this.sync();
       }
@@ -273,7 +339,11 @@ export class Store {
   }
 
   /** The person changed their settings. */
-  setMine(settings: Record<string, unknown>): void { this.mine.value = settings ?? {}; }
+  setMine(settings: Record<string, unknown>): void {
+    const parts = labOn(this.mine.peek(), "labsDayparts");
+    this.mine.value = settings ?? {};
+    this.dayParts.settings(parts);
+  }
 
   private pulling = new Set<number>();
   /** Persist the applied document before deleting individual queue entries. */
@@ -295,7 +365,9 @@ export class Store {
       const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
       const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
-      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
+      // In the order they were asked for: the keys end in random letters.
+      const at = (entry: unknown) => { const n = (entry as { at?: unknown }).at; return typeof n === "number" ? n : 0; };
+      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id)).sort((a, b) => at(a.entry) - at(b.entry));
       const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)], this.decls.value);
       const { added, consumed } = result;
       for (const index of consumed) {
@@ -305,14 +377,21 @@ export class Store {
       const consumedKeys = queued.filter(({ entry }) => seen.has((entry as { id: string }).id)).map(({ key }) => key);
       const doc = seen.size !== (this.doc.value.inboxSeen?.length ?? 0) ? { ...result.doc, inboxSeen: [...seen], edited: true } : result.doc;
       const changed = doc !== this.doc.value;
-      if (changed) { this.doc.value = doc; this.sync(); this.saveSoon(); }
+      let replaced = false;
+      // What was taken off, put back or changed is one step for Undo, which leaves what arrived with it.
+      if (changed) {
+        replaced = this.arrived(this.doc.value, result.before ?? doc);
+        if (result.before) this.keep(result.before, { said: "Your Dashboard is as it was before." });
+        this.doc.value = doc; this.sync(); this.saveSoon();
+      }
       if (changed || consumedKeys.length) {
         await this.flush();
         if (epoch !== this.epoch || this.workspace() !== workspace || this.pending.has(workspace)) return doc;
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
-      if (added.length) this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`);
+      if (result.said) this.say(`${result.said}.`, "check", "undo");
+      else if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
@@ -321,22 +400,58 @@ export class Store {
   // ---------------------------------------------------------------- saving
   saveSoon(): void {
     const doc = this.doc.value;
-    if (doc && !this.fixed.value && !(this.fromTeam && !doc.edited)) this.pending.set(this.loadedWorkspace, doc);
+    // The first change of the person's makes a team's dashboard their own: reading the organization again must not take it off screen.
+    if (doc?.edited && !this.fixed.value) this.fromTeam = false;
+    if (doc && !this.fixed.value && !this.fromTeam) this.pending.set(this.loadedWorkspace, doc);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.flush(); }, this.saveDelay);
   }
+  /** Another view wrote the dashboard while this one was off screen: read it on show. */
+  docOwed = false;
+  /**
+   * The dashboard as another view of it left it (a second pane, a popped-out window): read again when it changed there, when this one
+   * comes back in sight and before something sent here is added, so a view that was open all along never writes its old copy over what
+   * the other one added. Not while a change made here still waits to be written.
+   */
+  async adopt(): Promise<void> {
+    this.docOwed = false;
+    const ws = this.loadedWorkspace, epoch = this.epoch, mine = this.doc.peek();
+    const busy = () => this.fixed.peek() || this.workspace() !== ws || this.epoch !== epoch || this.pending.has(ws) || this.saveTimer !== null || this.doc.peek() !== mine;
+    if (!mine || busy()) return;
+    const raw = await this.kv.get(DOC_KEY, ws).catch(() => null), there = sanitizeDoc(raw);
+    if (!there || busy()) return;
+    this.odd = oddTiles(raw);
+    if (this.fromTeam) { await this.load(); return; } // made their own in the other view
+    // A tile added here that was not in storage yet is still this view's to keep: what was read may be from before it was written.
+    const kept = mine.items.filter((i) => this.unseen.has(i.id) && !there.items.some((x) => x.id === i.id)).slice(0, Math.max(0, MAX_ITEMS - there.items.length));
+    for (const i of there.items) this.unseen.delete(i.id);
+    if (kept.length) { there.items.push(...kept); there.edited = true; for (const i of kept) if (i.ref.t === "custom" && mine.customs[i.ref.id]) there.customs[i.ref.id] ??= mine.customs[i.ref.id]; }
+    if (JSON.stringify(there) === JSON.stringify(sanitizeDoc(structuredClone(mine)))) return;
+    this.history.value = carry(this.history.peek(), mine, there) ?? NO_HISTORY;
+    this.doc.value = there;
+    this.sync();
+    if (kept.length) this.saveSoon();
+  }
+  /** The workspace whose stored dashboard could not be read: nothing is saved there until the person resets it. */
+  private unread: string | null = null;
+  private toldUnread = false;
+  /** The tiles of the stored dashboard that this version cannot show. Each save stores them again. */
+  private odd: OddTiles | null = null;
+  /** Tiles added in this view that no read of the stored dashboard has shown yet. */
+  private unseen = new Set<string>();
   /** Write now (also on hide), one write at a time, last one wins. */
   flush(): Promise<void> {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     const doc = this.doc.value;
     // The team's dashboard is not the person's own until they change something; a fixed one never is.
     if (!doc || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
-    const workspace = this.loadedWorkspace;
+    if (this.unread === this.loadedWorkspace) { if (doc.edited && !this.toldUnread) { this.toldUnread = true; this.say(UNREAD, "warn"); } return this.saving; }
+    const workspace = this.loadedWorkspace, { odd } = this;
     this.pending.set(workspace, doc);
     this.saving = this.saving.then(async () => {
       if (this.workspace() !== workspace || this.pending.get(workspace) !== doc) return;
       try {
-        await this.kv.set(DOC_KEY, doc, workspace);
+        await this.kv.set(DOC_KEY, odd ? withOddTiles(doc, odd) : doc, workspace);
         if (this.pending.get(workspace) === doc) this.pending.delete(workspace);
       } catch (e) { this.say(`Couldn't save your dashboard: ${asDashError(e).message}`, "warn"); }
     });
@@ -344,40 +459,136 @@ export class Store {
   }
 
   // ---------------------------------------------------------------- edits
-  private edit(fn: (d: Doc) => Doc): void {
+  /** The change in progress when several edits are one to the person (`asOne`). */
+  private joined: Omit<Step, "before"> | null = null;
+  /** The last edit made a step that Undo can take back, and nothing has been said since. */
+  private kept = false;
+
+  private keep(before: Doc, what: Omit<Step, "before">): Step {
+    // A team's dashboard was not the person's own before this; taking the change back leaves them with their own copy of it.
+    const step = { ...what, before: this.fromTeam ? { ...before, edited: true } : before };
+    this.history.value = record(this.history.value, step);
+    this.kept = true;
+    return step;
+  }
+  /** Tiles arrived that the person did not add themselves. True when a whole layout took the place of theirs, which Undo can take back. */
+  private arrived(was: Doc, now: Doc): boolean {
+    const next = carry(this.history.value, was, now);
+    if (next) this.history.value = next; else this.keep(was, { said: "Back to your old layout." });
+    return !next;
+  }
+  private edit(fn: (d: Doc) => Doc, what: Omit<Step, "before">): void {
+    this.kept = false; this.added = undefined;
     const d = this.doc.value; if (!d) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
+    if (this.fixed.value) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return; }
     const next = fn(d);
     if (next === d) return;
+    if (!this.joined && !sameLayout(d, next)) this.keep(d, what);
     this.doc.value = next;
     this.sync();
     this.saveSoon();
   }
-  say(text: string, icon: "check" | "warn" | "info" = "check"): void { this.presetUndo.value = undefined; this.toastIcon.value = icon; this.toastText.value = text; this.announce.value = text; }
+  /** Several edits that are one change to the person, so one Undo takes them all back. */
+  asOne(said: string, tile: string, fn: () => void): void {
+    const before = this.doc.value;
+    this.joined = { said, tile };
+    try { fn(); } finally { this.joined = null; }
+    const now = this.doc.value;
+    if (before && now && !sameLayout(before, now)) this.keep(before, { said, tile });
+  }
+  private name(id: string): string { const i = this.doc.value?.items.find((x) => x.id === id); return i ? this.titleOf(i) : "Widget"; }
 
+  /** Take the last change back. `focus`: the button pressed goes away with it, so the keyboard goes to the tile. False when there is nothing to take back. */
+  undo(focus = false): boolean { return this.step("undo", focus); }
+  /** Do the change that was taken back last again. */
+  redo(focus = false): boolean { return this.step("redo", focus); }
+  private step(way: "undo" | "redo", focus: boolean): boolean {
+    const now = this.doc.value;
+    if (!now || this.fixed.value) return false;
+    const r = (way === "undo" ? back : forward)(this.history.value, now);
+    if (!r) return false;
+    this.history.value = r.history;
+    if (focus && r.step.tile) this.focusId = r.step.tile;
+    this.showId = r.step.tile ?? null;
+    this.doc.value = r.doc;
+    this.sync(); this.saveSoon();
+    this.say(way === "undo" ? r.step.said : "Done again.", "check", way === "undo" ? "redo" : "undo");
+    return true;
+  }
+
+  say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo", undo?: () => void): void {
+    this.kept = false; this.added = undefined;
+    batch(() => { this.toastAdded.value = undefined; this.toastOffer.value = offer; this.toastUndo.value = undo; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
+  }
+  /** Say what the person just changed, with Undo beside it. On a dashboard they can't change, what `edit` said stands. */
+  did(text: string): void {
+    if (this.fixed.value) return;
+    const added = this.added;
+    this.say(text, "check", this.kept ? "undo" : undefined);
+    this.toastAdded.value = added;
+  }
+  /** Take back a notice that has these words in it: they must not be read any more. */
+  unsay(words: string): void {
+    if (this.toastText.peek()?.includes(words)) this.toastText.value = undefined;
+    if (this.announce.peek().includes(words)) this.announce.value = "";
+  }
+
+  /** While editing, an added tile is shown where it landed. Outside it, the row of suggestions it was added from stays in view. */
+  private show(id: string | undefined): void { if (id && this.editing.value && !this.fixed.value) this.showId = id; }
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
-    this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }));
+    this.unseen.add(id);
+    this.show(id);
+    this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }), { said: `${inst.title ?? custom?.title ?? this.titleOf({ ...inst, id })} taken off again.` });
+    this.added = id;
     return id;
   }
-  remove(id: string): void { this.edit((d) => dropUnusedCustoms(removeInstance(d, id))); }
+  /** `called`: what Undo calls the tile, when its own name must not be read out now. */
+  remove(id: string, called = this.name(id)): void { this.edit((d) => dropUnusedCustoms(removeInstance(d, id)), { said: `${called} is back.`, tile: id }); }
   /** Put a removed tile back at its old place (an Undo); a widget of your own comes back with its definition. False when it can't. */
   restore(inst: Instance, index: number, custom?: CustomWidget): boolean {
     const d = this.doc.value;
     if (!d || this.fixed.value || d.items.length >= MAX_ITEMS) return false;
     if (d.items.some((i) => i.id === inst.id)) return true;
     this.focusId = inst.id;
-    this.edit((x) => addInstance(custom ? upsertCustom(x, custom) : x, inst, Math.max(0, Math.min(index, x.items.length))));
+    this.edit((x) => addInstance(custom ? upsertCustom(x, custom) : x, inst, Math.max(0, Math.min(index, x.items.length))), { said: `${this.titleOf(inst)} taken off again.` });
     return true;
+  }
+  /** This dashboard is the team's layout, and the person has not made it their own by changing it. */
+  followsTeam(): boolean { return this.fromTeam && this.doc.peek()?.edited === false; }
+  /**
+   * What a person ticks inside a tile is not a change to their layout: it is no step of its own to take back, and taking back one from
+   * before it keeps the tick.
+   */
+  keepInput(id: string, input: Record<string, unknown>): void {
+    const had = this.history.peek(), put = (d: Doc): Doc => (d.items.some((i) => i.id === id) ? setInput(d, id, input) : d);
+    this.edit(put, { said: "" });
+    if (this.fixed.peek()) return;
+    const all = (list: Step[]) => list.map((s) => ({ ...s, before: put(s.before) }));
+    this.history.value = { undo: all(had.undo), redo: all(had.redo) };
+    this.kept = false;
   }
   /** Dashboard that writes itself (labs.dashwrite): told when the person presses something in a tile. Set by main.tsx. */
   writer: { press(id: string): void } | null = null;
-  reorder(ids: string[]): void { this.edit((d) => setOrder(d, ids)); }
-  resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size)); }
-  setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }
-  rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) })); }
+  /** `moved`: the tile the person took hold of. */
+  reorder(order: string[], moved?: string): void {
+    // A tile that is set aside keeps its place among the others.
+    const left = [...order], ids = (this.doc.value?.items ?? []).map((i) => (order.includes(i.id) ? left.shift() ?? i.id : i.id));
+    this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." });
+  }
+  /** Bring a tile to the top in one step, show where it went, and offer Undo. */
+  moveToTop(id: string, called = this.name(id)): void {
+    const d = this.doc.value, ids = d && !this.fixed.value ? toTop(d.items, id) : null;
+    if (!ids) return;
+    this.showId = id;
+    this.reorder(ids, id);
+    this.did(`${called} is at the top.`);
+  }
+  resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size), { said: `${this.name(id)} is its old size again.`, tile: id }); }
+  setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input), { said: `${this.name(id)} has its old settings again.`, tile: id }); }
+  rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) }), { said: `${this.name(id)} has its old name again.`, tile: id }); }
   /** Change how one tile looks (Edit widget: theme mode, tint, split). `null` puts the default look back. */
-  styleTile(id: string, patch: { mode?: unknown; tint?: unknown; split?: unknown; preset?: unknown } | null): void { this.edit((d) => setTileStyle(d, id, patch)); }
+  styleTile(id: string, patch: { mode?: unknown; tint?: unknown; split?: unknown; preset?: unknown } | null): void { this.edit((d) => setTileStyle(d, id, patch), { said: `${this.name(id)} has its old look again.`, tile: id }); }
 
   /**
    * Place an app's widget from the catalog: dropped on `cell` of a grid `cols` wide (the others reflow after it), or at the first free
@@ -386,7 +597,7 @@ export class Store {
   place(o: { app: string; widget: string; size: Size; cell?: { col: number; row: number }; cols?: Cols; style?: unknown; input?: Record<string, unknown> }): { ok: true; id: string; index: number } | { ok: false; reason: string } {
     const d = this.doc.value;
     if (!d) return { ok: false, reason: "Your dashboard is still loading." };
-    if (this.fixed.value) { const reason = "Your organization sets this dashboard, so it can't be changed here."; this.say(reason, "warn"); return { ok: false, reason }; }
+    if (this.fixed.value) { const reason = "Your organisation sets this dashboard, so it can't be changed here."; this.say(reason, "warn"); return { ok: false, reason }; }
     const decl = this.decls.value.find((w) => w.appId === o.app && w.id === o.widget);
     const lib = decl ? undefined : this.library.value.find((w) => w.appId === o.app && w.id === o.widget);
     if (!decl) { const reason = lib ? `Install ${lib.appName} first to use ${lib.title}.` : "That widget is not available any more."; this.say(reason, "warn"); return { ok: false, reason }; }
@@ -396,8 +607,11 @@ export class Store {
     const r = placeFromCatalog(d, { ...o, size });
     if (!r.placed) { const reason = r.reason === "full" ? `Your dashboard holds at most ${MAX_ITEMS} widgets.` : "That widget can't be added."; this.say(reason, "warn"); return { ok: false, reason }; }
     this.focusId = r.id;
+    this.show(r.id);
+    this.keep(d, { said: `${decl.title} taken off again.` });
     this.doc.value = r.doc; this.sync(); this.saveSoon();
-    this.say(`${decl.title} added to your dashboard, position ${r.index + 1} of ${r.doc.items.length}.`);
+    this.added = r.id;
+    this.did(`${decl.title} added to your dashboard, position ${r.index + 1} of ${r.doc.items.length}.`);
     return { ok: true, id: r.id, index: r.index };
   }
 
@@ -414,55 +628,54 @@ export class Store {
     return true;
   }
 
-  replaceDoc(next: Doc): void { if (this.fixed.value) return; this.fromTeam = false; this.doc.value = { ...next, inboxSeen: this.doc.value?.inboxSeen, edited: true }; this.sync(); this.saveSoon(); }
+  replaceDoc(next: Doc): void {
+    const before = this.doc.value;
+    if (this.fixed.value) return;
+    if (before) this.keep(before, { said: "Back to your old layout." });
+    this.fromTeam = false; this.doc.value = { ...next, inboxSeen: before?.inboxSeen, edited: true }; this.sync(); this.saveSoon();
+  }
   /** Switch the whole dashboard to a layout preset. A dashboard the organization fixed never changes. */
   applyPreset(id: PresetId): void {
     const preset = presetOf(id);
     if (!preset || !this.doc.value) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
-    const before = structuredClone(this.doc.value);
-    if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); }
-    else {
-      const { doc, missing } = presetDoc(id, this.decls.value);
-      this.replaceDoc(doc);
-      this.say(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
-    }
-    this.presetUndo.value = before;
+    if (this.fixed.value) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return; }
+    if (id === "default") { this.resetToDefault(); this.did("Switched to the Default layout."); return; }
+    const { doc, missing } = presetDoc(id, this.decls.value);
+    this.replaceDoc(doc);
+    this.did(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
   }
-  /** Put back the layout from before the last preset (the Undo on its toast). */
-  undoPreset(): void {
-    const before = this.presetUndo.value;
-    if (!before || this.fixed.value) return;
-    this.replaceDoc(before);
-    this.say("Back to your old layout.");
-  }
-  /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
+  /** Add the Today briefing and Bots to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
     const d = this.doc.value; if (!d) return;
-    if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
+    if (this.fixed.value) { this.say("Your organisation sets this dashboard, so it can't be changed here.", "info"); return; }
     const r = addCommandCenter(d, this.decls.value);
-    if (r.doc !== d) this.edit(() => r.doc);
+    if (r.doc !== d) this.show(r.doc.items.find((i) => !d.items.includes(i))?.id);
+    if (r.doc !== d) this.edit(() => r.doc, { said: `${r.added.join(" and ")} taken off again.` });
     const absent = r.missing.length ? ` ${r.missing.join(", ")} was left out: Agent is not installed.` : "";
-    this.say(r.added.length ? `Added ${r.added.join(" and ")}.${absent}` : `Today${r.missing.length ? "" : " and Bot fleet"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, r.added.length ? "check" : "info");
+    if (r.added.length) this.did(`Added ${r.added.join(" and ")}.${absent}`);
+    else this.say(`Today${r.missing.length ? "" : " and Bots"} ${r.missing.length ? "is" : "are"} already on your dashboard.${absent}`, "info");
   }
   resetToDefault(): void {
     if (this.fixed.value) return;
+    this.unread = null; // the person's own word to begin again
     // With a team layout, "default" is the team's; the person's own saved dashboard goes away so it stays that way after a reload.
     const t = chooseDoc(null, this.team, this.decls.value);
+    const before = this.doc.value;
+    const step = before ? this.keep(before, { said: "Back to your old layout." }) : null;
+    const stays = () => { if (step) this.history.value = forget(this.history.value, step); };
     if (t.fromTeam && t.doc) {
       const workspace = this.loadedWorkspace;
-      const before = this.doc.value;
       if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
       this.saving = this.saving.then(async () => {
-        if (this.workspace() !== workspace) { this.say("Return to the previous workspace to reset its dashboard.", "info"); return; }
+        if (this.workspace() !== workspace) { stays(); this.say("Return to the previous workspace to reset its dashboard.", "info"); return; }
         // A newer edit supersedes this reset; never delete it.
-        if (this.doc.value !== before) return;
+        if (this.doc.value !== before) { stays(); return; }
         try {
           await (this.kv.delete ? this.kv.delete(DOC_KEY, workspace) : this.kv.set(DOC_KEY, t.doc!, workspace));
           if (this.workspace() !== workspace || this.doc.value !== before) return;
           this.pending.delete(workspace);
           this.doc.value = t.doc; this.fromTeam = true; this.stored = null; this.sync();
-        } catch (e) { this.say(`Couldn't reset your dashboard: ${asDashError(e).message}`, "warn"); }
+        } catch (e) { stays(); this.say(`Couldn't reset your dashboard: ${asDashError(e).message}`, "warn"); }
       });
       return;
     }
@@ -471,6 +684,7 @@ export class Store {
   }
   saveCustom(w: CustomWidget): void {
     const d = this.doc.value; if (!d || this.fixed.value) return;
+    this.keep(d, { said: `${d.customs[w.id]?.title ?? w.title} is as it was before.`, tile: d.items.find((i) => i.ref.t === "custom" && i.ref.id === w.id)?.id });
     this.fromTeam = false;
     this.doc.value = upsertCustom(d, w);
     // A changed source or map reloads every instance of it.
@@ -492,13 +706,13 @@ export class Store {
   }
   titleOf(inst: Instance): string {
     if (inst.title) return inst.title;
-    if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.title ?? "Widget";
+    if (inst.ref.t === "builtin") { const pin = this.pins.current(inst); return pin ? pinTitle(pin) : builtinSpec(inst.ref.id)?.title ?? "Widget"; }
     if (inst.ref.t === "app") return this.decl(inst)?.title ?? "Widget";
     if (inst.ref.t === "action") return inst.ref.label;
     return this.custom(inst)?.title ?? "Widget";
   }
   refreshSecOf(inst: Instance): number {
-    if (inst.ref.t === "builtin") return builtinSpec(inst.ref.id)?.refreshSec ?? 0;
+    if (inst.ref.t === "builtin") return this.pins.refOf(inst) ? LIVE_SEC : builtinSpec(inst.ref.id)?.refreshSec ?? 0;
     if (inst.ref.t === "app") return this.decl(inst)?.refreshSec ?? 300;
     if (inst.ref.t === "action") return 0;
     return this.custom(inst)?.refreshSec ?? 300;
@@ -513,10 +727,18 @@ export class Store {
   // ---------------------------------------------------------------- loading widget data
   /** Keep the scheduler in step with the document: new instances start loading, removed ones stop. */
   sync(): void {
+    this.schedule();
+    this.dayParts.tidy(this.fromTeam);
+    this.projectTiles.tidy(this.fromTeam);
+  }
+  private schedule(): void {
     const doc = this.doc.value; if (!doc) return;
+    const aside = this.aside.peek();
     const live = new Set(doc.items.map((i) => i.id));
     for (const id of [...this.registered.keys()]) if (!live.has(id)) { this.scheduler.remove(id); this.registered.delete(id); this.states.delete(id); }
     for (const inst of doc.items) {
+      // Kept for another part of the day or a project: what it showed stays, and nothing asks for it until it is back on screen.
+      if (aside.has(inst.id)) { if (this.registered.delete(inst.id)) this.scheduler.remove(inst.id); continue; }
       // Re-register when what the widget loads changed (its settings, or its declaration arrived).
       const taken = !!this.stoppedTile(inst);
       const sig = JSON.stringify([inst.ref, inst.input ?? null, this.refreshSecOf(inst), this.decl(inst)?.action ?? null, this.custom(inst) ?? null, taken]);
@@ -526,7 +748,7 @@ export class Store {
       if (inst.ref.t === "action") { this.state(inst.id).value = { status: "ok" }; continue; }
       // What it can touch: a tile whose area was taken back is not scheduled, so nothing asks for it; what it showed stays.
       if (taken) { this.scheduler.remove(inst.id); const st = this.state(inst.id); if (st.value.busy) st.value = { ...st.value, busy: false }; continue; }
-      this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id));
+      this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id), inst.ref.t === "app" && !!this.host.widgetRead);
     }
     this.watchHost();
   }
@@ -538,7 +760,7 @@ export class Store {
     // Watching needs other apps' actions: while it is taken back the host would refuse the list, so none is sent (and the
     // whole list goes again once it is back).
     if (this.stopped(INVOKE_CAP)) { this.watchSig = ""; return; }
-    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app").map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
+    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app" && !this.aside.peek().has(i.id)).map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
     const sig = JSON.stringify(list);
     if (sig === this.watchSig) return;
     this.watchSig = sig;
@@ -552,6 +774,33 @@ export class Store {
     if (inst && this.stoppedTile(inst)) { void this.lookAgain(id); return; }
     this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id);
   }
+  /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
+  refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
+  /** Something went to an app from here: its tiles show it, and so does Recent activity. */
+  sent(app: string): void { this.refreshApp(app); this.refreshRecent(); }
+  private refreshRecent(): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "builtin" && i.ref.id === "activity") this.refresh(i.id); }
+  /** The other tiles about the same app: what was just pressed in one of them may show in them too. */
+  private refreshBeside(instId: string): void {
+    const about = (i: Instance): unknown => (i.ref.t === "app" ? i.ref.app : this.pins.refOf(i) ? i.input?.from : undefined);
+    const items = this.doc.peek()?.items ?? [], one = items.find((i) => i.id === instId), app = one && about(one);
+    if (app) for (const i of items) if (i.id !== instId && about(i) === app) this.refresh(i.id);
+  }
+  /**
+   * After a press changed something: the tile and those beside it are read at once, and once more a moment later. Mini gives what it
+   * read before when it is asked twice within a second or is reading already, and a tile would then show the old list until its turn.
+   */
+  private readonly again = new Map<string, unknown>();
+  private refreshAfter(instId: string): void {
+    this.refresh(instId); this.refreshBeside(instId);
+    const was = this.again.get(instId);
+    if (was !== undefined) this.clock.clearTimer(was);
+    this.again.set(instId, this.clock.setTimer(() => {
+      this.refresh(instId); this.refreshRecent();
+      // By then the read that was under way has ended; this one only takes what Mini has.
+      this.again.set(instId, this.clock.setTimer(() => { this.again.delete(instId); this.dedupeCache.clear(); this.scheduler.refresh(instId); }, 2 * READ_AGAIN_MS));
+    }, READ_AGAIN_MS));
+  }
+  private forgetAgain(): void { for (const t of this.again.values()) this.clock.clearTimer(t); this.again.clear(); }
   refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
@@ -563,11 +812,13 @@ export class Store {
       // An answer to a read sent before the word never undoes the word.
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
       const host = this.lastHost.get(id);
-      st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
+      st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused" || host.status === "error") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
     } catch (e) {
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
+      // Its first answer is not there yet: the tile stays a loading one, and the scheduler reads again soon.
+      if (e instanceof NotYet && st.value.data === undefined) { st.value = { status: "loading", busy: false, late: e.message }; throw e; }
       const d = asDashError(e);
-      st.value = { ...st.value, busy: false, status: "error", error: d.message, code: d.code };
+      st.value = { ...st.value, busy: false, status: "error", late: undefined, error: d.message, code: d.code };
       throw e;
     }
   }
@@ -575,7 +826,8 @@ export class Store {
   private async fetchData(inst: Instance, look = false): Promise<unknown> {
     const r = inst.ref;
     // `look`: the person's own Refresh on a stopped tile asks once, past the stop, to see whether the area is back.
-    if (r.t === "builtin") return look && r.id === "activity" ? this.host.activity(30) : this.loadBuiltin(r.id);
+    if (this.pins.refOf(inst)) return this.pins.read(inst);
+    if (r.t === "builtin") return look && r.id === "activity" ? readRecent(this, await this.host.activity(LOG_ROWS)) : this.loadBuiltin(r.id);
     if (r.t === "app") {
       const d = this.decl(inst);
       if (!d) {
@@ -606,10 +858,15 @@ export class Store {
       })
       : null;
     if (!viaHost) return normalizeWidgetData(await this.host.invokeRead(d.action, input ?? {}));
-    const w = viaHost;
-    if (instId) this.lastHost.set(instId, { status: w.status, reason: w.reason, updatedAt: w.updatedAt });
+    // Mini reads a widget as soon as it is on screen: this read may have found that one under way, with nothing to give yet.
+    const epoch = this.epoch, read = this.host.widgetRead;
+    const w = read && stillComing(viaHost)
+      ? await firstAnswer(viaHost, () => read.call(this.host, d.appId, d.id, input, false), (ms) => new Promise((done) => { this.clock.setTimer(done, ms); }), () => epoch === this.epoch && (look || !this.stopped(INVOKE_CAP)))
+      : viaHost;
+    if (instId) this.lastHost.set(instId, { status: w.status, reason: w.status === "error" ? whyNotRead(w.error) : w.reason, updatedAt: w.updatedAt });
     if (w.status === "off") throw new Error(w.reason === "disabled" ? `${d.appName} is turned off. Turn it on in the Library to see this widget.` : "This widget's app is not installed any more. Remove the widget, or install the app again.");
-    if (w.status === "error" && w.data == null) throw new Error(w.error ?? "This widget could not be refreshed.");
+    if (w.status === "error" && w.data == null) throw new Error(w.error ? withoutTail(w.error) : "This widget could not be refreshed.");
+    if (stillComing(w)) throw new NotYet(d.appName);
     if (w.data == null) throw new Error(w.status === "paused" ? (w.reason ?? "Paused: used too much") : "This widget has nothing to show yet.");
     return normalizeWidgetData(w.data);
   }
@@ -619,6 +876,17 @@ export class Store {
   async loadPinnable(): Promise<void> {
     try { this.pinnable.value = (await this.host.actions()).filter((a) => a.sideEffect !== "none" && a.appId !== "dev.mini.dashboard"); } catch { this.pinnable.value = []; }
   }
+
+  /** One of the briefing's sources: an app that is missing or failing is said so, never thrown. */
+  private async readSource(key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> {
+    const s = BRIEFING_SOURCES[key];
+    const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
+    if (!d) return { installed: false };
+    try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
+    catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
+  }
+  /** What Schedule says is next, for the greeting. */
+  readNext(): Promise<AppSource> { return this.readSource("meetings"); }
 
   async loadBuiltin(id: string): Promise<unknown> {
     switch (id) {
@@ -630,17 +898,11 @@ export class Store {
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.cachedActivity(30);
+      case "activity": return readRecent(this, await this.cachedActivity(LOG_ROWS));
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
-        const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
-          const s = BRIEFING_SOURCES[key];
-          const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
-          if (!d) return { installed: false };
-          try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
-          catch (e) { return { installed: true, privacy: d.privacy, error: asDashError(e).message }; }
-        };
+        const source = (key: keyof typeof BRIEFING_SOURCES) => this.readSource(key);
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
           try {
@@ -657,11 +919,11 @@ export class Store {
       case "summary": {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
-          this.host.summary(), this.cachedActivity(200).catch(() => null),
-          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
+          this.host.summary(), this.cachedActivity(LOG_ROWS).catch(() => null),
+          org ? this.readOther("teamboard.tasks.list.v1", { assignee: "me", limit: TASKS_MAX }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
-        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => a.at >= midnight.getTime()).length : null, capped: activity ? activity.length >= 200 : false, org, tasks: taskPulse(tasks, this.now()) };
+        return { summary, widgets: this.decls.value.length, today: activity ? activity.filter((a) => isDone(a) && a.at >= midnight.getTime()).length : null, /* Older rows in it say that all of today is there. */ capped: !!activity && activity.length >= LOG_ROWS && activity.every((a) => a.at >= midnight.getTime()), org, tasks: taskPulse(tasks, this.now()) };
       }
       default: return null;
     }
@@ -671,8 +933,9 @@ export class Store {
   /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
   orgWorkspace(): boolean { return this.inOrg(); }
 
-  open(t: OpenTarget): void {
-    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message, "warn"); }
+  /** `context`: where to open it, when that is not here. Never taken from what a widget sent. */
+  open(t: OpenTarget, context?: Context): void {
+    try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params, ...(context ? { context } : {}) }); } catch (e) { this.say(asDashError(e).message, "warn"); }
   }
 
   /** "Install and add" on a widget whose app is not installed: Mini installs the app from its Library, then places the widget. */
@@ -690,10 +953,50 @@ export class Store {
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
     if (this.stopped(INVOKE_CAP)) { this.say(pressRefused(), "warn"); return false; }
     try {
-      await this.host.invokePerson(a.id, a.input ?? {});
-      this.refresh(instId);
+      const output = await this.host.invokePerson(a.id, a.input ?? {});
+      this.refreshAfter(instId);
+      const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? a.undo : undefined;
+      if (a.done) this.say(doneWithNext(a.done, output), "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
+  }
+
+  /**
+   * A list pasted into a widget's box: one after the other, said once with one Undo for all. Answers for each why it was not added, or
+   * null; the box says that beside the words.
+   */
+  async runMany(instId: string, list: readonly ActionRef[]): Promise<(string | null)[]> {
+    if (this.stopped(INVOKE_CAP)) return list.map(() => pressRefused());
+    const why: (string | null)[] = [], back: NonNullable<ActionRef["undo"]>[] = [];
+    for (const a of list) {
+      try {
+        const u = await this.undoOf(a.id, await this.host.invokePerson(a.id, a.input ?? {}));
+        why.push(null);
+        if (u) back.push(u);
+      } catch (e) { why.push(asDashError(e).message); }
+    }
+    const added = why.filter((w) => w === null).length;
+    if (!added) return why;
+    this.refreshAfter(instId);
+    // An Undo that left some of them would not be one.
+    this.say(`${added} added`, "check", undefined, back.length === added ? () => { void this.takeBack(instId, back); } : undefined);
+    return why;
+  }
+  private async takeBack(instId: string, back: readonly NonNullable<ActionRef["undo"]>[]): Promise<void> {
+    let left = 0;
+    for (const u of [...back].reverse()) { try { await this.host.invokePerson(u.id, u.input ?? {}); } catch { left++; } }
+    this.refreshAfter(instId);
+    if (left) this.say(left === back.length ? "They could not be taken back." : `${left} of ${back.length} could not be taken back.`, "warn");
+  }
+
+  /** The way back an action answered with, when it is another action of the same app and sends nothing out of Mini. */
+  private async undoOf(actionId: string, output: unknown): Promise<ActionRef["undo"]> {
+    const u = undoAnswer(output);
+    if (!u) return undefined;
+    const defs = this.actionDefs ?? await this.host.actions().catch(() => null);
+    this.actionDefs = defs;
+    const app = defs?.find((d) => d.id === actionId)?.appId;
+    return app && defs?.some((d) => d.id === u.id && d.appId === app && d.sideEffect !== "external") ? u : undefined;
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
@@ -771,9 +1074,38 @@ export class Store {
   }
 
   /** Another app's read-only action, unless other apps' actions were taken back. */
-  private readOther(action: string, input: unknown): Promise<unknown> {
+  readOther(action: string, input: unknown, at?: Context): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
-    return stop ? Promise.reject(stop) : this.host.invokeRead(action, input);
+    return stop ? Promise.reject(stop) : at ? this.host.invokeRead(action, input, at) : this.host.invokeRead(action, input);
+  }
+
+  /** The same, asked once for several tiles that read the same thing (pinned tasks all come from one list). */
+  sharedRead(action: string, input: unknown): Promise<unknown> { return this.deduped(`${action}:${JSON.stringify(input)}`, () => this.readOther(action, input)); }
+
+  /** The person's days with their titles, or null: then `readOther` with the list every app may read says it, busy blocks and all. */
+  readDay(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
+  }
+
+  /** The hours the person works on some days, or null: Schedule is not here or cannot say, or other apps' actions were taken back. */
+  readHours(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readHours ? Promise.resolve(null) : this.host.readHours(input).catch(() => null);
+  }
+
+  /** The time the person set aside for tasks and for focus, or null, as `readHours`. */
+  readBlocks(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readBlocks ? Promise.resolve(null) : this.host.readBlocks(input).catch(() => null);
+  }
+
+  /** What came of the person's team meetings on some days; null when Schedule is not here or cannot say. It rejects when it could not be read. */
+  readOutcomes(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readOutcomes ? Promise.resolve(null) : this.host.readOutcomes(input);
+  }
+
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
+  changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
+    const stop = this.stopped(INVOKE_CAP);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, o);
   }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */
@@ -816,11 +1148,14 @@ export class Store {
 
   // ---------------------------------------------------------------- visibility
   private hiddenBy = new Set<string>();
+  /** When the Dashboard went off screen, or null while it is on it. */
+  readonly hiddenSince = signal<number | null>(null);
   setHidden(reason: string, hidden: boolean): void {
     const was = this.hiddenBy.size > 0;
     if (hidden) this.hiddenBy.add(reason); else this.hiddenBy.delete(reason);
     const is = this.hiddenBy.size > 0;
     if (is === was) return;
+    this.hiddenSince.value = is ? this.now() : null;
     this.watchHost();
     if (is) { this.scheduler.pause(); void this.flush(); }
     else {
@@ -828,8 +1163,9 @@ export class Store {
       // The workspace changed while hidden (a `context` event): one reload covers inbox, widgets list, org and every widget.
       if (this.workspace() !== this.loadedWorkspace) { void this.load(); return; }
       this.lastResumeAt = this.now();
+      this.dayParts.follow(); // before the catch-up, so it reads the tiles of this part of the day
       this.scheduler.resume();
-      void this.pullInbox();
+      if (this.docOwed) void this.adopt().then(() => this.pullInbox()); else void this.pullInbox();
       void this.refreshDecls(true, false);
       void this.portalChanged(true);
     }
@@ -861,7 +1197,8 @@ export class Store {
     const [dismissed, progress] = await Promise.all([this.kvSafe(() => this.kv.get(SETUP_DISMISSED_KEY, ws)), this.kvSafe(() => this.kv.get(SETUP_PROGRESS_KEY, ws))]);
     // A step done while the read was in flight stays done.
     const read = readSetup(dismissed, progress), cur = this.setup.value;
-    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored } : read;
+    this.setup.value = cur ? { dismissed: read.dismissed || cur.dismissed, asked: read.asked || cur.asked, explored: read.explored || cur.explored, goals: [...new Set([...read.goals, ...cur.goals])] } : read;
+    this.heardGoals(this.shellGoals);
   }
 
   /** A step the layout cannot show by itself happened (asked the agent, opened the widget gallery). */
@@ -871,19 +1208,108 @@ export class Store {
     const next = { ...cur, [step]: true };
     this.setup.value = next;
     const ws = this.workspace();
-    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
   }
 
-  /** Hide the checklist for good in this workspace. */
-  dismissSetup(): void {
-    this.setup.value = { ...(this.setup.value ?? readSetup(false, null)), dismissed: true };
+  /** The first card started a goal: remembered once, so the card can step back after the second (core/firstCard.ts). */
+  noteGoal(id: string): void {
+    const cur = this.setup.value ?? readSetup(false, null);
+    if (cur.goals.includes(id)) return;
+    const next = { ...cur, goals: [...cur.goals, id] };
+    this.setup.value = next;
     const ws = this.workspace();
-    void this.kvSafe(() => this.kv.set(SETUP_DISMISSED_KEY, true, ws));
+    void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, savedSetup(next), ws));
+  }
+
+  /** Goals started from first run or the command bar, as the shell tells them. */
+  heardGoals(ids: readonly string[]): void {
+    this.shellGoals = ids;
+    const cur = this.setup.value;
+    if (!cur || ids.every((id) => cur.goals.includes(id))) return;
+    this.setup.value = { ...cur, goals: [...new Set([...ids, ...cur.goals])] };
+  }
+  private shellGoals: readonly string[] = [];
+
+  /** The apps this workspace has, for the first card's goals; null when the host will not say. */
+  readonly installed = signal<string[] | null>(null);
+  async loadInstalled(): Promise<void> {
+    const epoch = this.epoch;
+    const out = await this.host.summary().catch(() => null);
+    if (out && epoch === this.epoch) this.installed.value = [...new Set([...out.apps.map((a) => a.id), ...this.decls.value.map((d) => d.appId)])];
+  }
+
+  /** Whether the Agent has a model to think with (`agent.ready.v1`); null when it is not there, or too old to say. */
+  readonly agentModel = signal<boolean | null>(null);
+  async loadAgentModel(): Promise<boolean | null> {
+    const epoch = this.epoch;
+    const out = (await this.readOther("agent.ready.v1", {}).catch(() => null)) as { model?: unknown } | null;
+    const model = typeof out?.model === "boolean" ? out.model : null;
+    if (epoch === this.epoch) this.agentModel.value = model;
+    return model;
+  }
+
+  /** What the first card offers has been asked for once, so its goals are drawn whole instead of filling in. */
+  readonly firstRead = signal(false);
+  /** The Agent has been asked about its model, or there was no answer: until then the card gives no count of what is set up. */
+  readonly modelRead = signal(false);
+  async loadFirst(): Promise<void> {
+    if (!this.setup.value || this.setup.value.dismissed) return;
+    void this.loadAgentModel().finally(() => { this.modelRead.value = true; });
+    await this.loadInstalled();
+    this.firstRead.value = true;
+  }
+
+  /**
+   * With the dashboard itself, on the way to its first drawing: whether the first card shows and what it offers, so the card comes
+   * with the widgets instead of pushing them down a second later. The dashboard waits FIRST_WAIT_MS for it at most. The Agent,
+   * which may still be starting, is asked by the card once it is there (`loadFirst`).
+   */
+  private async beforeFirst(): Promise<void> {
+    if (this.setup.value) return;
+    const epoch = this.epoch;
+    const read = this.loadSetup().then(async () => {
+      if (this.setup.value?.dismissed) return;
+      await this.loadInstalled();
+      if (epoch === this.epoch) this.firstRead.value = true;
+    }).catch(() => undefined);
+    await new Promise<void>((done) => {
+      const late = this.clock.setTimer(done, FIRST_WAIT_MS);
+      void read.then(() => { this.clock.clearTimer(late); done(); });
+    });
+  }
+
+  /** Team today (ui/TeamToday.tsx), the team's dates (ui/TeamDates.tsx) and its goals (ui/Goals.tsx): whether this person hid the card in this workspace. Null until it is read. */
+  readonly teamHidden = signal<boolean | null>(null);
+  readonly datesHidden = signal<boolean | null>(null);
+  readonly goalsHidden = signal<boolean | null>(null);
+  async loadTeam(): Promise<void> {
+    const ws = this.workspace(), epoch = this.epoch;
+    const [team, dates, goals] = await Promise.all([TEAM_HIDDEN_KEY, DATES_HIDDEN_KEY, GOALS_HIDDEN_KEY].map((key) => this.kvSafe(() => this.kv.get(key, ws))));
+    if (epoch === this.epoch) batch(() => { this.teamHidden.value = team === true; this.datesHidden.value = dates === true; this.goalsHidden.value = goals === true; });
+  }
+  showTeam(on: boolean): void { this.teamHidden.value = !on; this.keepHidden(TEAM_HIDDEN_KEY, !on); }
+  showDates(on: boolean): void { this.datesHidden.value = !on; this.keepHidden(DATES_HIDDEN_KEY, !on); }
+  showGoals(on: boolean): void { this.goalsHidden.value = !on; this.keepHidden(GOALS_HIDDEN_KEY, !on); }
+  private keepHidden(key: string, hidden: boolean): void {
+    void this.kv.set(key, hidden, this.workspace()).catch((e) => this.say(`Couldn't save that: ${asDashError(e).message}`, "warn"));
+  }
+
+  /** Hide the checklist for good in this workspace. The toast offers it back, for a press that was not meant. */
+  dismissSetup(): void {
+    this.hideSetup(true);
+    this.say("First steps are off your Dashboard.", "check", undefined, () => this.hideSetup(false));
+  }
+  private hideSetup(dismissed: boolean): void {
+    this.setup.value = { ...(this.setup.value ?? readSetup(false, null)), dismissed };
+    const ws = this.workspace();
+    void this.kvSafe(() => this.kv.set(SETUP_DISMISSED_KEY, dismissed, ws));
   }
 
   async loadPulse(): Promise<void> {
-    const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
+    const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(LOG_ROWS).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
     this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
+    // Only while the first card shows, and only until the answer is yes: a model connected meanwhile ticks its step.
+    if (this.firstRead.value && !this.setup.value?.dismissed && this.agentModel.value !== true) void this.loadAgentModel();
   }
 
   // ---------------------------------------------------------------- answering in place (NTF-05)
@@ -921,8 +1347,10 @@ export class Store {
   }
 
   dispose(): void {
+    this.stopParts();
     this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer);
     if (this.answerTimer !== null) this.clock.clearTimer(this.answerTimer);
+    this.forgetAgain();
     this.answerTimer = null; this.answering.clear();
   }
 }
@@ -933,14 +1361,18 @@ export { appKey };
 export const ANSWER_POLL_MS = 2_000;
 export const ANSWER_WATCH_MS = 3 * 60_000;
 
-/** Teamboard uses its last column as the completed column and local calendar dates for due dates. */
-function taskPulse(value: unknown, now: number): { open: number; due: number } | null {
+/** Use the board’s configured completed column, or its last column for legacy responses. */
+function taskPulse(value: unknown, now: number): { open: number; due: number; /** There may be more than were read. */ more: boolean } | null {
   if (!value || typeof value !== "object" || !("tasks" in value) || !Array.isArray(value.tasks) || !("board" in value) || !value.board || typeof value.board !== "object" || !("columns" in value.board) || !Array.isArray(value.board.columns)) return null;
   const columns: unknown[] = value.board.columns;
   const last = columns[columns.length - 1];
   if (!last || typeof last !== "object" || !("id" in last) || typeof last.id !== "string") return null;
   const until = new Date(now); until.setDate(until.getDate() + 6);
   const date = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, "0")}-${String(until.getDate()).padStart(2, "0")}`;
-  const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== last.id);
-  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length };
+  const configured = "doneColumn" in value.board ? value.board.doneColumn : undefined;
+  const complete = typeof configured === "string" && configured && columns.some((column) =>
+    column && typeof column === "object" && "id" in column && column.id === configured,
+  ) ? configured : last.id;
+  const open = value.tasks.filter((task: unknown) => task && typeof task === "object" && "columnId" in task && typeof task.columnId === "string" && task.columnId !== complete);
+  return { open: open.length, due: open.filter((task: { due?: unknown }) => typeof task.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.due) && task.due <= date).length, more: value.tasks.length >= TASKS_MAX };
 }

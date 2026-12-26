@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("../src/styles.css");
 
-describe("Team board release layout", () => {
+describe("Board release layout", () => {
   it("centres an empty column's placeholder", () => {
     expect(read("../src/Board.tsx")).toContain('class="col-empty"');
     expect(css).toContain('.col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center;');
@@ -24,6 +24,6 @@ describe("Team board release layout", () => {
   });
   it("lifts a card on hover only where motion is welcome and a pointer can hover", () => {
     const block = css.slice(css.indexOf("@media (hover: hover) and (prefers-reduced-motion: no-preference) {"));
-    expect(block.slice(0, block.indexOf("\n}\n"))).toContain(".task-wrap:not(.dragging):hover { transform: translateY(-2px); }");
+    expect(block.slice(0, block.indexOf("\n}\n"))).toContain(".task-wrap:not(.dragging, [data-flying]):hover { translate: 0 -2px; }");
   });
 });

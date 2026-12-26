@@ -4,7 +4,7 @@
 // panel writes for, the panel keeping what was typed, and presenting: the strip for the presenter alone, its pace, and N.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../src/commands";
 import { applyOp, type BoxShape, type Doc, type Shape, type ShapeId, validShape } from "../src/model";
 import { NotesPanel } from "../src/NotesPanel";
@@ -16,6 +16,11 @@ import {
   aboutWords, cleanNotes, clock, deckNotes, deckWords, NOTES_MAX, NOTES_SHOWN_KEY, notesFrame, notesOf, notesScript, paceOf,
   sayingSeconds, setNotesOps, speakerNotesLab, wordCount,
 } from "../src/speakerNotes";
+import { loadEvery } from "../src/late";
+import { leave } from "./leave";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const id = (s: string) => s as ShapeId;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
@@ -133,7 +138,7 @@ describe("Speaker notes: the panel", () => {
   afterEach(() => { act(() => render(null, el)); el.remove(); });
 
   const panel = (props: Partial<Parameters<typeof NotesPanel>[0]> & { onSave: (f: string, t: string) => void }) =>
-    act(() => render(h(NotesPanel, { frame: F1, frameName: "Why now", notes: "", deck: "No notes yet.", readOnly: false, onCopy: () => {}, onClose: () => {}, ask: 0, ...props }), el));
+    act(() => render(h(NotesPanel, { frame: F1, frameName: "Why now", notes: "", deck: "No notes yet.", copyable: false, readOnly: false, onCopy: () => {}, onClose: () => {}, ask: 0, ...props }), el));
   const field = () => must(el.querySelector<HTMLTextAreaElement>("textarea"));
   const type = (text: string) => act(() => { const f = field(); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
 
@@ -143,7 +148,7 @@ describe("Speaker notes: the panel", () => {
     expect(field().getAttribute("aria-label")).toBe("Speaker notes for Why now");
     type(words(130));
     expect(el.textContent).toContain("About 1 minute to say");
-    act(() => { field().dispatchEvent(new FocusEvent("blur")); });
+    act(() => { leave(field()); });
     expect(onSave).toHaveBeenCalledWith(F1, words(130));
   });
 
@@ -175,6 +180,16 @@ describe("Speaker notes: the panel", () => {
     expect(el.textContent).toContain("Select a frame to write what to say over it.");
     expect(el.textContent).toContain("2 of 3 slides have notes");
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("offers Copy all only once a slide has something to copy", () => {
+    const copy = () => must(el.querySelector<HTMLButtonElement>(".notes-panel-copy"));
+    panel({ onSave: vi.fn() });
+    expect(copy().disabled).toBe(true);
+    type("Hello");
+    expect(copy().disabled).toBe(false);
+    panel({ onSave: vi.fn(), frame: null, frameName: "", copyable: true });
+    expect(copy().disabled).toBe(false);
   });
 
   it("shows notes but does not change them on a board this person can only view", () => {

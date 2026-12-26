@@ -7,11 +7,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  boardOf, itemProblem, LABELS, nextLabel, recapOf, recapText, RULES_ID, rulesOf, validItem, veil, voteId, votesLeft, votesLeftText,
+  boardOf, itemProblem, LABELS, nextLabel, recapOf, RULES_ID, rulesOf, validItem, veil, voteId, votesLeft, votesLeftText,
   type Card, type Entry, type Item,
 } from "../src/model";
+import { recapGroups, recapParts, recapText } from "../src/recapOrder";
 import { recapFileName } from "../src/saveFile";
-import { KEYS, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
+import { KEYS, keyLabel, SESSION_SHORTCUTS, HOME_SHORTCUTS, shortcutsFor } from "../src/shortcuts";
 
 type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({ room: undefined as unknown, snap: undefined as unknown as Record<string, unknown> }));
@@ -99,10 +100,11 @@ describe("card labels in the model", () => {
   it("names labels in the summary and the recap", () => {
     const entries = [card("a", { text: "Ship it", label: "action" }), card("b", { text: "Too slow?", label: "question", at: T0 + 1 }), vote("a")];
     const board = boardOf(entries, "brainstorm", "u1");
-    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Ideas\n\n- Action: Ship it (1 vote)\n- Question: Too slow?");
+    expect(recapText("Offsite", "brainstorm", board, "16 December 2026")).toContain("## Actions\n\n- [ ] Ship it (Ideas, 1 vote)\n\n## Ideas\n\n- Question: Too slow?");
     const r = recapOf(board);
     expect(r.top).toEqual([{ id: "a", text: "Ship it", lane: "Ideas", votes: 1, label: "action" }]);
-    expect(must(r.groups[0], "group").cards.map((c) => [c.text, c.label, c.votes])).toEqual([["Ship it", "action", 1], ["Too slow?", "question", 0]]);
+    // On screen a label is left out where the heading over the card says it.
+    expect(recapGroups(recapParts("brainstorm", board)).map((g) => [g.title, ...g.cards.map((c) => [c.text, c.lane, c.label, c.votes])])).toEqual([["Actions", ["Ship it", "Ideas", undefined, 1]], ["Ideas", ["Too slow?", "", "question", 0]]]);
   });
 
   it("names a recap file after the session, without characters a file system refuses", () => {
@@ -183,7 +185,7 @@ describe("a vote limit", () => {
     const room = await open([card("a")]);
     await click(more());
     await click(item("Voting"));
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "No vote limit", "3 votes each", "5 votes each", "Hide votes until I show them"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "No vote limit", "3 votes each", "5 votes each", "Hide votes for now"]);
     expect(item("No vote limit")?.getAttribute("aria-current")).toBe("true");
     await click(item("3 votes each"));
     expect(room.update).toHaveBeenCalledWith(RULES_ID, expect.objectContaining({ t: "rules", votes: 3, hidden: false }));
@@ -265,7 +267,7 @@ describe("the keyboard shortcuts sheet", () => {
     await key(document.body, "?");
     expect(sheet()).not.toBeNull();
     const keys = [...(sheet()?.querySelectorAll("kbd") ?? [])].map((k) => k.textContent);
-    for (const k of [KEYS.find, KEYS.help, "F", "V", "E", "L", "Shift+Enter", "F2"]) expect(keys).toContain(k);
+    for (const k of [KEYS.find, KEYS.help, "F", "V", "E", "L", "1", "2", "3", "Delete", "Shift+Enter", "F2"]) expect(keys).toContain(k);
     expect(sheet()?.querySelectorAll(".keys-row")).toHaveLength(SESSION_SHORTCUTS.flatMap((g) => g.rows).length);
     await key(must(sheet(), "sheet"), "Escape");
     expect(sheet()).toBeNull();
@@ -298,7 +300,7 @@ describe("the keyboard shortcuts sheet", () => {
     const doc = readFileSync(resolve(__dirname, "../../../docs/apps/creative.md"), "utf8");
     const keyTable = doc.slice(doc.indexOf("## Keyboard"));
     for (const g of [...SESSION_SHORTCUTS, ...HOME_SHORTCUTS]) for (const r of g.rows) for (const k of r.keys) {
-      const listed = k.length === 1 ? keyTable.includes(`\`${k}\``) || keyTable.includes(`| ${k} |`) : keyTable.includes(k);
+      const listed = k.length === 1 ? keyTable.includes(`\`${k}\``) || keyTable.includes(`| ${k} |`) : keyTable.includes(keyLabel(k));
       expect(listed, `key ${k}`).toBe(true);
     }
   });
@@ -315,12 +317,13 @@ describe("Save as file", () => {
       await open([card("a", { text: "Ship it", label: "action" })]);
       await click(root.querySelector(".recap-toggle"));
       const buttons = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].map((b) => b.textContent?.trim());
-      expect(buttons).toEqual(["Put on a board", "Make an app from this", "Save as file", "Copy summary"]);
-      expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("Copy summary");
-      await click([...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "Save as file"));
+      expect(buttons).toEqual(["Copy summary", "Send or save", "What next"]);
+      expect(root.querySelector(".recap-foot .btn.primary")?.textContent?.trim()).toBe("What next");
+      await click([...root.querySelectorAll(".recap-foot button")].find((b) => b.textContent?.trim() === "Send or save"));
+      await click([...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Save as file"));
       expect(created).toHaveLength(1);
       expect(must(created[0], "blob").type).toContain("text/markdown");
-      expect(await must(created[0], "blob").text()).toContain("- Action: Ship it");
+      expect(await must(created[0], "blob").text()).toContain("- [ ] Ship it");
       expect(root.querySelector(".recap [role=status]")?.textContent).toBe("Sent to your downloads");
     } finally {
       if (url) Object.defineProperty(URL, "createObjectURL", url);
@@ -352,7 +355,7 @@ it.each([false, true])("returns Voting Back to its exact row when votes are hidd
   const returned = must(item("Voting"), "current Voting row");
   expect(document.activeElement).toBe(returned);
   await click(returned);
-  expect(item("Hide votes until I show them")).toBeTruthy();
+  expect(item("Hide votes for now")).toBeTruthy();
   await key(document.activeElement ?? document.body, "Escape");
   expect(items()).toHaveLength(0);
   expect(document.activeElement).toBe(trigger);

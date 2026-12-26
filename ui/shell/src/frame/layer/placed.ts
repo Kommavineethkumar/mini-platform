@@ -12,9 +12,9 @@ const listeners = new Map<string, Set<(info?: PlacedInfo) => void>>();
 
 export function onPlaced(itemId: string, cb: (info?: PlacedInfo) => void): () => void {
   let set = listeners.get(itemId);
-  if (!set) listeners.set(itemId, (set = new Set()));
+  if (!set) { set = new Set(); listeners.set(itemId, set); }
   set.add(cb);
-  return () => { set!.delete(cb); if (!set!.size) listeners.delete(itemId); };
+  return () => { set.delete(cb); if (!set.size) listeners.delete(itemId); };
 }
 
 export function notifyPlaced(itemId: string, info?: PlacedInfo) {

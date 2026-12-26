@@ -1,4 +1,4 @@
-// Look again (Labs): the composed reading. The Reader's snapshot (core/reader.ts READER_FETCH_SCRIPT) clones the light DOM, so text
+// Look again: the composed reading. The Reader's snapshot (core/reader.ts READER_FETCH_SCRIPT) clones the light DOM, so text
 // that a web component draws inside its shadow root, or that a same-origin frame holds, never reaches the diff and could never be
 // marked. Look again reads the page as it is drawn instead: each open shadow root stands in for its host's children, each <slot>
 // for what is assigned to it, and a same-origin frame's body for the frame (a closed shadow root or another site's frame cannot be

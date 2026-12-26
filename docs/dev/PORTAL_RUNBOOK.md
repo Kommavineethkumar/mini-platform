@@ -15,7 +15,7 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 2. The server prints a one-time **setup code** (25 chars, e.g. `ABCDE-FGHJK-…`). It expires after 24 h, is stored hashed, and is
    consumed by the first registration. Lost it? `mini portal setup-code --rotate --data <dir>` (only while there is no operator).
 3. Before a code is used, `/auth/register` answers 403 `setup_code_required` / `setup_code_invalid`.
-4. In Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator. A new portal has no organisation and no workspace, so the next screen (the "Set up your team" step) asks for a team name and a first workspace name, creates both, and switches to the workspace. In Settings › Workspaces the same form appears for any signed-in portal that has none.
+4. Open the link it prints (`https://portal.example.com/setup#code=…`) in a browser: create the operator's account, name the team and its first workspace, and make the first invitations. Or in Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator. A new portal has no organisation and no workspace, so the next screen (the "Set up your team" step) asks for a team name and a first workspace name, creates both, and switches to the workspace. In Settings › Workspaces the same form appears for any signed-in portal that has none.
 5. Check: `GET /portal/v1/health` returns `ok`; `GET /portal/v1/me` with the operator token lists the account. A healthy process alone is not
    enough; step 4 must succeed.
 
@@ -51,7 +51,7 @@ was verified by those tests.
 
 1. Operator creates an org (`POST /orgs`), a workspace (`POST /orgs/{id}/workspaces`), optionally a template (apps installed on join).
 2. `POST /orgs/{id}/invites {email, role, workspaceIds}` returns a `token` **once** (lists never show it).
-3. Teammate opens Mini → Onboarding → "My org" → pastes portal URL and invite token → registers with the same email.
+3. Teammate opens the invite link, or in Mini Welcome → "Join my organisation" → "I have an invite", pastes it, sees who invited them and where to, and chooses a name and password.
    Accepting also works for an existing account (`POST /invites/accept`).
 4. Verified outcomes: membership with the invited role, workspace access, template apps listed under `installs`.
 
@@ -72,19 +72,19 @@ before deciding whether to replace the new pending invitation. If enrollment
 already won, no replacement is issued and access stays as granted.
 
 In Portal's **Members** screen, a batch with a missing reply shows **Check invitation**
-for just that recipient. If Portal verifies it is pending, **Replace pending
-invitation** stops the old link and issues a fresh one. If the replacement reply is
+for just that recipient. If Portal verifies it is pending, **Make a
+new link** stops the old link and issues a fresh one. If the replacement reply is
 missing, check it again before doing anything else. A missing or unsupported lookup
 does not prove nothing was issued. Codes and replacement-reply checks are held
 in the open dialog only; copy the code when shown.
 
 To check a batch after closing the dialog, open **Members** in the original
-workspace as the issuing administrator and choose **Resume saved batch**. The
-dialog distinguishes confirmed, uncertain and not-attempted recipients by order.
-**Check recipient** only looks for the exact original create operation. It never
-creates or replaces an invite. **Forget saved batch** removes those device-local
-references without changing any invitation. Use it before starting a new batch
-when you no longer need the old checks.
+workspace as the issuing administrator and choose **Check earlier
+invitations**. The dialog says which were made, not confirmed or not made, by order.
+**Check invitation 1** (and so on) only looks for the exact original create operation. It never
+creates or replaces an invite. **Forget these** removes those device-local
+references without changing any invitation. Use it before inviting more
+people while an invitation is not confirmed. A batch with nothing left to check makes room by itself.
 
 ## 3. Failure behaviour (all verified)
 
@@ -278,7 +278,7 @@ This is a Portal-wide identity. An organization administrator does not have auth
 
 On the server, run `mini portal recover-account person@example.test --data /path/to/portal-data`. Type VERIFIED only after the identity check. A 15-minute single-use code appears once on the terminal; deliver it privately through a trusted channel. Do not paste it into tickets, logs, screenshots, or group chats. Reissuing invalidates the previous code. Access to the server console and database is security-sensitive; this command requires a terminal, not a pipe.
 
-The person opens Mini → Connect a portal → Recover account, enters the same Portal address and email, code, and a new password. Remote recovery requires HTTPS; loopback HTTP is allowed for a local test. On success existing Portal sessions are revoked and the user signs in again. Their account ID, organization memberships and work remain; permissions still apply. If the connection fails after submitting the code, first try normal sign-in with the new password. Never retry a code blindly: the reset may have succeeded before the response was lost. If necessary, independently verify identity again and issue a fresh code.
+The person opens Mini → Join an organisation → Recover account, enters the same Portal address and email, code, and a new password. Remote recovery requires HTTPS; loopback HTTP is allowed for a local test. On success existing Portal sessions are revoked and the user signs in again. Their account ID, organization memberships and work remain; permissions still apply. If the connection fails after submitting the code, first try normal sign-in with the new password. Never retry a code blindly: the reset may have succeeded before the response was lost. If necessary, independently verify identity again and issue a fresh code.
 
 Recovery attempts have a separate limit from sign-in. This limit is local to each Portal process and resets on restart;
 it is not a shared limit across replicas. After a reset, requests already authorized and in flight may finish; renewed

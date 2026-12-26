@@ -12,12 +12,13 @@ const press = vi.fn(async () => {});
 const pagePlace = vi.fn(async () => ({ press }));
 const isCurrentPageActionSource = vi.fn(() => true);
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", {}, children) }));
 vi.mock("./PageActions", () => ({ PageActions: () => null }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("../integrations", () => ({ isCurrentPageActionSource, pageActionChanged: "changed" }));
+vi.mock("../agentReadPages", async (real) => ({ ...(await real<typeof import("../agentReadPages")>()), loadReadPages: vi.fn(async () => {}) }));
 vi.mock("../pagePlaceRun", () => ({ pagePlace }));
 const { gravityOn } = await import("../gravity");
 const { PageContextMenu } = await import("./PageContextMenu");
@@ -40,7 +41,7 @@ afterEach(() => { render(null, root); root.remove(); gravityOn.value = false; })
 
 it("offers Pin this place with the selected words, and a press runs that step for that tab, where the person pointed", async () => {
   await show(menu("Every line must end with a newline"));
-  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place, with the selected words") as HTMLButtonElement;
+  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place with the selection") as HTMLButtonElement;
   expect(pin).toBeTruthy();
   await act(async () => { pin.click(); });
   await vi.waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith("a", "pin", { x: 140, y: 320 }));
@@ -92,6 +93,25 @@ it("reports the clipboard failure instead of silently leaving the old clipboard 
   await show(menu("Documentation excerpt"));
   const copy = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Copy")!;
   await act(async () => { copy.click(); });
-  expect(quietToast).toHaveBeenCalledWith("Browser couldn’t copy to the clipboard.");
+  expect(quietToast).toHaveBeenCalledWith("Browser could not copy to the clipboard.");
   expect(copyText).toHaveBeenCalledWith("Documentation excerpt", expect.any(Function));
+});
+
+it("offers a live card from the part under the pointer only when live cards are on, and starts it there", async () => {
+  const onLiveCard = vi.fn(), label = "Make a live card from this…";
+  await show();
+  expect(labels()).not.toContain(label);
+  await act(async () => render(h(PageContextMenu, { menu: menu(), onClose: vi.fn(), onLiveCard }), root));
+  const row = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  await act(async () => { row?.click(); });
+  await vi.waitFor(() => expect(onLiveCard).toHaveBeenCalledExactlyOnceWith({ x: 140, y: 320 }));
+});
+
+it("offers to watch the part under the pointer behind More, and starts it there", async () => {
+  const onWatchPart = vi.fn(), label = "Watch this part of the page…";
+  const press = (l: string) => act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === l)?.click(); });
+  await act(async () => render(h(PageContextMenu, { menu: menu(), onClose: vi.fn(), onWatchPart }), root));
+  expect(labels()).not.toContain(label);
+  await press("More…"); await press(label);
+  await vi.waitFor(() => expect(onWatchPart).toHaveBeenCalledExactlyOnceWith({ x: 140, y: 320 }));
 });

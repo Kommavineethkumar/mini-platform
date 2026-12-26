@@ -3,7 +3,7 @@
 use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
-use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, ws};
+use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, vibe, ws};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -26,6 +26,8 @@ type Q = Query<HashMap<String, String>>;
 /// Largest JSON body of `POST /api/v1/cap/{capability}/{op}`: `model/transcribe` accepts 25 MB of audio, which is
 /// about 33.4 MB of base64, plus the rest of the JSON.
 pub const CAP_BODY_LIMIT: usize = 36 * 1024 * 1024;
+/// An action's input: room for a whole address book (People, 5,000 cards) in one import, so that one Undo takes all of it back.
+const ACTION_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Largest JSON body of `POST /api/v1/apps/install` and `POST /api/v1/packages/publish`: the shell sends a dropped
 /// package of up to `apps::MAX_PACKAGE_BYTES` as base64, which is a third larger, plus the rest of the JSON.
@@ -68,7 +70,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/contexts/active", put(set_active))
         .route("/local/workspaces", post(create_workspace))
         .route("/local/workspaces/{id}", patch(update_workspace).delete(delete_workspace))
-        .route("/local/workspaces/{id}/seed", post(seed_workspace))
+        .route("/local/workspaces/{id}/seed", get(seed_place).post(seed_workspace))
+        .route("/team/workspace-folder", put(set_team_folder))
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
@@ -108,9 +111,12 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
+        .route("/apps/{id}/rollback", post(roll_back_app))
+        .route("/vibe/check", post(vibe_check).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
+        .route("/dev/patch", post(dev_patch))
         .route("/dev/shell-token", get(dev_shell_token))
         .route("/layout", get(get_layout).put(put_layout))
         .route("/layout/versioned", get(get_versioned_layout).put(put_versioned_layout))
@@ -126,6 +132,10 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/agent-ids/next", post(wag_next))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
+        .route("/mcp/servers/{name}/tools", post(mcp_tools))
+        .route("/mcp/servers/{name}/sign-in", post(mcp_sign_in))
+        .route("/mcp/servers/{name}/sign-in/{id}", get(mcp_sign_in_step).post(mcp_sign_in_return).delete(mcp_sign_in_cancel))
+        .route("/mcp/servers/{name}/sign-out", post(mcp_sign_out))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
         .route("/mcp/servers/{name}/enable", post(mcp_enable))
         .route("/mcp/servers/{name}/disable", post(mcp_disable))
@@ -135,10 +145,12 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
-        .route("/actions/invoke", post(invoke))
+        .route("/agent/apps/{id}", put(put_agent_use))
+        .route("/actions/invoke", post(invoke).layer(axum::extract::DefaultBodyLimit::max(ACTION_BODY_LIMIT)))
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
         .route("/grants/{id}", delete(delete_grant))
+        .route("/apps/{id}/grants", post(allow_grant))
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/trust", get(list_trust))
@@ -192,6 +204,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/vault/status", get(vault_status))
         .route("/vault/unlock", post(vault_unlock))
         .route("/vault/lock", post(vault_lock))
+        .route("/vault/start-empty", post(vault_start_empty))
         .route("/vault/items", get(vault_list).post(vault_create))
         .route("/vault/items/{id}", get(vault_get).patch(vault_update).delete(vault_delete))
         .route("/vault/items/{id}/reveal", post(vault_reveal))
@@ -313,7 +326,21 @@ fn capability_availability(s: &S) -> Value {
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
     let active = s.current_context()?;
     let local: Vec<Value> = s.cached_workspaces()?.iter().map(to_value).collect();
-    let accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    let mut accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
+    // Which team workspaces have a folder on this computer (D104). Added here: the portal does not know it.
+    let folders = s.team_folders()?;
+    if !folders.is_empty() {
+        for account in &mut accounts {
+            for org in account["orgs"].as_array_mut().into_iter().flatten() {
+                for workspace in org["workspaces"].as_array_mut().into_iter().flatten() {
+                    let folder = workspace["id"].as_str().and_then(|id| folders.get(id)).cloned();
+                    if let Some(folder) = folder {
+                        workspace["folder"] = json!(folder);
+                    }
+                }
+            }
+        }
+    }
     Ok(json!({ "local": local, "accounts": accounts, "active": active }))
 }
 
@@ -397,7 +424,7 @@ fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
                 return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
             }
             if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
+                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organisation or projects."));
             }
         }
         Some(acct) => {
@@ -428,6 +455,13 @@ async fn create_workspace(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<N
     ok(to_value(&ws))
 }
 
+/// Where the folder would go, for the words beside the button. Makes nothing.
+async fn seed_place(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let folder = off_worker(move || Ok(s.starter_folder(&id)?)).await?;
+    ok(json!({ "folder": folder.to_string_lossy() }))
+}
+
 async fn seed_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let ws = s.seed_starter_workspace(&id)?;
@@ -438,13 +472,7 @@ async fn seed_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -
 async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let name = match b.get("name") {
-        Some(Value::String(n)) => {
-            let n = n.trim();
-            if n.is_empty() || n.chars().count() > 80 {
-                return Err(err(ErrorCode::InvalidInput, "Workspace name must be 1–80 characters."));
-            }
-            Some(n.to_string())
-        }
+        Some(Value::String(n)) => Some(mini_contract::workspace_name(n)?),
         Some(_) => return Err(err(ErrorCode::InvalidInput, "name must be a string")),
         None => None,
     };
@@ -452,8 +480,7 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
         Some(Value::Null) => Some(None),
         Some(Value::String(f)) if f.is_empty() => Some(None),
         Some(Value::String(f)) => {
-            crate::state::validate_folder(f)?;
-            Some(Some(f.clone()))
+            Some(Some(crate::state::folder_from(f)?))
         }
         Some(_) => return Err(err(ErrorCode::InvalidInput, "folder must be a string")),
         None => None,
@@ -465,14 +492,42 @@ async fn update_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>,
     ok(to_value(&s.store.workspace_get(&id)?))
 }
 
+#[derive(Deserialize)]
+struct TeamFolder {
+    context: Context,
+    folder: Option<String>,
+}
+
+/// `PUT /team/workspace-folder`: the folder a team workspace has on this computer (D104); null or "" takes it away. The
+/// person's own choice in Settings: it opens a folder to every app of that workspace that was granted the workspace folder.
+async fn set_team_folder(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<TeamFolder>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    // One folder for the workspace; its projects use it too.
+    let ctx = Context { project: None, ..b.context };
+    let Some(account) = ctx.account.as_deref() else {
+        return Err(err(ErrorCode::InvalidInput, "Set a personal workspace's folder on the workspace itself."));
+    };
+    if !portal::context_known(&portal::account(&s, account)?, &ctx) {
+        return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
+    }
+    let folder = match b.folder.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(f) => Some(crate::state::folder_from(f)?),
+    };
+    s.set_team_folder(&ctx.workspace, folder.as_deref())?;
+    s.emit(Event::new("contexts.changed", json!({ "workspace": ctx.workspace })));
+    ok(json!({ "workspace": ctx.workspace, "folder": folder }))
+}
+
 async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let list = s.store.workspace_list()?;
     if !list.iter().any(|w| w.id == id) {
         return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
     }
-    if list.len() <= 1 && s.store.account_list()?.is_empty() {
-        return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
+    // Bots, reminders and signing out all fall back to a personal workspace, so one always stays (design/workspaces.md).
+    if list.len() <= 1 {
+        return Err(err(ErrorCode::Conflict, "You need at least one personal workspace."));
     }
     // Workspace-scoped installs go with it (package data is kept). Off the async runtime: each uninstall can
     // wait seconds for the app's terminals to exit.
@@ -650,10 +705,10 @@ async fn collab_action(
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
     }
     if notes_initialize && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
-        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organization must be explicit."));
+        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organisation must be explicit."));
     }
     if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
-        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
+        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organisation must be explicit."));
     }
     collab_forward(&s, &c, method, (kind, scope, room, Some(action)), q, req).await
 }
@@ -789,7 +844,7 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
         return Ok(());
     }
-    Err(forbidden("This app may use team messages only in the organization it is open in."))
+    Err(forbidden("This app may use team messages only in the organisation it is open in."))
 }
 
 /// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
@@ -828,7 +883,7 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
         }
         _ => body,
     };
-    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    let r = portal::write_through(s, &acct, method.as_str(), &path, body).await?;
     Ok(passthrough(r))
 }
 
@@ -917,22 +972,15 @@ fn overview_reader(s: &S, c: &Caller) -> Result<bool, ApiError> {
 
 async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     let view = manifest_view(q.get("view"));
-    let (slim, all) = off_worker(move || {
-        let slim = overview_reader(&s, &c)?;
+    ok(off_worker(move || {
+        let overview = overview_reader(&s, &c)?;
         let ctx = ctx_from_query(&s, &q)?;
-        Ok((slim, app_rows(&s, &ctx, view)?))
+        if overview {
+            return Ok(Value::Array(apps::overview_rows(&s, &ctx)?));
+        }
+        app_rows(&s, &ctx, view)
     })
-    .await?;
-    if !slim {
-        return ok(all);
-    }
-    let rows: Vec<Value> = all
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|a| json!({ "id": a["id"], "name": a["name"], "version": a["version"], "icon": a["icon"], "kind": a["kind"], "enabled": a["enabled"], "required": a["required"] }))
-        .collect();
-    ok(Value::Array(rows))
+    .await?)
 }
 
 async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -947,6 +995,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
     let (keys, bytes) = s.store.kv_usage(&format!("app:{id}:"))?;
     let mut v = apps::app_json(&app);
     v["grants"] = to_value(&s.store.grant_list(Some(&id))?);
+    if let Some(names) = app.manifest.declares("actions.invoke").and_then(apps::action_names) {
+        v["actionNames"] = names;
+    }
     v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
@@ -970,7 +1021,7 @@ async fn app_org_config(State(s): State<S>, c: Caller, Path(id): Path<String>, Q
     match (&c.actor, &c.app_id) {
         (Actor::App { app_id }, Some(_)) if app_id == &id => {}
         _ if c.is_user() => {}
-        _ => return Err(forbidden("An app can read only its own organization settings.")),
+        _ => return Err(forbidden("An app can read only its own organisation settings.")),
     }
     apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let supplied = ctx_from_query(&s, &q)?;
@@ -1020,7 +1071,7 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
                 return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
             }
             let bytes = tokio::fs::read(p).await.map_err(|e| err(ErrorCode::InvalidInput, format!("Cannot read package: {e}")))?;
-            (bytes, "file".to_string(), None)
+            (bytes, "file".to_string(), src["sha256"].as_str().map(String::from))
         }
         Some("bytes") => {
             use base64::Engine;
@@ -1154,21 +1205,27 @@ async fn stop_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiR
     ok(blocking(move || apps::stop_app(&s, &id)).await?)
 }
 
-fn settings_target(s: &S, c: &Caller, id: &str) -> Result<mini_contract::InstalledApp, ApiError> {
+fn settings_target(s: &S, c: &Caller, id: &str) -> Result<std::sync::Arc<mini_contract::InstalledApp>, ApiError> {
     if !c.is_shell() && c.app_id.as_deref() != Some(id) {
         return Err(forbidden("Apps can only read their own settings."));
     }
-    apps::find_app(s, id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))
+    apps::find_app_arc(s, id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))
 }
 
 async fn get_settings(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let app = settings_target(&s, &c, &id)?;
-    ok(apps::app_settings(&s, &app)?)
+    ok(off_worker(move || {
+        let app = settings_target(&s, &c, &id)?;
+        Ok(apps::app_settings(&s, &app)?)
+    })
+    .await?)
 }
 
 async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
-    let app = settings_target(&s, &c, &id)?;
-    ok(apps::put_app_settings(&s, &app, &b)?)
+    ok(off_worker(move || {
+        let app = settings_target(&s, &c, &id)?;
+        Ok(apps::put_app_settings(&s, &app, &b)?)
+    })
+    .await?)
 }
 
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
@@ -1187,9 +1244,11 @@ async fn app_icon_layer(State(s): State<S>, Path((id, n)): Path<(String, String)
 
 fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, String>, headers: &axum::http::HeaderMap) -> Response {
     let rev = s.store.app_revision();
-    // A layer is cached under `id#n`: an app id never holds `#`.
+    let own = q.get("pack").is_some_and(|p| p == "classic");
+    // A layer is cached under `id#n` and the app's own icon under `id#own`: an app id never holds `#`.
     let key = match layer {
         Some(n) => format!("{id}#{n}"),
+        None if own => format!("{id}#own"),
         None => id.clone(),
     };
     let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&key).cloned());
@@ -1204,6 +1263,9 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                     found
                         .and_then(|app| {
                             if apps::is_first_party(&app) {
+                                if let Some(ours) = crate::icon_pack::icon(&app.id).filter(|_| !own) {
+                                    return Some(ours.to_string());
+                                }
                                 if let Some(bundled) = apps::local_icon(&app.id) {
                                     return Some(bundled);
                                 }
@@ -1212,9 +1274,15 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                             if name.contains("..") || name.starts_with('/') {
                                 return None;
                             }
-                            std::fs::read_to_string(app.dir.join(name)).ok()
+                            let own = std::fs::read_to_string(app.dir.join(name)).ok()?;
+                            // An outline in the text's colour would be drawn black here, whatever is behind it.
+                            Some(if apps::is_first_party(&app) { own } else { crate::icon_tile::tiled(&app.id, &own).unwrap_or(own) })
                         })
-                        .or_else(|| apps::local_icon(&id))
+                        .or_else(|| {
+                            // Not installed: only an app that ships with Mini has one here.
+                            let shipped = apps::local_icon(&id)?;
+                            Some(crate::icon_pack::icon(&id).filter(|_| !own).map_or(shipped, str::to_string))
+                        })
                         .unwrap_or_else(|| DEFAULT_ICON.to_string()),
                 ),
             };
@@ -1349,6 +1417,22 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
+/// Takes off a catalogue entry what only an installed app needs: its actions' `input` and `output` schemas, and the `description` words
+/// of its actions and settings. Together they are most of the list's bytes and grow with every app; an installed app's are in
+/// `GET /apps` (its actions' in `GET /actions` too). The rows themselves stay: a listing says how many there are, and the Library
+/// finds an app by what its actions are called.
+fn without_installed_only(entry: &mut Value) {
+    let Some(manifest) = entry.get_mut("manifest") else { return };
+    let mut strip = |list: &str, keys: &[&str]| {
+        let rows = manifest.get_mut(list).and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+            keys.iter().for_each(|k| drop(row.remove(*k)));
+        }
+    };
+    strip("actions", &["input", "output", "description"]);
+    strip("settings", &["description"]);
+}
+
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
@@ -1410,6 +1494,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
+    out.iter_mut().for_each(without_installed_only);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
@@ -1418,7 +1503,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         let raw = axum::body::Bytes::from(serde_json::to_vec(&payload).unwrap_or_default());
         let etag = format!("\"{}\"", &crate::state::sha256_hex(&raw)[..16]);
         let gz = if raw.len() >= 1024 {
-            assets::gzip_maybe_offload(raw.clone()).await.filter(|g| g.len() < raw.len())
+            assets::gzip_to_keep(raw.clone()).await.filter(|g| g.len() < raw.len())
         } else {
             None
         };
@@ -1608,6 +1693,23 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RollBackBody {
+    scope: ScopeBody,
+    sha256: String,
+    installed_at: i64,
+}
+
+/// `POST /api/v1/apps/{id}/rollback` (shell only): the person puts the version before back while the new one is on probation.
+/// The body names the exact installation they were looking at. Never an app, an agent or the command line.
+async fn roll_back_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<RollBackBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let scope = scope_of(&s, Some(b.scope))?;
+    // Off the async runtime: a rollback can wait seconds for the new version's terminals to exit.
+    ok(blocking(move || updates::rollback_by_person(&s, &id, &scope, &b.sha256, b.installed_at)).await?)
+}
+
 /// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.
 /// Reads nothing but the package (same absolute-path and 50 MB rules as publish); nothing is installed or kept.
 async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1627,6 +1729,40 @@ async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<V
         "appId": m.id, "name": m.name, "version": m.version, "publisher": m.publisher.name, "sha256": pkg.sha256,
         "capabilities": apps::capability_lines(m, "file"),
     })))
+}
+
+/// `POST /api/v1/vibe/check {account?, scope: {kind, id}, pkg | listing: {packageId, version}}`: reads an app against the style of the
+/// place it is for (vibe.rs), and answers `{check, guide, decides, sha256, result}`. For the person in Mini's own window and the CLI, and
+/// for an app that holds `portal.api` (the Portal app's approvals), which can have only a shared one checked.
+async fn vibe_check(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    use base64::Engine;
+    let by_app = !c.is_user();
+    if by_app {
+        let app_id = match &c.actor {
+            Actor::App { app_id } => app_id.clone(),
+            _ => return Err(forbidden("Only the Mini shell, the CLI or an app with portal.api can check an app.")),
+        };
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "portal.api")?;
+    }
+    let ctx = s.current_context()?;
+    let account = b["account"].as_str().map(String::from).or(ctx.account.clone()).ok_or_else(|| err(ErrorCode::InvalidInput, "account is required"))?;
+    let kind = b["scope"]["kind"].as_str().filter(|k| matches!(*k, "org" | "workspace" | "project")).ok_or_else(|| err(ErrorCode::InvalidInput, "scope.kind must be org, workspace or project"))?;
+    let id = b["scope"]["id"].as_str().map(|i| i.strip_prefix(&format!("{account}/")).unwrap_or(i)).ok_or_else(|| err(ErrorCode::InvalidInput, "scope.id is required"))?;
+    let bytes = if let Some(l) = b["listing"].as_object() {
+        let app = l.get("packageId").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "listing.packageId is required"))?;
+        portal::download(&s, &account, app, l.get("version").and_then(Value::as_str)).await?
+    } else if let Some(b64) = b["pkg"].as_str().filter(|_| !by_app) {
+        base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| err(ErrorCode::InvalidInput, "pkg is not valid base64"))?
+    } else {
+        return Err(err(ErrorCode::InvalidInput, "pkg or listing is required"));
+    };
+    let page = vibe::page_of(bytes)?;
+    let acct = portal::account(&s, &account)?;
+    let mut out = vibe::place(&s, &acct, kind, id, page.style.as_deref()).await?;
+    out["result"] = vibe::run(&s, &ctx, &page, &out["guide"]).await?;
+    out["sha256"] = json!(page.sha256);
+    ok(out)
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1677,7 +1813,32 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
     if kind != "user" && kind != "public" && id.is_none() {
         return Err(err(ErrorCode::InvalidInput, "scope.id is required for this scope"));
     }
-    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str()).await?)
+    // Who in the workspace or project it is for, by the portal's user ids; left out, everyone there. The ids go into a form field,
+    // so anything that is not an id is refused rather than sent on.
+    let people = match &b["people"] {
+        Value::Null => None,
+        Value::Array(list) if list.len() <= 200 => Some(
+            list.iter()
+                .map(|p| p.as_str().filter(|p| !p.is_empty() && p.len() <= 80 && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')).map(String::from))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| err(ErrorCode::InvalidInput, "people must be a list of user ids"))?,
+        ),
+        _ => return Err(err(ErrorCode::InvalidInput, "people must be a list of user ids")),
+    };
+    let vibe = match &b["vibe"] {
+        Value::Null => None,
+        v @ Value::Object(_) => Some(v),
+        _ => return Err(err(ErrorCode::InvalidInput, "vibe must be an object")),
+    };
+    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref(), vibe).await?)
+}
+
+async fn dev_patch(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    if !s.dev {
+        return Err(forbidden("Start the host with --dev to patch an app."));
+    }
+    ok(blocking(move || apps::dev_patch::activate(&s, &b)).await?)
 }
 
 async fn dev_link(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1797,38 +1958,47 @@ async fn put_versioned_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBo
 
 /// Running sessions in a context (CR F4). `context=current` (the default) or `?workspace=…` like the other lists.
 async fn list_sessions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    let slim = if c.is_user() { false } else { overview_reader(&s, &c)? };
-    let ctx = ctx_from_query(&s, &q)?;
-    let all = apps::list_sessions(&s, &ctx)?;
-    if !slim {
-        return ok(all);
-    }
-    // Apps get who has what open, not where (`cwd` is a path on the person's disk).
-    let rows: Vec<Value> = all
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|r| json!({ "appId": r["appId"], "id": r["id"], "title": r["title"], "status": r["status"], "startedAt": r["startedAt"], "kind": r["kind"] }))
-        .collect();
-    ok(Value::Array(rows))
+    ok(off_worker(move || {
+        let slim = if c.is_user() { false } else { overview_reader(&s, &c)? };
+        let ctx = ctx_from_query(&s, &q)?;
+        let all = apps::list_sessions(&s, &ctx)?;
+        if !slim {
+            return Ok(all);
+        }
+        // Apps get who has what open, not where (`cwd` is a path on the person's disk).
+        let rows: Vec<Value> = all
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| json!({ "appId": r["appId"], "id": r["id"], "title": r["title"], "status": r["status"], "startedAt": r["startedAt"], "kind": r["kind"] }))
+            .collect();
+        Ok(Value::Array(rows))
+    })
+    .await?)
 }
 
 /// Every visible app's `shell.sidebar` entries in a context (CONTRACT § 3.4), for the shell.
 async fn list_sidebar(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    let ctx = ctx_from_query(&s, &q)?;
-    ok(crate::sidebar::for_context(&s, &ctx)?)
+    ok(off_worker(move || {
+        let ctx = ctx_from_query(&s, &q)?;
+        Ok(crate::sidebar::for_context(&s, &ctx)?)
+    })
+    .await?)
 }
 
 /// Widgets of every enabled app in a context (CONTRACT § 3.7). S, or an app with `actions.invoke` (the Dashboard).
 async fn list_widgets(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    if !c.is_user() {
-        let own = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps may list widgets."))?;
-        let app = apps::find_app(&s, &own)?.ok_or_else(|| forbidden("App not installed."))?;
-        dispatch::grant_constraints(&s, &app, "actions.invoke")?;
-    }
-    let ctx = ctx_from_query(&s, &q)?;
-    ok(crate::widgets::for_context(&s, &ctx)?)
+    ok(off_worker(move || {
+        if !c.is_user() {
+            let own = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps may list widgets."))?;
+            let app = apps::find_app_arc(&s, &own)?.ok_or_else(|| forbidden("App not installed."))?;
+            dispatch::grant_constraints(&s, &app, "actions.invoke")?;
+        }
+        let ctx = ctx_from_query(&s, &q)?;
+        Ok(crate::widgets::for_context(&s, &ctx)?)
+    })
+    .await?)
 }
 
 // ---------------------------------------------------------------- org policy and MCP servers
@@ -1861,7 +2031,12 @@ async fn refresh_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
 
 async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.servers_json(&s))
+    let profile = s.profile.clone();
+    // Found out once, by a small command that tries to get out.
+    let can_limit = tokio::task::spawn_blocking(move || mini_caps::can_hold(&profile).is_ok()).await.unwrap_or(false);
+    let mut v = s.mcp.servers_json(&s);
+    v["canLimit"] = json!(can_limit);
+    ok(v)
 }
 
 /// Agent IDs (Labs): the issuer, the documents to publish and the recent grants.
@@ -1893,7 +2068,51 @@ async fn wag_next(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.put_server(&s, &name, &b)?)
+    ok(off_worker(move || Ok(s.mcp.put_server(&s, &name, &b)?)).await?)
+}
+
+/// One tool of a server on or off (`{tool, on}`), or the person's yes to tools that changed (`{agree: {name: fp}}`), each as they
+/// read it. Only from Mini's own window: a script or a command of an agent must not be able to say it.
+async fn mcp_tools(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if let Some(seen) = b.get("agree").and_then(Value::as_object) {
+        let seen = seen.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
+        let agreed = s.mcp.agree(&s, &name, None, &seen)?;
+        let mut v = s.mcp.server_named(&s, &name)?;
+        v["agreed"] = json!(agreed);
+        return ok(v);
+    }
+    match (b["tool"].as_str(), b["on"].as_bool()) {
+        (Some(tool), Some(on)) => ok(s.mcp.set_tool(&s, &name, tool, on)?),
+        _ => Err(err(ErrorCode::InvalidInput, "Say which tool and whether it is on, or what is agreed to.")),
+    }
+}
+
+/// Signing in to a server on its own web page, and out again. Only from Mini's own window: the person gives the access.
+async fn mcp_sign_in(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_in(&s, &name, &b).await?)
+}
+
+async fn mcp_sign_in_step(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_ins.step(&name, &id)?)
+}
+
+async fn mcp_sign_in_return(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_ins.returned(&s, &name, &id, b["address"].as_str().unwrap_or_default()).await?)
+}
+
+async fn mcp_sign_in_cancel(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    s.mcp.sign_ins.cancel(&name, &id)?;
+    ok(json!({ "cancelled": true }))
+}
+
+async fn mcp_sign_out(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_out(&s, &name).await?)
 }
 
 async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
@@ -1903,7 +2122,7 @@ async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> 
 
 async fn mcp_start(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(s.mcp.start(&s, &name).await?)
+    ok(s.mcp.start(&s, &name, c.need_shell().is_ok()).await?)
 }
 
 async fn mcp_stop(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
@@ -1998,14 +2217,41 @@ async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>)
 
 // ---------------------------------------------------------------- actions
 
-async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    let ctx = ctx_from_query(&s, &q)?;
-    ok(to_value(&env::list_actions(&s, &ctx)?))
+async fn list_actions(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    // The whole list is a couple of megabytes with Mini's own apps, so it is made off the async worker.
+    ok(off_worker(move || {
+        let ctx = ctx_from_query(&s, &q)?;
+        let actions = env::list_actions(&s, &ctx, env::Wanted { ids: q.get("ids").map(String::as_str), apps: q.get("apps").map(String::as_str) })?;
+        if c.actor.is_agentic() {
+            return Ok(to_value(&crate::app_limits::offered(&s, actions)?));
+        }
+        Ok(crate::app_limits::marked(&s, &actions)?)
+    })
+    .await?)
 }
 
-async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentUseBody {
+    r#use: String,
+}
+
+/// What agents may do with one app: `{use: "all" | "read" | "off"}` (app_limits.rs). S only: no app and no agent widens it.
+async fn put_agent_use(State(s): State<S>, c: Caller, Path(app): Path<String>, JsonBody(b): JsonBody<AgentUseBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "apps": crate::app_limits::set(&s, &app, &b.r#use)? }))).await?)
+}
+
+async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
+    let mode = dispatch::call_mode(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    // Only a view on screen has a person in front of it: any other caller's word for it is dropped (ask_every.rs).
+    req.attended = req.attended && c.kind == TokenKind::App && c.instance.is_some() && c.surface.is_none();
+    // `mini call` from a command an agent runs has the person's token, and nobody was asked about this run (ask_every.rs).
+    if c.kind == TokenKind::Cli && headers.contains_key("x-mini-run-by-agent") {
+        crate::ask_every::refuse_command(&s, &req)?;
+        crate::app_limits::refuse_command(&s, &req)?;
+    }
     let pinned = match view_authority(&c)? {
         Some(view) => {
             req.context.get_or_insert_with(|| view.context.clone());
@@ -2023,6 +2269,7 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
             Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
             None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
         }
@@ -2066,16 +2313,41 @@ async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Js
     ok(off_worker(move || Ok(to_value(&s.store.grant_list(app.as_deref())?))).await?)
 }
 
+/// The capability's name and nothing else: a body that brings limits, a scope or a decision is refused, not ignored.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AllowBody {
+    capability: String,
+}
+
+/// The person allows an access they had declined or revoked (`apps::allow_capability`). S only: never the CLI, an app, an
+/// agent run or an external agent, whatever they were granted.
+async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<AllowBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (g, changed) = apps::allow_capability(&s, &id, &b.capability)?;
+        if changed {
+            s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
+        }
+        Ok(json!({ "grant": g }))
+    })
+    .await?)
+}
+
 async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
-    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
+    // A folder the app may no longer read is no longer watched for it.
+    s.watching.changed();
+    // Nor may a terminal or a program it opened with this go on.
+    let ended = apps::access_taken(&s, &g.app_id, &g.capability)?;
+    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability, "ended": ended }), None, None);
     // A grant made from a request is a Trust line (`grant:<id>`): an open ledger and the pane's beads read it again.
     if g.granted_by == dispatch::GRANTED_BY_REQUEST {
         s.emit(Event::new("trust.changed", json!({ "line": format!("grant:{id}") })));
     }
-    ok(json!({}))
+    ok(json!({ "ended": ended }))
 }
 
 async fn list_rules(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
@@ -2113,6 +2385,15 @@ fn rules_changed(s: &S, id: &str) {
     s.emit(Event::new("trust.changed", json!({ "line": format!("rule:{id}") })));
 }
 
+/// Touch ID before a rule that would let saved logins be used with no card (`biometric::rule_skips_login_card`).
+async fn confirm_login_rule(s: &S, rule: &Rule, relay_session: Option<&str>) -> ApiResult<()> {
+    if relay_session.is_some() {
+        return Ok(());
+    }
+    let (st, rule) = (s.clone(), rule.clone());
+    blocking(move || crate::biometric::confirm_rule(&st.store, &rule)).await
+}
+
 async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let actor_kind = b["actorKind"].as_str().unwrap_or("agent").to_string();
@@ -2138,6 +2419,7 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         risk: None,
         constraints: None,
     };
+    confirm_login_rule(&s, &rule, c.relay_session.as_deref()).await?;
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
     rules_changed(&s, &rule.id);
@@ -2148,7 +2430,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     c.need_shell()?;
     let mut rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
     if rule.source != "local" {
-        return Err(forbidden("This rule comes from your organization and cannot be changed here."));
+        return Err(forbidden("This rule comes from your organisation and cannot be changed here."));
     }
     if let Some(v) = b["actorKind"].as_str() {
         rule.actor_kind = v.into();
@@ -2166,6 +2448,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
         rule.scope = serde_json::from_value(b["scope"].clone()).ok();
     }
     check_rule_fields(&rule.actor_kind, &rule.action_pattern)?;
+    confirm_login_rule(&s, &rule, c.relay_session.as_deref()).await?;
     s.store.rule_update(&rule)?;
     rules_changed(&s, &rule.id);
     ok(to_value(&rule))
@@ -2175,7 +2458,7 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
     c.need_shell()?;
     let rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
     if rule.source != "local" {
-        return Err(forbidden("This rule comes from your organization and cannot be removed here."));
+        return Err(forbidden("This rule comes from your organisation and cannot be removed here."));
     }
     s.store.rule_delete(&id)?;
     rules_changed(&s, &id);
@@ -2314,7 +2597,9 @@ fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
 /// `POST /api/v1/trust/lines` (TRUST-HOST.md Part 2): a line typed out in the ledger, confirmed by its sentence.
 async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?)?) }))).await?)
+    let relayed = c.relay_session.is_some();
+    let touch = move |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?, |rule| touch(&s, rule))?) }))).await?)
 }
 
 /// `POST /api/v1/trust/lines/preview`: the sentence the person types back and the line's end.
@@ -2471,7 +2756,20 @@ async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, J
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
+    confirm_login_yes(&s, &id, b.decision, via, c.relay_session.as_deref()).await?;
     ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
+}
+
+/// Touch ID before a yes that lets a saved login or a sign-in code out, when the person turned it on
+/// (`biometric::guards_yes`). Every route that takes the person's decision on this computer calls it, so none is a way
+/// round it. A shell opened on another device through the relay (`relay_session`) has no sensor of this computer in reach;
+/// it signed in on its own and keeps the card alone.
+pub(crate) async fn confirm_login_yes(s: &S, id: &str, decision: Decision, via: Option<&str>, relay_session: Option<&str>) -> ApiResult<()> {
+    if relay_session.is_some() || decision == Decision::Deny {
+        return Ok(());
+    }
+    let (st, id, via) = (s.clone(), id.to_string(), via.map(String::from));
+    blocking(move || crate::biometric::confirm_yes(&st.store, &dispatch::get_request(&st, &id)?, decision, via.as_deref())).await
 }
 
 /// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
@@ -2528,19 +2826,7 @@ fn activity_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value
     Ok(to_value(&s.store.activity_query_page(&query, before_row)?))
 }
 
-/// Days since 1970-01-01 → (y, m, d) (Howard Hinnant's civil_from_days).
-fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
+use mini_contract::civil_from_days as civil;
 
 async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
@@ -2770,13 +3056,13 @@ const DASHBOARD_APP: &str = "dev.mini.dashboard";
 /// start (the shell treats `home` as "open nothing extra"); `person`, absent, or no org leaves the choice alone.
 pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
     let dash = format!("app:{DASHBOARD_APP}");
-    let dash_on = apps::find_app(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
+    let dash_on = apps::find_app_arc(s, DASHBOARD_APP).ok().flatten().is_some_and(|a| a.enabled);
     let mine = match saved {
         Some(v) => v.to_string(),
         None if dash_on => dash.clone(),
         None => "home".to_string(),
     };
-    let org = s.current_context().ok().map(|c| crate::policy::effective(s, &c));
+    let org = s.current_context().ok().map(|c| crate::policy::effective_arc(s, &c));
     match org.as_ref().and_then(|e| e.area("dashboard")).and_then(|d| d.get("startPage")).and_then(|v| v.as_str()) {
         Some("dashboard") if dash_on => (dash, true),
         Some("newtab") => (if mine == dash { "home".to_string() } else { mine }, true),
@@ -2786,104 +3072,123 @@ pub fn start_page(s: &S, saved: Option<&str>) -> (String, bool) {
 
 async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::Extension<std::sync::Arc<crate::engines::Engines>>>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
-    if obj.keys().any(|key| key.starts_with("relay.")) {
-        return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
-    }
-    // A channel's state names who is connected: written here it would be a pairing nobody approved.
-    if obj.keys().any(|key| key.starts_with("channels.")) {
-        return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
-    }
-    for (k, v) in obj {
-        if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
-            return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+    let s2 = s.clone();
+    let (sync_dev, result) = off_worker(move || {
+        let obj = b.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "Settings must be an object."))?;
+        if obj.keys().any(|key| key.starts_with("relay.")) {
+            return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
         }
-        if k == crate::biometric::SETTING {
-            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change Touch ID."));
+        // A channel's state names who is connected: written here it would be a pairing nobody approved.
+        if obj.keys().any(|key| key.starts_with("channels.")) {
+            return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
         }
-        if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
-            return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
+        if obj.contains_key(crate::app_limits::SETTING) {
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/agent/apps/{id} to choose what agents may do with an app."));
         }
-        if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
-            return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
-        }
-        if k == "general.startPage" && !v.is_null() {
-            let (effective, locked) = start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str()));
-            if locked && v.as_str() != Some(effective.as_str()) {
-                return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+        // Nobody changes the launcher between its check here and its write below.
+        let launcher = obj.contains_key(crate::launcher::SETTING).then(crate::launcher::writing);
+        for (k, v) in obj {
+            if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+                return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+            }
+            if k == crate::biometric::SETTING {
+                return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change this setting."));
+            }
+            if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
+                return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
+            }
+            if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
+                return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
+            }
+            if k == "general.startPage" && !v.is_null() {
+                let (effective, locked) = start_page(&s2, s2.setting_cached("general.startPage")?.as_ref().and_then(|x| x.as_str()));
+                if locked && v.as_str() != Some(effective.as_str()) {
+                    return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organisation decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+                }
+            }
+            // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
+            if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::proactive::SETTING_ALERTS {
+                crate::proactive::validate_setting(k, v)?;
+            }
+            if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
+                return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
+            }
+            if k == crate::engines::SETTING && !v.is_null() {
+                crate::engines::validate_setting(&s2, v)?;
+            }
+            // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
+            if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s2, k)) {
+                crate::background::validate_setting(&s2, k, v)?;
+            }
+            if k == crate::background::ISLAND_SETTING {
+                crate::background::validate_island(v)?;
+            }
+            // The palette's quicklinks (PARITY § 5.12, P5): web or mail links only, a bounded list, flat or nested under `palette`.
+            if k == crate::quicklinks::SETTING {
+                crate::quicklinks::validate(v)?;
+            }
+            if k == "palette" {
+                crate::quicklinks::validate_parent(v)?;
+            }
+            // What the person changed about the launcher (CONTRACT § 3.17), checked against what is stored.
+            if k == crate::launcher::SETTING {
+                crate::launcher::validate(v, s2.setting_cached(k)?.as_ref())?;
+            }
+            // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
+            if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s2)) {
+                crate::engines::devmode::validate_setting(&s2, v)?;
             }
         }
-        // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
-        if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::proactive::SETTING_ALERTS {
-            crate::proactive::validate_setting(k, v)?;
+        let engine_before = crate::engines::current(&s2);
+        let dev_before = crate::engines::devmode::setting_on(&s2);
+        let mut batch: Vec<(&str, Option<&Value>)> = Vec::with_capacity(obj.len());
+        for (k, v) in obj {
+            // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
+            if k == "developer.modeLocked" || k == "general.startPageLocked" || k == "background.locked" {
+                continue;
+            }
+            // While the organization fixes the start page, an echo of the enforced value is not stored as the person's own.
+            if k == "general.startPage" && start_page(&s2, s2.setting_cached("general.startPage")?.as_ref().and_then(|x| x.as_str())).1 {
+                continue;
+            }
+            batch.push((k.as_str(), (!v.is_null()).then_some(v)));
         }
-        if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {
-            return Err(err(ErrorCode::InvalidInput, "theme must be system, light or dark."));
+        s2.store.settings_apply_many(&batch)?;
+        drop(launcher);
+        let engine_after = crate::engines::current(&s2);
+        if engine_before != engine_after {
+            s2.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));
         }
-        if k == crate::engines::SETTING && !v.is_null() {
-            crate::engines::validate_setting(&s, v)?;
+        // Switching usage suggestions off deletes the counters (AK10).
+        crate::usage::on_settings_saved(&s2, obj);
+        // Turning developer mode on or off is a security-relevant choice: it is written to Activity.
+        let dev_after = crate::engines::devmode::setting_on(&s2);
+        if dev_after != dev_before {
+            let ctx = s2.current_context().ok();
+            s2.log(
+                &Actor::User,
+                None,
+                "settings.developerMode",
+                None,
+                if dev_after { "Turned developer mode on (Inspect Element is available)" } else { "Turned developer mode off" },
+                "ok",
+                json!({ "enabled": dev_after }),
+                None,
+                ctx.as_ref(),
+            );
         }
-        // Background Mini: turning one on is refused while the organization locks it or this computer shows no icon. An unchanged `true` is not a new request.
-        if (k == crate::background::KEEP_SETTING || k == crate::background::LOGIN_SETTING) && !(v.as_bool() == Some(true) && crate::background::stored(&s, k)) {
-            crate::background::validate_setting(&s, k, v)?;
-        }
-        if k == crate::background::ISLAND_SETTING {
-            crate::background::validate_island(v)?;
-        }
-        // The palette's quicklinks (PARITY § 5.12, P5): web or mail links only, a bounded list, flat or nested under `palette`.
-        if k == crate::quicklinks::SETTING {
-            crate::quicklinks::validate(v)?;
-        }
-        if k == "palette" {
-            crate::quicklinks::validate_parent(v)?;
-        }
-        // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
-        if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
-            crate::engines::devmode::validate_setting(&s, v)?;
+        s2.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
+        let sync_dev = obj.contains_key(crate::engines::devmode::SETTING);
+        let json = core_settings_json(&s2)?;
+        Ok((sync_dev, json))
+    })
+    .await?;
+    if sync_dev {
+        if let Some(axum::Extension(engines)) = engines {
+            engines.sync_developer_mode(&s).await;
         }
     }
-    let engine_before = crate::engines::current(&s);
-    let dev_before = crate::engines::devmode::setting_on(&s);
-    let mut batch: Vec<(&str, Option<&Value>)> = Vec::with_capacity(obj.len());
-    for (k, v) in obj {
-        // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
-        if k == "developer.modeLocked" || k == "general.startPageLocked" || k == "background.locked" {
-            continue;
-        }
-        // While the organization fixes the start page, an echo of the enforced value is not stored as the person's own.
-        if k == "general.startPage" && start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str())).1 {
-            continue;
-        }
-        batch.push((k.as_str(), (!v.is_null()).then_some(v)));
-    }
-    s.store.settings_apply_many(&batch)?;
-    let engine_after = crate::engines::current(&s);
-    if engine_before != engine_after {
-        s.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));
-    }
-    // Switching usage suggestions off deletes the counters (AK10).
-    crate::usage::on_settings_saved(&s, obj);
-    // Turning developer mode on or off is a security-relevant choice: it is written to Activity.
-    let dev_after = crate::engines::devmode::setting_on(&s);
-    if dev_after != dev_before {
-        let ctx = s.current_context().ok();
-        s.log(
-            &Actor::User,
-            None,
-            "settings.developerMode",
-            None,
-            if dev_after { "Turned developer mode on (Inspect Element is available)" } else { "Turned developer mode off" },
-            "ok",
-            json!({ "enabled": dev_after }),
-            None,
-            ctx.as_ref(),
-        );
-    }
-    s.emit(Event::new("settings.changed", json!({ "keys": obj.keys().collect::<Vec<_>>() })));
-    if obj.contains_key(crate::engines::devmode::SETTING) {
-        if let Some(axum::Extension(engines)) = engines { engines.sync_developer_mode(&s).await; }
-    }
-    get_core_settings(State(s), c).await
+    ok(result)
 }
 
 // ---------------------------------------------------------------- models
@@ -2975,7 +3280,7 @@ async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Val
     // alongside the local runtime probes.
     let (runtimes, agents) = tokio::join!(
         crate::model_discovery::discover(s.model_discovery_targets.clone()),
-        tokio::task::spawn_blocking(crate::agent_detect::detect),
+        tokio::task::spawn_blocking(crate::agent_detect::detect_cached),
     );
     let agents = agents.unwrap_or_else(|e| { tracing::warn!("agent detection failed: {e}"); Vec::new() });
     ok(json!({ "runtimes": runtimes, "agents": agents }))
@@ -3286,7 +3591,7 @@ async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.
 async fn list_detected(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let agents = tokio::task::spawn_blocking(crate::agent_detect::detect).await.unwrap_or_default();
+    let agents = tokio::task::spawn_blocking(crate::agent_detect::detect_cached).await.unwrap_or_default();
     ok(crate::agent_autoreg::view(&s, &agents)?)
 }
 
@@ -3412,6 +3717,16 @@ async fn vault_unlock(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value
     let pass = b["passphrase"].as_str().or(b["password"].as_str()).map(String::from);
     let r = blocking(move || v.unlock(pass.as_deref())).await?;
     s.emit(Event::new("vault.status", json!({ "locked": false })));
+    ok(r)
+}
+
+/// The person's word that a vault which is missing or damaged may be left behind.
+async fn vault_start_empty(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    let r = blocking(move || v.start_empty()).await?;
+    s.log(&Actor::User, None, "vault.started_empty", None, "Started with an empty vault", "ok", json!({}), None, None);
+    s.emit(Event::new("vault.status", json!({ "locked": r["locked"] })));
     ok(r)
 }
 
@@ -3591,6 +3906,20 @@ async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_catalogue_entry_leaves_out_what_only_an_installed_app_needs() {
+        let mut entry = json!({ "packageId": "dev.test.one", "manifest": {
+            "actions": [{ "id": "a.one.v1", "title": "One", "description": "Does one thing", "input": {}, "output": {} }],
+            "settings": [{ "key": "k", "title": "K", "type": "boolean", "description": "What K does" }],
+        } });
+        without_installed_only(&mut entry);
+        assert_eq!(entry["manifest"]["actions"], json!([{ "id": "a.one.v1", "title": "One" }]));
+        assert_eq!(entry["manifest"]["settings"], json!([{ "key": "k", "title": "K", "type": "boolean" }]));
+        let mut bare = json!({ "packageId": "dev.test.two" });
+        without_installed_only(&mut bare);
+        assert_eq!(bare, json!({ "packageId": "dev.test.two" }));
+    }
+
     /// `GET /models/acp` reads the namespace in one query and answers exactly what the `kv_list` + per-key `kv_get`
     /// loop answered: same rows, same (key) order, nothing outside the `acp_` prefix, for 0, 1 and many rows.
     #[test]
@@ -3638,7 +3967,7 @@ mod tests {
 
     #[test]
     fn a_passed_through_answer_keeps_the_portals_retry_after() {
-        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms });
+        let r = |status, retry_after_ms| passthrough(portal::PortalResponse { status, content_type: "application/json".into(), body: b"{}".to_vec(), retry_after_ms, from_app: false });
         let limited = r(429, Some(1500));
         assert_eq!((limited.status().as_u16(), limited.headers()["retry-after"].to_str().unwrap()), (429, "2"));
         assert!(r(200, None).headers().get("retry-after").is_none());

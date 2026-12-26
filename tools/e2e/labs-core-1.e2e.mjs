@@ -104,6 +104,9 @@ try {
   const viewMenu = async () => {
     await page.getByRole("button", { name: "View options" }).first().click();
     await page.locator("button.mi").first().waitFor();
+    // A long pane menu keeps the less-used rows (Pass this pane…, What crossed…) behind one More… row: open it, as a person would.
+    const more = page.locator("button.mi", { hasText: /^More…$/ });
+    if (await more.count()) await more.first().click();
     return page.locator("button.mi").allTextContents();
   };
   const sidebarLayout = async (name) => {
@@ -132,11 +135,11 @@ try {
     for (let i = 1; i <= 6; i++) await invoke("notes.create.v1", { text: `Gravity note ${i}`, pinned: true });
     const sort = page.locator('[role=radiogroup][aria-label="Sort tabs"]');
     const tabsLens = async () => { await openApp("Notes"); await page.getByRole("radiogroup", { name: "Sidebar view" }).getByRole("radio", { name: /Tabs/ }).click(); await settle(); };
-    await check("gravity on: the Tabs lens has a sort, and By weight can be chosen", async () => {
+    await check("gravity on: the Tabs lens has a sort, and Most used can be chosen", async () => {
       await tabsLens();
       await sort.waitFor();
-      await sort.getByRole("radio", { name: "By weight" }).click();
-      assert.equal(await sort.getByRole("radio", { name: "By weight" }).getAttribute("aria-checked"), "true");
+      await sort.getByRole("radio", { name: "Most used" }).click();
+      assert.equal(await sort.getByRole("radio", { name: "Most used" }).getAttribute("aria-checked"), "true");
       await snap(page, "labs-core-1-gravity-on");
     });
     await check("gravity off: no sort, the plain Tabs list, and it stays off over a reload", async () => {
@@ -153,7 +156,7 @@ try {
       await setLab("gravity", true);
       await tabsLens();
       await sort.waitFor();
-      assert.equal(await sort.getByRole("radio", { name: "By weight" }).getAttribute("aria-checked"), "true");
+      assert.equal(await sort.getByRole("radio", { name: "Most used" }).getAttribute("aria-checked"), "true");
       await sort.getByRole("radio", { name: "Recent" }).click();
     });
   }
@@ -262,7 +265,7 @@ try {
     const dialog = page.locator("[role=dialog][aria-label='Review install']");
     const review = async () => {
       await openLibrary(page);
-      await page.getByRole("button", { name: "Get Browser", exact: true }).click();
+      await page.getByRole("button", { name: "Install Browser", exact: true }).click();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await page.getByRole("dialog", { name: "Confirm", exact: true }).getByRole("button", { name: /^(Continue|Install for Just me)$/ }).click();
       await dialog.waitFor();
@@ -271,7 +274,7 @@ try {
     const cancel = async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      assert.equal(await page.getByRole("button", { name: "Get Browser", exact: true }).count(), 1, "cancelling installed nothing");
+      assert.equal(await page.getByRole("button", { name: "Install Browser", exact: true }).count(), 1, "cancelling installed nothing");
     };
     await check("touch on: the install review is a map of what the app can reach, the sensitive parts named", async () => {
       await review();
@@ -306,12 +309,12 @@ try {
 
   // ---------------------------------------------------------------- paper
   if (wants("paper")) {
-    const PASS = "Pass this pane…";
+    const PASS = "Lend or copy this pane…";
     const WINDOWS = "mini.passingPaper.windows.v1";
     await check("paper off (as shipped): no passing in the pane's menu, and nothing kept about this window", async () => {
       await openApp("Notes");
       const items = await viewMenu();
-      assert.ok(!items.includes(PASS) && !items.includes("What crossed"), `menu: ${items.join(", ")}`);
+      assert.ok(!items.includes(PASS) && !items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       await page.keyboard.press("Escape");
       assert.equal(await page.evaluate((k) => localStorage.getItem(k), WINDOWS), null, "no window record with the lab off");
       await snap(page, "labs-core-1-paper-off");
@@ -321,7 +324,7 @@ try {
       const passable = async () => {
         await openApp("Notes");
         const items = await viewMenu();
-        assert.ok(items.includes(PASS) && items.includes("What crossed"), `menu: ${items.join(", ")}`);
+        assert.ok(items.includes(PASS) && items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       };
       await passable();
       await page.locator("button.mi", { hasText: PASS }).click();
@@ -451,7 +454,7 @@ try {
       for (const win of [page, holder]) assert.equal(await win.getByRole("button", { name: /Ask .*back|Give it back|End lend/ }).count(), 0, "no lend button to press");
       await page.bringToFront();
       const items = await viewMenu();
-      assert.ok(!items.includes(PASS) && !items.includes("What crossed"), `menu: ${items.join(", ")}`);
+      assert.ok(!items.includes(PASS) && !items.includes("Lent and copied panes"), `menu: ${items.join(", ")}`);
       await page.keyboard.press("Escape");
       assert.equal(await stored(), before, "the lend is still on record, as it was");
       assert.equal(await page.evaluate((k) => localStorage.getItem(k), LIVE), live, "nothing written about what the pane shows");
@@ -482,8 +485,8 @@ try {
       assert.equal(await strip(page).count(), 0);
       await page.bringToFront();
       await viewMenu();
-      await page.locator("button.mi", { hasText: "What crossed" }).click();
-      const crossed = page.locator("[role=dialog]", { hasText: "What crossed" });
+      await page.locator("button.mi", { hasText: "Lent and copied panes" }).click();
+      const crossed = page.locator("[role=dialog]", { hasText: "Lent and copied panes" });
       await crossed.waitFor();
       assert.match(await crossed.textContent() ?? "", /Ended at its end time/);
       await page.keyboard.press("Escape");
@@ -602,7 +605,7 @@ try {
       await setLab("seams", true);
       await carryAcross(await twoPanes());
       await badge.waitFor();
-      assert.equal(await badge.getAttribute("aria-label"), "Seam between Notes and Editor: 1 crossed this session");
+      assert.equal(await badge.getAttribute("aria-label"), "Between Notes and Editor: 1 moved this session");
       await snap(page, "labs-core-1-seams-on");
       await badge.click();
       assert.match(await page.locator(".seam-ledger").textContent() ?? "", /Notes → Editor: 1 piece of text/);

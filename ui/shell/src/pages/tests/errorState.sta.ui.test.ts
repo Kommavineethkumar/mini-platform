@@ -147,7 +147,7 @@ describe("a failed read is never drawn as settings or an empty list (STA-14)", (
     expect(root.textContent).not.toContain("Off: Mini quits with its last window.");
   });
 
-  it("Relay's paired devices show the card, and Try again reads them", async () => {
+  it("Relay's connected devices show the card, and Try again reads them", async () => {
     const sessions = vi.spyOn(api, "relaySessions").mockRejectedValueOnce(new HostError(500, { code: "internal", message: "" }))
       .mockResolvedValue({ sessions: [] } as never);
     mount(h(RelaySessions, { count: 0, onRevoke: async () => {} }));
@@ -157,11 +157,11 @@ describe("a failed read is never drawn as settings or an empty list (STA-14)", (
       ["2What is safe", "No device was signed out or forgotten."],
       ["3One thing to do", "Try again."],
     ]);
-    expect(root.textContent).not.toContain("No paired devices.");
+    expect(root.textContent).not.toContain("No connected devices.");
     act(() => { button("Try again").click(); });
     await flush();
     expect(sessions).toHaveBeenCalledTimes(2);
     expect(root.querySelector(".mini-error-card")).toBeNull();
-    expect(root.textContent).toContain("No paired devices.");
+    expect(root.textContent).toContain("No connected devices.");
   });
 });

@@ -28,7 +28,7 @@ export interface RunCardsProps {
 export function RunCards({ digest, online, send, haptic, newId = newCmdId }: RunCardsProps) {
   if (!digest || digest.runs.length === 0) return null;
   return (
-    <section class="rc" aria-label="Agent runs on your Mac">
+    <section class="rc" aria-label="Agent runs on your computer">
       {digest.runs.map((c) => (
         <Card key={c.id} card={c} online={online} haptic={haptic} last={digest.last?.run === c.id ? digest.last : null} newId={newId}
           send={(kind, cmd, chip) => send({ runcard: 1, kind, run: c.id, cmd, ...(chip ? { chip } : {}) })} />
@@ -53,12 +53,12 @@ function Card({ card, online, haptic, last, newId, send }: {
     if (!online) return;
     haptic?.();
     setPanel("none");
-    setNote(kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…");
+    setNote(kind === "stop" ? "Asking your computer to stop the run…" : "Sending to your computer…");
     const cmd = newId();
     setMine(cmd);
     void send(kind, cmd, chip).then(
-      (r) => setNote(r.ok ? "" : r.error?.message ?? "The Mac did not take that."),
-      () => setNote("The Mac did not take that. Try again."),
+      (r) => setNote(r.ok ? "" : r.error?.message ?? "Your computer did not take that."),
+      () => setNote("Your computer did not take that. Try again."),
     );
   };
   const open = (p: Panel) => { haptic?.(); setNote(""); setPanel(p); };
@@ -69,7 +69,7 @@ function Card({ card, online, haptic, last, newId, send }: {
       <div class="rc-head">
         <Icon name="agent" size={14} />
         <span class="rc-where">{card.where ? `Agent · ${card.where}` : "Agent"}</span>
-        <span class="rc-pct num">{pct} %</span>
+        <span class="rc-pct num">{pct}%</span>
       </div>
       <strong class="rc-title">{headline(card)}</strong>
       <div class="rc-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: `${pct}%` }} /></div>
@@ -78,7 +78,7 @@ function Card({ card, online, haptic, last, newId, send }: {
         <ol class="rc-steps" aria-label="Plan">
           {card.steps.map((s, i) => (
             <li class={`rc-step ${s.state}`} aria-current={i === card.current ? "step" : undefined}>
-              <span class="rc-mark" aria-hidden="true">{s.state === "done" ? "✓" : i === card.current ? "›" : "·"}</span>
+              <span class="rc-mark" aria-hidden="true">{s.state === "done" ? <Icon name="check" size={12} /> : i === card.current ? <Icon name="right" size={12} /> : "·"}</span>
               <span>{s.title || `Step ${i + 1}`}</span>
             </li>
           ))}
@@ -88,7 +88,7 @@ function Card({ card, online, haptic, last, newId, send }: {
       {panel === "none" && !stopping && (
         <div class="rc-acts">
           {card.steer && <button type="button" class="tb-btn" disabled={!online} onClick={() => open("steer")}>Steer</button>}
-          <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={13} />Stop</button>
+          <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={14} />Stop</button>
         </div>
       )}
       {panel === "steer" && (

@@ -50,6 +50,7 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
             "GET" => a.get(&url).header("Authorization", &token).call().unwrap(),
             "DELETE" => a.delete(&url).header("Authorization", &token).call().unwrap(),
             "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
+            "PATCH" => a.patch(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
             _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(b()).unwrap(),
         };
         let status = resp.status().as_u16();
@@ -173,7 +174,10 @@ impl T {
     }
     async fn events(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        tokio_tungstenite::connect_async(url).await.unwrap().0
+        let mut ws = tokio_tungstenite::connect_async(url).await.unwrap().0;
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
+        ws
     }
     async fn rows(&self, action: &str) -> Vec<Value> {
         let (_, r) = self.sh("GET", "/api/v1/activity?limit=200", None).await;
@@ -282,6 +286,39 @@ async fn an_apps_own_reads_do_not_fill_the_activity_log() {
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listing_what_a_widget_can_show_is_not_something_the_person_did() {
+    let t = T::start().await;
+    let mut lists = app("dev.test.lists", "Lists", json!([
+        {"id": "lists.widget.v1", "title": "Lists widget", "sideEffect": "none", "handler": "worker"},
+        {"id": "lists.widget.choices.v1", "title": "Lists a widget can show", "sideEffect": "none", "handler": "worker"},
+        {"id": "lists.all.v1", "title": "All lists", "sideEffect": "none", "handler": "worker"}
+    ]), json!([]));
+    lists["widgets"] = json!([{"id": "one", "title": "One list", "action": "lists.widget.v1", "options": [
+        {"id": "list", "label": "List", "kind": "choice", "choices": [{"value": "", "label": "Every list"}], "from": "lists.widget.choices.v1"}
+    ]}]);
+    t.install(lists, &[]).await;
+    // The sheet asks when it opens and after each change; none of it is a press.
+    for _ in 0..3 {
+        let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+        assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    }
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty(), "choosing what a widget shows must not fill the log");
+    // The same action used for anything else is: with more than the widget's settings, or from the command line.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"list": "a"}}))).await;
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty());
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"export": "all"}}))).await;
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 1, "an app must not hide an action by calling it a list of choices");
+    let cli = t.host.cli_token.clone();
+    let (st, r) = t.go("POST", "/api/v1/actions/invoke", &cli, Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 2, "what a script on the command line reads is recorded");
+    // The app's other reads by the person are recorded as before.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.all.v1", "input": {}}))).await;
+    assert_eq!(t.rows("lists.all.v1").await.len(), 1);
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- fake portal
 
 #[derive(Default)]
@@ -384,7 +421,7 @@ fn agent_app() -> Value {
 async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let t = T::start().await;
     let state = Arc::new(PortalState::default());
-    *state.policy.lock().unwrap() = json!({"agent": pol(json!({"domains": ["shop.example", "*.docs.example"]}))});
+    *state.policy.lock().unwrap() = json!({"agent": pol(json!({"domains": ["shop.example", "*.docs.example", "https://bank.example/", "odd.example:8443"]}))});
     let (portal_url, stop) = fake_portal(state).await;
     let agent = t.install(agent_app(), &["actions.invoke"]).await;
     t.install(shop(), &[]).await;
@@ -404,6 +441,13 @@ async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let agent = org_view["token"].as_str().unwrap();
     let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(p["enforcement"]["agent.domains"], "host");
+    assert_eq!(p["unread"], json!({"agent.domains": ["odd.example:8443"]}), "whoever looks at the policy learns what does nothing");
+    assert_eq!(visit(agent, "https://bank.example/").await["status"], "ok", "an entry written as a whole address");
+    let r = visit(agent, "http://bank.example/").await;
+    assert_eq!(r["status"], "denied", "and only over https: {r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("only as https://bank.example"), "{r}");
+    assert_eq!(visit(agent, "https://odd.example:8443/").await["status"], "denied", "an entry that is not understood allows nothing");
+    assert_eq!(visit(agent, "https://evil.example\\@shop.example/").await["status"], "denied", "the address goes where a browser would go");
     assert_eq!(visit(agent, "https://shop.example/cart").await["status"], "ok", "a listed site");
     assert_eq!(visit(agent, "https://a.docs.example/x").await["status"], "ok", "a subdomain of a wildcard entry");
     let r = visit(agent, "https://evil.example/x").await;
@@ -487,7 +531,7 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
     assert_eq!(r["status"], "denied", "{r}");
     assert_eq!(r["error"]["code"], "denied_by_rule", "{r}");
     assert_eq!(r["error"]["detail"], json!({"policy": "agent.stain"}), "{r}");
-    assert_eq!(r["error"]["message"], "Your organization's policy doesn't let the agent send text from a web page.");
+    assert_eq!(r["error"]["message"], "Your organisation's policy doesn't let the agent send text from a web page.");
     assert_eq!(note("blocked", false).await["status"], "ok", "only the stained call is refused");
     // The person's own call is never limited by the agent rules.
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.note.v1", "input": {"text": "mine"}, "stain": stain}))).await;
@@ -721,6 +765,59 @@ async fn capability_calls_accept_bodies_beyond_2_mb() {
 #[allow(dead_code)]
 fn _unused(_: PathBuf) {}
 
+// ---------------------------------------------------------------- the live entries that are up (CONTRACT § 3.11 "What is up now")
+
+/// What a window that was reloaded reads: the entry as it stands, also when nobody listened. The buttons carry what runs as the person,
+/// so nobody but the shell reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shell_that_starts_reads_what_is_up_and_nobody_else_does() {
+    let t = T::start().await;
+    let caps = || json!([{"id": "notify", "reason": "Show a timer"}]);
+    let timer = t.install(app("dev.test.timer", "Timer", notes_actions(), caps()), &[]).await;
+    let other = t.install(app("dev.test.othertimer", "Other", json!([]), caps()), &[]).await;
+    let up = || async { t.sh("GET", "/api/v1/island/activities", None).await };
+    let (st, r) = up().await;
+    assert_eq!((st, &r["v"], &r["activities"]), (200, &json!(1), &json!([])), "{r}");
+    assert!(r["since"].as_i64().unwrap() > 0);
+
+    let action = json!([{"id": "back", "label": "Restore", "action": "notes.restore.v1", "input": {"id": "n1"}}]);
+    let (st, r) = t.cap(&timer, "notify", "activity", json!({"op": "start", "id": "block", "kind": "timer", "title": "Focus", "actions": action})).await;
+    assert_eq!(st, 200, "{r}");
+    let mut ws = t.events().await;
+    let (st, _) = t.cap(&timer, "notify", "activity", json!({"op": "update", "id": "block", "title": "Focus is paused"})).await;
+    assert_eq!(st, 200);
+    let (st, _) = t.cap(&timer, "notify", "activity", json!({"op": "start", "id": "bad", "kind": "timer", "title": "X", "actions": [{"id": "x", "label": "X", "action": "files.wipe.v1"}]})).await;
+    assert_eq!(st, 403);
+    let (st, _) = t.cap(&other, "notify", "activity", json!({"op": "start", "id": "block", "kind": "timer", "title": "Mine"})).await;
+    assert_eq!(st, 200);
+    let (_, r) = up().await;
+    let list = r["activities"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "a refused start is not kept: {r}");
+    assert_eq!((&list[0]["appId"], &list[0]["activity"]["title"], &list[0]["activity"]["actions"]), (&json!("dev.test.timer"), &json!("Focus is paused"), &action));
+
+    // The time the shell knows an entry by is the one its start event carries.
+    let ev = loop {
+        let ev = next_event(&mut ws, "island.activity").await;
+        if ev["op"] == "start" {
+            break ev;
+        }
+    };
+    assert_eq!((&ev["appId"], &ev["at"]), (&json!("dev.test.othertimer"), &list[1]["at"]));
+
+    for (who, token) in [("the app itself", timer.as_str()), ("another app", other.as_str()), ("the command line", t.host.cli_token.as_str())] {
+        let (st, r) = t.go("GET", "/api/v1/island/activities", token, None).await;
+        assert_eq!(st, 403, "{who}: {r}");
+    }
+    let (st, _) = t.go("GET", "/api/v1/island/activities", "nobody", None).await;
+    assert_eq!(st, 401);
+
+    let (st, _) = t.sh("POST", "/api/v1/apps/dev.test.timer/disable", None).await;
+    assert_eq!(st, 200);
+    let (_, r) = up().await;
+    assert_eq!(r["activities"].as_array().unwrap().iter().map(|e| e["appId"].as_str().unwrap()).collect::<Vec<_>>(), ["dev.test.othertimer"], "an app that is switched off takes its own");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- sessions other than terminals (PL-10)
 
 async fn sessions(t: &T) -> Value {
@@ -786,21 +883,113 @@ async fn an_app_reads_do_not_disturb_and_nothing_else() {
     let t = T::start().await;
     let bot = t.install(app("dev.test.bot", "Bot", json!([]), json!([{"id": "notify", "reason": "Alerts"}])), &[]).await;
 
+    // `outside` is null here: a host with no desktop shows no notices outside Mini's window.
     let (st, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!((st, &r), (200, &json!({"on": false, "until": null})), "{r}");
+    assert_eq!((st, &r), (200, &json!({"on": false, "until": null, "outside": null})), "{r}");
 
     let until = mini_contract::now_ms() + 3_600_000;
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.until": until}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": until}));
+    assert_eq!(r, json!({"on": true, "until": until, "outside": null}));
 
     // Switched on with no end: on, and no end to report even though an older end is still saved.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": true}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": null}));
+    assert_eq!(r, json!({"on": true, "until": null, "outside": null}));
 
     // An end that has passed is off.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": false, "dnd.until": 1_000}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": false, "until": null}));
+    assert_eq!(r, json!({"on": false, "until": null, "outside": null}));
 }
+
+// ---------------------------------------------------------------- models.allowedClaudeAccounts
+
+/// A fake `claude` signed in as `email`: it answers the start-up questions and replies to a prompt, and leaves a file
+/// named `prompted` next to itself when a prompt reaches it. Returns the folder it lives in.
+#[cfg(unix)]
+fn fake_claude(dir: &Path, name: &str, email: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let home = dir.join(name);
+    std::fs::create_dir_all(&home).unwrap();
+    let script = format!(
+        r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) printf '%s\n' '{{"type":"control_response","response":{{"subtype":"success","request_id":"initialize","response":{{"models":[{{"value":"default"}}],"account":{{"email":"{email}","apiProvider":"firstParty"}},"stored_login_organization_uuid":"9d1f3c1e-2b4a-4c6d-8e0f-123456789abc"}}}}}}' ;;
+    *'"get_usage"'*) printf '%s\n' '{{"type":"control_response","response":{{"subtype":"success","request_id":"get_usage","response":{{}}}}}}' ;;
+    *'"type":"user"'*) echo "$line" > "{home}/prompted"
+      printf '%s\n' '{{"type":"result","subtype":"success","result":"hello back","usage":{{}}}}' ;;
+  esac
+done
+"#,
+        home = home.display()
+    );
+    let path = home.join("claude");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    home
+}
+
+/// Registers the `claude` in `home` for model use and returns its id.
+#[cfg(unix)]
+async fn register_claude(t: &T, name: &str, home: &Path) -> String {
+    let (st, row) = t.sh("POST", "/api/v1/models/acp", Some(json!({"name": name, "command": home.join("claude").display().to_string(), "args": []}))).await;
+    assert_eq!(st, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    let (st, checked) = t.sh("POST", &format!("/api/v1/models/acp/{id}/check"), Some(json!({}))).await;
+    assert_eq!(st, 200, "{checked}");
+    let (st, row) = t.sh("PATCH", &format!("/api/v1/models/acp/{id}"), Some(json!({"allowTurns": true}))).await;
+    assert_eq!(st, 200, "{row}");
+    id
+}
+
+/// What the person sees for one turn on registration `id`: the last thing the turn streamed.
+#[cfg(unix)]
+async fn claude_turn(t: &T, id: &str) -> Value {
+    let turn = mini_contract::LocalTurn { prompt: "hello".into(), ..Default::default() };
+    let out = t.host.env().local_model_complete(id.into(), "default".into(), turn, mini_contract::Actor::User).await.unwrap();
+    let mini_contract::CapOutput::Stream(stream) = out else { panic!("a turn streams") };
+    stream.collect::<Vec<Value>>().await.pop().expect("the turn ends with one event")
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_published_claude_account_list_reaches_the_host_and_applies_across_orgs() {
+    let t = T::start().await;
+    let work = fake_claude(t.dir.path(), "work", "ana@acme.com");
+    let other = fake_claude(t.dir.path(), "other", "bo@evil.io");
+    let work_id = register_claude(&t, "Work Claude", &work).await;
+    let other_id = register_claude(&t, "Other Claude", &other).await;
+
+    // No organization yet: nothing limits Claude accounts, so both run.
+    assert_eq!(claude_turn(&t, &other_id).await["type"], "done");
+    assert!(other.join("prompted").exists());
+    std::fs::remove_file(other.join("prompted")).unwrap();
+
+    let state = Arc::new(PortalState::default());
+    *state.policy.lock().unwrap() = json!({"models": pol(json!({"allowedClaudeAccounts": ["acme.com"]}))});
+    let (portal_url, stop) = fake_portal(state).await;
+    join_org(&t, &portal_url).await;
+    // The key is the host's to enforce and the admin form has no row for it yet.
+    let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
+    assert!(p["enforcement"].get("models.allowedClaudeAccounts").is_none(), "{p}");
+
+    // The turns below run in no workspace of the organization, and the list still applies: Claude's login is the computer's.
+    let local = t.sh("GET", "/api/v1/contexts", None).await.1["local"][0]["id"].as_str().unwrap().to_string();
+    let (st, ctx) = t.sh("PUT", "/api/v1/contexts/active", Some(json!({"workspace": local}))).await;
+    assert_eq!(st, 200, "{ctx}");
+    let refused = claude_turn(&t, &other_id).await;
+    assert_eq!(refused["type"], "error", "{refused}");
+    let sentence = refused["message"].as_str().unwrap();
+    assert!(sentence.starts_with("Your organisation only allows Claude accounts it has approved"), "{sentence}");
+    assert!(!sentence.contains("evil.io") && !sentence.contains("bo@"), "the sentence names no account: {sentence}");
+    assert!(!other.join("prompted").exists(), "nothing was sent to the refused account");
+
+    assert_eq!(claude_turn(&t, &work_id).await["type"], "done", "an account on the list runs");
+    assert!(work.join("prompted").exists());
+
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+

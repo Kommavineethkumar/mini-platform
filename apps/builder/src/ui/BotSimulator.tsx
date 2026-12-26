@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Draft } from "../core/types";
 import { BotAvatar, Chip } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import { parseBotPack } from "../core/bot";
 import { sampleEvents, simulate, type SampleEvent } from "../core/simulate";
 import { visualOf } from "../core/visual";
@@ -28,10 +29,11 @@ export function BotSimulator({ draft }: { draft: Draft }) {
     run(input);
   };
   return (
-    <div class="stage pad">
+    <div class="stage pad bs">
       {bot && (
         <header>
-          <BotAvatar seed={bot.identity?.look?.seed || bot.id || bot.title} hue={bot.identity?.look?.hue} glyph={bot.identity?.look?.glyph} size="lg" label={bot.title} />
+          <BotAvatar seed={bot.identity?.look?.seed || bot.id || bot.title} hue={bot.identity?.look?.hue} glyph={bot.identity?.look?.glyph}
+            icon={bot.identity?.look?.icon ?? botIconFor({ seed: bot.identity?.look?.seed, title: bot.title, tagline: bot.identity?.tagline })} size="lg" label={bot.title} />
           <b>{bot.title}</b>
           {bot.identity?.tagline && <p class="muted">{bot.identity.tagline}</p>}
         </header>
@@ -54,8 +56,11 @@ export function BotSimulator({ draft }: { draft: Draft }) {
         </ul>
       </section>
       <div
+        class="bs-log"
         role="log"
         aria-label="Bot conversation"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+        tabIndex={0}
         style={{ maxHeight: 340, overflow: "auto" }}
       >
         {turns.map((turn, i) => (
@@ -87,6 +92,7 @@ export function BotSimulator({ draft }: { draft: Draft }) {
         ))}
       </div>
       <form
+        class="bs-form"
         onSubmit={(event) => {
           event.preventDefault();
           send();

@@ -20,6 +20,8 @@ export interface PageFindInput {
   generation: number;
   /** The page being read, where the first hit of a new search is looked for. */
   page: number;
+  /** While true, the first hit of a new search is chosen without going to it: the words came back by themselves, and nobody has moved on. */
+  stay?: { readonly current: boolean };
 }
 
 /** A request to bring a hit into view; `seq` differs each time, so going to the same hit again is a new request. */
@@ -109,7 +111,7 @@ export function usePageFind(input: PageFindInput): PageFind {
       if (index < 0) { const i = firstFrom(hits, mine.page); index = i >= 0 ? i : hits.length - 1; }
     }
   }
-  const current = index >= 0 ? hits[index]! : null;
+  const current = index >= 0 ? hits[index] : null;
   // More than one navigation can arrive before the next render.
   const cursor = useRef(index);
   cursor.current = index;
@@ -123,14 +125,14 @@ export function usePageFind(input: PageFindInput): PageFind {
     }
     if (!mine) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
-      setGo({ page: current.page, ordinal: current.ordinal, seq: ++seq.current });
+      setGo(input.stay?.current ? null : { page: current.page, ordinal: current.ordinal, seq: ++seq.current });
     } else if (!same(current, mine)) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
     }
   }, [key, current, mine, chosen]);
 
   const choose = (i: number): FindStep => {
-    const hit = hits[i]!;
+    const hit = hits[i];
     cursor.current = i;
     setChosen({ key, page: hit.page, ordinal: hit.ordinal });
     setGo({ page: hit.page, ordinal: hit.ordinal, seq: ++seq.current });

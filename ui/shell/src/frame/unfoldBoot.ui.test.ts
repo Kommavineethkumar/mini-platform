@@ -42,9 +42,14 @@ describe("the opening in index.html", () => {
     expect(el?.hasAttribute("data-wait")).toBe(true);
     expect(el?.querySelectorAll(".uf-p").length).toBe(6);
     expect(el?.querySelectorAll(".uf-eyes b").length).toBe(2);
-    expect(el?.querySelector(".uf-sheet")).not.toBeNull();
-    for (const k of ["cx", "cy", "dx", "dy", "s", "w", "h", "far", "r"]) expect(el?.style.getPropertyValue(`--uf-${k}`)).toMatch(/^-?\d+px$/);
+    expect(el?.querySelectorAll(".uf-glow, .uf-ring").length).toBe(2);
+    expect(el?.lastElementChild?.className).toBe("uf-sheet"); // the glass opens in front of the flower
+    for (const k of ["cx", "cy", "dy", "s", "w", "h", "r"]) expect(el?.style.getPropertyValue(`--uf-${k}`)).toMatch(/^-?\d+px$/);
     expect(Number.parseInt(el?.style.getPropertyValue("--uf-dy") ?? "0", 10)).toBeGreaterThan(0); // it rises from below
+    expect(Number(el?.style.getPropertyValue("--uf-grow"))).toBeGreaterThan(1); // its centre grows to the window's corners
+    const late = [...(el?.querySelectorAll<HTMLElement>(".uf-p") ?? [])].map((p) => Number(p.style.getPropertyValue("--md")));
+    expect(late).toEqual([...late].sort((a, b) => a - b)); // each petal turns a little behind the one before it
+    expect(late[5]).toBeLessThan(0.05);
     expect(sessionStorage.getItem("mini.unfold.played")).toBe("1");
     el?.remove();
     boot(); // a reload of the same window

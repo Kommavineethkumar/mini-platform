@@ -1,0 +1,40 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "__TITLE__: a Mini app with its own database.",
+  "icon": "icon.svg",
+  "category": "other",
+  "kind": "app",
+  "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+  "views": [
+    { "id": "main", "title": "__TITLE__", "slots": ["full-page", "pane"], "default": "full-page" }
+  ],
+  "actions": [
+    {
+      "id": "__NS__.items.list.v1",
+      "title": "List items",
+      "description": "The items whose name or note holds every word given, newest first, and how many there are. Leave the words out for all.",
+      "input": { "type": "object", "properties": { "q": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 500 } }, "additionalProperties": false },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "__NS__.items.add.v1",
+      "title": "Add an item",
+      "description": "Adds one item and returns its id.",
+      "input": { "type": "object", "properties": { "name": { "type": "string" }, "note": { "type": "string" } }, "required": ["name"], "additionalProperties": false },
+      "output": { "type": "object" },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Keep __TITLE__'s data" }
+  ],
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

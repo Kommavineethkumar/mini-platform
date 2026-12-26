@@ -7,7 +7,7 @@ export const TOOLBAR_ITEMS_PREFIX = "toolbar.items.";
 /** Core setting: keep the address bar in the band while several panes are open (follows the focused Browser). */
 export const TOOLBAR_MULTIPANE_KEY = "toolbar.multipane";
 
-export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 60, suggestions: 12, id: 80, color: 64 } as const;
+export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 96, suggestions: 12, id: 80, color: 64 } as const;
 
 /** A page colour the app may hand over: hex or rgb()/hsl() only, no names, no `var()`, no `url()`. Anything else is dropped. */
 const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9a-z.,%\s/+-]{1,48}\))$/i;
@@ -33,6 +33,9 @@ export interface ToolbarItem {
   live?: boolean;
   /** An empty place rather than a thing: the button is drawn with a dashed outline (the Browser's extension-shaped hole, until it is filled). */
   hollow?: boolean;
+  /** Seldom needed: while it waits in the menu it goes with the rows behind "More…", so the everyday rows stand first. Its place in the
+   *  bar and in Customize toolbar is the same. A shell that does not know the field lists it with the other items, as before. */
+  rare?: boolean;
   shortcut?: string;
 }
 
@@ -45,8 +48,13 @@ export interface ToolbarMenuEntry {
   sub?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** A row that is on or off, and is on: drawn with a tick. */
+  check?: boolean;
   /** `sep`: a separator; `title`: a small heading; `zoom`: the zoom row (value in `sub`, presses `zoom:out`, `zoom:reset`, `zoom:in`). */
   kind?: "sep" | "title" | "zoom";
+  /** On a `title`: the rows under it, up to the next `title` or `sep`, wait behind it as a group that opens in place ("For developers").
+   *  Its `icon` is the group's own. A shell that does not know the field draws the heading with its rows under it, as before. */
+  fold?: boolean;
 }
 
 /**
@@ -79,26 +87,6 @@ export interface ToolbarChanges {
   count: number;
   /** The app's panel for them is open now. */
   open?: boolean;
-}
-
-/**
- * Which engine draws this page, as a ring on the address (the Browser's Engine as a lens, which rings its own address field). While
- * the band carries the bar it rings the address pill in the engine's colour and shows its mark: `name` on it, `label` as its name
- * and tooltip; a press sends `toolbar.item {id}` and the app opens its own panel. Absent: no ring. A shell that does not know the
- * field draws nothing for it; an app that never sets it gets no ring in a new shell.
- */
-export type ToolbarLensKind = "builtin" | "webkit" | "chromium";
-export interface ToolbarLens {
-  /** The `toolbar.item` id the app handles. Never one of the band's own: back, forward, reload, stop. */
-  id: string;
-  /** Which colour: green built-in, blue WebKit, orange Chromium. Never the only sign: `name` is always drawn beside it. */
-  kind: ToolbarLensKind;
-  /** The engine's short name ("Chromium"). */
-  name: string;
-  /** The whole sentence ("Engine lens: Chromium. This tab uses the engine you chose in Settings."). */
-  label: string;
-  /** The engine is remembered for this site. */
-  site?: boolean;
 }
 
 export interface ToolbarState {
@@ -135,8 +123,6 @@ export interface ToolbarState {
   reload?: ToolbarReload;
   /** Changes since the person last looked (see ToolbarChanges). Shown only on a web page that is not loading. */
   changes?: ToolbarChanges;
-  /** The engine that draws this page (see ToolbarLens). Shown only on a web page. */
-  lens?: ToolbarLens;
   items: ToolbarItem[];
   menu: ToolbarMenuEntry[];
 }
@@ -158,6 +144,13 @@ export interface ToolbarSuggestion {
   note?: { text: string; title: string };
   /** The row a plain Enter opens while the highlight has not been moved (otherwise Enter goes with the typed words). */
   enter?: boolean;
+  /**
+   * Picking this row opens nothing: the field stays open and searches one site (the Browser's "Search Wikipedia"). From then on the band
+   * sends `scope: id` with `toolbar.suggest` and `toolbar.commit`, shows `name` in the field, and Backspace at the start ends it.
+   * `text`: words to start with. `tab`: Tab starts it while the highlight has not been moved. A shell that does not know the field
+   * commits the row, which opens the site's front page.
+   */
+  scope?: { id: string; name: string; text?: string; tab?: boolean };
 }
 
 // ---------------------------------------------------------------- validation
@@ -181,6 +174,7 @@ function parseItem(raw: unknown): ToolbarItem | null {
   if (r.dot === "busy" || r.dot === "new") it.dot = r.dot;
   if (r.live === false) it.live = false;
   if (r.hollow === true) it.hollow = true;
+  if (r.rare === true) it.rare = true;
   const sc = str(r.shortcut, 24); if (sc) it.shortcut = sc;
   return it;
 }
@@ -209,18 +203,6 @@ function parseChanges(raw: unknown): ToolbarChanges | undefined {
   return out;
 }
 
-const LENS_KINDS: readonly string[] = ["builtin", "webkit", "chromium"];
-function parseLens(raw: unknown): ToolbarLens | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as Record<string, unknown>;
-  const id = str(r.id, TOOLBAR_LIMITS.id), name = str(r.name, 40), label = str(r.label, TOOLBAR_LIMITS.text);
-  if (!id || !ID.test(id) || NAV_IDS.includes(id) || !name?.trim() || !label?.trim()) return undefined;
-  if (typeof r.kind !== "string" || !LENS_KINDS.includes(r.kind)) return undefined;
-  const out: ToolbarLens = { id, kind: r.kind as ToolbarLensKind, name, label };
-  if (r.site === true) out.site = true;
-  return out;
-}
-
 function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -234,6 +216,8 @@ function parseEntry(raw: unknown): ToolbarMenuEntry | null {
   const sub = str(r.sub, TOOLBAR_LIMITS.text); if (sub) e.sub = sub;
   if (r.disabled === true) e.disabled = true;
   if (r.danger === true) e.danger = true;
+  if (r.check === true) e.check = true;
+  if (r.fold === true && e.kind === "title") e.fold = true;
   if (!e.kind && !e.label) return null;
   return e;
 }
@@ -246,7 +230,7 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   const security = typeof r.security === "string" && SECURITY.includes(r.security) ? (r.security as ToolbarSecurity) : "none";
   const items = (Array.isArray(r.items) ? r.items : []).slice(0, TOOLBAR_LIMITS.items).map(parseItem).filter((x): x is ToolbarItem => !!x);
   const seen = new Set<string>();
-  const unique = items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
+  const unique = items.filter((i) => !seen.has(i.id) && !!seen.add(i.id));
   const menu = (Array.isArray(r.menu) ? r.menu : []).slice(0, TOOLBAR_LIMITS.menu).map(parseEntry).filter((x): x is ToolbarMenuEntry => !!x);
   const state: ToolbarState = {
     v: 1,
@@ -267,7 +251,6 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   if (r.tabStrip === "auto" || r.tabStrip === "always" || r.tabStrip === "never") state.tabStrip = r.tabStrip;
   const reload = parseReload(r.reload); if (reload) state.reload = reload;
   const changes = parseChanges(r.changes); if (changes) state.changes = changes;
-  const lens = parseLens(r.lens); if (lens) state.lens = lens;
   return state;
 }
 
@@ -289,6 +272,12 @@ export function parseSuggestions(raw: unknown): ToolbarSuggestion[] {
     const n = r.note && typeof r.note === "object" ? (r.note as Record<string, unknown>) : null;
     const noteText = n ? str(n.text, 40) : undefined;
     if (noteText) row.note = { text: noteText, title: str(n?.title, TOOLBAR_LIMITS.text) || noteText };
+    const s = r.scope && typeof r.scope === "object" ? (r.scope as Record<string, unknown>) : null;
+    const scopeId = s ? str(s.id, TOOLBAR_LIMITS.id) : undefined, scopeName = s ? str(s.name, 40) : undefined;
+    if (scopeId && ID.test(scopeId) && scopeName?.trim()) {
+      const words = str(s?.text, TOOLBAR_LIMITS.text);
+      row.scope = { id: scopeId, name: scopeName, ...(words ? { text: words } : {}), ...(s?.tab === true ? { tab: true } : {}) };
+    }
     if (r.enter === true && !out.some((o) => o.enter)) row.enter = true;
     out.push(row);
   }

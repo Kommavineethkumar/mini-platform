@@ -35,14 +35,13 @@ it("keeps the exact workspace name pending and dispatches only once", async () =
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it.each(["Cancel", "Escape"] as const)("retires a workspace name review immediately on %s", async action => {
+it("retires a workspace name review immediately on Cancel", async () => {
   const submit = vi.fn(async () => true);
   const { name, onClose } = await mount(submit);
   name.focus();
   const create = button("Create workspace");
   await act(() => {
-    if (action === "Cancel") button("Cancel").click();
-    else name.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }));
+    button("Cancel").click();
     create.click();
     name.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
   });
@@ -132,4 +131,20 @@ it.each(["name", "slug"] as const)("waits for the finished workspace %s before c
   await act(() => { save.click(); save.click(); });
   expect(submit).toHaveBeenCalledExactlyOnceWith(field === "name"
     ? { name: "共同 Design team", slug: "design-team" } : { name: "Design team", slug: "final-link" });
+});
+
+it("asks before Escape drops a name that was typed, and Discard retires the review", async () => {
+  const submit = vi.fn(async () => true);
+  const { name, onClose } = await mount(submit);
+  const pressEscape = () => act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true })); });
+  await pressEscape();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await act(() => button("Keep editing").click());
+  expect(name.value).toBe("Design team");
+  await pressEscape();
+  await act(() => button("Discard").click());
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  await act(() => button("Create workspace").click());
+  expect(submit).not.toHaveBeenCalled();
 });

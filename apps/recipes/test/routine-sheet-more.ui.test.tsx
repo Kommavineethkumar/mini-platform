@@ -30,7 +30,7 @@ async function sheet(routine?: RoutineRow) {
   const close = async () => { await act(() => render(null, root)); root.remove(); };
   return { dialog, more, close };
 }
-const segments = (dialog: HTMLElement) => [...dialog.querySelectorAll('[aria-label="How often"] [role="tab"], [aria-label="How often"] button')].map((b) => b.textContent?.trim());
+const segments = (dialog: HTMLElement) => [...dialog.querySelectorAll('[aria-label="How often"] [role="radio"], [aria-label="How often"] button')].map((b) => b.textContent?.trim());
 const click = async (el: Element | null | undefined) => { if (!(el instanceof HTMLElement)) throw new Error("Nothing to click"); await act(async () => { el.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 
 it("folds everything but the schedule under a closed More options for a new routine", async () => {
@@ -74,7 +74,7 @@ it("shows Custom only for a custom schedule, and the link inside More options sw
   const custom = await sheet(row({ schedule: { kind: "cron", cron: "0 9 * * 1-5" } }));
   try {
     expect(segments(custom.dialog)).toEqual(["Weekdays", "Daily", "On days", "Every…", "Custom"]);
-    expect(custom.dialog.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe("Custom");
+    expect(custom.dialog.querySelector('[aria-label="How often"] [aria-checked="true"]')?.textContent).toBe("Custom");
     expect(custom.dialog.textContent).toContain("Cron format: minute hour day month weekday");
     expect(custom.dialog.textContent).not.toContain("Cron (");
   } finally { await custom.close(); }
@@ -88,5 +88,20 @@ it("opens More options when a save fails on a folded field", async () => {
     await click([...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save"));
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("event name");
     expect(more.open).toBe(true);
+  } finally { await close(); }
+});
+
+it("reads out what is wrong with the times as soon as it is", async () => {
+  const { dialog, close } = await sheet(row({ schedule: { kind: "days", at: "09:00", days: [1] } }));
+  try {
+    const line = must([...dialog.querySelectorAll('[role="status"]')].find((el) => el.textContent?.startsWith("Next runs: ")));
+    await click(dialog.querySelector('[aria-label="Days"] [aria-label="Monday"]'));
+    // The same element as before, so that the words are a change in it and not a new line nobody hears of.
+    expect(line.isConnected).toBe(true);
+    expect(line.textContent).toMatch(/day/i);
+    expect(line.classList.contains("rc-err")).toBe(true);
+    await click(dialog.querySelector('[aria-label="Days"] [aria-label="Tuesday"]'));
+    expect(line.textContent).toMatch(/^Next runs: /);
+    expect(line.classList.contains("rc-err")).toBe(false);
   } finally { await close(); }
 });

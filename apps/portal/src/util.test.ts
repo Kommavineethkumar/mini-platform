@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDays, bare, firstName, fmtDate, fmtTime, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, restoreRefusal, slugify } from "./util";
+import { activityDays, badEmails, bare, firstName, fmtDate, fmtTime, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, restoreRefusal, slugify } from "./util";
 
 describe("ids and context", () => {
   it("strips the account prefix", () => {
@@ -15,9 +15,21 @@ describe("ids and context", () => {
   });
 });
 
+describe("badEmails", () => {
+  it("says what each wrong address needs, and counts the ones past three", () => {
+    expect(badEmails(["ana.acme.com"])).toBe("“ana.acme.com” has no @.");
+    expect(badEmails(["ana@acme", "@acme.com", "a@b@c.com"])).toBe("“ana@acme” needs an ending, like .com. “@acme.com” has nothing before the @. “a@b@c.com” has more than one @.");
+    expect(badEmails(["a", "b", "c", "d", "e"])).toContain("2 more cannot be used either.");
+  });
+});
+
 describe("parseEmails", () => {
+  it("reads lists copied from a mail program, where names stand before the addresses", () => {
+    expect(parseEmails('Ana Reyes <Ana@x.com>, "Smith, J." <j@x.com>; mailto:li@x.com.\nBo <bo@x.com>')).toEqual({ emails: ["ana@x.com", "j@x.com", "li@x.com", "bo@x.com"], invalid: [] });
+    expect(parseEmails("ana.x.com, Ben <ben@x.com>, cy@x")).toEqual({ emails: ["ben@x.com"], invalid: ["ana.x.com", "cy@x"] });
+  });
   it("splits pasted lists, lowercases, dedupes and reports rejects", () => {
-    const r = parseEmails("Ana@acme.com, joe@acme.com;\n li@acme.com  ana@acme.com not-an-email <bo@acme.com>");
+    const r = parseEmails("Ana@acme.com, joe@acme.com;\n li@acme.com  ana@acme.com <bo@acme.com> not-an-email");
     expect(r.emails).toEqual(["ana@acme.com", "joe@acme.com", "li@acme.com", "bo@acme.com"]);
     expect(r.invalid).toEqual(["not-an-email"]);
   });
@@ -74,13 +86,13 @@ describe("whenOptions", () => {
     const now = new Date(2026, 10, 4, 10, 15).getTime(); // a Wednesday
     const o = whenOptions(now);
     expect(o.map((x) => x.value)).toEqual(["now", "1h", "tomorrow", "friday", "custom"]);
-    expect(o[0]!.at).toBe(now);
-    expect(o[1]!.at).toBe(now + 3_600_000);
-    const t = new Date(o[2]!.at!);
+    expect(o[0].at).toBe(now);
+    expect(o[1].at).toBe(now + 3_600_000);
+    const t = new Date(o[2].at!);
     expect([t.getDay(), t.getHours(), t.getMinutes()]).toEqual([4, 18, 0]);
-    const f = new Date(o[3]!.at!);
+    const f = new Date(o[3].at!);
     expect([f.getDay(), f.getHours(), f.getDate()]).toEqual([5, 18, 6]);
-    expect(o[4]!.at).toBeUndefined();
+    expect(o[4].at).toBeUndefined();
   });
   it("skips a duplicate Friday when tomorrow is Friday, and rolls to next week after 18:00 on Friday", () => {
     const thu = new Date(2026, 10, 5, 9, 0).getTime();
@@ -158,4 +170,12 @@ describe("fmtDate and fmtTime", () => {
     }
   });
   it("renders a real timestamp", () => { expect(fmtDate(Date.UTC(2026, 11, 3, 12))).toMatch(/2026/); });
+});
+
+describe("offboarding times", () => {
+  it("name the whole clock time, also where it is written with AM or PM", () => {
+    const tomorrow = whenOptions(new Date(2026, 2, 4, 9).getTime()).find((o) => o.value === "tomorrow");
+    expect(tomorrow?.label).toBe(`Tomorrow, ${new Date(tomorrow?.at ?? 0).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
+    expect(tomorrow?.label).toMatch(/^Tomorrow, .*\d.*00/);
+  });
 });

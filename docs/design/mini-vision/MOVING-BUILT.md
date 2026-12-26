@@ -25,6 +25,11 @@ Chrome, Safari and Firefox sources draw all four boxes (bookmarks, history, pass
 "Needs Mini's desktop app to read <browser>'s profile". No counts are shown for them. Passwords also need Vault's sealed
 box, which does not exist: the shell never reads, holds or stores a password for this.
 
+Bookmarks are the exception. The Browser app takes a bookmarks file the person chooses, for every browser: Chrome's
+`Bookmarks` file, a Firefox `.json` backup, or an HTML export (Safari's export included; Safari's own `Bookmarks.plist`
+and Firefox's compressed `.jsonlz4` backup are not read). What stays unbuilt is the profile reader and the three
+`/api/v1/import/*` endpoints, and history, passwords and cookies still wait on the desktop reader and Vault.
+
 ## Contract the host needs to provide
 
 The pure model already takes these through `Readers` (`state/moving.ts`); wiring a reader means filling them in.

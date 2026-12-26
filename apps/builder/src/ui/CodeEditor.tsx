@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Tabs } from "@mini/kit";
+import { Tabs, formatShortcut } from "@mini/kit";
 import { byteLength } from "../core/generate";
 import { resetFile, setFile } from "../core/edit";
 import type { Draft, FileKey, Issue, SurfaceId } from "../core/types";
@@ -20,7 +20,7 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
   useEffect(() => () => clearTimeout(timer.current), []);
   const on = (s: SurfaceId) => draft.surfaces.includes(s);
   const visible = FILES.filter((f) => (f.key === "worker" ? true : f.key === "skill" ? on("skill") : f.key === "bot" ? on("bot") : on("main")));
-  const cur = visible.find((f) => f.key === file) ?? visible[0]!;
+  const cur = visible.find((f) => f.key === file) ?? visible[0];
   const text = draft.files[cur.key];
   const mine = issues.filter((i) => i.path === `files.${cur.key}`);
   // The file as the draft started with it fits the whole blueprint to the draft: worked out once per file and blueprint, not per key.
@@ -44,7 +44,7 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
       </div>
       <textarea class="code mono" spellcheck={false} autocapitalize="off" autocomplete="off" wrap="off" value={text} aria-label={`Edit ${cur.path} (${cur.lang})`}
         aria-describedby="ed-help" onInput={(e) => set(setFile(draft, cur.key, (e.target as HTMLTextAreaElement).value))} />
-      <p id="ed-help" class="muted small">Tab moves to the next control. The preview updates as you type, or at once with ⌘S.</p>
+      <p id="ed-help" class="muted small">Tab moves to the next control. The preview updates as you type, or at once with {formatShortcut("Mod+S")}.</p>
       {mine.length > 0 && (
         <ul class="ed-issues" aria-label="Problems in this file">
           {mine.map((i, k) => <li key={k}><b>{i.severity === "error" ? "Error" : "Check"}</b> {i.message}</li>)}

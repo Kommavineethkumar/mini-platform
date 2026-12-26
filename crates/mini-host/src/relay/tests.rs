@@ -450,6 +450,11 @@ async fn direct_start_spawns_no_tunnel_and_reports_the_url() {
     assert_eq!(data["status"]["state"], "running");
     assert_eq!(data["status"]["url"], "https://mini.example:8443");
     assert_eq!(data["status"]["originPort"], port);
+    // `mini setup` reads these: nobody can sign in yet, and a locked Mini signs nobody in at all.
+    assert_eq!(data["status"]["signIn"], "first");
+    state.protection.lock_now(&state.store).unwrap();
+    let locked: Value = client.get(&url).bearer_auth(&running.shell_token).send().await.unwrap().json().await.unwrap();
+    assert_eq!(locked["status"]["signIn"], "locked", "{locked}");
     assert_eq!(data["config"]["mode"], "direct");
     assert_eq!(data["config"]["publicUrl"], "https://Mini.Example:8443/");
     state.relay.stop(state).await;
@@ -692,6 +697,25 @@ async fn login_is_refused_with_a_foreign_origin() {
     t.running.stop().await.unwrap();
 }
 
+/// `mini setup`: the page asks who signs in only while nobody can, and only on a Mini at its own address.
+#[tokio::test]
+async fn the_page_offers_to_choose_who_signs_in_until_somebody_can() {
+    let (_dir, running, port) = started_direct_host(SIGNIN_ORIGIN).await;
+    let client = reqwest::Client::new();
+    let page = || async {
+        client.get(format!("http://127.0.0.1:{port}/")).header("Host", SIGNIN_HOST).send().await.unwrap().text().await.unwrap()
+    };
+    let html = page().await;
+    assert!(html.contains("SIGNIN='first'") && html.contains("id=\"account\" hidden") && !html.contains("__SIGNIN__"));
+    let portal = login::tests::portal().await;
+    login::tests::connect(&running.state, "acct_a", &portal.url, Some("owner@example.test"));
+    assert!(page().await.contains("SIGNIN='ready'"));
+    // Two accounts and none chosen: that is for the computer itself to settle.
+    login::tests::connect(&running.state, "acct_b", &portal.url, Some("other@example.test"));
+    assert!(page().await.contains("SIGNIN='unset'"));
+    running.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn login_get_is_405() {
     let t = signin_host().await;
@@ -750,10 +774,10 @@ async fn page_shows_form_state_for_ready_unset_and_locked() {
     );
     t.running.stop().await.unwrap();
 
-    // No account connected at all.
+    // No account connected at all, on a Mini at its own address: the page may offer to choose who signs in.
     let (_dir, running, port) = started_direct_host(SIGNIN_ORIGIN).await;
     let t = SignIn { _dir, running, port, portal: login::tests::portal().await, client: reqwest::Client::new() };
-    assert!(entry_page(&t).await.contains("SIGNIN='unset'"));
+    assert!(entry_page(&t).await.contains("SIGNIN='first'"));
     let unset = t.login("right").await;
     assert_eq!(unset.status(), 503);
     assert_eq!(

@@ -1,0 +1,9 @@
+/* Comments a person has not read yet (NewComments.tsx): the words on a card and the line above the first of them. */
+.new-cm { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--info-ink); white-space: nowrap; }
+.new-cm:not(.alone)::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: currentColor; }
+.cm-line { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--info-ink); border-radius: var(--r-sm); }
+.cm-line:focus { outline: none; }
+.cm-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.cm-line::before, .cm-line::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .35; }
+.cm-line::before { flex: 0 0 var(--sp-3); }
+@media (forced-colors: active) { .new-cm::before { background: CanvasText; } }

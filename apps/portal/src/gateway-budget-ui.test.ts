@@ -209,7 +209,7 @@ it("shows only confirmed capacity and preserves a budget draft while the reserva
       committedMicros: 730_000, limitMicros: 2_000_000, availableMicros: 850_000, limitedByOrganization: true } }] };
   const reload = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh capacity");
   await act(async () => reload()?.click());
-  await vi.waitFor(() => expect(root.textContent).toContain("$0.85 available (organization limit)"));
+  await vi.waitFor(() => expect(root.textContent).toContain("$0.85 available (organisation limit)"));
   expect(root.textContent).toContain("AI spend $0.40");
   expect(root.textContent).toContain("AI estimates still pending $0.125");
   expect(root.textContent).toContain("Held for unconfirmed usage $0.025");
@@ -439,7 +439,7 @@ it("does not show a delayed Gateway comparison beside a changed run draft", asyn
   expect(fx.request.mock.calls.filter(([, , url]) => url === path).map(x => x[3]?.runId)).toEqual(["pending-run", "latest-run"]);
 });
 
-it("does not show a Gateway save from the previous organization", async () => {
+it("does not show a Gateway save from the previous organisation", async () => {
   const original = need(fx.request.getMockImplementation(), "Gateway mock");
   let finish = () => {};
   const held = new Promise<void>(resolve => { finish = resolve; });

@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Store, type Kv } from "../src/store";
 import { DOC_KEY, sanitizeDoc } from "../src/core/doc";
-import { INBOX_KEY, applyInbox, queueTile } from "../src/core/inbox";
+import { INBOX_KEY, INBOX_PREFIX, applyInbox, queueTile, queueTileRemoval } from "../src/core/inbox";
 import { parseTeamLayout, teamDoc } from "../src/core/orgPolicy";
 import { parseDecl, type HostApi, type HostWidget } from "../src/client";
 import type { ActionDef, Doc, WidgetDecl } from "../src/core/types";
@@ -14,13 +14,13 @@ const memoryKv = (initial: Record<string, unknown> = {}): Kv & { data: Map<strin
   const data = new Map<string, unknown>(Object.entries(initial));
   return { data, async get(k) { return structuredClone(data.get(k) ?? null); }, async set(k, v) { data.set(k, structuredClone(v)); } };
 };
-const clock = () => { let t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
+const clock = () => { const t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
 function host(over: Partial<HostApi> = {}, decls: WidgetDecl[] = [], actions: ActionDef[] = []) {
   const calls: string[] = [];
   const h: HostApi = {
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return actions; },
-    async invokeRead(a) { calls.push("read:" + a); return { kind: "metric", value: 1 }; },
+    async invokeRead(a) { calls.push(`read:${a}`); return { kind: "metric", value: 1 }; },
     async invokePerson(a, i) { calls.push(`person:${a}:${JSON.stringify(i)}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
@@ -39,7 +39,7 @@ describe("pinned action tiles", () => {
   it("survive a save and a load, and bad ones are dropped", () => {
     const d = sanitizeDoc(doc([tile("notes.sweep.v1", { older: 30 }), { id: "bad", ref: { t: "action", app: "", action: "x" } as never, size: "s" }]));
     expect(d!.items).toHaveLength(1);
-    expect(d!.items[0]!.ref).toEqual({ t: "action", app: "dev.mini.notes", action: "notes.sweep.v1", label: "Clean up", input: { older: 30 } });
+    expect(d!.items[0].ref).toEqual({ t: "action", app: "dev.mini.notes", action: "notes.sweep.v1", label: "Clean up", input: { older: 30 } });
   });
 
   it("run when pressed, with their input, and say so", async () => {
@@ -103,8 +103,8 @@ describe("pinned action tiles", () => {
     const s = make(h, memoryKv({ [DOC_KEY]: doc([tile("notes.sync.v1")]) }));
     await s.load();
     await s.pressTile("t1");
-    expect(s.ran.value.t1!.ok).toBe(false);
-    expect(s.ran.value.t1!.text).toBe("A rule blocks that.");
+    expect(s.ran.value.t1.ok).toBe(false);
+    expect(s.ran.value.t1.text).toBe("A rule blocks that.");
     s.dispose();
   });
 
@@ -112,7 +112,7 @@ describe("pinned action tiles", () => {
     const s = make(host({}, [], []), memoryKv({ [DOC_KEY]: doc([tile("notes.gone.v1")]) }));
     await s.load();
     await s.pressTile("t1");
-    expect(s.ran.value.t1!.text).toContain("not available");
+    expect(s.ran.value.t1.text).toContain("not available");
     s.dispose();
   });
 
@@ -126,7 +126,7 @@ describe("pinned action tiles", () => {
     const s = make(h, memoryKv());
     await s.load();
     expect(s.fixed.value).toBe(true);
-    const id = s.doc.value!.items[0]!.id;
+    const id = s.doc.value!.items[0].id;
     await s.pressTile(id);
     expect(h.calls).toEqual(["person:notes.sync.v1:{}"]);
     s.dispose();
@@ -142,8 +142,47 @@ describe("tiles queued by the shell", () => {
     const base: Doc = { v: 1, items: [], customs: {}, edited: false, seeded: [] };
     const r = applyInbox(base, box);
     expect(r.doc.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.sysmon", widget: "cpu" }, { t: "action", app: "dev.mini.notes", action: "notes.sync.v1", label: "Sync notes" }]);
-    expect(r.doc.items[0]!.size).toBe("m");
+    expect(r.doc.items[0].size).toBe("m");
     expect(applyInbox(r.doc, box).added).toEqual([]);
+  });
+
+  it("come out again by the ids adding answered, and nothing else does", () => {
+    const add = (widget: string) => queueTile([], { kind: "widget", app: "dev.mini.notes", widget }).entry as { id: string };
+    const own: Doc = doc([{ id: "w_own", ref: { t: "app", app: "dev.mini.notes", widget: "own" }, size: "s" }]) as Doc;
+    const a = add("one"), b = add("two");
+    const added = applyInbox(own, [a, b]);
+    expect(added.doc.items.map((i) => i.id)).toEqual(["w_own", a.id, b.id]);
+    const back = applyInbox(added.doc, [queueTileRemoval({ ids: [a.id, "w_own"] }).entry]);
+    expect(back.doc.items.map((i) => i.id)).toEqual(["w_own", b.id]);
+    expect(back.consumed).toEqual([0]);
+    expect(queueTileRemoval({ ids: ["w_own"] }).error).toContain("ids");
+    // Added and taken back while the Dashboard was closed: nothing shows, and nothing is said to have been added.
+    const both = applyInbox(own, [a, queueTileRemoval({ ids: [a.id] }).entry, b], [{ appId: "dev.mini.notes", appName: "Notes", id: "two", title: "Two notes", action: "x", sizes: ["m"], defaultSize: "m", refreshSec: 60 }]);
+    expect(both.doc.items.map((i) => i.id)).toEqual(["w_own", b.id]);
+    expect(both.added).toEqual(["Two notes"]);
+    expect(both.consumed).toEqual([0, 1, 2]);
+  });
+
+  it("arrive in the order they were asked for, leave together, and the Dashboard's own Undo has them back", async () => {
+    const base = memoryKv({ [DOC_KEY]: doc([]) });
+    const kv = { ...base, async list(p: string) { return [...base.data.keys()].filter((k) => k.startsWith(p)).sort(); }, async delete(k: string) { base.data.delete(k); } };
+    const s = make(host({}, [decl()]), kv);
+    await s.load();
+    const ids = ["zz", "aa", "mm"].map((widget, n) => {
+      const e = queueTile([], { kind: "widget", app: "dev.mini.notes", widget }).entry as { id: string };
+      kv.data.set(INBOX_PREFIX + e.id, { ...e, at: n + 1 });
+      return e.id;
+    });
+    await s.pullInbox();
+    expect(s.doc.value?.items.map((i) => i.id)).toEqual(ids);
+    const out = queueTileRemoval({ ids }).entry as { id: string };
+    kv.data.set(INBOX_PREFIX + out.id, out);
+    await s.pullInbox();
+    expect(s.doc.value?.items).toEqual([]);
+    expect([...kv.data.keys()].filter((k) => k.startsWith(INBOX_PREFIX))).toEqual([]);
+    s.undo();
+    expect(s.doc.value?.items.map((i) => i.id)).toEqual(ids);
+    s.dispose();
   });
 
   it("are picked up by the open Dashboard", async () => {

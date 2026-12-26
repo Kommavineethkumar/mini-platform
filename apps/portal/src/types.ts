@@ -59,6 +59,8 @@ export interface Listing {
   sha256?: string; size?: number; scan?: { ok?: boolean; findings?: ScanFinding[] } | null; capabilities?: any[];
   /** Set when the portal operator blocked this version everywhere (who did it is only in the audit log). */
   versionBlockedAt?: number | null;
+  /** The vibe check: what the place asks for and what was found (`readListingVibe`). */
+  vibe?: unknown;
 }
 export interface ScanFinding { level: "info" | "warn" | "block" | string; code: string; message: string }
 export interface PackageInfo { id: string; name: string; description?: string; category?: string; iconSvg?: string | null; publisherUserId?: string }
@@ -137,12 +139,14 @@ export interface OrgTask extends Partial<TaskAssignee> {
   assignedBy?: string | null;
 }
 
-export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report";
+export type SnapshotKind = "board" | "run" | "note" | "dashboard" | "report" | "page";
 export interface SnapshotMeta {
   id: string; kind: SnapshotKind | string; title: string; authorId: string; authorName?: string;
   orgId?: string; workspaceId?: string | null; projectId?: string | null; size?: number; createdAt: number; expiresAt?: number | null;
   /** When it was pinned to its project's home; `null` when not pinned, absent from portals that predate pins. */
   pinnedAt?: number | null; pinnedBy?: string | null;
+  /** 1 unless it is an organisation page that was changed; absent from portals that predate pages. */
+  revision?: number; updatedAt?: number | null; updatedBy?: string | null;
 }
 export interface Snapshot extends SnapshotMeta { body: unknown; packetLineage?: import("./packetHistory").PacketLineage; packetCorrectionVersion?: number }
 

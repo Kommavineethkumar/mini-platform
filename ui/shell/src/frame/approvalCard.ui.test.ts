@@ -33,8 +33,11 @@ afterEach(() => {
 });
 const open = (r: ApprovalRequest) => { pendingRequests.value = [r]; reviewRequestId.value = r.id; act(() => { render(h(RequestReview, { id: r.id }), root); }); };
 const offerLabels = () => [...document.querySelectorAll<HTMLButtonElement>(".trust-offer")].map((b) => b.textContent?.trim());
-const button = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
+const button = (t: string | RegExp) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => { const s = b.textContent?.trim() ?? ""; return typeof t === "string" ? s === t : t.test(s); });
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const MORE = "More ways to allow";
+/** Once the card may be pressed: show the longer ways to allow, and wait out the guard they start. */
+const moreWays = () => { wait(520); act(() => { must(button(MORE), "More ways to allow").click(); }); wait(520); };
 
 describe("the approval card in the review dialog", () => {
   it("shows What, Where, Cost and Undo in that order inside a dl", () => {
@@ -46,12 +49,26 @@ describe("the approval card in the review dialog", () => {
     expect(document.querySelector(".approval-card")?.getAttribute("role")).toBe("group");
   });
 
+  it("says what is private in a call and who would see it, and offers only a yes for once", () => {
+    const line = "Has “Dentist, Dr Rao” from your Schedule. Everyone in Launch would see it.";
+    const cell = (text: string) => ({ text, source: "mini" });
+    const card = {
+      v: 1, kind: "edit", risk: "low", title: "Add a task to the board", who: { kind: "agent", name: "Mini" }, what: cell("Add “Pricing page”"), where: cell("Board"), cost: cell("Free"),
+      undo: { state: "undoable", text: "You can undo this", source: "mini" }, flags: ["private"], private: line, routedTo: "user", expiresAt: Date.now() + 60_000,
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+    };
+    open(req({ action: "teamboard.task.create.v1", risk: "low", detail: { input: { title: "Pricing page" }, card } as never }));
+    expect([...document.querySelectorAll(".ac-note")].map((n) => n.textContent)).toEqual([line]);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(button(MORE)).toBeUndefined();
+  });
+
   it("shows Undo as a glyph and words, never colour alone", () => {
     open(req());
     const undo = [...document.querySelectorAll(".ac-cell")][3];
     expect(undo.querySelector(".ac-glyph")?.textContent).toBe("⚠");
     expect(undo.textContent).toContain("Can't be undone");
-    expect(undo.textContent).toContain("It leaves your Mac");
+    expect(undo.textContent).toContain("It leaves your computer");
   });
 
   it("says the risk in words", () => {
@@ -109,19 +126,57 @@ describe("the approval card in the review dialog", () => {
 
   it("asks for an end before a lasting yes, and sends it bound to the place", async () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
-    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    // The no, the one-time yes and the card's default are in sight; the lasting one is a press away.
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Allow for a while…"]);
+    expect(button(MORE)).toBeUndefined();
+    act(() => { button("Allow for a while…")!.click(); });
     expect(document.querySelector(".ac-sentence")?.textContent).toMatch(/northwind\.example, until .* \(90 days\)\.$/);
     act(() => { button("7 days")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    await act(async () => { button(/^Allow for \d+ days$/)!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000, where: "site" });
+  });
+
+  it("keeps the wider yeses behind More ways to allow, holds them for the guard, and hands the keyboard on", () => {
+    open(req({ detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(must(button(MORE), MORE).disabled).toBe(true);
+    wait(520);
+    act(() => { must(button(MORE), MORE).click(); });
+    const task = () => must(button("Allow for this task, accounts@northwind.example only"), "the task yes");
+    // A second press meant for the button that went never lands on a yes; the keyboard waits on Don't allow meanwhile.
+    expect(task().disabled).toBe(true);
+    act(() => { task().click(); });
+    expect(decide).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button("Don't allow"));
+    wait(520);
+    expect(task().disabled).toBe(false);
+    expect(document.activeElement).toBe(task());
+    // The default did not move.
+    expect(button("Allow once")?.classList.contains("trust-primary")).toBe(true);
+  });
+
+  it("offers no More ways to allow where there are none", () => {
+    open(req({ risk: "high" }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(button(MORE)).toBeUndefined();
+  });
+
+  it("leaves out a cost nobody can see, except where money may be involved", () => {
+    const terms = () => [...document.querySelectorAll("dl.ac-cells dt")].map((d) => d.textContent);
+    open(req({ action: "weather.forecast.v1", summary: "Check the weather", detail: {} }));
+    expect(terms()).toEqual(["What", "Where", "Undo"]);
+    act(() => { render(null, root); });
+    open(req({ action: "lunch.place.v1", summary: "Order lunch", detail: {} }));
+    expect(terms()).toEqual(["What", "Where", "Cost", "Undo"]);
+    expect(document.querySelector("dl.ac-cells")?.textContent).toContain("Mini can't see what this costs");
   });
 
   it("lets the person bind Always to a parent folder, and says so in the sentence", async () => {
     open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    act(() => { button("Allow for a while…")!.click(); });
     const where = document.querySelector('[role="radiogroup"][aria-label="Where"]')!;
     const radios = [...where.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     expect(radios.map((b) => b.textContent)).toEqual(["~/Projects/mini-docs", "~/Projects"]);
@@ -132,14 +187,14 @@ describe("the approval card in the review dialog", () => {
     expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects, until");
     expect(radios[1].getAttribute("aria-checked")).toBe("true");
     act(() => { button("30 days")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    await act(async () => { button(/^Allow for \d+ days$/)!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
   });
 
   it("gives Where and Until one Tab stop each, moved and chosen with the arrow keys", () => {
     open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
-    wait(520);
-    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    moreWays();
+    act(() => { must(button("Allow for a while…"), "Allow for a while button").click(); });
     const radiosOf = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${label}"] [role="radio"]`)];
     const key = (k: string) => act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
     expect(radiosOf("Where").map((r) => r.tabIndex)).toEqual([0, -1]);
@@ -160,19 +215,19 @@ describe("the approval card in the review dialog", () => {
     expect(until[0]?.classList.contains("on")).toBe(true);
   });
 
-  it("Escape and Back on the scope sheet step back to the card, with the focus on Always for this…", () => {
+  it("Escape and Back on the scope sheet step back to the card, with the focus on Allow for a while…", () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
-    wait(520);
-    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    moreWays();
+    act(() => { must(button("Allow for a while…"), "Allow for a while button").click(); });
     expect(document.querySelector(".ac-sheet")).toBeTruthy();
     act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
     expect(reviewRequestId.value).toBe("req_a");
-    expect(document.activeElement).toBe(button("Always for this…"));
-    act(() => { must(button("Always for this…"), "Always for this button").click(); });
+    expect(document.activeElement).toBe(button("Allow for a while…"));
+    act(() => { must(button("Allow for a while…"), "Allow for a while button").click(); });
     act(() => { must(button("Back"), "Back button").click(); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
-    expect(document.activeElement).toBe(button("Always for this…"));
+    expect(document.activeElement).toBe(button("Allow for a while…"));
     // A second Escape, with no sheet, closes the review without deciding.
     act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(reviewRequestId.value).toBeNull();
@@ -181,8 +236,8 @@ describe("the approval card in the review dialog", () => {
 
   it("names who a lasting yes covers: every external agent, not only the one asking", () => {
     open(req({ actor: { kind: "external", agentId: "cli", name: "qa-bot" } as never, task: undefined, action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    act(() => { button("Allow for a while…")!.click(); });
     const sentence = document.querySelector(".ac-sentence")?.textContent ?? "";
     expect(sentence).toMatch(/^Let external agents /);
     expect(sentence).not.toContain("qa-bot");
@@ -191,8 +246,8 @@ describe("the approval card in the review dialog", () => {
 
   it("shows no Where chip when the place has no parent the host accepts, and binds to the place", async () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    act(() => { button("Allow for a while…")!.click(); });
     expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
   });
 
@@ -223,9 +278,9 @@ describe("the approval card in the review dialog", () => {
     expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
     const lines = [...document.querySelectorAll(".ac-stain")];
     expect(lines).toHaveLength(1);
-    expect(lines[0]!.textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
+    expect(lines[0].textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
     expect(button("Allow for this task")).toBeUndefined();
-    expect(button("Always for this…")).toBeUndefined();
+    expect(button("Allow for a while…")).toBeUndefined();
   });
 
   it("lists the values a host-found stain names under its line, as plain text, eight at most then a count", () => {
@@ -273,7 +328,8 @@ describe("the approval card in the review dialog", () => {
     open(req({ action: "mail.send.v1", detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));
     expect(document.querySelector(".ac-stain")).toBeNull();
     expect(document.body.textContent).not.toContain("Has text from");
-    expect(offerLabels().length).toBeGreaterThan(2);
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task, accounts@northwind.example only"]);
   });
 
   it("never widens a stained host card", () => {
@@ -334,11 +390,11 @@ describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
   it("closes the scope sheet and drops Always when a lasting yes is made in Settings", async () => {
     refuse("lasting_needs_ledger");
     open(site());
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    moreWays();
+    act(() => { button("Allow for a while…")!.click(); });
+    await act(async () => { button(/^Allow for \d+ days$/)!.click(); await Promise.resolve(); });
     expect(document.querySelector(".ac-sheet")).toBeNull();
-    expect(refusalNote()?.textContent).toMatch(/made in Settings/);
+    expect(refusalNote()?.textContent).toMatch(/added in Settings/);
     expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task"]);
   });
 
@@ -349,7 +405,8 @@ describe("a decision the host refuses (TRUST-HOST.md Decide, Part 2)", () => {
     await act(async () => { button("Allow once")!.click(); await Promise.resolve(); });
     expect(refusalNote()).toBeNull();
     expect(document.body.textContent).toContain("The host fell over.");
-    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Always for this…"]);
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow northwind.example for this task", "Allow for a while…"]);
   });
 });
 
@@ -391,13 +448,13 @@ describe("a guest (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)"
 
   it("makes Always the pane scope: one sentence for the pane, no place to pick, nothing bound to a place", async () => {
     open(guestReq());
-    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always for this…"]);
-    wait(520);
-    act(() => { button("Always for this…")!.click(); });
+    moreWays();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once", "Allow for this task", "Allow for a while…"]);
+    act(() => { button("Allow for a while…")!.click(); });
     expect(document.querySelector(".ac-sentence")?.textContent).toMatch(/^Let Claude Code edit in Notes, until .* \(90 days\)\.$/);
     expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
     act(() => { button("7 days")!.click(); });
-    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    await act(async () => { button(/^Allow for \d+ days$/)!.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000 });
   });
 
@@ -676,7 +733,7 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
     expect(status()?.textContent).toBe("");
   });
 
-  it("offers nothing without an own address, on Mini's own Agent's send, or on a request the organization decides", () => {
+  it("offers nothing without an own address, on Mini's own Agent's send, or on a request the organisation decides", () => {
     open(asked());
     expect(swapButtons()).toHaveLength(0);
     act(() => { render(null, root); });
@@ -698,7 +755,7 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
   });
 });
 
-describe("See what Stain kept (Labs Stain, from a stained card)", () => {
+describe("See what Mini kept from web pages (Labs Stain, from a stained card)", () => {
   const site = "harbourferries.example";
   const guest = { kind: "external", agentId: "ag_1", name: "Claude Code" } as const;
   const values = [
@@ -728,7 +785,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
   const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
   const openSettled = async (r: ApprovalRequest) => { open(r); await settle(); };
   const opener = () => document.querySelector<HTMLButtonElement>('[data-stain-kept-opener="card"] button');
-  const sheet = () => document.querySelector<HTMLElement>('.mini-sheet[aria-label="What Stain kept"]');
+  const sheet = () => document.querySelector<HTMLElement>('.mini-sheet[aria-label="What Mini kept from web pages"]');
   const rowTexts = () => [...document.querySelectorAll(".ac-stain-values > li")].map((li) => li.querySelector("span")?.textContent);
   const reopen = async (r: ApprovalRequest) => { act(() => { render(null, root); }); await openSettled(r); };
   const review = () => root.querySelector<HTMLElement>(".mini-dialog");
@@ -736,7 +793,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
   it("shows a quiet link under the Marked lines only while the lab is on and the card has them", async () => {
     await openSettled(stained());
     const link = opener();
-    expect(link?.textContent).toBe("See what Stain kept");
+    expect(link?.textContent).toBe("See what Mini kept from web pages");
     // Link-style and quiet (the kit's muted LinkButton), not one of the card's choices.
     expect(link?.classList.contains("mini-linkbtn")).toBe(true);
     expect(link?.classList.contains("mini-linkbtn-muted")).toBe(true);
@@ -865,7 +922,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     // Forget all: the confirm, in the same layer beside the sheet (not in it, not in the review dialog), with focus inside.
     act(() => { forgetAll.focus(); forgetAll.click(); });
     await settle();
-    const confirm = must([...layer.querySelectorAll<HTMLElement>(":scope > .mini-dialog")].find((d) => d.getAttribute("aria-label") === "Forget everything Stain kept?"));
+    const confirm = must([...layer.querySelectorAll<HTMLElement>(":scope > .mini-dialog")].find((d) => d.getAttribute("aria-label") === "Forget everything kept from web pages?"));
     expect(confirm).toBeTruthy();
     expect(layer.querySelector(":scope > .mini-scrim")).not.toBeNull();
     expect(s.contains(confirm)).toBe(false);
@@ -927,5 +984,23 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     await act(async () => { button("Don't allow")?.click(); await Promise.resolve(); });
     expect(decide).toHaveBeenCalledTimes(1);
     expect(decide.mock.calls[0]?.slice(0, 2)).toEqual(["req_a", "deny"]);
+  });
+});
+
+describe("the card that asks to start a tool the person set up", () => {
+  const start = (): ApprovalRequest => req({
+    kind: "capability", capability: "mcp", action: "cap:mcp.start", risk: "high", task: undefined, summary: "Agent wants to start the linear tool",
+    detail: { server: "linear", hash: "h", transport: "stdio", op: "start", envNames: [], headerNames: [], command: "npx", args: ["-y", "linear-mcp"], cwd: null },
+  });
+
+  it("shows the exact command, where it runs and how to stop it, with Allow once and Don't allow only", () => {
+    open(start());
+    const dl = document.querySelector(".approval-card dl")?.textContent ?? "";
+    expect(dl).toContain("Start the linear tool");
+    expect(dl).toContain("On this computer");
+    expect(dl).toContain("Stop it in Settings");
+    expect(document.querySelector(".ac-preview")?.textContent).toBe("npx -y linear-mcp");
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(document.body.textContent).not.toMatch(/MCP/);
   });
 });

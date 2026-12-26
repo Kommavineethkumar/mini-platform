@@ -482,3 +482,18 @@ fn without_a_portal_address_the_running_mini_publishes_with_its_own_account() {
     assert!(text(&out).contains("account is required"), "{}", text(&out));
     seen.join().unwrap();
 }
+
+#[test]
+fn protected_packages_are_never_overwritten_by_pack_or_resigning() {
+    let dir = tempfile::tempdir().unwrap();
+    let pkg = packed(dir.path(), "1.0.0");
+    let key = key_file(dir.path());
+    let args = ["app", "sign", s(&pkg), "--key", s(&key)];
+    assert!(run(&args).status.success());
+    let signed = std::fs::read(&pkg).unwrap();
+    let other = app_folder("2.0.0");
+    assert!(!run(&["app", "pack", s(other.path()), "--out", s(&pkg)]).status.success());
+    assert!(!run(&args).status.success());
+    assert!(!run(&["app", "sign", s(&pkg), "--key", s(&key), "--out", s(&pkg)]).status.success());
+    assert_eq!(std::fs::read(&pkg).unwrap(), signed);
+}

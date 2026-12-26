@@ -35,7 +35,7 @@ describe("Coder", () => {
   it("says so when there is no workspace folder", async () => {
     current = mount(<Coder {...makeProps().props} />);
     await settle();
-    expect(current.host.textContent).toContain("No workspace folder available.");
+    expect(current.host.textContent).toContain("No workspace folder yet");
   });
 
   it("shows a lazy tree that skips build folders, with tree roles and levels", async () => {
@@ -116,7 +116,7 @@ describe("Coder", () => {
     expect(peak).toBeLessThanOrEqual(6);
     expect(peak).toBeGreaterThan(1);
     expect(t.ui.host.textContent).toContain("20 files, 19 imports.");
-    expect(t.ui.q('[aria-label="Imports"] [role="tab"]')).not.toBeNull();
+    expect(t.ui.q('[aria-label="Imports"] [role="radio"]')).not.toBeNull();
   });
 
   it("can cancel a scan", async () => {

@@ -51,7 +51,7 @@ it("offers Copy 3 links on a picked row and writes the addresses in sidebar orde
   pick("Tab c"); pick("Tab a", "ctrlKey"); pick("Tab b");
   expect(cmd).not.toHaveBeenCalled();
   rightClick("Tab b");
-  expect(menuItem("Make a stack of 3 tabs…")).toBeDefined();
+  expect(menuItem("Make a group of 3 tabs…")).toBeDefined();
   act(() => { must(menuItem("Copy 3 links"), "copy item").click(); });
   await flush();
   expect(write).toHaveBeenCalledWith("https://a.example/\nhttps://b.example/\nhttps://c.example/");

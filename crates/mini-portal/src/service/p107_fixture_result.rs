@@ -51,7 +51,7 @@ struct ReviewedResult {
 }
 
 fn review(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &WorkOrderRow,
     d: &Dispatch,
@@ -140,7 +140,7 @@ fn review(
     })
 }
 
-pub fn preview(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     let scene = receiving_lead(tx, user, order)?;
     let d = dispatch_for_order(tx, order)?;
     if tx.fixture_result_publication(&d.job)?.is_some() {
@@ -158,7 +158,7 @@ pub fn preview(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
 }
 
 pub fn publish(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     order: &str,
     input: ConfirmControl,
@@ -210,7 +210,7 @@ pub fn publish(
     Ok(row.receipt(&d))
 }
 
-pub fn receipt(tx: &mut dyn Tx, user: &User, order: &str, request: &str) -> MiniResult<Value> {
+pub fn receipt(tx: &mut Tx<'_>, user: &User, order: &str, request: &str) -> MiniResult<Value> {
     receiving_lead(tx, user, order)?;
     let d = dispatch_for_order(tx, order)?;
     let saved = tx
@@ -224,7 +224,7 @@ pub fn receipt(tx: &mut dyn Tx, user: &User, order: &str, request: &str) -> Mini
 
 /// Use only after the caller authorizes the exact work order. This exposes
 /// the immutable publication, never a private runner result.
-pub(crate) fn published_for_order(tx: &mut dyn Tx, order: &str) -> MiniResult<Option<Value>> {
+pub(crate) fn published_for_order(tx: &mut Tx<'_>, order: &str) -> MiniResult<Option<Value>> {
     Ok(match tx.fixture_dispatch_for_order(order)? {
         Some(d) => tx.fixture_result_publication(&d.job)?.map(|p| p.shared(&d)),
         None => None,
@@ -233,7 +233,7 @@ pub(crate) fn published_for_order(tx: &mut dyn Tx, order: &str) -> MiniResult<Op
 
 /// Only after timeline authorization for this exact order. A completed but unshared job has no milestone.
 pub(crate) fn append_timeline(
-    tx: &mut dyn Tx, order: &str, events: &mut Vec<crate::service::work_orders::timeline::Event>,
+    tx: &mut Tx<'_>, order: &str, events: &mut Vec<crate::service::work_orders::timeline::Event>,
 ) -> MiniResult<()> {
     use crate::service::work_orders::timeline::{Event, Source};
     let Some(dispatch) = tx.fixture_dispatch_for_order(order)? else { return Ok(()); };
@@ -245,7 +245,7 @@ pub(crate) fn append_timeline(
     Ok(())
 }
 
-pub fn shared(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+pub fn shared(tx: &mut Tx<'_>, user: &User, order: &str) -> MiniResult<Value> {
     order_scene(tx, user, order)?;
     Ok(json!({"workOrderId":order,"result":published_for_order(tx, order)?}))
 }

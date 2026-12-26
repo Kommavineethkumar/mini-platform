@@ -1,6 +1,7 @@
 // Thin layer over @mini/sdk: boot, direct host calls (status, publish) and error wording.
 import { mini, MiniApiError } from "@mini/sdk";
 import type { InitInfo } from "@mini/sdk";
+import type { Context } from "@mini/types";
 
 export { mini };
 let init: InitInfo | null = null;
@@ -133,6 +134,12 @@ async function hostRequest<T>(method: string, path: string, body?: unknown): Pro
 
 export interface HostStatus { version?: string; role?: string; portals?: { id: string; url: string; status?: string }[] }
 export const hostStatus = () => hostRequest<HostStatus>("GET", "/api/v1/status");
+
+/** The apps in a workspace or project: what each is called there and whether it is on. */
+export function appsAt(c: Context): Promise<unknown> {
+  const q = new URLSearchParams({ workspace: c.workspace, ...(c.account ? { account: c.account } : {}), ...(c.org ? { org: c.org } : {}), ...(c.project ? { project: c.project } : {}) });
+  return hostRequest<unknown>("GET", `/api/v1/apps?${q}`);
+}
 
 export interface PublishResult { status?: string; listing?: any; package?: any; [k: string]: unknown }
 /** Publish a .minipkg that lives on this computer through the host (docs/HOST_API.md POST /api/v1/packages/publish). */

@@ -35,7 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ui/kit/src/*.css shows only after `cargo build`. Unless --embedded-kit is given, the pages get the files on disk
 // instead, joined the way the host joins them, so a kit change can be looked at without rebuilding the host.
 export function kitCssFromDisk() {
-  return ["tokens", "tactile", "keyboard", "flow"].map((n) => fs.readFileSync(path.join(HERE, `../ui/kit/src/${n}.css`), "utf8")).join("\n").replaceAll('url("./fonts/', 'url("/shared/v1/fonts/');
+  return ["tokens", "tactile", "keyboard", "flow", "linux"].map((n) => fs.readFileSync(path.join(HERE, `../ui/kit/src/${n}.css`), "utf8")).join("\n").replaceAll('url("./fonts/', 'url("/shared/v1/fonts/');
 }
 export async function serveKitFromDisk(ctx) {
   const body = kitCssFromDisk();
@@ -271,10 +271,10 @@ export const SCENES = [
   { id: "onboarding", home: "empty", fresh: true, run: async (page, s) => {
     await page.waitForTimeout(800); await s.shot("1-welcome");
     const press = async (re) => { const b = page.getByRole("button", { name: re }).first(); if (!(await b.count()) || !(await b.isEnabled().catch(() => false))) return false; await b.click().catch(() => {}); await page.waitForTimeout(1100); return true; };
-    if (!(await press(/^Get started/))) return;
+    if (!(await press(/^Choose each step/))) return;
     await s.shot("2-who");
     for (let i = 3; i <= 6; i++) {
-      if (await page.getByText(/apps? will be installed|Installing|Quick start done|of \d+ apps/i).count()) break;
+      if (await page.getByText(/apps? will be installed|Installing|What do you want to do first|of \d+ apps/i).count()) break;
       if (!(await press(/^Continue/))) break;
       await s.shot(`${i}-step`);
     }

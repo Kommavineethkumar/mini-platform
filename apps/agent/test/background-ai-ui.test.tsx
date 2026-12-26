@@ -8,8 +8,8 @@ import { IssuesTab } from "../src/ui/IssuesTab";
 import { noModelWords, previewNoneWords, SWITCH_TITLE } from "../src/ui/backgroundWords";
 import type { BackgroundViewState } from "../src/ui/uiState";
 
-const HAIKU = { key: "anthropic::claude-haiku-4", label: "anthropic · claude-haiku-4", rates: "$1 in / $5 out per million tokens", judge: "about $0.005 a call", free: false };
-const OTHER = { key: "openai::nano", label: "openai · nano", rates: "$2 in / $6 out per million tokens", judge: "about $0.009 a call", free: false };
+const HAIKU = { key: "anthropic::claude-haiku-4", label: "anthropic · claude-haiku-4", rates: "$1 in / $5 out per million tokens", call: "about $0.01 a question", free: false };
+const OTHER = { key: "openai::nano", label: "openai · nano", rates: "$2 in / $6 out per million tokens", call: "about $0.02 a question", free: false };
 const bg = (o: Partial<BackgroundViewState> = {}): BackgroundViewState => ({ loading: false, on: false, capUsd: 0.25, usedUsd: 0.04, options: [], ...o });
 const fake = (over: Record<string, unknown> = {}) => ({
   healthOn: () => true, loadIssues: vi.fn(async () => {}), changeIssue: vi.fn(async () => "changed" as const), clearHealthData: vi.fn(async () => true),
@@ -68,8 +68,8 @@ it("keeps the switch enabled; with nothing chosen a click says so, calls nothing
   expect(sw()?.getAttribute("aria-label")).toBe(SWITCH_TITLE);
   expect(sw()?.getAttribute("aria-checked")).toBe("false");
   expect(sw()?.disabled).toBe(false);
-  expect(root.textContent).toContain("Coming with judged signals");
-  expect(root.textContent).toContain("nothing is read or sent today");
+  expect(root.textContent).toContain("only when you press What went wrong?");
+  expect(root.textContent).toContain("Nothing is read or sent on its own");
   await act(async () => { sw()?.click(); await tick(); });
   expect(c.setBackgroundAi).not.toHaveBeenCalled();
   expect(alertText()).toBe("Choose a model first.");
@@ -79,11 +79,11 @@ it("keeps the switch enabled; with nothing chosen a click says so, calls nothing
 it("with a chosen model asks first, with its provider, price and limit; Cancel calls nothing, Turn on saves", async () => {
   const c = fake();
   await draw(c, state(bg({ chosen: HAIKU })));
-  expect(root.textContent).toContain("Model: anthropic · claude-haiku-4 · $1 in / $5 out per million tokens · about $0.005 a call");
+  expect(root.textContent).toContain("Model: anthropic · claude-haiku-4 · $1 in / $5 out per million tokens · about $0.01 a question");
   await act(async () => { sw()?.click(); await tick(); });
   expect(c.setBackgroundAi).not.toHaveBeenCalled();
   expect(root.textContent).toContain("anthropic · claude-haiku-4");
-  expect(root.textContent).toContain("about $0.005 a call");
+  expect(root.textContent).toContain("about $0.01 a question");
   expect(root.textContent).toContain("$0.25 a day");
   await press("Cancel");
   expect(named("Turn on")).toBeUndefined();
@@ -134,7 +134,7 @@ it("suggests the cheapest model by name and price, and applies it only when the 
   const c = fake();
   await draw(c, state(bg({ options: [HAIKU, OTHER] })));
   expect(root.textContent).toContain("anthropic · claude-haiku-4");
-  expect(root.textContent).toContain("about $0.005 a call");
+  expect(root.textContent).toContain("about $0.01 a question");
   expect(c.chooseBackgroundModel).not.toHaveBeenCalled();
   await press("Use anthropic · claude-haiku-4");
   expect(c.chooseBackgroundModel).toHaveBeenCalledExactlyOnceWith("anthropic::claude-haiku-4");

@@ -15,6 +15,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+/** The words a person sees in a place on the page. */
+const words = (place, options) => place.innerText(options);
+/** Waits until the page says something. */
+const says = (page, what, options) => page.waitForFunction(([source, flags]) => new RegExp(source, flags).test(document.body.innerText), [what.source, what.flags], options);
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };
 const targetDir = process.env.CARGO_TARGET_DIR ?? join(root, "target");
@@ -42,7 +47,7 @@ async function check(name, fn) {
   try { const detail = await fn(); checks.push({ name, status: "ok", ms: Date.now() - t, detail: detail ?? null }); say(`ok   ${name}`); }
   catch (e) {
     let screen = "";
-    try { if (diagPage) screen = ` | screen: ${(await diagPage.locator("body").innerText({ timeout: 1500 })).replace(/\s+/g, " ").slice(-450)}`; } catch { /* page gone */ }
+    try { if (diagPage) screen = ` | screen: ${(await words(diagPage.locator("body"), { timeout: 1500 })).replace(/\s+/g, " ").slice(-450)}`; } catch { /* page gone */ }
     checks.push({ name, status: "fail", ms: Date.now() - t, message: String(e.message ?? e) + screen }); say(`FAIL ${name}: ${String(e.message ?? e).slice(0, 400)}${screen}`);
   }
 }
@@ -101,7 +106,7 @@ async function phone(extra = {}) {
   // Count every attempt to raise a notification: the page must never do it with a draft in it.
   await context.addInitScript(() => {
     window.__notified = [];
-    const Fake = function (title, opts) { window.__notified.push({ title, body: opts && opts.body }); };
+    const Fake = (title, opts) => { window.__notified.push({ title, body: opts && opts.body }); };
     Fake.permission = "default"; Fake.requestPermission = () => Promise.resolve("denied");
     try { Object.defineProperty(window, "Notification", { value: Fake, configurable: true }); } catch { /* ignore */ }
   });
@@ -121,7 +126,7 @@ async function signIn(page, who) {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).tap();
   try { await page.waitForSelector("#main a.row, #main h1:has-text('Nothing')"); }
-  catch (e) { await shot(page, "signin-stuck"); throw new Error(`${e.message.split("\n")[0]} | pageerrors: ${page.errors.join(" ; ").slice(0, 300)} | console: ${page.consoleErrors.join(" ; ")} | page says: ${(await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 300)}`); }
+  catch (e) { await shot(page, "signin-stuck"); throw new Error(`${e.message.split("\n")[0]} | pageerrors: ${page.errors.join(" ; ").slice(0, 300)} | console: ${page.consoleErrors.join(" ; ")} | page says: ${(await words(page.locator("body"))).replace(/\s+/g, " ").slice(0, 300)}`); }
 }
 async function openRequest(page, title) {
   await page.locator("a.row", { hasText: title }).first().tap();
@@ -146,7 +151,7 @@ try {
   await check("narrow touch screen: the review page opens signed out, no desktop, pairing or terminal asked for", async () => {
     await mia.page.goto(`${base}/review`);
     await mia.page.getByLabel("Email").waitFor();
-    const body = (await mia.page.locator("body").innerText()).toLowerCase();
+    const body = (await words(mia.page.locator("body"))).toLowerCase();
     must(!/pair|terminal|remote/.test(body), `the sign-in page mentions pairing or a terminal: ${body.slice(0, 200)}`);
     await shot(mia.page, "1-sign-in");
   });
@@ -154,7 +159,7 @@ try {
     await signIn(mia.page, "mia");
     await shot(mia.page, "2-list");
     await openRequest(mia.page, readTitle);
-    const text = await mia.page.locator("#main").innerText();
+    const text = await words(mia.page.locator("#main"));
     for (const want of ["The proposal", "Rollback: flip the flag.", "Evidence", "Discussion (1)", "Benchmarks are in the shared snapshot.", "Needs the desktop", "Opening the board", "Needs review"]) must(text.includes(want), `missing "${want}"`);
     await shot(mia.page, "3-request");
   });
@@ -219,7 +224,7 @@ try {
     must((await getTask(T.read)).approvalStatus === "pending", "a non-approver decided the request");
     must((await mia.page.locator("#reply").inputValue()).startsWith("Draft secret"), "the draft was lost");
     await alt.tap();
-    await mia.page.waitForFunction(() => /Comment sent/.test(document.body.innerText));
+    await says(mia.page, /Comment sent/);
     must((await commentBodies(T.read)).some((b) => b.startsWith("Draft secret")), "the comment did not arrive");
     must((await getTask(T.read)).approvalStatus === "pending", "still pending after the comment");
     must((await mia.page.locator("#reply").inputValue()) === "", "the box was not cleared after sending");
@@ -235,7 +240,7 @@ try {
     await mia.page.locator("#reply").fill("One tap, please");
     const send = mia.page.getByRole("button", { name: "Send comment" });
     for (let i = 0; i < 5; i++) await send.tap({ timeout: 2000 }).catch(() => {});
-    await mia.page.waitForFunction(() => /Comment sent/.test(document.body.innerText), null, { timeout: 8000 });
+    await says(mia.page, /Comment sent/, { timeout: 8000 });
     await mia.page.unroute(`**/tasks/${tapsId}/comments`);
     const mine = (await commentBodies(tapsId)).filter((b) => b === "One tap, please").length;
     must(posts === 1 && mine === 1, `${posts} requests, ${mine} comments stored`);
@@ -250,7 +255,7 @@ try {
       lost = false; await route.fetch(); await route.abort("connectionreset");
     });
     await mia.page.getByRole("button", { name: "Send comment" }).tap();
-    await mia.page.waitForFunction(() => /Comment sent/.test(document.body.innerText));
+    await says(mia.page, /Comment sent/);
     await mia.page.unroute(`**/tasks/${tapsId}/comments`);
     must((await mia.page.locator("#reply").inputValue()) === "", "the box was not cleared");
     const n = (await commentBodies(tapsId)).filter((b) => b === "Sent once, even if the reply is lost").length;
@@ -265,11 +270,11 @@ try {
     });
     const send = mia.page.getByRole("button", { name: "Send comment" });
     await send.tap();
-    await mia.page.waitForFunction(() => /draft is saved/i.test(document.body.innerText));
+    await says(mia.page, /draft is saved/i);
     must((await mia.page.locator("#reply").inputValue()) === "Lost on the way out", "the draft was lost with the failed request");
     must((await commentBodies(tapsId)).every((b) => b !== "Lost on the way out"), "stored although the request never arrived");
     await send.tap();
-    await mia.page.waitForFunction(() => /Comment sent/.test(document.body.innerText));
+    await says(mia.page, /Comment sent/);
     await mia.page.unroute(`**/tasks/${tapsId}/comments`);
     const n = (await commentBodies(tapsId)).filter((b) => b === "Lost on the way out").length;
     must(n === 1, `${n} copies stored`);
@@ -279,12 +284,12 @@ try {
     await mia.context.setOffline(true);
     await mia.page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await mia.page.getByRole("button", { name: "Send comment" }).tap();
-    await mia.page.waitForFunction(() => /offline/i.test(document.body.innerText));
+    await says(mia.page, /offline/i);
     must((await commentBodies(tapsId)).every((b) => b !== "Written in a tunnel"), "sent while offline");
     await mia.context.setOffline(false);
     await mia.page.evaluate(() => window.dispatchEvent(new Event("online")));
     await mia.page.getByRole("button", { name: "Send comment" }).tap();
-    await mia.page.waitForFunction(() => /Comment sent/.test(document.body.innerText));
+    await says(mia.page, /Comment sent/);
     const n = (await commentBodies(tapsId)).filter((b) => b === "Written in a tunnel").length;
     must(n === 1, `${n} copies stored`);
   });
@@ -305,7 +310,7 @@ try {
     await mia.page.waitForSelector("#reply");
     must((await mia.page.locator("#reply").inputValue()) === "Written as the session ended", "the draft did not come back after signing in");
     await mia.page.getByRole("button", { name: "Send comment" }).tap();
-    await mia.page.waitForFunction(() => /Comment sent/.test(document.body.innerText));
+    await says(mia.page, /Comment sent/);
     const n = (await commentBodies(tapsId)).filter((b) => b === "Written as the session ended").length;
     must(n === 1, `${n} copies stored`);
   });
@@ -330,15 +335,15 @@ try {
     await api("PATCH", `/tasks/${changedId}`, T.rahul, { notes: "Move the importer, and also drop the old queue." });
     await priya.context.setOffline(false);
     await priya.page.getByRole("button", { name: "Request changes" }).tap();
-    await priya.page.waitForFunction(() => /changed after you opened it/i.test(document.body.innerText));
+    await says(priya.page, /changed after you opened it/i);
     must((await getTask(changedId)).approvalStatus === "pending", "the stale decision went through");
     must((await priya.page.locator("#reply").inputValue()).startsWith("Add a rollback test"), "the draft was lost");
-    must((await priya.page.locator("#main").innerText()).includes("also drop the old queue"), "the page does not show the latest proposal");
+    must((await words(priya.page.locator("#main"))).includes("also drop the old queue"), "the page does not show the latest proposal");
     await shot(priya.page, "7-changed-while-offline");
   });
   await check("after reading the latest, Request changes goes through: request rejected and the reason is in the discussion once", async () => {
     await priya.page.getByRole("button", { name: "Request changes" }).tap();
-    await priya.page.waitForFunction(() => /Changes requested\./.test(document.body.innerText));
+    await says(priya.page, /Changes requested\./);
     must((await getTask(changedId)).approvalStatus === "rejected", "not rejected");
     const n = (await commentBodies(changedId)).filter((b) => b === "Changes requested: Add a rollback test before this ships.").length;
     must(n === 1, `${n} copies of the reason stored`);

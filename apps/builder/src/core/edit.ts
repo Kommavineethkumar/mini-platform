@@ -1,6 +1,12 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
+import { reviveIcon } from "./appIcon";
+import { readIcon } from "@mini/draw";
 import { reviveVisual } from "./visual";
+import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
+import { reviveSent } from "./published";
+import { readOrigin } from "./teamBase";
+import { readCarried } from "./carried";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
@@ -59,6 +65,11 @@ export function revive(raw: unknown, fallback: string): Draft {
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
+  const icon = reviveIcon(r.icon);
+  const drawn = r.drawn === undefined ? undefined : readIcon(r.drawn);
+  const sent = reviveSent(r.sent);
+  const fromTeam = readOrigin(r.fromTeam);
+  const carried = readCarried(r.carried);
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -66,8 +77,12 @@ export function revive(raw: unknown, fallback: string): Draft {
     blueprint: base.blueprint,
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
     ...(typeof r.copyOf === "string" && r.copyOf ? { copyOf: r.copyOf } : {}),
+    ...(fromTeam ? { fromTeam } : {}),
+    ...(carried ? { carried } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
+    ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),
+    ...(typeof r.wanted === "string" && r.wanted ? { wanted: r.wanted } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,
@@ -76,6 +91,12 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(typeof r.style === "string" && /^[a-z0-9-]{1,40}$/.test(r.style) ? { style: r.style } : {}),
+    ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
+    ...(icon ? { icon } : {}),
+    ...(drawn?.ok ? { drawn: drawn.art } : {}),
+    ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
+    ...(sent.length > 0 ? { sent } : {}),
   };
 }
 

@@ -5,18 +5,23 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { easeInOutCubic, easeOutCubic, SLIDE_EASE_MS } from "../src/motion";
 import { useNavigation, type NavigationHost } from "../src/navigation";
 import { COUNTER_IDLE_MS, PresentMode } from "../src/PresentMode";
 import { Layout } from "../src/spatial";
 import type { Viewport } from "../src/tools";
 import { useViewport, type EaseHow, type ViewportApi } from "../src/useViewport";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const F1 = "p1:1" as ShapeId, F2 = "p1:2" as ShapeId, F3 = "p1:3" as ShapeId;
 const frame = (pos: string, x: number): BoxShape => ({ kind: "frame", parent: { id: "root", pos }, x, y: 0, w: 400, h: 300, rot: 0, fill: "accent", stroke: "accent" } as BoxShape);
-const stage = { clientWidth: 800, clientHeight: 600, closest: () => null } as unknown as HTMLDivElement;
+/** The stage starts 40 px down, under the toolbar, and at the top while a presentation hides it. */
+const stage = { clientWidth: 800, clientHeight: 600, closest: () => null, getBoundingClientRect: () => ({ top: document.querySelector(".canvas-present") ? 0 : 40 }) } as unknown as HTMLDivElement;
 
 let el: HTMLElement;
 let frames: Map<number, () => void>;
@@ -65,7 +70,7 @@ describe("the slide glide", () => {
       setSelection: noop, commit: () => false, zoom: { min: 0.1, max: 8 },
       commitConfirmed: async () => "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => null, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id,
-      toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
+      toast: noop, say: noop, done: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
     const nav = useNavigation(host);
@@ -149,6 +154,29 @@ describe("the slide glide", () => {
     expect(centre(api().shownRef.current) - mid).toBeGreaterThan(50);
     step(SLIDE_EASE_MS);
     expect(api().shownRef.current).toBe(api().vpRef.current);
+  });
+
+  it("Escape glides back to where the board stood before the show", () => {
+    const { api } = mountBoard();
+    key("ArrowRight");
+    step(SLIDE_EASE_MS * 2);
+    const slide = api().shownRef.current;
+    key("Escape");
+    // The board is there at once for whatever reads it; the picture travels, from where it was seen: the toolbar is back
+    // and has pushed the stage down by its height.
+    expect(api().vpRef.current).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(api().shownRef.current).toEqual({ ...slide, y: slide.y + 40 / slide.zoom });
+    step(SLIDE_EASE_MS / 2);
+    expect(centre(api().shownRef.current)).toBeLessThan(centre(slide));
+    step(SLIDE_EASE_MS);
+    expect(api().shownRef.current).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(frames.size).toBe(0);
+  });
+
+  it("sets off for the first slide from where the board was seen, not from where the stage carries it", () => {
+    const { eased } = mountBoard();
+    expect(eased()[0]?.stageBy).toBe(-40);
+    expect(eased().slice(1).every((how) => !how.stageBy)).toBe(true);
   });
 
   it("with reduced motion the slide changes at once, and Escape gives the view back", () => {

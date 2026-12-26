@@ -8,7 +8,7 @@ export const RUN_TAIL_LINES = 200;
 export const RUN_TAIL_CHARS = 8_000;
 
 /** True for any control character except tab (U+0009). */
-const hasControl = (text: string): boolean =>
+export const hasControl = (text: string): boolean =>
   [...text].some((ch) => {
     const code = ch.codePointAt(0) ?? 0;
     return (code < 0x20 && code !== 0x09) || code === 0x7f;

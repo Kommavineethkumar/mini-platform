@@ -37,6 +37,13 @@ export interface MiniSurface {
    * shell lets it rejoin the object if it still can (not long after, and the item has not been put there again).
    */
   restore(id: string, place: SurfacePlaceIn): boolean;
+  /** This app's item of `id` is now longer than an object carries (or fits again): the other places say they are behind. */
+  long(id: string, long: boolean): boolean;
+  /**
+   * The person chose between the versions `surface.state` gave: `pick` 0 keeps the one shown now, 1 on the `others` in order.
+   * `rev` is the revision they were looking at; the shell refuses when the object has moved on since.
+   */
+  choose(id: string, rev: number, pick: number): boolean;
   /** Follow the shell's `surface.state`: every object with an item in this app. A later call replaces the handler. */
   onState(fn: (s: SurfaceState) => void): () => void;
   /** Answer the shell's `surface.take`: make an item for the object and say where it is, or why not. */
@@ -61,6 +68,8 @@ export function makeSurface(post: (type: string, payload: Record<string, unknown
     unlink: (id, why) => send({ type: "surface.unlink", id, why }),
     open: (id, app) => send({ type: "surface.open", id, app }),
     restore: (id, place) => send({ type: "surface.restore", id, place }),
+    long: (id, long) => send({ type: "surface.long", id, long }),
+    choose: (id, rev, pick) => send({ type: "surface.choose", id, rev, pick }),
     onState(fn) {
       return handle(SURFACE_STATE, (input) => { fn(parseSurfaceState(input)); return { ok: true }; });
     },

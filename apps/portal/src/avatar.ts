@@ -1,21 +1,12 @@
-// Avatar colours for the portal. The shared kit paints white initials on its own palette, and five of its seven
-// colours miss the 4.5:1 text target (2.93 to 4.39). Same names still land on the same hue; each entry here carries
-// its own text colour, chosen so every pair clears 4.5:1 (unit-tested). No new colours beyond these seven hues.
+// Avatar colours for the portal: the kit's own palette, so a person is the same colour in the People list, a workspace,
+// their sheet and the rest of Mini. Every fill clears 4.5:1 with white initials (unit-tested).
+import { AVATAR_COLORS } from "@mini/kit";
 
 export interface AvatarLook { bg: string; fg: string }
 
 const LIGHT_INK = "#ffffff";
-const DARK_INK = "#111216";
 
-export const AVATAR_LOOKS: readonly AvatarLook[] = [
-  { bg: "#4a5ad8", fg: LIGHT_INK },
-  { bg: "#d9822b", fg: DARK_INK },
-  { bg: "#2c9f6b", fg: DARK_INK },
-  { bg: "#c2477d", fg: LIGHT_INK },
-  { bg: "#2b8fbd", fg: DARK_INK },
-  { bg: "#8a5cd6", fg: LIGHT_INK },
-  { bg: "#5d6a76", fg: LIGHT_INK },
-];
+export const AVATAR_LOOKS: readonly AvatarLook[] = AVATAR_COLORS.map((bg) => ({ bg, fg: LIGHT_INK }));
 
 /** WCAG relative luminance of a #rrggbb colour. */
 function luminance(hex: string): number {

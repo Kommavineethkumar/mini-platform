@@ -12,7 +12,7 @@ import type { Mode, Tool } from "../src/tools";
 import { CURSOR_THROTTLE_MS, EDITOR_MARGIN, editorRoom, intoView, usePointerInput, type PointerApi, type PointerHost } from "../src/usePointerInput";
 import { HOME } from "../src/useViewport";
 import { endGrow, growTo, takeAim } from "../src/textFit";
-import { fingerOf } from "../src/handleHover";
+import { fingerOf, shapeUnder } from "../src/handleHover";
 import { rect } from "./fixtures/boards";
 
 const R = "a:1" as ShapeId, F = "a:2" as ShapeId;
@@ -186,6 +186,58 @@ describe("usePointerInput", () => {
     expect(host.canvasRef.current?.style.cursor).toBe("");
   });
 
+  it("the pointer says what a press will do: pull a corner, draw with a tool in hand, move the board with Space", () => {
+    const cursor = () => host.canvasRef.current?.style.cursor;
+    host.selRef.current = [R];
+    api.onPointerMove(at(100, 100));
+    expect(cursor()).toBe("nwse-resize");
+    host.toolRef.current = "rect";
+    api.onPointerMove(at(100, 100));
+    expect(cursor()).toBe("");
+    host.toolRef.current = "select";
+    host.spaceDown.current = true;
+    api.onPointerMove(at(100, 100));
+    expect(cursor()).toBe("grab");
+    // The hand closes with the press, and is open again after it while Space is still held.
+    api.onPointerDown(at(100, 100));
+    expect([host.mode.current.kind, cursor()]).toEqual(["panning", "grabbing"]);
+    api.onPointerUp(at(100, 100));
+    expect(cursor()).toBe("grab");
+  });
+
+  it("a selected line's end is taken hold of, and the hand closes on it", () => {
+    const L = "a:9" as ShapeId, doc = new Map(host.store.current.doc);
+    doc.set(L, { kind: "connector", parent: { id: "root", pos: "Z" }, from: { x: 300, y: 300 }, to: { x: 500, y: 300 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" });
+    host.store.current.update(doc);
+    host.selRef.current = [L];
+    api.onPointerMove(at(500, 300));
+    expect(host.canvasRef.current?.style.cursor).toBe("grab");
+    api.onPointerDown(at(500, 300));
+    expect([host.mode.current.kind, host.canvasRef.current?.style.cursor]).toEqual(["connecting", "grabbing"]);
+    api.onPointerMove(at(520, 320));
+    expect(host.canvasRef.current?.style.cursor).toBe("grabbing");
+  });
+
+  it("several shapes are resized by a corner of the box round them, and not once someone else changed one", () => {
+    const S = "a:3" as ShapeId, doc = new Map(host.store.current.doc);
+    doc.set(S, rect({ x: 120, y: 0 }));
+    host.store.current.update(doc);
+    host.selRef.current = [R, S];
+    host.resizeInterrupted = vi.fn();
+    // The dashed box sits 4 px outside the shapes, and its corner says which way it pulls.
+    api.onPointerMove(at(224, 104));
+    expect(host.canvasRef.current?.style.cursor).toBe("nwse-resize");
+    api.onPointerDown(at(224, 104));
+    api.onPointerMove(at(444, 204));
+    api.onPointerUp(at(444, 204));
+    expect(host.resizeTo).toHaveBeenCalledExactlyOnceWith(R, { x: 0, y: 0, w: 440, h: 200 }, true, expect.objectContaining({ box: { x: 0, y: 0, w: 220, h: 100 } }));
+    api.onPointerDown(at(224, 104));
+    host.store.current.update(new Map(doc).set(S, rect({ x: 150, y: 0 })));
+    api.onPointerMove(at(300, 150));
+    expect(host.resizeInterrupted).toHaveBeenCalledOnce();
+    expect(host.resizeTo).toHaveBeenCalledOnce();
+  });
+
   it("a move sends the cursor in board coordinates, rounded", () => {
     host.vpRef.current = { ...host.vpRef.current, x: 100, y: 0, zoom: 2 };
     api.onPointerMove(at(51, 31));
@@ -237,7 +289,34 @@ describe("usePointerInput", () => {
   it("double-click on a read-only board starts nothing", () => {
     host.readOnly = true;
     api.onDblClick(at(50, 50) as unknown as MouseEvent);
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
     expect(host.setEditing).not.toHaveBeenCalled();
+    expect(host.create).not.toHaveBeenCalled();
+  });
+
+  it("double-click on empty ground makes a text box whose first line is under the pointer, in a frame too", () => {
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
+    // Half a line (16 by 1.3) above the press.
+    expect(host.create).toHaveBeenLastCalledWith("text", { x: 700, y: 50 - 10.4, w: 200, h: 40 });
+    api.onDblClick(at(400, 400) as unknown as MouseEvent);
+    expect(host.create).toHaveBeenLastCalledWith("text", { x: 400, y: 400 - 10.4, w: 200, h: 40 });
+    expect(host.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("double-click makes nothing with a drawing tool picked, or while a shape is picked for a comment", () => {
+    host.toolRef.current = "rect";
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
+    host.toolRef.current = "select";
+    host.annotating.current.picking = true;
+    api.onDblClick(at(700, 50) as unknown as MouseEvent);
+    expect(host.create).not.toHaveBeenCalled();
+  });
+
+  it("double-click on a frame's name edits the name", () => {
+    api.onDblClick(at(302, 290) as unknown as MouseEvent);
+    expect(host.setEditing).toHaveBeenCalledWith(F);
+    api.finishText(F, " Next\nsteps ");
+    expect(host.commit).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: F, patch: { text: "Next steps" } }], false);
   });
 
   it("finishText writes a changed label once and leaves the text edit", () => {
@@ -270,6 +349,17 @@ describe("usePointerInput", () => {
     api.dispatch({ type: "edit", id: S });
     api.finishText(S, "hi");
     expect(host.commit).toHaveBeenLastCalledWith([{ op: "update", id: S, patch: { text: "hi" } }], false);
+  });
+
+  it("a rectangle makes room for the words typed into it over and under, so its middle stays, and never gets shorter", () => {
+    api.dispatch({ type: "edit", id: R });
+    api.finishText(R, Array.from({ length: 12 }, () => "warehouse").join(" "));
+    const patch = (host.commit as ReturnType<typeof vi.fn>).mock.calls[0]?.[0][0].patch as { text: string; y: number; h: number };
+    expect(patch.h).toBeGreaterThan(200);
+    expect(patch.y + patch.h / 2).toBe(50);
+    api.dispatch({ type: "edit", id: R });
+    api.finishText(R, "Go");
+    expect(host.commit).toHaveBeenLastCalledWith([{ op: "update", id: R, patch: { text: "Go" } }], false);
   });
 
   describe("touch and pen", () => {
@@ -463,5 +553,31 @@ describe("dot vote (Labs)", () => {
     act(() => { api.onPointerDown(at(50, 50)); api.onPointerUp(at(50, 50)); });
     expect(pick).not.toHaveBeenCalled();
     expect(host.setSelection).toHaveBeenCalled();
+  });
+});
+
+describe("the shape under the pointer", () => {
+  const under = () => shapeUnder(host.mode);
+  it("is the one a press would select, and none once the pointer leaves or a finger is used", () => {
+    mount();
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    expect(under()).toBe(R);
+    act(() => api.onPointerMove(at(200, 200, { pointerType: "mouse" })));
+    expect(under()).toBeNull();
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    act(() => api.sendCursor(null));
+    expect(under()).toBeNull();
+    unmount();
+  });
+  it("is none with a drawing tool, and an open hand shows while Space is held", () => {
+    mount();
+    host.toolRef.current = "rect";
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    expect(under()).toBeNull();
+    host.toolRef.current = "select";
+    host.spaceDown.current = true;
+    act(() => api.onPointerMove(at(50, 50, { pointerType: "mouse" })));
+    expect([under(), host.canvasRef.current?.style.cursor]).toEqual([null, "grab"]);
+    unmount();
   });
 });

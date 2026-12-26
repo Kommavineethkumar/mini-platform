@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Clear browsing data and Forget this site (PAR10): nothing is cleared until the person presses the button that says so; the
+// Clear cookies and site data and Forget this site (PAR10): nothing is cleared until the person presses the button that says so; the
 // host is asked with exactly what was chosen; the answer, or why nothing was cleared, is one plain line.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -10,7 +10,7 @@ vi.mock("../webview", () => ({ wv: { clearData } }));
 vi.mock("../live", () => ({ forgetSiteAnswers }));
 
 import { ClearDataPanel, ForgetSite } from "./ClearData";
-import { currentEngine } from "../engines/registry";
+import { currentEngine, engines } from "../engines/registry";
 import { clearSummary } from "./clearSummary";
 
 let root: HTMLElement;
@@ -45,7 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); });
 
-describe("Clear browsing data", () => {
+describe("Clear cookies and site data", () => {
   it("clears nothing until Clear is pressed, then asks for exactly what was chosen", async () => {
     vi.setSystemTime(new Date(2026, 11, 16, 15, 30));
     await show(<ClearDataPanel onClose={() => {}} />);
@@ -88,6 +88,18 @@ describe("Clear browsing data", () => {
     await press("Clear");
     expect(root.querySelector('[role="alert"]')?.textContent).toBe("The engine Mini browses with can’t clear browsing data yet. Nothing was cleared.");
     expect(button("Cancel")).toBeTruthy();
+  });
+
+  it("names the engine only where another one keeps data of its own", async () => {
+    const engine = (id: string, builtIn: boolean, downloaded: boolean) => ({ id, label: id, family: builtIn ? "system" : "chromium", builtIn, downloaded, available: true }) as unknown as (typeof engines.value)[number];
+    const said = "Removes what sites stored on this device for your personal tabs";
+    try {
+      engines.value = [engine("system", true, false), engine("chromium", false, false)];
+      await show(<ClearDataPanel onClose={() => {}} />);
+      expect(root.textContent).toContain(`${said}. Your history stays`);
+      await act(async () => { engines.value = [engine("system", true, false), engine("chromium", false, true)]; });
+      expect(root.textContent).toContain(`${said} in the built-in engine. Your history stays`);
+    } finally { engines.value = []; }
   });
 
   it("closes on Cancel without clearing", async () => {
@@ -141,7 +153,7 @@ describe("Forget this site", () => {
   });
 });
 
-describe("Clear browsing data with an engine pack", () => {
+describe("Clear cookies and site data with an engine pack", () => {
   afterEach(() => { currentEngine.value = undefined; });
   it("starts at Everything with Site data unticked, so the first press is not refused", async () => {
     currentEngine.value = "dev.mini.engine.chromium";

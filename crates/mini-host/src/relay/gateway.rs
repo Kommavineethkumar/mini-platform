@@ -440,13 +440,17 @@ async fn sign_in_answer(state: &S, req: Request) -> Response {
 
 const UNAVAILABLE: &str = "Mini could not reach its accounts server. Try again.";
 
-/// What the page's form shows: `ready`, `unset` (no account to sign in to, or the account list cannot be read) or `locked`.
-fn sign_in_state(state: &S) -> &'static str {
+/// What the page's form shows: `ready`, `first` (a Mini at its own address that nobody can sign in to yet: a browser paired
+/// with `mini setup`'s link may choose who, see `account_change_allowed`), `unset` (no account to sign in to, or the account
+/// list cannot be read) or `locked`. A Mini reached through a tunnel is a person's own computer, so it is never `first`.
+pub(super) fn sign_in_state(state: &S) -> &'static str {
     use super::login::{readiness, Readiness};
-    match state.relay.config(state).map(|c| readiness(state, &c)) {
-        Ok(Readiness::Ready) => "ready",
-        Ok(Readiness::Locked) => "locked",
-        Ok(Readiness::NotSetUp) | Err(_) => "unset",
+    let Ok(config) = state.relay.config(state) else { return "unset" };
+    match readiness(state, &config) {
+        Readiness::Ready => "ready",
+        Readiness::Locked => "locked",
+        Readiness::NotSetUp if config.mode == "direct" && state.store.account_list().is_ok_and(|list| list.is_empty()) => "first",
+        Readiness::NotSetUp => "unset",
     }
 }
 

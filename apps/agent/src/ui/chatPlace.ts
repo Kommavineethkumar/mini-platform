@@ -240,10 +240,13 @@ const rowsOf = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElem
 /** The spot at the top of the thread's view now. */
 export const measureSpot = (scroller: HTMLElement): ChatSpot | null => spotFromView(scroller.scrollTop, rowsOf(scroller).map((r) => rowBox(scroller, r)));
 
+/** What a scroll event carries when the thread was taken to a spot on purpose (Chat.tsx `useStickToBottom`). */
+export const WENT_THERE = "went-there";
+
 /** Move the scroller and tell its stick-to-bottom listener at once, so the next render does not pull it back down. */
 function scrollTo(scroller: HTMLElement, top: number) {
   scroller.scrollTop = top;
-  scroller.dispatchEvent(new Event("scroll"));
+  scroller.dispatchEvent(new CustomEvent("scroll", { detail: WENT_THERE }));
 }
 
 export interface ThreadPlaceInput {
@@ -251,6 +254,8 @@ export interface ThreadPlaceInput {
   itemIds: readonly string[] | undefined;
   /** The first item the thread mounts (a long chat mounts only its latest turns). */
   start: number;
+  /** Whether item `index` is mounted, when some after `start` may not be. */
+  mounted?: (index: number) => boolean;
   /** The thread is the page shown. */
   active: boolean;
   scroller: () => HTMLElement | null;
@@ -309,7 +314,7 @@ export function useThreadPlace(o: ThreadPlaceInput): string | null {
       return undefined;
     }
     const at = l.itemIds.indexOf(p.spot.item);
-    if (at < l.start) { l.mountFrom(at); return retry(); }
+    if (l.mounted ? !l.mounted(at) : at < l.start) { l.mountFrom(at); return retry(); }
     const row = rowsOf(el).find((r) => r.dataset.item === p.spot.item);
     if (!row) return retry();
     scrollTo(el, scrollTopFor(p.spot, rowBox(el, row)));

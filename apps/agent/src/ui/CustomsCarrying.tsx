@@ -17,8 +17,8 @@ export function CustomsCarrying({ run }: { run: Pick<Run, "carrying" | "steps"> 
   return (
     <section class="customs-carrying" aria-label="It carries" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
       <div class="cap">It carries</div>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5 }}>{lead}</div>
-      <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)", lineHeight: 1.45 }}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>{lead}</div>
+      <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>
         {lines.map((l) => <li data-kind={l.kind} class={l.kind === "kept" || l.kind === "brought" || l.kind === "crossed" ? undefined : "muted"}>{l.text}</li>)}
       </ul>
       <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>What it was given is counted as the run started, and what its tools return as it works. Only counts are shown, never what another room keeps.</div>
@@ -37,7 +37,7 @@ export function CustomsCarryingLine({ run, onOpen }: { run: Pick<Run, "carrying"
   const line = carryingNotice(carrying, stopsOf(run), run.status !== "running");
   if (!line) return null;
   return (
-    <div class="customs-carrying-line muted" data-customs-carrying="" style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)", lineHeight: 1.45 }}>
+    <div class="customs-carrying-line muted" data-customs-carrying="" style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)" }}>
       <span>{line}</span>
       {onOpen && <LinkButton tone="muted" label="Details of what this run used" onClick={onOpen}>Details</LinkButton>}
     </div>
@@ -50,7 +50,7 @@ export function CustomsCarryingLine({ run, onOpen }: { run: Pick<Run, "carrying"
  */
 export function CustomsArrivalLine({ arrival }: { arrival: Arrival }) {
   return (
-    <div class="customs-arrival-line muted" role="status" data-customs-arrival="" style={{ padding: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)", lineHeight: 1.45 }}>
+    <div class="customs-arrival-line muted" role="status" data-customs-arrival="" style={{ padding: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)" }}>
       {arrivalLine(arrival)}
     </div>
   );

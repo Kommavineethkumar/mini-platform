@@ -14,30 +14,25 @@
 // did on the map (or what the host's refusal says): it never asks for access, never grants it and never changes a grant. The
 // one thing it offers is a way to System Monitor's page in the Library, where the person can allow it again with their own press.
 
+import {
+  capBack,
+  capLost,
+  libraryTargetFor,
+  refusedAccess,
+  type AccessWord,
+  type TakenBy,
+} from "@mini/sdk/access-taken";
+
+export { refusedAccess, type AccessWord, type TakenBy };
+
 /** System Monitor's one area (manifest `capabilities`: Mini's own resource use, and its caches). */
 export const METRICS_CAP = "host.metrics";
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
-/**
- * Why the feed stopped asking. `word`: the person took it back on the map and the shell said so. `refusal`: the host refused a
- * look for want of a grant (taken back with no word, from the Trust ledger, or never allowed).
- */
-export type TakenBy = "word" | "refusal";
-
 /** True when `change` takes away Mini's resource use (and does not give it back in the same word). */
-export const metricsLost = (change: AccessWord): boolean =>
-  change.lost.includes(METRICS_CAP) && !change.back.includes(METRICS_CAP);
+export const metricsLost = (change: AccessWord): boolean => capLost(change, METRICS_CAP);
 
 /** True when `change` gives Mini's resource use back (and does not take it away in the same word). */
-export const metricsBack = (change: AccessWord): boolean =>
-  change.back.includes(METRICS_CAP) && !change.lost.includes(METRICS_CAP);
-
-/**
- * True when the host refused a call because the grant is gone. `capability_not_declared` is left out: that is an older copy of
- * the app, which only an update fixes, and its own words already say so.
- */
-export const refusedAccess = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "capability_not_granted";
+export const metricsBack = (change: AccessWord): boolean => capBack(change, METRICS_CAP);
 
 export interface TakenBanner {
   title: string;
@@ -66,7 +61,4 @@ export function takenBanner(by: TakenBy, lastAt: string | null, lookedAt: string
 }
 
 /** Where "Open in Library" goes: System Monitor's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.sysmon", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.sysmon", now);

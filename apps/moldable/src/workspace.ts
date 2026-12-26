@@ -3,6 +3,8 @@ import { isFolderHeld } from "./accessTaken";
 import type { Cap, Workspace } from "./services";
 
 const hostPath = (rel: string) => {
+  // A script can pass an object that reads one way here and another way in the path.
+  if (typeof rel !== "string") throw new Error("A path must be text");
   if (rel.split("/").includes("..")) throw new Error("Paths stay inside the workspace folder (no \"..\")");
   return rel ? `\${workspace}/${rel}` : "${workspace}";
 };
@@ -30,7 +32,7 @@ function checkBranch(options: string[], positionals: string[]): void {
   let listing = false;
   for (const o of options) {
     if (o.startsWith("--")) {
-      const name = o.split("=", 1)[0]!;
+      const name = o.split("=", 1)[0];
       if (!BRANCH_LONG.has(name)) deny(`branch ${o}`);
       listing ||= name === "--list";
     } else {
@@ -53,7 +55,7 @@ export function checkGit(args: string[]): void {
   const isOption = (a: string) => a.startsWith("-") && a !== "-";
   const options = before.filter(isOption);
   for (const o of options) {
-    const name = o.split("=", 1)[0]!;
+    const name = o.split("=", 1)[0];
     if (o.startsWith("--") && !GIT_SAFE_EXACT.has(name) && GIT_UNSAFE_LONG.some((u) => u.startsWith(name))) deny(o);
     if (o.includes("%G")) deny(`${o} (signature placeholders run gpg)`);
     if (cmd === "branch" && o.includes("%(signature")) deny(`branch ${o}`);

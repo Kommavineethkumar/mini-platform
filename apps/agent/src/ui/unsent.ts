@@ -1143,7 +1143,7 @@ export class UnsentStore {
           else if (changed) {
             // Let go of with edits made here after this view last saved it: those edits are kept, as a record of their own.
             let id2 = fresh.get(id);
-            if (!id2) fresh.set(id, (id2 = `kept_${globalThis.crypto.randomUUID()}`));
+            if (!id2) { id2 = `kept_${globalThis.crypto.randomUUID()}`; fresh.set(id, id2); }
             write(recOf(id2, c, undefined, 1, false));
           }
           return;

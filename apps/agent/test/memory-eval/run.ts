@@ -276,7 +276,9 @@ async function isolation(rep: EvalReport) {
   };
   const ctxOf = (p: F.Place): MemoryContext => ({ workspace: p.workspace, org: p.org, project: p.project, chatId: p.chat });
   for (const [i, w] of F.WRITES.entries()) {
-    await engine(w.at).save({ text: w.text, scope: w.scope, aboutMe: w.aboutMe }, ctxOf(w.at), w.by === "person" ? { author: "person" } : { author: "agent", runId: `run_${i}`, chatId: w.at.chat, ...(w.web ? { web: w.web } : {}) });
+    const r = await engine(w.at).save({ text: w.text, scope: w.scope, aboutMe: w.aboutMe }, ctxOf(w.at), w.by === "person" ? { author: "person" } : { author: "agent", runId: `run_${i}`, chatId: w.at.chat, ...(w.web ? { web: w.web } : {}) });
+    // A note in a page's words waits for the person (D162); once they keep it, it is still only this workspace's.
+    if (w.web && r.status === "proposed" && r.item) await engine(w.at).accept(r.item.id, ctxOf(w.at));
   }
   let leaks = 0;
   let missing = 0;

@@ -13,15 +13,13 @@
 // of the open tab when the person pressed Copy, which the Editor reads itself, never from the request. A snippet that was never
 // saved has no row, so its copy names none. Once the copy and its original are both pinned, the copy's row reads "Copied from
 // notes.md"; a copy taken back again is forgotten.
-import { basename, dirname, extname, join, relPath, type Lang } from "./paths";
+import { basename, dirname, extname, join, LANG_EXT, relPath, type Lang } from "./paths";
 import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk";
 
 /** How many "copy N" names are tried before the Editor gives up and the Copy opens the same file. */
 export const MAX_TRIES = 50;
 /** At most this many copies are remembered for a later delete; older ones can still be deleted by hand. */
 export const MAX_MADE = 20;
-
-const EXT: Record<string, string> = { javascript: "js", jsx: "jsx", typescript: "ts", tsx: "tsx", rust: "rs", markdown: "md", json: "json", css: "css", html: "html" };
 
 /** "a/notes.md" with n = 1 is "a/notes copy.md", with n = 2 "a/notes copy 2.md". A dotfile or a name with no extension keeps it whole. */
 export function copyPath(path: string, n: number): string {
@@ -35,7 +33,7 @@ export function copyPath(path: string, n: number): string {
 export function draftPath(name: string, lang: Lang): string {
   let safe = name.replace(/[\p{Cc}\p{Cf}/\\:*?"<>|]+/gu, "-").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).replace(/[\uD800-\uDBFF]$/, "").trim(); // never half of an emoji
   if (!safe) safe = "Untitled";
-  if (!extname(safe)) safe = `${safe}.${(lang && EXT[lang]) || "txt"}`;
+  if (!extname(safe)) safe = `${safe}.${(lang && LANG_EXT[lang]) || "txt"}`;
   try { return relPath(safe) || "Untitled.txt"; } catch { return "Untitled.txt"; }
 }
 

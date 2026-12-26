@@ -1,0 +1,4 @@
+.lab { height: 100%; display: flex; flex-direction: column; align-items: center; background: var(--desk); }
+.lab-bar { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); padding: var(--sp-2); }
+/* `contain` keeps the app's dialogs and toasts inside the frame. */
+.lab-frame { flex: 1; min-height: 0; width: 100%; max-width: 100%; contain: layout; overflow: hidden; background: var(--ground); }

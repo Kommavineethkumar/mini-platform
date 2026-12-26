@@ -6,7 +6,7 @@
 // Between the two presses, a note's take-back can be drawn over the note in Notes beside the chat (Show over the note,
 // core/replay-note-look.ts); that only opens Notes and draws, and changes nothing.
 import { Button } from "@mini/kit";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { InverseOutcome, StepInverse, StepInverseScope } from "../core/replay-inverse";
 import { LEASH_BEFORE } from "../core/replay-leash";
 import { noteLookOf } from "../core/replay-note-look";
@@ -15,6 +15,7 @@ import { appName, type WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import type { UndoHint } from "../core/undo-hint";
 import { shownMasked } from "./numbersShown";
+import { errText, focusIn, REPLAY_STYLES, ReplayAlert, ReplayRefused, useReplayPanel } from "./replayPanel";
 
 /** What the panel needs from the controller. */
 export interface InverseSource {
@@ -36,8 +37,6 @@ type Phase =
   | { at: "undoing"; scope: StepInverse; again: UndoHint; unchanged: boolean }
   | { at: "undone"; scope: StepInverse; again: UndoHint; waiting: boolean };
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
 /** What the app's own action would do, in a sentence: "Notes takes it back with its own action, Restore a note: Take “Standup” out of Trash." */
 export function inverseLine(scope: Pick<StepInverse, "appName" | "actionTitle" | "hint">): string {
   const how = `${scope.appName} takes it back with its own action, ${scope.actionTitle}`;
@@ -45,21 +44,12 @@ export function inverseLine(scope: Pick<StepInverse, "appName" | "actionTitle" |
 }
 
 export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conversation; step: WorldStep }) {
-  const [phase, showPhase] = useState<Phase>({ at: "idle" });
-  const current = useRef<Phase>();
-  useLayoutEffect(() => {
-    current.current = phase;
-    return () => { current.current = undefined; };
-  }, []);
-  const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
-  const [error, setError] = useState("");
   const [lookSaid, setLookSaid] = useState<GhostSent | undefined>(undefined);
-  const opener = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLFieldSetElement>(null);
-  const focusIn = (box: HTMLElement | null, text: string) => {
-    const b = [...(box?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((x) => x.textContent?.trim().startsWith(text) && !x.disabled);
-    b?.focus();
-  };
+  const { phase, current, setPhase, error, setError, opener, panel, close } = useReplayPanel<Phase>(
+    { at: "idle" },
+    "Take back this step",
+    () => setLookSaid(undefined),
+  );
   useEffect(() => {
     if (phase.at === "checked") focusIn(panel.current, "Take it back");
     else if (phase.at === "done") focusIn(panel.current, phase.again ? "Undo" : "Done");
@@ -69,14 +59,6 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
   if (step.outside || step.simulated || step.files.length || !step.inverse) return null;
   const name = appName(step.app);
 
-  const close = () => {
-    if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
-    setPhase({ at: "idle" });
-    setError("");
-    setLookSaid(undefined);
-    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
-    raf(() => focusIn(opener.current, "Take back this step"));
-  };
   const check = async () => {
     if (current.current !== phase || phase.at !== "idle") return;
     setError("");
@@ -130,20 +112,19 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
     }
   };
 
-  const box = { display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--wash)", minWidth: 0, margin: 0, border: 0 } as const;
-  const row = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" } as const;
+  const { box, row } = REPLAY_STYLES;
 
   if (phase.at === "idle" || phase.at === "checking") {
     return (
-      <div ref={opener} class="ag-replay-takeback ag-replay-inverse" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      <div ref={opener} class="ag-replay-takeback ag-replay-inverse" style={REPLAY_STYLES.opener}>
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "checking"} onClick={() => void check()}
+          <Button size="sm" kind="ghost" icon="undo" disabled={phase.at === "checking"} onClick={() => void check()}
             title={`See how ${name} would take back only this step. Nothing changes until you confirm.`}>
             {phase.at === "checking" ? "Checking…" : "Take back this step…"}
           </Button>
           <span class="muted">No copy was kept, but {name} named its own way back. The chat and the other steps stay.</span>
         </div>
-        {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+        <ReplayAlert text={error} />
       </div>
     );
   }
@@ -152,12 +133,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
     <fieldset ref={panel} class="ag-replay-takeback ag-replay-inverse" aria-labelledby="ag-replay-inverse-h" style={box}>
       {/* Round two hundred and thirty: the step's title and the app's lines show a card or routing number masked; the take-back runs as before. */}
       <b id="ag-replay-inverse-h">Take back “{shownMasked(step.title)}” only</b>
-      {phase.at === "refused" && (
-        <>
-          <span>{shownMasked(phase.reason)}</span>
-          <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
-        </>
-      )}
+      {phase.at === "refused" && <ReplayRefused reason={phase.reason} onClose={close} />}
       {(phase.at === "checked" || phase.at === "doing") && (
         <>
           <span>{shownMasked(inverseLine(phase.scope))}</span>
@@ -169,7 +145,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
               {phase.at === "doing" ? "Taking back…" : "Take it back"}
             </Button>
             {c.replayNoteLook && noteLookOf(phase.scope) && (
-              <Button size="sm" kind="ghost" icon="popout" disabled={phase.at === "doing"}
+              <Button size="sm" kind="ghost" icon="eye" disabled={phase.at === "doing"}
                 title="Open Notes beside the chat and draw what taking this step back would do to the note. Nothing changes there."
                 onClick={() => { const s = phase.scope; setLookSaid(c.replayNoteLook?.(conv, s)); }}>
                 Show over the note
@@ -196,7 +172,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
           </span>
           <div style={row}>
             {phase.again && (
-              <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
+              <Button size="sm" kind="ghost" icon="undo" disabled={phase.at === "undoing"} onClick={() => void undo()}
                 title={phase.again.line ? shownMasked(phase.again.line) : `Put it back as the step left it, through ${phase.scope.appName}`}>
                 {phase.at === "undoing" ? "Undoing…" : "Undo"}
               </Button>
@@ -213,7 +189,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
           <div style={row}><Button size="sm" kind="ghost" onClick={close}>Done</Button></div>
         </>
       )}
-      {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{shownMasked(error)}</div>}
+      <ReplayAlert text={error} />
     </fieldset>
   );
 }

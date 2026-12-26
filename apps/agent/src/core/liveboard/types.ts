@@ -1,4 +1,6 @@
 // Live board (Labs, off by default): the contract with Canvas (spec 10.3) and what a run keeps about its board.
+import type { BoardDoc, Said, Scene } from "@mini/boardkit";
+import type { RunNow } from "./now";
 
 export type StepStatus = "todo" | "doing" | "done" | "holding" | "waiting_owner" | "skipped";
 
@@ -19,7 +21,16 @@ export interface LiveBoardDoc {
   links?: Array<{ from: string; toTask: string; toStep?: string; label?: string }>;
   /** The step where the Agent's cursor sits. */
   focus?: string;
+  /** The whole picture of the task, drawn as cards (the board kit's description). The title and the steps are the doc's own. */
+  board?: LivePicture;
+  /** The board explained, scene by scene: what the Agent wrote, and the rest from the cards themselves. */
+  film?: Scene[];
+  /** The Agent's newest answers to what the person said to the board. */
+  said?: Said[];
+  /** How the run stands right now. Only on a chat's own board: a question and a pause are its person's alone. */
+  now?: RunNow;
 }
+export type LivePicture = Omit<BoardDoc, "title" | "steps">;
 
 export interface LiveBoardStep {
   id: string;
@@ -49,7 +60,12 @@ export interface BoardEdit {
   before?: string;
   after?: string;
   near?: string[];
+  /** On a card of the picture: its id ("goal" and "decision" for those two), and which field was changed. */
+  card?: string;
+  field?: BoardField;
 }
+export const BOARD_FIELDS = ["title", "value", "note", "when", "facts", "object"] as const;
+export type BoardField = (typeof BOARD_FIELDS)[number];
 
 /** What the model may answer an edit with (`board_respond`). */
 export type BoardVerdict = "follow" | "decline" | "owner" | "later";
@@ -57,8 +73,15 @@ export type BoardVerdict = "follow" | "decline" | "owner" | "later";
 export type ResolveVerdict = "seen" | "follow" | "decline" | "owner";
 export interface BoardResolve { edit: string; verdict: ResolveVerdict; note?: string }
 
-/** Which workspace's or project's board the frame goes on; absent: the task's own. */
-export interface BoardTarget { ws?: string; prj?: string }
+/** The longest chat id Canvas takes for a board (its manifest says so). */
+export const MAX_CHAT = 200;
+/** The chat's own, private board. Every chat has one: a task never goes on a shared board unless the person chose it. */
+export const chatTarget = (conversationId: string): BoardTarget => ({ session: conversationId.slice(0, MAX_CHAT) });
+/** A board as a call names it. A Canvas from before chats had boards does not know `session` and would draw on the shared board: no
+ *  workspace is called "-", so that one refuses. */
+export const boardOnWire = (board: BoardTarget): BoardTarget => (board.session === undefined ? board : { ...board, ws: "-" });
+/** The board the frame goes on: a workspace's or project's shared board, or a chat's own. Absent: the shared board the task runs in. */
+export interface BoardTarget { ws?: string; prj?: string; /** The chat whose own, private board it is. */ session?: string }
 
 export interface ApplyInput { doc: LiveBoardDoc; resolve?: BoardResolve[]; board?: BoardTarget }
 export interface ApplyOutput { applied: boolean; frame?: string; link?: string }
@@ -81,6 +104,8 @@ export interface TrackedEdit {
   /** The step the edit is about, as the Agent resolved it (the edit's own, or the one it was working on). */
   step?: string;
   answeredAt?: number;
+  /** The model has been told that the picture cannot hold this edit as it is. */
+  told?: true;
 }
 
 export interface ApplyResult {
@@ -105,6 +130,11 @@ export interface LiveBoardState {
   /** Where each step came from: plan and checklist steps follow their source; the model's own stay as drawn. */
   origin: Record<string, "plan" | "todo" | "model">;
   edits: TrackedEdit[];
+  /** The scenes the model wrote. The doc's film is made from these and the cards (`filmFor`). */
+  film?: Scene[];
+  said?: Said[];
+  /** The model has been shown how to explain the board. */
+  taught?: true;
   /** Verdicts Canvas has not confirmed yet (sent with the next write, dropped once it applies). */
   resolves: BoardResolve[];
   /** Steps held by the hold rule right now (drawn as "holding"). */
@@ -123,7 +153,13 @@ export interface LiveBoardState {
 
 /** `RunOptions.liveBoard`: present only with the Labs switch on. */
 export interface LiveBoardOptions {
+  /** The run answers a message the person sent themselves: asking for a drawing in it moves the chat to Canvas (`board_open`). */
+  asks?: boolean;
+  /** The host's own choice of model, by name, for a run that names none: what it costs is shown on the board. */
+  model?: string;
   mode: BoardMode;
+  /** The side of the Chat | Canvas switch that a new chat starts on. A chat that exists keeps it itself (`Conversation.canvas`). */
+  canvas?: boolean;
   /** The person asked for a board for this task ("Draw this on a board"). */
   draw?: boolean;
   board?: BoardTarget;
@@ -134,7 +170,10 @@ export interface LiveBoardOptions {
 }
 
 export const APPLY_ACTION = "canvas.liveboard.apply.v1";
+/** The board kit in use on this device: `{ inUse: true }` answers with that one alone. */
+export const KITS_ACTION = "canvas.kit.list.v1";
 export const READ_ACTION = "canvas.liveboard.read.v1";
+export const FORGET_ACTION = "canvas.board.forget.v1";
 export const BOARD_ACTION = "agent.run.board.v1";
 
 export const MAX_STEPS = 60;

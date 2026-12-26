@@ -7,6 +7,7 @@ use mini_runtime::{Limits, QuickJsExecutor};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,14 +17,26 @@ type CleanupBarrier = (
 );
 type NestedWorker = (QuickJsExecutor, InstalledApp, std::sync::Weak<FakeEnv>);
 
+/// Says whether the host's side of a paced stream is still there.
+struct OpenFlag(Arc<AtomicBool>);
+impl Drop for OpenFlag {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 #[derive(Default)]
 struct FakeEnv {
+    had: Arc<AtomicUsize>,
+    open: Arc<AtomicBool>,
     kv: Mutex<HashMap<(String, String), Value>>,
     activity: Mutex<Vec<ActivityEvent>>,
     invoked: Mutex<Vec<(Actor, InvokeRequest)>>,
     cap_calls: Mutex<Vec<(Actor, String, String, String)>>,
     /// What `HostEnv::app_settings` returns (the person's saved settings); `None` = trait default.
     saved_settings: Mutex<Option<Value>>,
+    /// What `HostEnv::person_country` returns.
+    country: Mutex<Option<String>>,
     /// `(app, widget, data)` of every `ctx.widgets.update` (AK19).
     pushed: Mutex<Vec<(String, String, Value)>>,
     nested: Mutex<Option<NestedWorker>>,
@@ -86,6 +99,9 @@ impl HostEnv for FakeEnv {
     }
     fn vault_secret(&self, _: &str, _: &str) -> MiniResult<String> {
         Err(MiniError::forbidden("no vault in tests"))
+    }
+    fn person_country(&self) -> Option<String> {
+        self.country.lock().unwrap().clone()
     }
     fn app_settings(&self, _: &str, _: &Context) -> MiniResult<Value> {
         Ok(self
@@ -185,6 +201,29 @@ impl HostEnv for FakeEnv {
                     chunks,
                 ))))
             }
+            // A stream that sends its next part only once the worker has said it had the one before, then fails or stays quiet.
+            ("model", "had") => {
+                self.had.fetch_add(1, Ordering::SeqCst);
+                Ok(CapOutput::Json(json!({})))
+            }
+            ("model", "paced") => {
+                let had = self.had.clone();
+                let quiet = args["quiet"] == true;
+                let open = OpenFlag(self.open.clone());
+                self.open.store(true, Ordering::SeqCst);
+                Ok(CapOutput::Stream(Box::pin(futures_util::stream::unfold(
+                    (0usize, open),
+                    move |(n, open)| {
+                        let had = had.clone();
+                        async move {
+                            while had.load(Ordering::SeqCst) < n || (quiet && n > 0) {
+                                tokio::time::sleep(Duration::from_millis(2)).await;
+                            }
+                            (n < 3).then(|| (json!({"text": n.to_string()}), (n + 1, open)))
+                        }
+                    },
+                ))))
+            }
             _ => Err(MiniError::new(
                 ErrorCode::CapabilityNotDeclared,
                 format!("{capability} is not declared"),
@@ -225,7 +264,7 @@ fn app(worker: &str, actions: Value) -> App {
     let app = InstalledApp {
         id: manifest.id.clone(),
         version: manifest.version.clone(),
-        manifest,
+        manifest: manifest.into(),
         scope: Scope {
             kind: ScopeKind::User,
             id: None,
@@ -276,6 +315,71 @@ async fn run(
         env,
     )
     .await
+}
+
+/// A computer that travels: the hours a worker sees are those of the zone the machine is in now, not of the one Mini was started in.
+/// The zone belongs to the whole process, so the test runs itself again in a process of its own.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dates_follow_a_time_zone_that_changes_while_running() {
+    const ALONE: &str = "MINI_TEST_ZONE_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "dates_follow_a_time_zone_that_changes_while_running", "--nocapture"])
+            .env(ALONE, "1")
+            .env("TZ", "UTC0")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    let a = app(
+        r#"export default { "calc.hour.v1": () => ({ hour: new Date(1798132800000).getHours(), offset: new Date(1798132800000).getTimezoneOffset() }) };"#,
+        json!([action("calc.hour.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let was = run(&exec, &a, "calc.hour.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(was, json!({ "hour": 17, "offset": 0 }));
+    std::env::set_var("TZ", "IST-5:30");
+    let now = run(&exec, &a, "calc.hour.v1", json!({}), env).await.unwrap();
+    assert_eq!(now, json!({ "hour": 22, "offset": -330 }));
+}
+
+/// An app's own tests run in Node, which has more than a worker here does. A worker that trips over the difference while it loads takes
+/// every action, widget and search of its app with it, so each one that is built is loaded in the real runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_app_worker_that_is_built_loads() {
+    let apps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps");
+    let exec = QuickJsExecutor::new(Limits::default());
+    let (mut loaded, mut broken) = (0, Vec::new());
+    for entry in std::fs::read_dir(apps).unwrap().flatten() {
+        let Ok(worker) = std::fs::read_to_string(entry.path().join("dist/worker.js")) else {
+            continue;
+        };
+        let mut a = app(&worker, json!([action("nobody.has.this.v1")]));
+        // The runtime keeps compiled code by app and hash: with the same ones for all, only the first would be loaded.
+        a.app.id = format!("dev.test.{}", entry.file_name().to_string_lossy());
+        a.app.sha256 = a.app.id.clone();
+        // It gets as far as looking for the action only once the whole module has run.
+        let said = run(
+            &exec,
+            &a,
+            "nobody.has.this.v1",
+            json!({}),
+            Arc::new(FakeEnv::default()),
+        )
+        .await
+        .expect_err("no app has it")
+        .message;
+        if said.contains("nobody.has.this.v1") {
+            loaded += 1;
+        } else {
+            broken.push(format!("{}: {said}", entry.file_name().to_string_lossy()));
+        }
+    }
+    assert!(broken.is_empty(), "these workers do not load: {broken:#?}");
+    println!("{loaded} workers loaded");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -366,6 +470,67 @@ async fn ctx_settings_merge_saved_values_over_defaults() {
         .await
         .unwrap();
     assert_eq!(out["unit"], "cm");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_is_told_the_country_at_each_call() {
+    let a = app(
+        r#"export default { async "calc.where.v1"() { const said = globalThis.miniCountry ?? null; try { globalThis.miniCountry = "XX"; } catch {} return { said, after: globalThis.miniCountry ?? null }; } };"#,
+        json!([action("calc.where.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    // Nothing chosen: there is no such name.
+    let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(out["said"], Value::Null);
+    // Chosen while Mini runs: the next call has it, and a worker cannot change it.
+    for country in ["US", "IN"] {
+        *env.country.lock().unwrap() = Some(country.to_owned());
+        let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(out, json!({ "said": country, "after": country }));
+    }
+}
+
+/// A date a worker writes without naming a locale goes in the order of the person's country, as a page's does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_date_with_no_locale_named_goes_in_the_countrys_order() {
+    let a = app(
+        r#"const at = new Date(Date.UTC(2026, 11, 5, 16, 5)), zone = { timeZone: "UTC" };
+        // Made before the call begins, so before the country is told.
+        const early = new Intl.DateTimeFormat(undefined, { ...zone, day: "numeric", month: "short" });
+        export default { async "calc.when.v1"() { return {
+            early: early.format(at),
+            long: at.toLocaleDateString([], { ...zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+            digits: at.toLocaleDateString(undefined, zone),
+            clock: at.toLocaleString(undefined, { ...zone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+            order: early.formatToParts(at).map((p) => p.type).filter((t) => t !== "literal"),
+            named: at.toLocaleDateString("en-US", { ...zone, day: "numeric", month: "short" }),
+            number: (1234.5).toLocaleString(),
+        }; } };"#,
+        json!([action("calc.when.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let us = json!({
+        "early": "Dec 5", "long": "Saturday, December 5, 2026", "digits": "12/5/2026", "clock": "Dec 5, 4:05 PM",
+        "order": ["month", "day"], "named": "Dec 5", "number": "1,234.5"
+    });
+    for country in [None, Some("US"), Some("PH")] {
+        *env.country.lock().unwrap() = country.map(str::to_owned);
+        assert_eq!(run(&exec, &a, "calc.when.v1", json!({}), env.clone()).await.unwrap(), us, "{country:?}");
+    }
+    for country in ["IN", "DE"] {
+        *env.country.lock().unwrap() = Some(country.to_owned());
+        let out = run(&exec, &a, "calc.when.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(
+            out,
+            json!({
+                "early": "5 Dec", "long": "Saturday 5 December 2026", "digits": "05/12/2026", "clock": "5 Dec, 4:05 PM",
+                "order": ["day", "month"], "named": "Dec 5", "number": "1,234.5"
+            }),
+            "{country}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -487,6 +652,94 @@ async fn kv_round_trip_through_host_env() {
         .await
         .unwrap();
     assert_eq!(out["text"], "hello");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_is_read_as_it_comes_and_stops_when_left() {
+    let a = app(
+        r#"export default {
+            async "s.read.v1"(input, ctx) {
+                const seen = [];
+                for await (const c of ctx.capStream("model", "paced", {})) { seen.push(c.text); await ctx.cap("model", "had", {}); }
+                return { seen };
+            },
+            async "s.leave.v1"(input, ctx) {
+                for await (const c of ctx.capStream("model", "paced", { quiet: true })) return { first: c.text };
+            },
+            async "s.stopwaiting.v1"(input, ctx) {
+                const s = ctx.capStream("model", "paced", { quiet: true });
+                await s.next();
+                const waiting = s.next();
+                await s.return();
+                return { done: (await waiting).done, after: (await s.next()).done };
+            },
+            async "s.one.v1"(input, ctx) {
+                const got = [];
+                for await (const c of ctx.capStream("storage.kv", "get", { key: "none" })) got.push(c);
+                let code = null;
+                try { for await (const c of ctx.capStream("nope", "x", {})) got.push(c); } catch (e) { code = e.code; }
+                return { got, code };
+            },
+            async "s.many.v1"(input, ctx) {
+                const open = [];
+                try { for (let i = 0; i < 20; i++) open.push(ctx.capStream("model", "paced", { quiet: true })); } catch (e) { return { n: open.length, code: e.code }; }
+            },
+        };"#,
+        json!([
+            action("s.read.v1"),
+            action("s.leave.v1"),
+            action("s.stopwaiting.v1"),
+            action("s.one.v1"),
+            action("s.many.v1")
+        ]),
+    );
+    let exec = QuickJsExecutor::default();
+    let env = Arc::new(FakeEnv::default());
+    // The next part is only sent after this one was handled, so a collected stream would never end.
+    let out = run(&exec, &a, "s.read.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "seen": ["0", "1", "2"] }));
+    let gone = |env: Arc<FakeEnv>| async move {
+        for _ in 0..200 {
+            if !env.open.load(Ordering::SeqCst) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        false
+    };
+    let out = run(&exec, &a, "s.leave.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "first": "0" }));
+    assert!(
+        gone(env.clone()).await,
+        "leaving the loop stops the host's side"
+    );
+    let out = run(&exec, &a, "s.stopwaiting.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "done": true, "after": true }));
+    assert!(
+        gone(env.clone()).await,
+        "return() stops it while a read waits"
+    );
+    let out = run(&exec, &a, "s.one.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        out,
+        json!({ "got": [{ "value": null }], "code": "capability_not_declared" })
+    );
+    let out = run(&exec, &a, "s.many.v1", json!({}), env.clone())
+        .await
+        .unwrap();
+    assert_eq!(out, json!({ "n": 8, "code": "invalid_input" }));
+    assert!(
+        gone(env).await,
+        "the end of the call stops what it left open"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -790,11 +1043,82 @@ async fn cache_invalidates_on_change_and_paths_are_confined() {
         json!(22)
     );
 
-    a.app.manifest.entry.worker = Some("../escape.js".into());
+    Arc::make_mut(&mut a.app.manifest).entry.worker = Some("../escape.js".into());
     let e = run(&exec, &a, "calc.v.v1", json!({}), env)
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// `entry.widgetWorker`: what a widget reads runs from the small file and never loads the large one; every other action stays there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_widgets_action_runs_from_the_small_worker() {
+    let mut a = app(
+        r#"export default { "calc.list.v1"() { return "large"; }, "calc.widget.v1"() { return "large"; } };"#,
+        json!([action("calc.list.v1"), action("calc.widget.v1")]),
+    );
+    std::fs::write(
+        a.app.dir.join("widget-worker.js"),
+        r#"export default { "calc.widget.v1"() { return "small"; } };"#,
+    )
+    .unwrap();
+    let mut raw = serde_json::to_value(&a.app.manifest).unwrap();
+    raw["widgets"] =
+        json!([{ "id": "w", "title": "W", "action": "calc.widget.v1", "sizes": ["s"] }]);
+    a.app.manifest = serde_json::from_value(raw.clone()).unwrap();
+    let (exec, env) = (QuickJsExecutor::default(), Arc::new(FakeEnv::default()));
+    let says = |a: &App, name: &'static str| {
+        let (exec, app, env) = (exec.clone(), a.app.clone(), env.clone());
+        async move {
+            exec.run(app, name.into(), json!({}), Actor::User, ctx(), None, env)
+                .await
+                .unwrap()
+        }
+    };
+    // Without the field nothing changes: one file has every action.
+    assert_eq!(says(&a, "calc.widget.v1").await, json!("large"));
+
+    raw["entry"]["widgetWorker"] = json!("widget-worker.js");
+    a.app.manifest = serde_json::from_value(raw).unwrap();
+    for _ in 0..2 {
+        assert_eq!(says(&a, "calc.widget.v1").await, json!("small"));
+        assert_eq!(says(&a, "calc.list.v1").await, json!("large"));
+    }
+    assert_eq!(exec.compiles(), 2, "each file is compiled once");
+
+    Arc::make_mut(&mut a.app.manifest).entry.widget_worker = Some("../escape.js".into());
+    let e = exec
+        .run(
+            a.app.clone(),
+            "calc.widget.v1".into(),
+            json!({}),
+            Actor::User,
+            ctx(),
+            None,
+            env,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+}
+
+/// The kept bytecode has no source text, and an error thrown from it still says on which line of the worker it happened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_from_the_cache_keeps_line_numbers_without_the_source() {
+    let a = app(
+        "export default {\n  \"calc.where.v1\"() {\n    return [new Error(\"x\").stack, String(function named() { return 1234; })];\n  },\n};",
+        json!([action("calc.where.v1")]),
+    );
+    let (exec, env) = (QuickJsExecutor::default(), Arc::new(FakeEnv::default()));
+    for _ in 0..2 {
+        let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone())
+            .await
+            .unwrap();
+        let stack = out[0].as_str().unwrap();
+        assert!(stack.contains("worker.js:3"), "{stack}");
+        assert!(out[1].as_str().unwrap().starts_with("function named"));
+    }
+    assert_eq!(exec.compiles(), 1);
 }
 
 /// AK19: the executor reports the CPU a call used (JavaScript running, not waiting for the host) and the heap it ended with, and
@@ -862,6 +1186,47 @@ async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host()
             "live".to_string(),
             json!({ "kind": "metric", "value": 9 })
         )
+    );
+}
+
+/// The first call after an install, an update or a start compiles the worker. That is not what the action used: a widget of a big
+/// app would be called over its budget for being new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_measured_leaves_the_first_calls_compile_out() {
+    let _serial = serial().await;
+    // Much to compile and next to nothing to run: one function of many statements that no call reaches.
+    let mut never = String::new();
+    for i in 0..20_000 {
+        never.push_str(&format!("if (a === {i}) {{ b = [a + {i}, \"v{i}\"]; }}\n"));
+    }
+    let a = app(
+        &format!(
+            r#"function never(a) {{ let b; {never} return b; }}
+            export default {{ async "calc.first.v1"(i) {{ return i.never ? never(i.never) : 1; }} }};"#
+        ),
+        json!([action("calc.first.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let call = || {
+        exec.run_measured(
+            a.app.clone(),
+            "calc.first.v1".into(),
+            json!({}),
+            Actor::User,
+            ctx(),
+            None,
+            env.clone(),
+        )
+    };
+    let t = Instant::now();
+    let (_, first) = call().await.unwrap();
+    let wall = t.elapsed().as_micros() as u64;
+    let (_, second) = call().await.unwrap();
+    assert_eq!(exec.compiles(), 1);
+    assert!(
+        first.cpu_micros < wall / 2,
+        "the compile is most of the {wall} us the first call took, and must not be in {first:?} (the second: {second:?})"
     );
 }
 
@@ -1563,6 +1928,104 @@ async fn values_cross_the_bridge_with_json_semantics() {
     );
 }
 
+/// A text cut in the middle of an emoji costs that half character, never the answer, the call or the log line it is in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn half_an_emoji_never_costs_the_whole_answer() {
+    let a = app(
+        r#"const cut = "note 😀".slice(0, 6);
+        export default {
+            async "calc.list.v1"() { return { notes: [{ preview: "one" }, { preview: cut }, { preview: "three 😀" }], [cut]: 1 }; },
+            async "calc.host.v1"(_, ctx) {
+                console.log("said", cut, { cut });
+                await ctx.cap("storage.kv", "set", { key: "k", value: { cut } });
+                const back = (await ctx.cap("storage.kv", "get", { key: "k" })).value.cut;
+                const echoed = (await ctx.invoke("other.echo.v1", { cut })).echo.cut;
+                await ctx.widgets.update("pinned", { cut }, { cut });
+                for await (const part of ctx.capStream("model", "complete", { cut })) if (part.type === "done") break;
+                const refused = await ctx.invoke("other." + cut + ".v1").catch((e) => e.code);
+                return { back, echoed, refused, same: cut.isWellFormed(), url: new URL("https://a.test/?q=" + cut).href };
+            },
+            async "calc.fail.v1"() { throw Object.assign(new Error("could not read " + cut), { code: "invalid_input", detail: { cut } }); },
+            async "calc.throw.v1"() { throw { cut }; },
+        };"#,
+        json!([
+            action("calc.list.v1"),
+            action("calc.host.v1"),
+            action("calc.fail.v1"),
+            action("calc.throw.v1"),
+        ]),
+    );
+    let env = Arc::new(FakeEnv::default());
+    let exec = QuickJsExecutor::new(Limits::default());
+    let cut = "note \u{fffd}";
+
+    let out = run(&exec, &a, "calc.list.v1", json!({}), env.clone()).await;
+    assert_eq!(
+        out.unwrap(),
+        json!({ "notes": [{ "preview": "one" }, { "preview": cut }, { "preview": "three 😀" }], cut: 1 })
+    );
+    let out = run(&exec, &a, "calc.host.v1", json!({}), env.clone()).await;
+    assert_eq!(
+        out.unwrap(),
+        json!({ "back": cut, "echoed": cut, "refused": "not_found", "same": false, "url": "https://a.test/?q=note%20%EF%BF%BD" })
+    );
+    assert_eq!(env.pushed.lock().unwrap()[0].2, json!({ "cut": cut }));
+    let logged = env
+        .activity
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|e| e.detail["logs"][0]["text"].as_str().map(String::from));
+    let logged = logged.expect("the log line is kept");
+    assert!(logged.starts_with(&format!("said {cut} {{")), "{logged}");
+
+    let e = run(&exec, &a, "calc.fail.v1", json!({}), env.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(e.message, format!("could not read {cut}"));
+    assert_eq!(e.detail.unwrap()["detail"], json!({ "cut": cut }));
+    let e = run(&exec, &a, "calc.throw.v1", json!({}), env)
+        .await
+        .unwrap_err();
+    assert_eq!(e.message, format!("worker threw {{\"cut\":\"{cut}\"}}"));
+}
+
+/// How long a large ordinary answer takes to come back: 20 000 notes of plain and accented text, and one object of 20 000 names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn large_answer_perf() {
+    let _serial = serial().await;
+    let a = app(
+        r#"const words = ["Rent and power", "Café à la carte", "Trip 😀 plan", "A plain preview of about sixty letters, as a list shows it."];
+        const notes = Array.from({ length: 20000 }, (_, i) => ({ id: "note_" + i, title: words[i % 4] + " " + i, preview: words[(i + 1) % 4].repeat(3),
+            updatedAt: 1766000000000 + i, pinned: i % 7 === 0, tags: ["home", words[i % 3]], size: i * 1.5 }));
+        const byId = Object.fromEntries(notes.map((n) => [n.id, n.title]));
+        export default { async "calc.list.v1"() { return { notes }; }, async "calc.names.v1"() { return byId; } };"#,
+        json!([action("calc.list.v1"), action("calc.names.v1")]),
+    );
+    let env = Arc::new(FakeEnv::default());
+    let exec = QuickJsExecutor::new(Limits::default());
+    for name in ["calc.list.v1", "calc.names.v1"] {
+        let mut samples = Vec::new();
+        let mut bytes = 0;
+        for i in 0..60 {
+            let t = Instant::now();
+            let out = run(&exec, &a, name, json!({}), env.clone()).await.unwrap();
+            if i >= 10 {
+                samples.push(t.elapsed());
+            }
+            bytes = out.to_string().len();
+        }
+        samples.sort();
+        eprintln!(
+            "perf [{name}, {bytes} bytes]: min {:?}, p50 {:?}, p99 {:?}",
+            samples[0],
+            percentile(&samples, 0.50),
+            percentile(&samples, 0.99)
+        );
+    }
+}
+
 /// The encoder and decoder are native; they answer what the standard ones do.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn text_encoder_and_decoder_follow_the_standard() {
@@ -2068,5 +2531,85 @@ async fn call_path_perf() {
             percentile(s, 0.50),
             percentile(s, 0.99)
         );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn structured_clone_copies_deeply_and_refuses_what_cannot_be_copied() {
+    let a = app(
+        r#"
+export default { async "calc.clone.v1"() {
+  const a = { n: 1, gone: undefined, list: [1, { deep: true }], when: new Date(5), word: /a+/gi,
+    map: new Map([["k", { v: 1 }]]), set: new Set([1, 2]), bytes: new Uint8Array([1, 2, 3]).subarray(1) };
+  a.self = a;
+  const b = structuredClone(a);
+  a.list[1].deep = false; a.map.get("k").v = 2; a.bytes[0] = 9;
+  const refused = (v) => { try { structuredClone(v); return "copied"; } catch (e) { return e.name; } };
+  class Point { constructor() { this.x = 1; } get far() { return true; } }
+  return {
+    other: b !== a, loop: b.self === b, deep: b.list[1].deep, has: "gone" in b, when: b.when instanceof Date && b.when.getTime(),
+    word: String(b.word), map: b.map.get("k").v, set: [...b.set], bytes: [...b.bytes], plain: Object.getPrototypeOf(structuredClone(new Point())) === Object.prototype,
+    values: [structuredClone(null), structuredClone("s"), structuredClone(3)], error: structuredClone(new TypeError("no")).message,
+    refused: [refused(() => 1), refused({ f() {} }), refused(Symbol("s")), refused(Promise.resolve())],
+  };
+} };
+"#,
+        json!([action("calc.clone.v1")]),
+    );
+    let out = run(
+        &QuickJsExecutor::new(Limits::default()),
+        &a,
+        "calc.clone.v1",
+        json!({}),
+        Arc::new(FakeEnv::default()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out,
+        json!({
+            "other": true, "loop": true, "deep": true, "has": true, "when": 5, "word": "/a+/gi", "map": 1, "set": [1, 2], "bytes": [2, 3], "plain": true,
+            "values": [null, "s", 3], "error": "no",
+            "refused": ["DataCloneError", "DataCloneError", "DataCloneError", "DataCloneError"],
+        })
+    );
+}
+
+/// The expected answers are Node's own for the same lines, so that what an app's unit tests see is what its worker does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_web_address_reads_and_changes_in_a_worker_as_it_does_on_a_page() {
+    let a = app(
+        r##"
+export default { async "calc.url.v1"() {
+  const all = (u) => [u.href, u.origin, u.protocol, u.username, u.password, u.host, u.hostname, u.port, u.pathname, u.search, u.hash];
+  const refused = (f) => { try { f(); return "read"; } catch (e) { return `${e.name}: ${e.message}`; } };
+  const u = new URL("https://Ann:p%40ss@WWW.Example.com:443/a/../b c?q=1&q=2&t=a+b%20c&e=%zz&bad=%ff#Top");
+  const start = all(u);
+  const q = [u.searchParams === u.searchParams, u.searchParams.get("q"), u.searchParams.getAll("q"), u.searchParams.get("t"), u.searchParams.get("e"), u.searchParams.get("bad"), u.searchParams.get("none")];
+  u.searchParams.delete("bad"); u.searchParams.delete("e"); u.searchParams.set("q", "new & é ~'"); u.searchParams.append("x", "😀");
+  const mutated = u.href;
+  const p = u.searchParams; u.search = "?z=9"; const seen = [...p]; u.search = ""; const none = [u.href, p.size];
+  u.username = ""; u.password = ""; u.port = "8080"; u.port = "x"; u.protocol = "http"; u.hash = "a b"; u.pathname = "/ü"; u.hostname = "bücher.example";
+  const changed = all(u);
+  const s = new URLSearchParams([["b", "2"], ["a", "1"], ["b", "3"]]);
+  const before = `${s}`; s.sort(); const each = []; s.forEach((v, k) => each.push(k + v));
+  return { start, q, mutated, seen, none, changed, before, sorted: s.toString(), each, has: [s.has("b", "3"), s.has("b", "4"), s.has("c")], keys: [...s.keys()], values: [...s.values()],
+    from: [new URLSearchParams({ a: 1, b: "x y" }).toString(), new URLSearchParams("?a=1&&b").toString(), new URLSearchParams().toString(), new URLSearchParams(new URLSearchParams("k=v")).get("k"), new URLSearchParams(new Map([["m", "n"]])).get("m")],
+    base: [new URL("../x?y#z", "https://a.example/b/c/d").href, new URL("//o.example", "http://a.example").href], file: [new URL("file:///C:/a b.txt").pathname, new URL("mini://open?app=a").searchParams.get("app"), new URL("data:text/plain,hi").origin],
+    refused: [refused(() => new URL("not an address")), refused(() => new URL("/x")), refused(() => { u.href = "no"; }), refused(() => { new URLSearchParams([["a"]]); })],
+    can: [URL.canParse("https://a"), URL.canParse("a"), URL.parse("a")], json: JSON.stringify({ u }), text: `${u}`, kind: Object.prototype.toString.call(u), is: u instanceof URL,
+    ip: [new URL("http://0x7f.1/").hostname, new URL("http://[::1]:80/").host],
+    digest: [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("abc")))].map((b) => b.toString(16).padStart(2, "0")).join(""),
+  };
+} };
+"##,
+        json!([action("calc.url.v1")]),
+    );
+    let out = run(&QuickJsExecutor::new(Limits::default()), &a, "calc.url.v1", json!({}), Arc::new(FakeEnv::default()))
+        .await
+        .unwrap();
+    let expected: Value = serde_json::from_str(r##"{"start": ["https://Ann:p%40ss@www.example.com/b%20c?q=1&q=2&t=a+b%20c&e=%zz&bad=%ff#Top", "https://www.example.com", "https:", "Ann", "p%40ss", "www.example.com", "www.example.com", "", "/b%20c", "?q=1&q=2&t=a+b%20c&e=%zz&bad=%ff", "#Top"], "q": [true, "1", ["1", "2"], "a b c", "%zz", "�", null], "mutated": "https://Ann:p%40ss@www.example.com/b%20c?q=new+%26+%C3%A9+%7E%27&t=a+b+c&x=%F0%9F%98%80#Top", "seen": [["z", "9"]], "none": ["https://Ann:p%40ss@www.example.com/b%20c#Top", 0], "changed": ["http://xn--bcher-kva.example:8080/%C3%BC#a%20b", "http://xn--bcher-kva.example:8080", "http:", "", "", "xn--bcher-kva.example:8080", "xn--bcher-kva.example", "8080", "/%C3%BC", "", "#a%20b"], "before": "b=2&a=1&b=3", "sorted": "a=1&b=2&b=3", "each": ["a1", "b2", "b3"], "has": [true, false, false], "keys": ["a", "b", "b"], "values": ["1", "2", "3"], "from": ["a=1&b=x+y", "a=1&b=", "", "v", "n"], "base": ["https://a.example/b/x?y#z", "http://o.example/"], "file": ["/C:/a%20b.txt", "a", "null"], "refused": ["TypeError: Invalid URL", "TypeError: Invalid URL", "TypeError: Invalid URL", "TypeError: Each query pair must be a name and a value"], "can": [true, false, null], "json": "{\"u\":\"http://xn--bcher-kva.example:8080/%C3%BC#a%20b\"}", "text": "http://xn--bcher-kva.example:8080/%C3%BC#a%20b", "kind": "[object URL]", "is": true, "ip": ["127.0.0.1", "[::1]"], "digest": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"##).unwrap();
+    for (k, v) in expected.as_object().unwrap() {
+        assert_eq!(&out[k], v, "{k}");
     }
 }

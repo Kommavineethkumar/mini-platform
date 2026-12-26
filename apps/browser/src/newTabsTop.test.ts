@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { emptyTabs, sections, splitPrivate, tabsReducer as r, topOpens, type TabAction } from "./core/tabs";
+import { emptyTabs, groupTail, sections, splitPrivate, tabsReducer as r, topOpens, groupOpens, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type TabsState } from "./core/types";
 import { readSettings } from "./state";
 import { asHostRead } from "./test-support/hostJson";
@@ -240,3 +240,24 @@ describe("dispatch with Open new tabs in the current group", () => {
   });
 });
 
+
+// The place a "new tab in this group" opens: the same tail "Open new tabs in the current group" uses.
+describe("groupTail", () => {
+  const withGroup = (...extra: TabAction[]) =>
+    build(open("x"), open("g1"), { type: "createGroup", id: "g", name: "Trip", tabId: "g1" } as TabAction, open("g2", { after: "g1", group: "g" }), ...extra);
+
+  it("is the group's last tab, wherever the group's tabs sit", () => {
+    const s = withGroup(open("y", { after: "x" }));
+    expect(groupTail(s, "g")?.id).toBe("g2");
+  });
+  it("is nothing for a group that is not there, or for a group whose last tab is private", () => {
+    expect(groupTail(withGroup(), "missing")).toBeUndefined();
+    const priv = withGroup(open("p", { after: "g2", group: "g", private: true }));
+    expect(groupTail(priv, "g")).toBeUndefined();
+  });
+  it("keeps groupOpens placing a plain open after it", () => {
+    const s = withGroup({ type: "activate", id: "g1", now: 2 } as TabAction);
+    const placed = groupOpens([open("n")], true, s);
+    expect(placed[0]).toMatchObject({ after: "g2" });
+  });
+});

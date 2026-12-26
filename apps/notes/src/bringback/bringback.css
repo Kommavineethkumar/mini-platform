@@ -1,0 +1,61 @@
+/* Bring a note back later (labs). None of these classes is drawn while the switch is off. */
+
+/* Over the open note: one quiet line, its text where the note's own bar and strips start. */
+.notes .back-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: 36px; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.notes.compact .back-strip { padding-inline: var(--sp-4) var(--sp-2); }
+.notes .back-strip > svg { flex: none; }
+.notes .back-words { flex: 1 1 160px; min-width: 0; line-height: 1.35; padding-block: var(--sp-05); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.notes .back-strip[data-back-due] { color: var(--ink2); }
+.notes .back-strip[data-back-due] .back-when { color: var(--ink); font-weight: var(--fw-medium); }
+.notes .back-acts { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
+.notes .back-strip .back-acts { margin-inline-start: auto; }
+
+/* Back today: the list's own rows, with the reason in full and what to do under it. */
+.notes .back-today { padding-bottom: var(--sp-1); }
+.notes .back-today .sec { color: var(--ink); }
+.notes .back-row { position: relative; margin: 0 var(--sp-15) 1px; border-radius: var(--c-row-r, 7px); transition: background-color var(--dur-fast) var(--ease); }
+.notes .back-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.notes .back-row[data-open], .notes .back-row[data-picked] { background: var(--c-row-sel-c, var(--sel)); }
+.notes .back-row .item { width: 100%; margin: 0; padding-bottom: var(--sp-05); }
+/* The whole row answers to the pointer, so the button in it does not tint a part of it again. */
+.notes .back-row .item:is(:hover, [aria-current="true"]) { background: transparent; box-shadow: none; }
+.notes .back-row :is(.when, .tasks) { display: none; }
+.notes .back-row[data-why] .sub { color: var(--ink2); white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.notes .back-row .back-acts { padding: var(--sp-05) var(--sp-25) var(--sp-2); }
+.notes .back-since { flex: 1; min-width: 0; text-align: end; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .back-later svg { margin-inline-start: calc(-1 * var(--sp-05)); }
+/* Beside "Pick several notes": the box stands at the end of the title, in the place of the time, which is not said here. */
+.notes .back-row .pick-box { right: 0; }
+.notes [data-picking] .back-row .top, .notes .back-row.pickable:hover .top, .notes .back-row.pickable:has(.item:focus-visible) .top { padding-inline-end: var(--sp-5); }
+@media (hover: none) { .notes .back-row.pickable .top { padding-inline-end: var(--sp-5); } }
+/* What was just done with a row, in its place. */
+.notes .back-did { display: flex; align-items: center; gap: var(--sp-15); min-height: 34px; margin: 0 var(--sp-15) 1px; padding: 0 var(--sp-15) 0 var(--sp-25); font-size: var(--fs-sm); color: var(--muted); animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+.notes .back-did > svg { flex: none; }
+.notes .back-did-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .back-did-what { color: var(--ink2); font-weight: var(--fw-medium); margin-inline-end: var(--sp-15); font-variant-numeric: tabular-nums; }
+.notes .back-more { padding: var(--sp-05) var(--sp-3); }
+
+/* Coming back, by day: the day is over its rows, so the time each was last edited is not said there. */
+.notes .back-waiting .when { display: none; }
+.notes .back-waiting [data-why] .sub { color: var(--ink2); }
+/* In the notes list: the day a note waits for. */
+.notes .item .back-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); align-self: center; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); }
+.notes .item[aria-current="true"] .back-mark { color: var(--ink2); }
+
+/* The sheet: four near days, any other, and why. */
+.back-sheet .db { display: flex; flex-direction: column; gap: var(--sp-4); }
+.back-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.back-tile { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); min-width: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-sm); background: transparent; font: inherit; text-align: start; color: var(--ink); cursor: default; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.back-tile:hover { background: var(--hover); }
+.back-tile[aria-checked="true"] { background: var(--sel); border-color: var(--ink); }
+.back-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.back-name { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.back-date { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.back-tile[aria-checked="true"] .back-date { color: var(--ink2); }
+.back-other .inp { padding-inline-end: var(--sp-10); }
+.back-read { color: var(--ink2); }
+/* The browser's own calendar opens from here; its field is not shown, as the day is written in words beside it. */
+.back-cal { position: relative; display: inline-flex; }
+.back-cal > input { position: absolute; inset: 0; width: 100%; opacity: 0; pointer-events: none; }
+@media (forced-colors: active) { .back-tile[aria-checked="true"], .notes .back-row[data-open] { outline: 2px solid Highlight; } }
+@media (prefers-reduced-motion: reduce) { .back-tile, .notes .back-row { transition: none; } }

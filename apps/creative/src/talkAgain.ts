@@ -23,10 +23,22 @@
 // (a review's Works well, a build's Done, a brainstorm's Decided; a meeting has none), or marked "Changed in Builder". Counts
 // only, never words, names, ids, votes or people.
 //
-// Pure, but for `talkSessionIn` and `keepTalkIn`, which are handed this device's kv.
+// The talk travels with the board (docs/design/trail.md "The talk travels with the board"): the record above is only this device's,
+// so another device that opened the same talk ("Open the talk" on the board, Builder's Open) could not find the session. Now the
+// session carries the talk's key in the list of sessions this workspace shares (`talk` on the session's listing, model.ts): the
+// key alone, no card words, no person. A talk's session is found by that listing first, falling back to this device's record:
+//
+// - one rule for two sessions with the same key (two people started it before the list synced): the earliest listed one, by
+//   when it was made, then by its id, the same answer on every device; nothing starts a third;
+// - a session found only by this device's record (started before the key was listed) gets the key on its listing when it is
+//   opened again here, so other devices find it from then on;
+// - only a session still listed in this workspace counts, as before.
+//
+// Pure, but for `talkSessionIn`, `talkSessionHere` and `keepTalkIn`, which are handed this device's kv, and `listTalkOn`, which
+// is handed the list's room.
 import type { Kv } from "@mini/sdk";
 import { HANDOFF_KEY } from "./handoff";
-import { laneOf, SESSION_ID, validItem, type Card, type Kind } from "./model";
+import { earliestListed, laneOf, sessionProblem, SESSION_ID, validItem, type Card, type Kind, type SessionInfo } from "./model";
 import { SEED_LIMITS, type SeedCard } from "./talkOver";
 
 export const TALKS_KEY = "mini.creative.talks.v1";
@@ -141,6 +153,45 @@ export async function keepTalkIn(kv: Pick<Kv, "get" | "set"> | undefined, key: s
   try { await kv.set(TALKS_KEY, storedTalks(keepTalk(readTalks(await kv.get(TALKS_KEY)), { key, session, at }))); } catch { /* the next talk starts a new session */ }
 }
 
+// ------------------------------------------------------------------ which session a talk started, in the list of sessions
+
+/** A listed session's talk key (`talk`), read strictly: 16 letters and digits. Null otherwise. */
+export function talkKeyOf(info: unknown): string | null {
+  const t = rec(info)?.talk;
+  return typeof t === "string" && KEY.test(t) ? t : null;
+}
+
+/**
+ * The session a talk is in, as this device can tell: the earliest of those listed with its key and the one this device's record
+ * names, counting only sessions still listed in `sessions` (the list's room as read). Null when there is none.
+ */
+export function talkSessionOf(key: string, mine: string | null, sessions: Iterable<{ id: string; value: unknown }>): string | null {
+  if (!KEY.test(key)) return null;
+  return earliestListed(sessions, (e) => talkKeyOf(e.value) === key || e.id === mine);
+}
+
+/** `talkSessionOf` with this device's record read from its kv (none when it cannot be read). */
+export async function talkSessionHere(kv: Pick<Kv, "get"> | undefined, key: string, sessions: Iterable<{ id: string; value: unknown }>): Promise<string | null> {
+  return talkSessionOf(key, await talkSessionIn(kv, key), sessions);
+}
+
+/** The list's room as `listTalkOn` uses it. */
+export interface TalkListRoom {
+  readonly readOnly: boolean;
+  get(id: string): { value: SessionInfo } | undefined;
+  patch(id: string, fields: Partial<SessionInfo>, base: SessionInfo): Promise<unknown>;
+}
+
+/**
+ * Put the talk's key on a listed session that carries none (one found only by this device's record), so every device that lists it
+ * finds it. Merged with any other change to the listing; quiet when it cannot be written (the record here still finds it).
+ */
+export async function listTalkOn(room: TalkListRoom | null | undefined, session: string, key: string): Promise<boolean> {
+  const info = room?.get(session)?.value;
+  if (!room || room.readOnly || !info || !KEY.test(key) || "talk" in info || sessionProblem(info) !== null) return false;
+  try { await room.patch(session, { talk: key }, info); return true; } catch { return false; }
+}
+
 // ------------------------------------------------------------------ how the talk is going
 
 /** The lane where each kind of session keeps what is settled: a card there is done. A meeting has none. */
@@ -162,4 +213,39 @@ export function talkProgress(kind: Kind, entries: Iterable<{ id: string; value: 
     if (c.changed || (settled !== null && laneOf(c, kind).id === settled)) done++;
   }
   return { cards, done };
+}
+
+// ------------------------------------------------------------------ live across apps (docs/design/trail.md "Live across apps")
+
+/** What the live count reads of a session room a session screen here has open: its state, the presence it holds, who this device is. */
+export interface LiveRoom {
+  status: string;
+  presence(): readonly { id?: string; session?: string }[];
+  freshPresence?(): readonly { id?: string; session?: string }[];
+  scope: { self?: { id?: string } | null };
+}
+
+/** The most a live count says; more than that is said as this many. */
+export const TALK_LIVE_MAX = 999;
+
+/**
+ * How many people are in a session right now, from a room this Creative already has open (never one opened to look, which would
+ * put the person in it): one per person, however many windows or devices they have, by their id, or by their connection where a
+ * peer has no id. This device's person counts only while the session screen is on screen here (`hidden` false): a hidden frame
+ * sends no heartbeat, so the others no longer see them in it. Null when it cannot be known (no room open here, or one that is not
+ * live: loading, offline, closed, access removed). A count only: no names, ids, colours or anything else leaves this function.
+ */
+export function talkLiveCount(room: LiveRoom | null | undefined, hidden: boolean): number | null {
+  if (room?.status !== "live") return null;
+  let peers: readonly { id?: string; session?: string }[];
+  try { peers = room.freshPresence?.() ?? room.presence(); } catch { return null; }
+  const people = new Set<string>();
+  const self = typeof room.scope?.self?.id === "string" ? room.scope.self.id.trim() : "";
+  if (self && !hidden) people.add(`user:${self}`);
+  for (const p of peers) {
+    const id = typeof p?.id === "string" ? p.id.trim() : "";
+    if (id) people.add(`user:${id}`);
+    else if (typeof p?.session === "string" && p.session.trim()) people.add(`session:${p.session}`);
+  }
+  return Math.min(people.size, TALK_LIVE_MAX);
 }

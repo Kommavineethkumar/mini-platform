@@ -55,8 +55,11 @@ it("previews the inputs and audience before scheduling with the previewed scope"
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   expect(button("Schedule")).toBeUndefined();
+  const said = host.querySelector('.composer [role="status"]');
+  expect(said?.textContent).toBe("");
   await act(async () => { button("Preview").click(); });
   await flush();
+  expect(said?.textContent).toBe("The preview is below.");
   expect(host.textContent).toContain("Who reads it: Olive, Dev");
   expect(host.textContent).toContain("Inside Mini only.");
   await act(async () => { button("Schedule").click(); });
@@ -79,7 +82,7 @@ it("discards an old preview if the schedule is edited while it loads", async () 
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   await act(() => { button("Preview").click(); });
-  const time = host.querySelector('input[placeholder="09:00"]') as HTMLInputElement;
+  const time = [...host.querySelectorAll("input")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent?.trim() === "Time")) as HTMLInputElement;
   await act(() => {
     time.value = "11:30";
     time.dispatchEvent(new Event("input", { bubbles: true }));
@@ -118,7 +121,7 @@ it.each([
 
 it("asks for a project outside one", async () => {
   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
-  expect(host.textContent).toContain("needs a project");
+  expect(host.textContent).toContain("is for a shared project");
 });
 
 it("does not carry a Weekly Check or a late approval into another signed-in account", async () => {
@@ -268,7 +271,7 @@ it("keeps the weekly check on Cancel and removes it only after one fresh confirm
 
 it("distinguishes a saved Weekly Check from a failed host schedule update", async () => {
   let saved = false;
-  const scheduleWarning = "The host schedule was not updated: scheduler unavailable";
+  const scheduleWarning = "The schedule was not updated: scheduler unavailable";
   mocks.call.mockImplementation(async (action: string) => {
     if (action === "checkin.check.list.v1") return saved ? listed : { checks: [] };
     if (action === "checkin.check.preview.v1") return {

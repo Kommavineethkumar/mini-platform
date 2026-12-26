@@ -24,8 +24,9 @@ describe("paste safety", () => {
     expect(sanitizePaste("é日本語😀")).toBe("é日本語😀");
     expect(sanitizePaste("a\u009bb")).toBe("ab");
   });
-  it("truncates the preview", () => {
-    expect(pastePreview("a\r\nb")).toBe("a\nb");
-    expect(pastePreview("x".repeat(1000), 10)).toBe("xxxxxxxxxx…");
+  it("previews line by line, and says how many lines are not shown", () => {
+    expect(pastePreview("a\r\nb\n")).toEqual({ lines: ["a", "b"], more: 0 });
+    expect(pastePreview("a\nb\nc", 2)).toEqual({ lines: ["a", "b"], more: 1 });
+    expect(pastePreview("x".repeat(1000), 5, 10).lines).toEqual(["xxxxxxxxxx…"]);
   });
 });

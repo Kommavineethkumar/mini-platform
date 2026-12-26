@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle } from "@mini/kit";
 import { LeadTile } from "../../frame/LeadTile";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
@@ -9,14 +9,18 @@ import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
 import { appById } from "../../state/store";
+import { offerFor, recentUpdates, refreshUpdatesIfStale, startUpdate, updateFailureFor, updateOffers, updatingApps } from "../../state/updates";
+import { UPDATED_FOR_MS, parseOffers, type UpdateOffer } from "../../state/updatesModel";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
-  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, shortName,
-  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type ProgressMap,
+  ASK_KEY, BROWSER_APP, CEF_ENGINE, SYSTEM, applyProgress, currentEngineId, engineOffer, engineStatus, engineUpdateState, engineTitle, featureRows, googleNotice, platformOf, previewNote, progressFraction, progressText, ramNote, runningTabsText, shortName,
+  sizeText, staleAdvice, stalePill, stalenessOf, startProblem, switchCopy, switchOutcome, switchToast, type EngineStatus, type EngineUpdateState, type ProgressMap, type StaleHow,
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
-import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { AppMissing } from "./AppMissing";
+import { MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
+import "./settingsPages.css";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
 
@@ -33,6 +37,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   /** ENG-03: what the last switch on this page moved and skipped, from the host's counts. */
   const [result, setResult] = useState<string | undefined>();
   const act = useAction();
+  const askWanted = useWanted("engine-ask");
   const sw = useAction();
   const cancel = useAction();
 
@@ -59,9 +64,19 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   }, [props.params, list.data]);
   const ordered = useMemo(() => [...engines].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || Number(b.available) - Number(a.available)), [engines]);
   const ask = browser.data?.[ASK_KEY] !== false;
+  // Once on the page the row stays, so turning its switch back on does not take it away.
+  const askShown = useRef(false);
+  askShown.current ||= askWanted || !ask || engines.some((e) => !e.builtIn && e.downloaded);
   const nowStale = now ? stalenessOf(now) : undefined;
   const rulesIo = useMemo(() => props.siteRulesIo ?? browserRulesIo(api), [props.siteRulesIo]);
-  const seeUpdates = () => props.navigate("library", { tab: "updates" });
+
+  // Updating a pack: install the offered version, then download it (the host answers "not downloaded" until it is). `updating`
+  // spans both steps; `notes` holds the answer to the last check and `checking` the one in flight, each by pack id.
+  const [updating, setUpdating] = useState<string | undefined>();
+  const [checking, setChecking] = useState<string | undefined>();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const setNote = (id: string, text: string | undefined) => setNotes((n) => { const { [id]: _gone, ...rest } = n; return text ? { ...rest, [id]: text } : rest; });
+  useEffect(() => { void refreshUpdatesIfStale(); }, []);
 
   const download = (e: EngineInfo) => act.run(async () => {
     setProgress((p) => ({ ...p, [e.id]: { id: e.id, phase: "downloading", received: 0, total: e.downloadBytes } }));
@@ -73,6 +88,40 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     setProgress((p) => applyProgress(p, { id: e.id, phase: "ready" }));
     await list.reload();
   });
+  const updateEngine = async (e: EngineInfo, offer: UpdateOffer) => {
+    setNote(e.id, undefined);
+    act.setError(undefined);
+    setUpdating(e.id);
+    try {
+      if (await startUpdate(e.id, offer) !== "updated") return;
+      await list.reload();
+      await download(e);
+    } finally { setUpdating(undefined); }
+  };
+  // Asks the host now, and says "offline" apart from "nothing new" (the background refresh keeps quiet about both).
+  const checkUpdates = async (e: EngineInfo) => {
+    setNote(e.id, undefined);
+    setChecking(e.id);
+    try {
+      const offers = parseOffers(await api.updates());
+      updateOffers.value = offers;
+      if (!offers[e.id]) setNote(e.id, "No newer version is out yet. Mini will keep looking.");
+    } catch { setNote(e.id, "Could not check. Try again when you’re online."); } finally { setChecking(undefined); }
+  };
+  /** What the row and the card say and do about updating `e`. */
+  const updateView = (e: EngineInfo): EngineUpdateView => {
+    const listed = engineOffer(e, updateOffers.value);
+    const offer = listed && offerFor(e.id, listed);
+    const working = updating === e.id || updatingApps.value.has(e.id);
+    const recent = recentUpdates.value[e.id];
+    // A check's answer ("nothing yet", "offline") is about the moment it was made: an offer that has arrived since replaces it.
+    const note = (offer ? undefined : notes[e.id]) ?? (!e.downloaded && recent && Date.now() - recent.at < UPDATED_FOR_MS ? "Updated. Download the new version to use it." : undefined);
+    return {
+      state: engineUpdateState(offer, working), checking: checking === e.id, fallback: working && e.id === current,
+      ...(offer ? { onUpdate: () => void updateEngine(e, offer) } : {}), onCheck: () => void checkUpdates(e),
+      ...(updateFailureFor(e.id, offer) ? { failure: updateFailureFor(e.id, offer) } : {}), ...(note ? { note } : {}),
+    };
+  };
   const doSwitch = async (to: EngineInfo) => {
     const r = await sw.run(() => api.switchEngine(to.id, true));
     if (!r) return;
@@ -130,23 +179,24 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
             {now && nowStale?.level === "refused" && !startProblem(now) && (
               <div class="card" role="alert" data-testid="engine-current-stale" style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)", borderColor: "var(--warn-ink)" }}>
                 <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is the default, but Mini will not start it. {nowStale.text}</span></div>
-                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{staleAdvice(nowStale, shortName(now), true)}</div>
+                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{staleAdvice(nowStale, shortName(now), true, howFor(updateView(now).state))}</div>
+                <UpdateNotes u={updateView(now)} />
                 <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-                  <Button size="sm" onClick={seeUpdates}>See updates</Button>
+                  <UpdateButton u={updateView(now)} busy={act.busy || sw.busy} />
                   <Button size="sm" kind="primary" onClick={() => void useBuiltIn()} disabled={act.busy || sw.busy}>Use Built-in</Button>
                 </div>
               </div>
             )}
 
-            <SettingGroup id="engines-list" title="Ways Mini can browse on this computer" sub="The browser engines this computer can run (WebKit, Chromium or CEF). Others are not listed.">
-              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+            <SettingGroup id="engines-list" title="Ways Mini can browse on this computer" sub="Only the browser engines this computer can run are listed.">
+              <div class="eng-list">
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);
                   return (
                   <EngineRow key={e.id} e={e} status={engineStatus(e, current, pr)} progress={pr} busy={act.busy || sw.busy || cancel.busy} cancelBusy={cancel.busy}
                     onDownload={() => void download(e)} onStop={() => void stop(e)} onSwitch={() => { sw.setError(undefined); setConfirm(e); }}
                     onRemove={() => { act.setError(undefined); setRemove(e); }} onGet={() => props.navigate("library", { appId: e.id })}
-                    onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} onUpdates={seeUpdates} inUse={e.id === current} />
+                    onCheck={() => void check(e)} onBuiltIn={() => void useBuiltIn()} update={e.builtIn ? undefined : updateView(e)} inUse={e.id === current} />
                   );
                 })}
                 {ordered.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>This version of Mini did not list any engines.</div>}
@@ -156,14 +206,17 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
             {labEngineSites.value && (browserApp?.enabled
               ? <SiteRulesGroup io={rulesIo} engines={engines} toast={props.toast} />
               : <SettingGroup id="engine-sites" title="Engine per site" data-testid="engine-sites"
-                  sub={installed ? "Enable the Browser app to manage site rules." : "Install the Browser app to manage site rules."} />)}
+                  sub="Sites you chose to always open in one engine.">
+                  <AppMissing id="engine-sites-missing" appId={BROWSER_APP} name="The Browser" to="see and change them here" navigate={props.navigate} />
+                </SettingGroup>)}
 
-            <SettingGroup id="engine-ask-group">
+            {/* With only Built-in on this computer there is no other engine to ask about. */}
+            {askShown.current && <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
-                sub={!installed ? "Install the Browser app to use this." : browser.error ?? "Asks first when a site you set to another engine is visited."}
+                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "For sites you set to always open in another engine."}
                 help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={!installed || !browser.data || act.busy} onChange={(v) => void saveAsk(v)} />} />
-            </SettingGroup>
+            </SettingGroup>}
           </>
         )}
       <ErrorNote error={act.error ?? cancel.error} />
@@ -193,22 +246,22 @@ export function EngineRow(p: {
   onDownload: () => void; onStop: () => void; onSwitch: () => void; onRemove: () => void; onGet: () => void;
   /** Start the engine now / go back to Built-in (shown with the reason when the engine's last start failed). */
   onCheck?: () => void; onBuiltIn?: () => void; inUse?: boolean;
-  /** Library › Updates, offered when the host says the pack is behind upstream (ENG-08). */
-  onUpdates?: () => void;
+  /** Updating the pack from here: a button when a newer version is on offer, a check when the pack is behind and nothing is (ENG-08). */
+  update?: EngineUpdateView;
 }) {
   const { e, status } = p;
   const grey = status === "unavailable";
   const frac = progressFraction(p.progress);
   const stale = stalenessOf(e);
   const pill = stale?.level === "refused" && status === "unavailable" ? undefined : PILL[status];
-  const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "0 MB to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
+  const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "Nothing to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
   return (
-    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+    <div class="eng-row" data-engine={e.id} data-status={status}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><LeadTile><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></LeadTile></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
+            <span style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
             {pill && <Pill kind={pill.kind} dot={status === "current"}>{pill.text}</Pill>}
             {stale && <span data-testid="engine-stale-pill"><Pill kind="warn">{stalePill(stale)}</Pill></span>}
           </div>
@@ -217,28 +270,35 @@ export function EngineRow(p: {
         <RowActions {...p} />
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
-        {featureRows(e).map((f) => (
-          <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
-            <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
-          </span>
-        ))}
-      </div>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{(e.running ?? []).reduce((n, r) => n + r.pages, 0)} running tabs · changing the default applies to new tabs</div>
+      {runningTabsText(e) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runningTabsText(e)}</div>}
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       {googleNotice(e) && <div class="muted" data-testid="engine-google-notice" style={{ fontSize: "var(--fs-sm)" }}>{googleNotice(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
+      <MoreOptions name={`engine-facts-${e.id}`} summary="What it supports">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
+          {featureRows(e).map((f) => (
+            <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
+              <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
+            </span>
+          ))}
+        </div>
+      </MoreOptions>
 
       {stale && (
-        <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}
-          action={p.onUpdates || (stale.level === "refused" && p.inUse && p.onBuiltIn) ? <>
-            {p.onUpdates && <Button size="sm" onClick={p.onUpdates}>See updates</Button>}
-            {stale.level === "refused" && p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
-          </> : undefined}>
-          {stale.text} {staleAdvice(stale, shortName(e), !!p.inUse)}
+        <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}>
+          {stale.text} {staleAdvice(stale, shortName(e), !!p.inUse, p.update && howFor(p.update.state))}
+          {/* The banner text is a live region; the buttons sit inside it now, so they opt out and "Checking…" does not re-read the whole warning. */}
+          {(p.update || (stale.level === "refused" && p.inUse && p.onBuiltIn)) && (
+            <div data-testid="engine-stale-actions" aria-live="off" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)" }}>
+              {p.update && <UpdateButton u={p.update} busy={p.busy} />}
+              {stale.level === "refused" && p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
+            </div>
+          )}
         </Banner>
       )}
-      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
+      {p.update && <UpdateNotes u={p.update} />}
+      {p.update && !stale && p.update.state === "available" && <div><UpdateButton u={p.update} busy={p.busy} /></div>}
+      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-sm)" }}><Icon name="info" size={13} />{p.e.reason}</div>}
       {status === "downloading" && (
         <div>
           <div role="progressbar" aria-label={`Downloading ${shortName(e)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={frac === undefined ? undefined : Math.round(frac * 100)}
@@ -248,7 +308,7 @@ export function EngineRow(p: {
           <div class="muted num" style={{ fontSize: "var(--fs-sm)", marginTop: 5 }} aria-live="polite">{progressText(p.progress)}</div>
         </div>
       )}
-      {status === "error" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{progressText(p.progress)}</div>}
+      {status === "error" && <div role="alert" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
         <Banner tone="warn" role="alert" attrs={{ "data-testid": "engine-start-problem" }}
           action={p.onCheck || (p.inUse && p.onBuiltIn) ? <>
@@ -353,5 +413,45 @@ export function SiteRulesGroup({ io, engines, toast }: { io: SiteRulesIo; engine
       )}
       <ErrorNote error={remove.error} />
     </SettingGroup>
+  );
+}
+
+/** What a row or card needs to show and do about updating one engine pack. */
+export interface EngineUpdateView {
+  state: EngineUpdateState;
+  checking: boolean;
+  /** The engine is the default: Mini uses Built-in until the new version has downloaded. */
+  fallback: boolean;
+  /** Install the version on offer, then download it. */
+  onUpdate?: () => void;
+  onCheck: () => void;
+  /** Why the last try failed, in words. */
+  failure?: string;
+  /** The answer to the last check, or what to do next. */
+  note?: string;
+}
+
+const howFor = (state: EngineUpdateState): StaleHow | undefined => (state === "available" || state === "working" ? "update" : state === "none" ? "check" : undefined);
+
+/** The one button that moves the pack forward: update it, try again after a failure, or ask whether there is something to update to. */
+function UpdateButton({ u, busy }: { u: EngineUpdateView; busy: boolean }) {
+  if (u.state === "working") return <Button size="sm" disabled>Updating…</Button>;
+  if (u.state === "available" && u.onUpdate) return <Button size="sm" onClick={u.onUpdate} disabled={busy}>{u.failure ? "Try again" : "Update engine"}</Button>;
+  // While it checks the button stays enabled (busy, and a press does nothing): a disabled button drops keyboard focus to the page.
+  if (u.state === "none") return <Button size="sm" onClick={u.checking ? undefined : u.onCheck} disabled={busy} busy={u.checking}>{u.checking ? "Checking…" : "Check for updates"}</Button>;
+  return null;
+}
+
+/** The words around the button: that a newer version is out, why the last try failed, what a check found, what the organisation decided. */
+function UpdateNotes({ u }: { u: EngineUpdateView }) {
+  const line = (text: string, testid: string, live = false) => <div class="muted" data-testid={testid} {...(live ? { role: "status" } : {})} style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
+  return (
+    <>
+      {(u.state === "available" || u.state === "working") && line("A newer version is available.", "engine-update-available")}
+      {u.state === "working" && u.fallback && line("Mini uses Built-in until the new version has downloaded.", "engine-update-fallback")}
+      {u.state === "locked" && line("Your organisation has turned off updates for this engine.", "engine-update-locked")}
+      {u.note && line(u.note, "engine-update-note", true)}
+      {u.failure && <ErrorNote error={u.failure} />}
+    </>
   );
 }

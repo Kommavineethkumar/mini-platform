@@ -4,7 +4,7 @@ import type { JoinMode, OrgAccess, SsoProvider } from "./types";
 export const JOIN_MODES: { value: JoinMode; label: string; sub: string }[] = [
   { value: "invite_only", label: "Invitation only", sub: "People join with an invitation from an admin. Each has its own code and expiry." },
   { value: "domain_auto_join", label: "Auto-join by email domain", sub: "Anyone who registers with an address at a listed domain joins as a member." },
-  { value: "domain_request", label: "Request to join by email domain", sub: "People with a listed domain can ask to join; an admin decides. Recorded for now." },
+  { value: "domain_request", label: "Request to join by email domain", sub: "People with a listed domain could ask to join, and an admin decides. Not in use yet: they still need an invitation." },
 ];
 export const joinModeLabel = (m: string) => JOIN_MODES.find((x) => x.value === m)?.label ?? m;
 
@@ -65,6 +65,16 @@ export function accessBody(d: AccessDraft): { joinMode: JoinMode; allowedDomains
     allowedDomains: parseDomains(d.domains).domains,
     ssoProvider: d.sso ? { kind: d.ssoKind, issuerUrl: d.issuerUrl.trim(), clientId: d.clientId.trim(), enforceSso: d.enforceSso } : null,
   };
+}
+
+export type AccessBody = ReturnType<typeof accessBody>;
+
+/** Only what differs from `saved`, and what `saved` had there: a teammate's change to the rest stays. */
+export function accessChange(d: AccessDraft, saved: OrgAccess): { body: Partial<AccessBody>; base: Partial<AccessBody> } {
+  const mine = accessBody(d), was = accessBody(draftFromAccess(saved));
+  const keys = (Object.keys(mine) as (keyof AccessBody)[]).filter((k) => JSON.stringify(mine[k]) !== JSON.stringify(was[k]));
+  const only = (from: Partial<Record<keyof AccessBody, unknown>>) => Object.fromEntries(keys.map((k) => [k, from[k] ?? null])) as Partial<AccessBody>;
+  return { body: only(mine), base: only(saved) };
 }
 
 export function accessDirty(d: AccessDraft, saved: OrgAccess): boolean {

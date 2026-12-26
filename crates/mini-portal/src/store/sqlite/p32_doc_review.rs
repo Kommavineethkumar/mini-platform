@@ -3,7 +3,7 @@
 //! updates or deletes them.
 
 use super::SqliteTx;
-use crate::store::doc_review::{DocComment, DocReview, DocReviewTx, DocRevision};
+use crate::store::doc_review::{DocComment, DocReview, DocRevision};
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
 
@@ -86,21 +86,21 @@ fn comment_row(r: &Row) -> rusqlite::Result<DocComment> {
     })
 }
 
-impl DocReviewTx for SqliteTx<'_> {
-    fn dr_insert_review(&mut self, r: &DocReview) -> MiniResult<()> {
+impl SqliteTx<'_> {
+    pub fn dr_insert_review(&mut self, r: &DocReview) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO doc_reviews({REVIEW_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7)"),
             params![r.id, r.org_id, r.workspace_id, r.project_id, r.title, r.created_by, r.created_at],
         )?;
         Ok(())
     }
-    fn dr_review(&mut self, id: &str) -> MiniResult<Option<DocReview>> {
+    pub fn dr_review(&mut self, id: &str) -> MiniResult<Option<DocReview>> {
         self.one(&format!("SELECT {REVIEW_COLS} FROM doc_reviews WHERE id = ?1"), [id], review_row)
     }
-    fn dr_reviews_for_project(&mut self, project_id: &str) -> MiniResult<Vec<DocReview>> {
+    pub fn dr_reviews_for_project(&mut self, project_id: &str) -> MiniResult<Vec<DocReview>> {
         self.many(&format!("SELECT {REVIEW_COLS} FROM doc_reviews WHERE project_id = ?1 ORDER BY created_at DESC, id"), [project_id], review_row)
     }
-    fn dr_insert_revision(&mut self, r: &DocRevision) -> MiniResult<()> {
+    pub fn dr_insert_revision(&mut self, r: &DocRevision) -> MiniResult<()> {
         let hashes = serde_json::to_string(&r.page_hashes).unwrap_or_else(|_| "[]".into());
         self.exec(
             &format!("INSERT INTO doc_review_revisions({REV_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)"),
@@ -108,10 +108,10 @@ impl DocReviewTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn dr_revisions(&mut self, review_id: &str) -> MiniResult<Vec<DocRevision>> {
+    pub fn dr_revisions(&mut self, review_id: &str) -> MiniResult<Vec<DocRevision>> {
         self.many(&format!("SELECT {REV_COLS} FROM doc_review_revisions WHERE review_id = ?1 ORDER BY revision"), [review_id], rev_row)
     }
-    fn dr_insert_comment(&mut self, c: &DocComment) -> MiniResult<()> {
+    pub fn dr_insert_comment(&mut self, c: &DocComment) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO doc_review_comments({COMMENT_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)"),
             params![
@@ -121,10 +121,10 @@ impl DocReviewTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn dr_comments(&mut self, review_id: &str) -> MiniResult<Vec<DocComment>> {
+    pub fn dr_comments(&mut self, review_id: &str) -> MiniResult<Vec<DocComment>> {
         self.many(&format!("SELECT {COMMENT_COLS} FROM doc_review_comments WHERE review_id = ?1 ORDER BY created_at, id"), [review_id], comment_row)
     }
-    fn dr_comment(&mut self, id: &str) -> MiniResult<Option<DocComment>> {
+    pub fn dr_comment(&mut self, id: &str) -> MiniResult<Option<DocComment>> {
         self.one(&format!("SELECT {COMMENT_COLS} FROM doc_review_comments WHERE id = ?1"), [id], comment_row)
     }
 }

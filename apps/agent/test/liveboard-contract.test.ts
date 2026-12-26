@@ -1,12 +1,13 @@
 // Live board: the Agent's half of the contract (spec 10.3) against BOTH manifests. Canvas's apply schema is what the host checks
 // the Agent's payload against, and a refused call is swallowed by the writer, so anything the Agent can build must pass it.
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import canvasManifest from "../../canvas/manifest.json";
 import agentManifest from "../manifest.json";
 import { addNote, applyDraw, newDoc, renderDoc } from "../src/core/liveboard/doc";
 import { settle } from "../src/core/liveboard/edits";
 import { parseEdit } from "../src/core/liveboard/inbox";
-import { APPLY_ACTION, BOARD_ACTION, KEY_ID, MAX_EDIT_TEXT, MAX_EDITS, MAX_KEY, MAX_NOTES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT, READ_ACTION, type BoardEdit, type LiveBoardState, type TrackedEdit } from "../src/core/liveboard/types";
+import { APPLY_ACTION, BOARD_ACTION, KEY_ID, MAX_EDIT_TEXT, MAX_EDITS, MAX_KEY, MAX_NOTES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT, READ_ACTION, boardOnWire, chatTarget, type BoardEdit, type LiveBoardState, type TrackedEdit } from "../src/core/liveboard/types";
 import { LiveBoard } from "../src/core/liveboard/board";
 import { DRAWABLE } from "../src/core/liveboard/doc";
 
@@ -130,5 +131,28 @@ describe("live board contract: the largest payload the Agent can build passes Ca
     expect(linkBack("run_0").did).toBe(true);
     expect(linkBack("a".repeat(MAX_KEY + 1))).toEqual({ did: false, links: undefined });
     expect(linkBack("run 0>")).toEqual({ did: false, links: undefined });
+  });
+});
+
+describe("live board contract: the whole picture, a chat's own board, and a change to a card", () => {
+  const dir = new URL("../../../ui/boardkit/test/fixtures/", import.meta.url);
+  const boards = readdirSync(dir).map((f) => (JSON.parse(readFileSync(new URL(f, dir), "utf8")) as { board: Record<string, unknown> }).board);
+  it("sends every board that agents wrote for the kit in a shape both manifests take", () => {
+    for (const board of boards) {
+      const s = emptyState(), res = applyDraw(s, { board }, newId, { run: "run_1", now: 1 });
+      expect("error" in res && res.error).toBe(false);
+      expect(violations(apply.input, { doc: renderDoc(s), board: boardOnWire(chatTarget(`conv_${"a".repeat(400)}`)) })).toEqual([]);
+    }
+  });
+  it("names a board that a Canvas from before chats had boards takes for another workspace's", () => {
+    expect(boardOnWire({ session: "conv_1" })).toEqual({ session: "conv_1", ws: "-" });
+    expect(boardOnWire({ ws: "ws_1", prj: "p" })).toEqual({ ws: "ws_1", prj: "p" });
+  });
+  it("takes a change to each field of a card, as Canvas sends it", () => {
+    for (const field of at(board.input, "edits", "[]", "field").enum as string[]) {
+      const sent = { id: `change-c:1-9-${field}`, by: { id: "me", name: "Pat" }, at: 1, kind: "change", shape: "c:1", card: "ü".repeat(40), field, before: "8", after: "4" };
+      expect(violations(board.input, { task: "run_1", edits: [sent] })).toEqual([]);
+      expect(parseEdit(sent)).toMatchObject({ card: sent.card, field });
+    }
   });
 });

@@ -42,6 +42,10 @@ fn pkg(version: &str, alerts_on: Option<&str>, bg_every: Option<u64>) -> Vec<u8>
     if let Some(every) = bg_every {
         m["background"] = background(every);
     }
+    zipped(m)
+}
+
+fn zipped(m: Value) -> Vec<u8> {
     let mut buf = Vec::new();
     {
         let mut zip = zip::ZipWriter::new(Cursor::new(&mut buf));
@@ -50,7 +54,7 @@ fn pkg(version: &str, alerts_on: Option<&str>, bg_every: Option<u64>) -> Vec<u8>
             ("manifest.json", m.to_string().into_bytes()),
             ("ui/index.html", b"<!doctype html>".to_vec()),
             ("worker.js", b"export default {}".to_vec()),
-            ("icon.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec()),
+            ("icon.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke=\"currentColor\"><path d=\"M5 12h14\"/></svg>".to_vec()),
         ] {
             zip.start_file(name, opts).unwrap();
             zip.write_all(&body).unwrap();
@@ -97,6 +101,40 @@ fn a_first_install_with_alerts_or_background_work_is_always_asked_for() {
     state.reviews.lock().unwrap().clear();
     let r = review_of(begin(state, pkg("1.0.0", None, Some(3600))));
     assert_eq!(r["background"]["needsEnable"], true, "{r}");
+}
+
+/// An "always allow" for a kind of vault use, from an older Mini, is not the answer the person gave at the install. An update keeps
+/// both, and the first also where an update by that Mini had left only the second.
+#[test]
+fn an_update_keeps_an_old_yes_to_one_vault_use_beside_the_installs_answer() {
+    let keys = |version: &str| {
+        zipped(json!({
+            "schema": "mini.app/v1", "id": ID, "name": "Watcher", "version": version, "publisher": {"id": "test", "name": "Test"},
+            "description": "x", "icon": "icon.svg", "entry": {"ui": "ui/index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "capabilities": [{"id": "vault", "reason": "Fill logins"}],
+        }))
+    };
+    for (allow, installs_answer_is_left) in [(true, true), (true, false), (false, true)] {
+        let (_d, h) = host();
+        let state = &h.state;
+        let r = review_of(begin(state, keys("1.0.0")));
+        answer(state, &r, allow);
+        let install = state.store.grants_for(ID, "vault").unwrap().remove(0);
+        let always = Grant { id: "gr_old".into(), constraints: json!({}), decision: RuleDecision::Allow, granted_by: crate::dispatch::GRANTED_BY_REQUEST.into(), ..install.clone() };
+        state.store.grant_insert(&always).unwrap();
+        if !installs_answer_is_left {
+            state.store.grant_delete(&install.id).unwrap();
+        }
+        assert!(matches!(begin_update(state, keys("1.0.1"), user(), SRC, true).unwrap(), UpdateOutcome::Updated(_)));
+        let mut now: Vec<_> = state.store.grants_for(ID, "vault").unwrap().into_iter().map(|g| (g.granted_by, g.decision, g.constraints)).collect();
+        now.sort_by(|a, b| a.0.cmp(&b.0));
+        if allow {
+            assert_eq!(now, [("request".to_string(), RuleDecision::Allow, json!({ "op": "list" })), ("user".to_string(), RuleDecision::Allow, json!({}))]);
+        } else {
+            assert_eq!(now, [("user".to_string(), RuleDecision::Deny, json!({}))], "an old yes does not outlive a no to all of it");
+        }
+    }
 }
 
 #[test]
@@ -188,4 +226,14 @@ fn mini_own_apps_are_never_asked_about_their_alerts_or_background_work() {
         // The only reason left is a permission the app asks for; those are the same as in the first install.
         assert!(parsed.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())), "a review for Terminal needs a real permission behind it: {r}");
     }
+}
+
+/// The app under review is not installed, so its icon address has nothing to serve: the review brings the picture itself, the same
+/// one the address gives once the app is added.
+#[test]
+fn a_review_brings_the_icon_the_app_will_have() {
+    let (_dir, host) = host();
+    let review = review_of(begin(&host.state, pkg("1.0.0", None, Some(600))));
+    let icon = review["icon"].as_str().unwrap();
+    assert!(icon.starts_with("<svg") && icon.contains("M5 12h14") && icon.contains("color=\"#ffffff\""), "{icon}");
 }

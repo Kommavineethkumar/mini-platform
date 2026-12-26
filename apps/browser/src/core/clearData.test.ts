@@ -1,4 +1,4 @@
-// Clear browsing data (PAR10): a choice turns into the host's `data.clear` arguments, and every refusal into plain words.
+// Clear cookies and site data (PAR10): a choice turns into the host's `data.clear` arguments, and every refusal into plain words.
 import { describe, expect, it } from "vitest";
 import { clearArgs, clearDone, clearStart, clearProblem, siteOrigins } from "./clearData";
 

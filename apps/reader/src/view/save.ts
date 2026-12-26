@@ -7,7 +7,7 @@ const FALLBACK = "document";
 const REVOKE_AFTER_MS = 60_000;
 
 /** Control characters, the characters a file name cannot hold, and the invisible ones (zero-width, BOM, bidi controls). */
-const DROPPED = /[\u0000-\u001f\u007f-\u009f<>:"|?*​﻿‪-‮⁦-⁩]/g;
+const DROPPED = /[\p{Cc}<>:"|?*​﻿‪-‮⁦-⁩]/gu;
 const isEdge = (c: string) => c === "." || /\s/.test(c);
 // Windows treats these stems as device names even when followed by an extension.
 const DEVICE_STEM = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
@@ -16,8 +16,8 @@ const DEVICE_STEM = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i;
 function trimEdges(s: string, endOnly = false): string {
   let start = 0;
   let end = s.length;
-  while (end > 0 && isEdge(s[end - 1]!)) end--;
-  if (!endOnly) while (start < end && isEdge(s[start]!)) start++;
+  while (end > 0 && isEdge(s[end - 1])) end--;
+  if (!endOnly) while (start < end && isEdge(s[start])) start++;
   return s.slice(start, end);
 }
 
@@ -42,12 +42,12 @@ export function copyName(name: string): string {
 }
 
 /** Starts a download of `bytes` as `name`. False when the browser refuses. */
-export function saveCopy(bytes: Uint8Array, name: string): boolean {
+export function saveCopy(bytes: Uint8Array, name: string, type = "application/pdf"): boolean {
   let url = "";
   let a: HTMLAnchorElement | null = null;
   try {
     // The Reader's bytes always sit on a plain ArrayBuffer (a file read, a decoded host read, or one assembled array).
-    url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }));
+    url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
     a = document.createElement("a");
     a.href = url;
     a.download = name;

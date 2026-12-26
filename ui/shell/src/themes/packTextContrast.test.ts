@@ -17,14 +17,16 @@ const tok = (r: Record<string, string>, k: string): string => { const v = r[k]; 
 const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
 /**
- * Pairs that cannot be drawn, so they are not held to 4.5:1. Key: `${pack} ${mode} ${ink} on ${surface}`; the value says why.
+ * Pairs that are not held to 4.5:1. Key: `${pack} ${mode} ${ink} on ${surface}`; the value says why.
  * Each one was checked against the CSS (ui/shell/src, ui/kit/src), not assumed:
  * - `desk` is read only by the Matte frame's sheet (frames/sheet/sheet.css, which passes) and by the Themes page's full-screen backdrop
  *   (pages/themes/themes.css), which draws its words in ink and muted and its cards on their own surfaces. No other frame paints it.
- * - `raised2` is read only by `.collab-pill:hover` (kit/src/tokens.css), whose faint is the 1px border, a mark held to 3:1, not text.
+ * - `raised2` can be drawn, and these two fall short: in dark, themePack.ts (`floating`) paints menus, pop-overs and pills with it, and some
+ *   of the text in them is faint (the kit's inline empty state, `.live-person-left`). They read about 4.4:1, over the 3:1 a mark needs
+ *   and just under the text floor. Take an entry out once its pack's dark faint is a shade lighter.
  */
 const DESK = "no frame but Matte's sheet paints --desk, and no faint text sits on the Themes page backdrop";
-const RAISED2 = "--raised2 is only the collab pill's hover fill; faint is its border there, a mark (3:1)";
+const RAISED2 = "a known shortfall: faint text in a dark menu or pop-over is about 4.4:1 in this pack";
 const CANNOT_OCCUR: Record<string, string> = {
   "dial light faint on desk": DESK,
   "night light faint on desk": DESK,

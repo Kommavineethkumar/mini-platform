@@ -93,7 +93,7 @@ it.skipIf(!input)("finds the published Workshop follow-up in My Tasks and saves 
     await mount(opening.context, opening.view, opening.params);
     const status = () => root.querySelector<HTMLSelectElement>("#ts-col");
     await vi.waitFor(() => expect(status()?.value).toBe("todo"), { timeout: 3500 });
-    expect(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe(f.title);
+    expect(root.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value).toBe(f.title);
     await act(() => {
       const select = must(status(), "status select");
       select.value = "doing";

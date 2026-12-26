@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matches, streak, timeAgo } from "../src/recent";
+import { healthCounts, matches, streak, timeAgo } from "../src/recent";
 
 const now = new Date(2026, 11, 17, 15, 0).getTime();
 const at = (daysBack: number, hour = 10) => new Date(2026, 11, 17 - daysBack, hour).getTime();
@@ -24,5 +24,13 @@ describe("recent check-ins", () => {
     expect(matches(u, "")).toBe(true);
     expect(matches(u, "login sam")).toBe(true);
     expect(matches(u, "logout")).toBe(false);
+  });
+});
+
+describe("healthCounts", () => {
+  it("counts each health worst first, and offers nothing when every check-in says the same", () => {
+    expect(healthCounts([{ health: "on_track" }, { health: "at_risk" }, { health: "on_track" }])).toEqual([{ health: "at_risk", count: 1 }, { health: "on_track", count: 2 }]);
+    expect(healthCounts([{ health: "on_track" }, { health: "on_track" }])).toEqual([]);
+    expect(healthCounts([])).toEqual([]);
   });
 });

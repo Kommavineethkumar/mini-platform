@@ -1,0 +1,4048 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.cookbook",
+  "name": "Cookbook",
+  "version": "0.30.3",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. In a team, share dishes, plan dinners and keep one shopping list together.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Cookbook",
+      "keepAlive": true,
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your dishes, your plan and your shopping list, on this computer"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Put your week or your shopping list in a note, and start a timer for a step while you cook, when you press for it",
+      "actions": [
+        "notes.create.v1",
+        "platform.timer.start.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open that note in Notes when you press it, and open Recipes to put your shopping list in a note every week when you press for it"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning what is for dinner tonight"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says what you planned for tonight, when you cook a shared dinner, and when nobody cooks it yet. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
+    }
+  ],
+  "provides": [
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
+    },
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list",
+        "about"
+      ]
+    },
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Save as a dish",
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Save as a dish",
+      "view": "main"
+    }
+  ],
+  "actions": [
+    {
+      "id": "cookbook.dishes.search.v1",
+      "title": "Find dishes",
+      "description": "Lists the person's dishes, or finds those that match words in the name, a tag or an ingredient. Use this when they ask what they can cook, or to find a dish's id.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to look for, like paneer or soup. All of them must be found."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Only dishes with this tag."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Most dishes to return (50 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "serves": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What it is made of, without amounts."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "serves",
+                "minutes",
+                "tags",
+                "items"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many match."
+          },
+          "more": {
+            "type": "integer",
+            "description": "Matches left out by limit."
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many dishes there are in all."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "count"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dishes",
+          "count",
+          "more",
+          "total",
+          "tags"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.dish.get.v1",
+      "title": "Read a dish",
+      "description": "Returns one dish with its ingredients, steps and notes. Use this when the person asks how to make something or what it needs. With servings, the amounts are changed for that many people; the saved dish stays as it is.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or a part of it that fits only one dish."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "dish": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "serves": {
+                "type": "integer",
+                "description": "How many people the saved dish is for."
+              },
+              "servings": {
+                "type": "integer",
+                "description": "How many people the ingredients here are for."
+              },
+              "minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "From start to table."
+              },
+              "ingredients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "The line as it reads, for these servings."
+                    },
+                    "heading": {
+                      "type": "boolean",
+                      "description": "A heading between ingredients, like For the sauce."
+                    },
+                    "amount": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "min": {
+                          "type": "number"
+                        },
+                        "max": {
+                          "type": "number",
+                          "description": "Set for a range, like 2 to 3."
+                        }
+                      },
+                      "required": [
+                        "min"
+                      ]
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Like g, ml, tsp, tbsp, cup, clove or tin."
+                    },
+                    "item": {
+                      "type": "string",
+                      "description": "What it is."
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "How it is cut, or what it is for."
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "heading",
+                    "amount",
+                    "unit",
+                    "item",
+                    "note"
+                  ]
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The web page it came from."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unscaled": {
+                "type": "boolean",
+                "description": "Some line has a number that could not be read, so it stays as written for any servings."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "serves",
+              "servings",
+              "minutes",
+              "ingredients",
+              "steps",
+              "notes",
+              "source",
+              "tags",
+              "unscaled"
+            ]
+          }
+        },
+        "required": [
+          "dish"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.dish.add.v1",
+      "title": "Add a dish",
+      "description": "Keeps a new dish. Use this when the person wants to save something they cook. Give the fields, or text with the whole recipe as it was written: it is taken apart into name, ingredients and steps. A field given beside text wins.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "A whole recipe as plain text, with its name on the first line.",
+            "maxLength": 60000
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called.",
+            "maxLength": 120
+          },
+          "serves": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many people it is for (4 without it)."
+          },
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Minutes from start to table."
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One ingredient in each, as a person would write it: 200 g paneer, cubed."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One step in each."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The web page it came from, http or https only."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A few short words, like quick or soup."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "dish": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "serves": {
+                "type": "integer",
+                "description": "How many people the saved dish is for."
+              },
+              "servings": {
+                "type": "integer",
+                "description": "How many people the ingredients here are for."
+              },
+              "minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "From start to table."
+              },
+              "ingredients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "The line as it reads, for these servings."
+                    },
+                    "heading": {
+                      "type": "boolean",
+                      "description": "A heading between ingredients, like For the sauce."
+                    },
+                    "amount": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "min": {
+                          "type": "number"
+                        },
+                        "max": {
+                          "type": "number",
+                          "description": "Set for a range, like 2 to 3."
+                        }
+                      },
+                      "required": [
+                        "min"
+                      ]
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Like g, ml, tsp, tbsp, cup, clove or tin."
+                    },
+                    "item": {
+                      "type": "string",
+                      "description": "What it is."
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "How it is cut, or what it is for."
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "heading",
+                    "amount",
+                    "unit",
+                    "item",
+                    "note"
+                  ]
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The web page it came from."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unscaled": {
+                "type": "boolean",
+                "description": "Some line has a number that could not be read, so it stays as written for any servings."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "serves",
+              "servings",
+              "minutes",
+              "ingredients",
+              "steps",
+              "notes",
+              "source",
+              "tags",
+              "unscaled"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "dish",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the dish “{name}”"
+      }
+    },
+    {
+      "id": "cookbook.dish.update.v1",
+      "title": "Change a dish",
+      "description": "Changes the fields given and leaves the others. Use this when the person corrects a dish. Ingredients, steps and tags are replaced as whole lists, so read the dish first. Empty minutes, notes or source with null.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called.",
+            "maxLength": 120
+          },
+          "serves": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "How many people it is for (4 without it)."
+          },
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Minutes from start to table."
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One ingredient in each, as a person would write it: 200 g paneer, cubed."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "One step in each."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The web page it came from, http or https only."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A few short words, like quick or soup."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "dish": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "serves": {
+                "type": "integer",
+                "description": "How many people the saved dish is for."
+              },
+              "servings": {
+                "type": "integer",
+                "description": "How many people the ingredients here are for."
+              },
+              "minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "From start to table."
+              },
+              "ingredients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "The line as it reads, for these servings."
+                    },
+                    "heading": {
+                      "type": "boolean",
+                      "description": "A heading between ingredients, like For the sauce."
+                    },
+                    "amount": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "min": {
+                          "type": "number"
+                        },
+                        "max": {
+                          "type": "number",
+                          "description": "Set for a range, like 2 to 3."
+                        }
+                      },
+                      "required": [
+                        "min"
+                      ]
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Like g, ml, tsp, tbsp, cup, clove or tin."
+                    },
+                    "item": {
+                      "type": "string",
+                      "description": "What it is."
+                    },
+                    "note": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "How it is cut, or what it is for."
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "heading",
+                    "amount",
+                    "unit",
+                    "item",
+                    "note"
+                  ]
+                }
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The web page it came from."
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unscaled": {
+                "type": "boolean",
+                "description": "Some line has a number that could not be read, so it stays as written for any servings."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "serves",
+              "servings",
+              "minutes",
+              "ingredients",
+              "steps",
+              "notes",
+              "source",
+              "tags",
+              "unscaled"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "dish",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a dish; Undo puts it back as it was"
+      }
+    },
+    {
+      "id": "cookbook.dish.delete.v1",
+      "title": "Delete a dish",
+      "description": "Deletes a dish. Use this only when the person asks for it. Where it is planned, its name stays on that day. Undo brings it back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or a part of it that fits only one dish."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes a dish; Undo brings it back"
+      }
+    },
+    {
+      "id": "cookbook.team.v1",
+      "title": "See what the team shares",
+      "description": "Tells what the team in front shares in Cookbook: the dinners of the next seven days with who cooks, who eats along and who brings what, the shared dishes with who would like them, and what is still to buy on the shared list. Use this when the person asks what is for dinner with the team, who cooks, what others would like to eat or what the team still needs. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: what is shared is changed in Cookbook itself. The person's own dishes are in “cookbook.dishes.search.v1”, their own week in “cookbook.week.get.v1”.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The answer in a few sentences"
+          },
+          "place": {
+            "type": "string",
+            "description": "The workspace or project that shares this"
+          },
+          "readOn": {
+            "type": "string",
+            "description": "The day it was last read on this computer, YYYY-MM-DD"
+          },
+          "dinners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "In words, like “tomorrow”"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "servings": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "cooks": {
+                  "type": "array",
+                  "description": "Who cooks, “You” for the person. Empty when nobody said so yet",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "readyAbout": {
+                  "type": "string",
+                  "description": "About when it is ready on the person's own clock, like “19:30”, as whoever cooks said. Left out when nobody said"
+                },
+                "eatAlong": {
+                  "type": "array",
+                  "description": "Who said that they eat along, besides whoever cooks",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "guests": {
+                  "type": "integer",
+                  "description": "How many people from outside the workspace come along. Left out when nobody brings any"
+                },
+                "notThisTime": {
+                  "type": "array",
+                  "description": "Who said that they do not eat along",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "brings": {
+                  "type": "array",
+                  "description": "What people bring along, “You” for the person",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "what": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "what"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "date",
+                "when",
+                "name",
+                "cooks",
+                "eatAlong",
+                "notThisTime",
+                "brings"
+              ]
+            }
+          },
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "sharedBy": {
+                  "type": "string",
+                  "description": "“You” for the person"
+                },
+                "serves": {
+                  "type": "integer"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "ingredients": {
+                  "type": "array",
+                  "description": "What goes in, without amounts",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "wouldLikeIt": {
+                  "type": "array",
+                  "description": "Who would like it soon",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "planned": {
+                  "type": "string",
+                  "description": "The next day it is planned for, in words"
+                },
+                "lastPlanned": {
+                  "type": "string",
+                  "description": "The day it was last planned for, in words, when it is not planned again"
+                }
+              },
+              "required": [
+                "name",
+                "sharedBy",
+                "serves",
+                "ingredients",
+                "wouldLikeIt"
+              ]
+            }
+          },
+          "toBuy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Like “2” or “200 g”"
+                },
+                "for": {
+                  "type": "array",
+                  "description": "What each part of it is for",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "whoGets": {
+                  "type": "string",
+                  "description": "Who said they get it, if anyone"
+                }
+              },
+              "required": [
+                "name",
+                "for"
+              ]
+            }
+          },
+          "leftOver": {
+            "type": "array",
+            "description": "What teammates said is left over of the dinners of the last days, the latest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day of the dinner, YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “yesterday”"
+                },
+                "portions": {
+                  "type": "integer",
+                  "description": "Portions nobody has yet. 0 when the person has some of it and the rest is taken"
+                }
+              },
+              "required": [
+                "name",
+                "date",
+                "when",
+                "portions"
+              ]
+            }
+          },
+          "goesShopping": {
+            "type": "array",
+            "description": "Who said they go shopping for the shared list, the first to go first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “today at 6:00 PM”"
+                }
+              },
+              "required": [
+                "who",
+                "when"
+              ]
+            }
+          },
+          "untrusted": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "dinners",
+          "dishes",
+          "toBuy"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.dishes.export.v1",
+      "title": "Read whole recipes",
+      "description": "Returns up to 50 dishes with every line as it was written. Cookbook uses it to export them; to read one dish, or for another number of servings, use Read a dish.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "The ids of the dishes."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "serves": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ingredients": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "serves",
+                "ingredients",
+                "steps",
+                "tags"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dishes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.import.v1",
+      "title": "Import recipes",
+      "description": "Adds up to 50 dishes from a file. A dish whose name is already in the cookbook is not added again. Cookbook uses it for its Import window, part by part, so that the whole import can be taken back at once. To add a single dish, use Add a dish.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import this part belongs to, from the answer to the first part. Leave it out for the first part."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "The file's name, to show the person."
+          },
+          "dishes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "What it is called.",
+                  "maxLength": 120
+                },
+                "serves": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "How many people it is for (4 without it)."
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "description": "Minutes from start to table."
+                },
+                "ingredients": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "One ingredient in each, as a person would write it: 200 g paneer, cubed."
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "One step in each."
+                },
+                "notes": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The web page it came from, http or https only."
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "A few short words, like quick or soup."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dishes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "alreadyHere": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "added",
+          "alreadyHere"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the recipes from {name}; Undo takes them back"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.import.last.v1",
+      "title": "See the last import of recipes",
+      "description": "Tells which file was imported last and how many dishes it added, or that there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              },
+              "dishes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "at",
+              "dishes"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.import.undo.v1",
+      "title": "Take back an import of recipes",
+      "description": "Removes the dishes one import added. Dishes the person changed since then stay, and so do dishes planned for today or later.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id, from Import recipes or See the last import."
+          }
+        },
+        "required": [
+          "import"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the dishes that import added, except the ones planned or changed since"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.week.get.v1",
+      "title": "See the week's plan",
+      "description": "Returns what is planned for seven days, or for as many as asked, from today or from another day. Use this when the person asks what is for dinner or what is planned.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days, up to 31. Without it, 7."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "today": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "weekday": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "The day in words, like today or Thursday."
+                },
+                "meals": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "The day, like 2026-12-24."
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "dish": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "The dish's id. Null for a line of the person's own, or a dish that was deleted."
+                      },
+                      "servings": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "minutes": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "shoppedFor": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "description": "For how many its things were put on the shopping list. Null when they were not."
+                      },
+                      "notFor": {
+                        "type": "string",
+                        "description": "Set when it names a food to leave out, like Has peanuts."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "date",
+                      "name",
+                      "dish",
+                      "servings",
+                      "minutes",
+                      "shoppedFor"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "date",
+                "weekday",
+                "when",
+                "meals"
+              ]
+            }
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods the person said to leave out. Not there when there are none."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "today",
+          "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.week.plan.v1",
+      "title": "Plan a dish for a day",
+      "description": "Puts a dish on a day, or a line of the person's own like Leftovers or Eating out. Use this when they say what they will cook. Give either dish or text.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "The day, like 2026-12-24. Without it, today."
+          },
+          "dish": {
+            "type": "string",
+            "description": "The dish's id, or a name that fits only one."
+          },
+          "text": {
+            "type": "string",
+            "description": "A line instead of a dish.",
+            "maxLength": 120
+          },
+          "match": {
+            "type": "boolean",
+            "description": "true: when text is exactly the name of one dish, plan that dish."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "meal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-24."
+              },
+              "name": {
+                "type": "string"
+              },
+              "dish": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The dish's id. Null for a line of the person's own, or a dish that was deleted."
+              },
+              "servings": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "shoppedFor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "For how many its things were put on the shopping list. Null when they were not."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "name",
+              "dish",
+              "servings",
+              "minutes",
+              "shoppedFor"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": ["object", "null"],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "meal",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Plans a dish, or a line like Leftovers, for the day you give or today"
+      }
+    },
+    {
+      "id": "cookbook.week.fill.v1",
+      "title": "Plan the week's dinners",
+      "description": "Plans meals for a week or some days in one step: a dish for each day that has nothing yet, chosen from the person's own dishes, and with shopping also what is missing on the shopping list, added up. What is planned already stays. For busy evenings, first read those days with schedule.events.list.v1 and give the ones with something on around dinner in “busy”; they get a quick dish or stay empty. Give in “avoid” only what the person said they or someone who eats along cannot or do not eat, all of it and in their words: never guess one and never leave one out. Foods kept with cookbook.avoid.change.v1 count by themselves. Tell the person what “message” says to look at. To plan one dish they name, use cookbook.week.plan.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days (7 without it)."
+          },
+          "busy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-24."
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "How long dinner may take that evening (30 without it)."
+                }
+              },
+              "required": [
+                "date"
+              ]
+            },
+            "description": "Evenings with little time to cook."
+          },
+          "skip": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Days to leave empty, like when they eat out."
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods to leave out this time, like peanuts. Only what the person said."
+          },
+          "dishes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only pick from these, by id or name, the first ones first. Without it, what was not cooked for the longest time comes first."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people. Without it, as each dish says."
+          },
+          "shopping": {
+            "type": "boolean",
+            "description": "true: also put what these days need on the shopping list."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "planned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "The day in words."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "dish": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "servings": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "when",
+                "name",
+                "dish",
+                "servings",
+                "minutes"
+              ]
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Foods to leave out that it names. The person has to look at it."
+                },
+                "tooLong": {
+                  "type": "boolean",
+                  "description": "It takes longer than there is time for that evening."
+                }
+              },
+              "required": [
+                "date",
+                "when",
+                "name",
+                "minutes",
+                "names",
+                "tooLong"
+              ]
+            },
+            "description": "What was planned already and was left as it is."
+          },
+          "empty": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "when",
+                "why"
+              ]
+            },
+            "description": "Days that still have nothing."
+          },
+          "avoid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The foods that were looked for."
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "names"
+              ]
+            },
+            "description": "Dishes that were not picked, with the food they name."
+          },
+          "unchecked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Dishes that were not picked because no ingredients are written down."
+          },
+          "shopping": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "New things, and things there is more of now, with the amount in all."
+              },
+              "already": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Dinners whose things were on the list already."
+              },
+              "leftOut": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Basics the person always has, which were not added."
+              },
+              "notAdded": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Kept dinners that name a food to leave out: nothing was added for them."
+              },
+              "left": {
+                "type": "integer",
+                "description": "Things still to buy."
+              }
+            },
+            "required": [
+              "added",
+              "already",
+              "leftOut",
+              "notAdded",
+              "left"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "planned",
+          "kept",
+          "empty",
+          "avoid",
+          "leftOut",
+          "unchecked",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Plans dinners for the days that have none; Undo takes them all back"
+      }
+    },
+    {
+      "id": "cookbook.week.change.v1",
+      "title": "Move a planned dish",
+      "description": "Moves something planned to another day, or changes for how many it is. Use this when plans change. cookbook.week.get.v1 gives the meal's id and its day.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "meal": {
+            "type": "string",
+            "description": "The id of what is planned."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it is on now, like 2026-12-24."
+          },
+          "to": {
+            "type": "string",
+            "description": "The day to move it to."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people."
+          }
+        },
+        "required": [
+          "meal",
+          "date"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "meal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-24."
+              },
+              "name": {
+                "type": "string"
+              },
+              "dish": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The dish's id. Null for a line of the person's own, or a dish that was deleted."
+              },
+              "servings": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "shoppedFor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "For how many its things were put on the shopping list. Null when they were not."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "name",
+              "dish",
+              "servings",
+              "minutes",
+              "shoppedFor"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "meal",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes something planned for {date}; Undo puts it back"
+      }
+    },
+    {
+      "id": "cookbook.week.remove.v1",
+      "title": "Take something off the plan",
+      "description": "Takes something off a day. Use this when the person will not cook it. The dish itself stays, and so does what is on the shopping list.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "meal": {
+            "type": "string",
+            "description": "The id of what is planned."
+          },
+          "date": {
+            "type": "string",
+            "description": "The day it is on, like 2026-12-24."
+          }
+        },
+        "required": [
+          "meal",
+          "date"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "meal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-24."
+              },
+              "name": {
+                "type": "string"
+              },
+              "dish": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The dish's id. Null for a line of the person's own, or a dish that was deleted."
+              },
+              "servings": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "shoppedFor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "For how many its things were put on the shopping list. Null when they were not."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "name",
+              "dish",
+              "servings",
+              "minutes",
+              "shoppedFor"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "meal",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes something off {date}; Undo puts it back"
+      }
+    },
+    {
+      "id": "cookbook.week.needs.v1",
+      "title": "See what is not on the shopping list yet",
+      "description": "Returns the dishes planned for some days and whether what they need is on the shopping list already: new, there, changed (planned for another number of people since) or nothing (no ingredients). Use this before cookbook.shopping.add.v1 to say what will be added.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days (7 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "meals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "when": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "servings": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "description": "new, there, changed or nothing."
+                },
+                "shoppedFor": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "when",
+                "name",
+                "servings",
+                "state",
+                "shoppedFor"
+              ]
+            }
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Basics the person always has, which are not added."
+          }
+        },
+        "required": [
+          "meals",
+          "leftOut"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.shopping.list.v1",
+      "title": "Read the shopping list",
+      "description": "Returns the shopping list in its groups, with what is ticked. Use this when the person asks what to buy.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "description": "Like 700 g or 200 g + 1 cup. Empty when none was given."
+                      },
+                      "ticked": {
+                        "type": "boolean"
+                      },
+                      "group": {
+                        "type": "string",
+                        "description": "veg, dairy, grain, meat, spice, home or other."
+                      },
+                      "for": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "What it is for, one line for each dish or thing typed."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "amount",
+                      "ticked",
+                      "group",
+                      "for"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "items"
+              ]
+            }
+          },
+          "left": {
+            "type": "integer",
+            "description": "Things still to buy."
+          },
+          "ticked": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string",
+            "description": "What is still to buy, as text."
+          }
+        },
+        "required": [
+          "groups",
+          "left",
+          "ticked",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.shopping.needed.v1",
+      "title": "See what to buy for some days",
+      "description": "Returns everything to buy for the coming days: what is left on the shopping list, with what the planned dinners need that is not on it yet, added up. Changes nothing: to put it on the list use cookbook.shopping.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days (7 without it)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "dinners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The dishes planned for these days, like Dal (Friday)"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "description": "Like 700 g or 200 g + 1 cup. Empty when none was given."
+                      },
+                      "ticked": {
+                        "type": "boolean"
+                      },
+                      "group": {
+                        "type": "string",
+                        "description": "veg, dairy, grain, meat, spice, home or other."
+                      },
+                      "for": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "What it is for, one line for each dish or thing typed."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "amount",
+                      "ticked",
+                      "group",
+                      "for"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "items"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many things there are to buy"
+          },
+          "text": {
+            "type": "string",
+            "description": "The things in their groups, as a list with boxes. Empty when there is nothing to buy"
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Basics the person always has, which are not added."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "dinners",
+          "groups",
+          "count",
+          "text",
+          "leftOut"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.shopping.add.v1",
+      "title": "Add to the shopping list",
+      "description": "Puts things on the shopping list. Give text for things the person names (one on each line, like 2 onions), or dish for what one dish needs, or neither for what is planned from a day on. The same thing is added up. Dinners that are on the list already are left alone and named in the answer; with again they are replaced by what they need now.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Things to buy, one on each line: 2 onions.",
+            "maxLength": 4000
+          },
+          "dish": {
+            "type": "string",
+            "description": "A dish's id, or a name that fits only one."
+          },
+          "servings": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "For how many people."
+          },
+          "from": {
+            "type": "string",
+            "description": "For the plan: the first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "For the plan: how many days (7 without it)."
+          },
+          "meals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For the plan: only these, by id."
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Also what is on the list already. Ask the person first."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "Like 700 g or 200 g + 1 cup. Empty when none was given."
+                },
+                "ticked": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "type": "string",
+                  "description": "veg, dairy, grain, meat, spice, home or other."
+                },
+                "for": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What it is for, one line for each dish or thing typed."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "amount",
+                "ticked",
+                "group",
+                "for"
+              ]
+            },
+            "description": "New things, and things there is more of now."
+          },
+          "already": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What was on the list already and was left alone."
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Basics the person always has, which were not added."
+          },
+          "left": {
+            "type": "integer",
+            "description": "Things still to buy."
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "added",
+          "already",
+          "leftOut",
+          "left",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds to the shopping list: {text}"
+      }
+    },
+    {
+      "id": "cookbook.shopping.tick.v1",
+      "title": "Tick something on the shopping list",
+      "description": "Ticks a thing off the shopping list, or puts it back with ticked false. Use this when the person says they have bought something.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, like milk."
+          },
+          "ticked": {
+            "type": "boolean",
+            "description": "False puts it back on the list. True without it."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string",
+                "description": "Like 700 g or 200 g + 1 cup. Empty when none was given."
+              },
+              "ticked": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "description": "veg, dairy, grain, meat, spice, home or other."
+              },
+              "for": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What it is for, one line for each dish or thing typed."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "amount",
+              "ticked",
+              "group",
+              "for"
+            ]
+          },
+          "left": {
+            "type": "integer",
+            "description": "Things still to buy."
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": ["object", "null"],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "item",
+          "left",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Ticks “{name}” on the shopping list"
+      }
+    },
+    {
+      "id": "cookbook.shopping.change.v1",
+      "title": "Change something on the shopping list",
+      "description": "Changes a thing's name, amount or group on the shopping list. Use this when an amount is wrong or a thing is in the wrong group; the group is remembered for next time.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "amount": {
+            "type": "string",
+            "description": "Like 500 g, or empty for none.",
+            "maxLength": 60
+          },
+          "group": {
+            "type": "string",
+            "description": "One of: Vegetables and fruit, Dairy and eggs, Bread and grains, Meat and fish, Spices and basics, Household, Other."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string",
+                "description": "Like 700 g or 200 g + 1 cup. Empty when none was given."
+              },
+              "ticked": {
+                "type": "boolean"
+              },
+              "group": {
+                "type": "string",
+                "description": "veg, dairy, grain, meat, spice, home or other."
+              },
+              "for": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What it is for, one line for each dish or thing typed."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "amount",
+              "ticked",
+              "group",
+              "for"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "item",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes one thing on the shopping list; Undo puts it back as it was"
+      }
+    },
+    {
+      "id": "cookbook.shopping.remove.v1",
+      "title": "Take things off the shopping list",
+      "description": "Takes things off the shopping list: some by id, all that are ticked, or everything. Use ticked after a shopping trip. Undo puts them back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ticked": {
+            "type": "boolean",
+            "description": "All that are ticked."
+          },
+          "everything": {
+            "type": "boolean",
+            "description": "The whole list."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "left": {
+            "type": "integer",
+            "description": "Things still to buy."
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "removed",
+          "left",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes things off the shopping list; Undo puts them back"
+      }
+    },
+    {
+      "id": "cookbook.avoid.get.v1",
+      "title": "See the foods to leave out",
+      "description": "Returns the foods the person said to leave out, like peanuts. Dishes that name one are not picked when a week is planned. An empty list says only that nothing was written down, not that they eat everything.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.avoid.change.v1",
+      "title": "Change the foods to leave out",
+      "description": "Keeps foods to leave out of planned dinners from now on, or takes some off that list. Use this only when the person says themselves that they, or someone who eats along, cannot or do not eat something, and take one off only when they say so. Write the food, like peanuts, without a name or a reason.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods to leave out from now on, like peanuts or shellfish."
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Foods that need not be left out any more."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All foods that are left out now."
+          },
+          "planned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Dinners of the next days that name an added food."
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "items",
+          "planned",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the foods to leave out; Undo puts them back"
+      }
+    },
+    {
+      "id": "cookbook.basics.get.v1",
+      "title": "See what is always at home",
+      "description": "Returns the basics the person always has, like salt. They are left out when dishes are put on the shopping list.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.basics.set.v1",
+      "title": "Set what is always at home",
+      "description": "Replaces the list of basics the person always has. Read it first and send it back with the change.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names, like Salt."
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, as a sentence."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "items",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes the list of what is always at home"
+      }
+    },
+    {
+      "id": "cookbook.undo.v1",
+      "title": "Undo a change",
+      "description": "Takes back one change by the id its answer gave under undo. Use this only when the person asks to undo.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes back the last change"
+      }
+    },
+    {
+      "id": "cookbook.kept.list.v1",
+      "title": "List dishes for Notes",
+      "description": "For Notes' shelf: the person's dishes as rows that open in Cookbook, newest first. To find or read a dish, use “Find dishes” instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "private": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "object",
+                  "properties": {
+                    "view": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "view"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "source",
+                "title",
+                "open"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sources",
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.kept.about.v1",
+      "title": "Dishes saved from a page",
+      "description": "For Notes' “Kept about this”: the dishes that were saved from a web page. Use it to see whether a recipe on a page is in the cookbook already. Anything but a page has none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "chatId": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "snippet": {
+                        "type": "string"
+                      },
+                      "badge": {
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "type": "number"
+                      },
+                      "open": {
+                        "type": "object",
+                        "properties": {
+                          "view": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "view"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "source",
+                      "title",
+                      "open"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "total",
+                "items"
+              ]
+            }
+          }
+        },
+        "required": [
+          "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.page.links.v1",
+      "title": "Pages your dishes came from",
+      "description": "For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. Answers only the Browser acting for you. Everyone else, agents too, hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the planned dinners, and the shared ones they cook or are in for. Schedule asks only when the person picked Cookbook there; other apps and assistants are refused. To answer a question, use cookbook.week.get.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.linked.items.v1",
+      "title": "Name dishes for a link",
+      "description": "For links between items of different apps: what the dishes with these keys are called, or which dishes a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1, or cookbook.team.v1 for the team's.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.launcher.dishes.v1",
+      "title": "Find a dish in the command bar",
+      "description": "The screen behind the command bar's “Find a dish”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.reminder.set.v1",
+      "title": "Turn the morning reminder for dinner on or off",
+      "description": "Turns Cookbook's own morning reminder on or off, and sets its time. It says what is planned for tonight, when they cook a shared dinner and when nobody cooks it yet. Use this when the person asks to be told about tonight's dinner each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 09:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your morning reminder for dinner on or off"
+      }
+    },
+    {
+      "id": "cookbook.remind.v1",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet. Only Cookbook itself can run it. To remind the person, use cookbook.reminder.set.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is for dinner tonight"
+      }
+    },
+    {
+      "id": "cookbook.widget.tonight.v1",
+      "title": "Tonight widget",
+      "description": "What the “Tonight” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "cookbook.widget.shopping.v1",
+      "title": "Shopping list widget",
+      "description": "What the “Shopping list” widget shows. To read the list, use cookbook.shopping.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "search": {
+      "action": "cookbook.launcher.dishes.v1"
+    },
+    "commands": [
+      {
+        "id": "dish",
+        "title": "Find a dish",
+        "subtitle": "By name, ingredient or tag",
+        "icon": "book",
+        "keywords": [
+          "cook",
+          "food",
+          "dinner",
+          "recipe",
+          "meal",
+          "team"
+        ],
+        "mode": "screen",
+        "action": "cookbook.launcher.dishes.v1"
+      },
+      {
+        "id": "shopping",
+        "title": "Add to shopping list",
+        "subtitle": "Something to buy, like 2 onions",
+        "icon": "plus",
+        "keywords": [
+          "buy",
+          "groceries",
+          "grocery",
+          "shop",
+          "milk"
+        ],
+        "mode": "run",
+        "action": "cookbook.shopping.add.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "2 onions",
+            "required": true
+          }
+        ],
+        "fallback": true
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "tonight",
+      "title": "Tonight's dinner",
+      "description": "What is planned for tonight, and how much is left to buy",
+      "action": "cookbook.widget.tonight.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 300,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "detail": {
+        "view": "main"
+      },
+      "preview": {
+        "kind": "list",
+        "title": "Tonight",
+        "unit": "planned",
+        "glance": {
+          "text": "Dinner is planned",
+          "icon": "clock"
+        },
+        "items": [
+          {
+            "id": "a",
+            "title": "Lemon lentil soup",
+            "subtitle": "For 4 · 40 minutes",
+            "icon": "book"
+          }
+        ],
+        "footer": {
+          "text": "9 things to buy",
+          "open": {
+            "app": "dev.mini.cookbook",
+            "view": "main",
+            "params": {
+              "tab": "shopping"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "shopping",
+      "title": "Shopping list",
+      "description": "What is still to buy, to tick off as you go, and a box to add to it",
+      "action": "cookbook.widget.shopping.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard",
+        "menubar"
+      ],
+      "privacy": "private",
+      "detail": {
+        "view": "main",
+        "params": {
+          "tab": "shopping"
+        }
+      },
+      "preview": {
+        "kind": "list",
+        "title": "Shopping list",
+        "value": 9,
+        "subtitle": "to buy",
+        "glance": {
+          "text": "9 to buy",
+          "icon": "list"
+        },
+        "items": [
+          {
+            "id": "line-1",
+            "title": "Onions",
+            "badge": "3",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-1",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-1",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-2",
+            "title": "Lemons",
+            "badge": "2",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-2",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-2",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-3",
+            "title": "Red lentils",
+            "badge": "300 g",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-3",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-3",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-4",
+            "title": "Milk",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-4",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-4",
+                  "ticked": false
+                }
+              }
+            }
+          },
+          {
+            "id": "line-5",
+            "title": "Bread",
+            "action": {
+              "id": "cookbook.shopping.tick.v1",
+              "label": "Bought",
+              "icon": "check",
+              "input": {
+                "id": "line-5",
+                "ticked": true
+              },
+              "done": "Ticked off",
+              "undo": {
+                "id": "cookbook.shopping.tick.v1",
+                "input": {
+                  "id": "line-5",
+                  "ticked": false
+                }
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "cookbook.shopping.add.v1",
+          "label": "Add to the list",
+          "field": "text",
+          "placeholder": "Add 2 onions, milk",
+          "done": "On the shopping list"
+        }
+      }
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

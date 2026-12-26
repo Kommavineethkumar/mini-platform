@@ -42,6 +42,17 @@ const chip = (label: string) => [...document.body.querySelectorAll<HTMLButtonEle
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); settings.value = { ...DEFAULT_SETTINGS }; });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; live.downloads.value = []; });
 
+it("a long file name keeps its ending in sight, whole for a screen reader and on hover", async () => {
+  const long = "a very long file name that goes on and on for the annual report 2026 final 2.docx";
+  live.downloads.value = [row(long, 1), row("short name.pdf", 2)];
+  await mount();
+  expect(names()).toEqual(expect.arrayContaining([long, "short name.pdf"]));
+  const el = document.body.querySelector<HTMLElement>(".dl-name-long");
+  expect(el?.title).toBe(long);
+  expect(el?.lastElementChild?.textContent).toBe("6 final 2.docx");
+  expect(document.body.querySelectorAll(".dl-name-long")).toHaveLength(1);
+});
+
 describe("searching and filtering downloads", () => {
   it("stays out of the way for a short list", async () => {
     live.downloads.value = [row("a.pdf", 1), row("b.png", 2)];
@@ -93,6 +104,16 @@ describe("searching and filtering downloads", () => {
     expect(chip("Documents")?.textContent).toBe("Documents4");
     await act(() => chip("Documents")?.click());
     expect(names()).toEqual(documents.map(d => d.name));
+  });
+
+  it("a list's search says its count from a line that is there before the first letter", async () => {
+    const field = (value: string, count?: string) => act(() => render(<ListFilterField value={value} onInput={() => {}} label="Search Read later" placeholder="Search" count={count} />, root));
+    await field("");
+    const said = root.querySelector('[aria-live="polite"]');
+    expect(said?.textContent).toBe("");
+    await field("rust", "2 found");
+    expect(root.querySelector('[aria-live="polite"]')).toBe(said);
+    expect(said?.textContent).toBe("2 found");
   });
 
   it.each([2, 4])("keeps / in foreground Downloads over a page filter with %s rows", async (n) => {

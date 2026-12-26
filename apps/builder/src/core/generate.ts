@@ -1,9 +1,11 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
-import { partsOf } from "./blueprints";
+import { blueprint, partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
-import { FALLBACK_ICON, surfaceManifest } from "./app/surfaces";
+import { surfaceManifest } from "./app/surfaces";
+import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
+import { webCapability } from "./app/webData";
 import { effectiveUses, usesCapabilities } from "./app/uses";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
@@ -96,27 +98,34 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     m.actions = extra.actions;
     if (extra.widgets) m.widgets = extra.widgets;
     if (extra.background) m.background = extra.background;
+    if (extra.launcher) m.launcher = extra.launcher;
   }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
+  const layers = Object.keys(iconLayerFiles(d));
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",
     id: d.id,
     name: d.name,
     version: d.version,
     publisher: { id: d.publisherId, name: d.publisherName },
-    description: d.description,
+    description: describes(d),
     icon: "icon.svg",
+    ...(layers.length ? { iconLayers: layers } : {}),
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };
-  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar"]) if (m[k] !== undefined) out[k] = m[k];
+  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
   // An html app's sites come from generated code, so the host holds each to public addresses (`publicOnly`, mini-caps net.rs):
   // a listed name can never reach this computer or the local network, whatever it resolves to.
   if (d.app) for (const c of out.capabilities as Record<string, unknown>[]) if (c.id === "net.fetch") c.publicOnly = true;
   // Cross-app data: the exact actions of other apps the page reads from, as the code names them (core/app/crossApp.ts).
-  if (d.app) (out.capabilities as unknown[]).push(...invokeCapability(d.app.html));
+  const invoke = d.app ? invokeCapability(d.app.html) : [];
+  const caps = out.capabilities as Record<string, unknown>[];
+  // What the person lets it read is kept in its own storage (core/app/sources.ts), also for an app that saves nothing itself.
+  if (invoke.length > 0 && !caps.some((c) => c.id === "storage.kv")) caps.unshift({ id: "storage.kv", reason: "Keep your choice of what it reads from your other apps." });
+  caps.push(...invoke, ...(d.app ? webCapability(d.app.html) : []));
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.
@@ -127,8 +136,17 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
 
 export const manifestJson = (d: Draft) => `${JSON.stringify(draftToManifest(d), null, 2)}\n`;
 
-/** The starter icon. An html app's package draws the icon its header names instead (app/surfaces.ts `appIcon`). */
-export const ICON = FALLBACK_ICON;
+/**
+ * What Mini says the app is, at install and in the Library. An app made in the chat starts from a blueprint's draft; until the
+ * person writes a description of their own, the app's own one stands, not the blueprint's ("A focus timer with a notes box…").
+ */
+function describes(d: Draft): string {
+  const own = d.app?.header.description.trim();
+  return own && d.description === blueprint(d.blueprint).draft.description ? own : d.description;
+}
+
+/** The app's icon. One made from a blueprint starts with the blueprint's own symbol. */
+const iconFile = (d: Draft): string => faceSvg(faceOf(d.app ? d : { ...d, icon: { glyph: blueprint(d.blueprint).icon, ...d.icon } }));
 
 function readme(d: Draft): string {
   const slug = slugify(d.name);
@@ -188,11 +206,11 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
       name: `@mini-app/${slug}`, version: d.version, private: true, type: "module",
       scripts: { dev: "vite", build: "vite build", typecheck: "tsc -p tsconfig.json --noEmit", test: "vitest run --passWithNoTests" },
       dependencies: { "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", "@mini/types": "workspace:*", preact: "10.29.8" },
-      devDependencies: { "@preact/preset-vite": "2.10.6", typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
+      devDependencies: { typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
     }, null, 2)}\n`,
     "tsconfig.json": `${JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2)}\n`,
     "vite.config.ts": `import { defineMiniApp } from "@mini/sdk/vite";\n\nexport default defineMiniApp({ root: import.meta.dirname${hasView ? "" : ", headless: true"} });\n`,
-    "icon.svg": ICON,
+    "icon.svg": iconFile(d),
     "src/worker.ts": d.files.worker,
     "README.md": readme(d),
   };

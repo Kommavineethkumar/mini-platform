@@ -50,6 +50,11 @@ export interface ReuseTracker {
   /** Remember the fingerprint of a password just saved for this item. An empty password is not noted. */
   note(id: string, password: string): void;
   forget(id: string): void;
+  /**
+   * Compare with the list as Mini now has it. A login changed since its fingerprint was taken may hold another password
+   * (changed in Settings, by the Browser, or in another Vault view), so its fingerprint is dropped rather than trusted.
+   */
+  settle(items: { id: string; updatedAt?: number }[]): void;
   /** For each of `liveIds` that shares a password with another of them: the ids it shares it with. */
   groups(liveIds: Iterable<string>): Map<string, string[]>;
   /** The salted fingerprint kept for an item, for tests. Never the password. */
@@ -58,6 +63,7 @@ export interface ReuseTracker {
 
 export function createReuseTracker(salt: Uint8Array = crypto.getRandomValues(new Uint8Array(16))): ReuseTracker {
   const prints = new Map<string, string>();
+  const changedAt = new Map<string, number | undefined>(); // as the list first showed it after the fingerprint was taken
   const print = (password: string) => {
     const text = new TextEncoder().encode(password);
     const bytes = new Uint8Array(salt.length + text.length);
@@ -69,8 +75,15 @@ export function createReuseTracker(salt: Uint8Array = crypto.getRandomValues(new
     return hex;
   };
   return {
-    note(id, password) { if (password) prints.set(id, print(password)); },
-    forget(id) { prints.delete(id); },
+    note(id, password) { if (password) { prints.set(id, print(password)); changedAt.delete(id); } },
+    forget(id) { prints.delete(id); changedAt.delete(id); },
+    settle(items) {
+      for (const { id, updatedAt } of items) {
+        if (!prints.has(id)) continue;
+        if (!changedAt.has(id)) changedAt.set(id, updatedAt);
+        else if (changedAt.get(id) !== updatedAt) { prints.delete(id); changedAt.delete(id); }
+      }
+    },
     groups(liveIds) {
       const byPrint = new Map<string, string[]>();
       for (const id of liveIds) {

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_PICTURE_ACTION, type ActionInfo, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { botPictures, clearBotPictures, loadBotPictures } from "./botPictures";
-import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
+import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBookmarks, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromFoundRecipes, hitsFromRecipes, hitsFromTasks, unmarked, type CrossHit } from "./crossSearch";
 
 const act = (id: string, appId: string, sideEffect = "none", input: unknown = {}): ActionInfo => ({ id, appId, appName: appId, title: id, sideEffect, input } as unknown as ActionInfo);
 const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocation: "i" });
@@ -39,13 +39,35 @@ describe("providers", () => {
   });
   it("shape board tasks with column, assignee and due date", () => {
     const hits = hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "dev.mini.teamboard");
-    expect(hits[0]).toMatchObject({ id: "task:dev.mini.teamboard:T-1", kind: "task", title: "Write the roadmap", sub: "Doing · sam · due 2026-04-01", ref: "T-1", hay: "for the launch" });
+    expect(hits[0]).toMatchObject({ id: "task:dev.mini.teamboard:T-1", kind: "task", title: "Write the roadmap", sub: expect.stringMatching(/^Doing · sam · Due (?!2026-)/), ref: "T-1", hay: "for the launch" });
     expect(hits[1]).toMatchObject({ title: "Review", sub: "Board task" });
+  });
+  it("carry what decides the actions that fit a thing, only when its app says it", () => {
+    const board = { columns: [{ id: "a", name: "To do" }, { id: "b", name: "Done" }], doneColumn: "b", readOnly: true };
+    expect(hitsFromTasks({ board, tasks: [{ id: "T", title: "x", column: "To do", columnId: "a", due: "" }] }, "x", "t")[0]?.facts)
+      .toEqual({ column: "a", due: null, columns: board.columns, reviewed: "b", readOnly: true });
+    expect(hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "t")[0]).not.toHaveProperty("facts");
+    // The cards a new board starts with are not the person's own.
+    expect(hitsFromTasks({ board, tasks: [{ id: "S", title: "Hand a task to the Agent", columnId: "a", starter: true }] }, "agent", "t")).toEqual([]);
+    expect(hitsFromNotes({ notes: [{ id: "n", title: "x", pinned: true }] }, "x", "n")[0]?.facts).toEqual({ pinned: true });
+    expect(hitsFromBookmarks({ bookmarks: [{ id: "1", title: "x", url: "https://a.dev", private: true }, { id: "2", title: "x", url: "https://b.dev" }] }, "x", "b").map((h) => h.facts)).toEqual([{ private: true }, undefined]);
+    // A recipe with a part for the agent, a box to fill or a step that asks first is opened, not run.
+    const steps = [{ action: "a.b.v1" }];
+    const runs = (over: object) => hitsFromRecipes({ recipes: [{ id: "r", title: "x", steps, inputs: [], prompt: "", ...over }] }, "x", "r")[0]?.facts?.runs ?? false;
+    expect([runs({}), runs({ inputs: [{ required: true, default: "d" }] })]).toEqual([true, true]);
+    expect([runs({ steps: [] }), runs({ prompt: "Go" }), runs({ steps: [{ ask: true }] }), runs({ steps: [{ action: "recipes.question.v1" }] }), runs({ inputs: [{ required: true }] })]).toEqual([false, false, false, false, false]);
   });
   it("filters recipes itself (the list action returns every recipe)", () => {
     const hits = hitsFromRecipes(OUT["recipes.list.v1"], "roadmap", "dev.mini.recipes");
     expect(hits).toEqual([{ id: "recipe:dev.mini.recipes:r1", kind: "recipe", title: "Roadmap digest", sub: "Summarise the roadmap weekly", appId: "dev.mini.recipes", ref: "r1" }]);
     expect(hitsFromRecipes(OUT["recipes.list.v1"], "ops", "r").map((h) => h.ref)).toEqual(["r2"]);
+  });
+  it("take the recipes Recipes found by other words as they are, and leave out one that fits only in part", () => {
+    const out = { recipes: [{ id: "backup-notes", title: "Back up my notes to a folder", description: "Saves them.", match: "all", runsAsIs: true }, { id: "tidy", title: "Tidy a folder", description: "", match: "all" }, { id: "x", title: "Else", match: "some" }] };
+    expect(hitsFromFoundRecipes(out, "export notes", "dev.mini.recipes")).toEqual([
+      { id: "recipe:dev.mini.recipes:backup-notes", kind: "recipe", title: "Back up my notes to a folder", sub: "Saves them.", appId: "dev.mini.recipes", ref: "backup-notes", facts: { runs: true } },
+      { id: "recipe:dev.mini.recipes:tidy", kind: "recipe", title: "Tidy a folder", sub: "Recipe", appId: "dev.mini.recipes", ref: "tidy" },
+    ]);
   });
   it("shape bots with their state, and mark the ones that cannot run now", () => {
     const hits = hitsFromBots(OUT["agent.bots.list.v1"], "roadmap", "dev.mini.agent");
@@ -164,6 +186,12 @@ describe("crossSearch over every installed source", () => {
     expect(invoke).toHaveBeenCalledWith({ action: "agent.bots.list.v1", input: { q: "roadmap", limit: 8 } });
     expect(hits.map((h) => h.kind)).toEqual(["note", "note", "file", "file", "task", "task", "recipe", "bot", "bot"]);
   });
+  it("asks Recipes to search when it can, in place of reading its whole list", async () => {
+    const invoke = vi.fn(async (_r: InvokeRequest) => ok({ recipes: [{ id: "b", title: "Back up my notes to a folder", match: "all" }] }));
+    const hits = await crossSearch("export notes", [act("recipes.list.v1", "dev.mini.recipes"), act("recipes.find.v1", "dev.mini.recipes")], invoke);
+    expect(invoke.mock.calls.map(([r]) => r)).toEqual([{ action: "recipes.find.v1", input: { want: "export notes", limit: 5 } }]);
+    expect(hits.map((h) => h.ref)).toEqual(["b"]);
+  });
   it("never calls a search action that is not read-only", async () => {
     const invoke = vi.fn(async (r: InvokeRequest) => ok(OUT[r.action]));
     const hits = await crossSearch("roadmap", [act("notes.search.v1", "dev.mini.notes", "local"), act("agent.bots.list.v1", "dev.mini.agent", "external"), act("recipes.list.v1", "dev.mini.recipes")], invoke);
@@ -183,4 +211,17 @@ describe("crossSearch over every installed source", () => {
     const invoke = vi.fn(async () => ok({ notes: Array.from({ length: 8 }, (_, i) => ({ id: `n${i}`, title: `Roadmap ${i}` })) }));
     expect(await crossSearch("roadmap", [act("notes.search.v1", "dev.mini.notes")], invoke)).toHaveLength(5);
   });
+});
+
+it("says a note's words on one line without the signs they are written with", () => {
+  expect(unmarked("## What we need\n- [x] Venue\n- [ ] Flyers\n\nThe **total** is 4").replace(/\s+/g, " ")).toBe("What we need Venue Flyers The total is 4");
+  expect(unmarked("Plan ## What we need - [x] Venue - [ ] Flyers")).toBe("Plan What we need Venue Flyers");
+  expect(unmarked("London - Paris, 2 * 3 and # 4 > 1")).toBe("London - Paris, 2 * 3 and # 4 > 1");
+});
+
+it("lists a bot once, though the Agent's search of its chats finds its chat by the same name", async () => {
+  const actions = [act("agent.bots.list.v1", "dev.mini.agent"), act("agent.conversations.search.v1", "dev.mini.agent")];
+  const out: Record<string, unknown> = { "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot" }] }, "agent.conversations.search.v1": { conversations: [{ id: "b1", title: "Roadmap bot", bot: true }, { id: "c1", title: "Roadmap talk" }, { id: "b2", title: "Digest", bot: true, preview: "the roadmap bot said" }] } };
+  const hits = await crossSearch("roadmap", actions, async (r) => ({ status: "ok", output: out[r.action], invocation: "i" }));
+  expect(hits.map((h) => `${h.kind} ${h.ref}`)).toEqual(["chat c1", "chat b2", "bot b1"]);
 });

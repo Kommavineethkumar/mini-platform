@@ -2,8 +2,8 @@
 // an item of the app's data. "Add" / "Build one" and the card's More menu ("Not now", "Don't suggest…": this one, or from my usage / from the app) are messages to the shell, which owns the limits and
 // the ledger. The shelf is a part of the page, never a modal. A `build` card with `steps` suggests a small app instead of a widget.
 import { signal } from "@preact/signals";
-import { useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, useListMotion } from "@mini/kit";
 import { dontSuggestChoices, type SuggestionCard, type SuggestionOp } from "@mini/types";
 import { parseCards, shelfCards } from "../core/suggested";
 import type { Bridge } from "../bridge";
@@ -25,13 +25,15 @@ export function watchSuggestions(bridge: Bridge, visible: boolean): void { bridg
 export function Suggested({ store }: { store: Store }) {
   void audience.value;
   const list = shelfCards(cards.value, store.doc.value, audience.value);
+  const grid = useRef<HTMLDivElement>(null);
+  useListMotion(grid, list.map((c) => c.id));
   if (!list.length) return null;
   return (
     <section class="sg-shelf" aria-label="Suggested widgets" data-testid="suggested-shelf" data-mini-region="suggested" data-mini-region-label="Suggested widgets">
       <h2 class="sg-title">Suggested</h2>
-      <div class="sg-grid">
+      <div ref={grid} class="sg-grid">
         {list.map((c) => (
-          <article key={c.id} class="sg-card" aria-label={`Suggested: ${c.kind === "add" ? `${c.widgetTitle ?? c.widget} widget` : c.steps ? "a small app for this" : "a widget for this"}, ${c.appName}`} data-suggestion={c.id} data-source={c.source}>
+          <article key={c.id} data-flip-key={c.id} class="sg-card" aria-label={`Suggested: ${c.kind === "add" ? `${c.widgetTitle ?? c.widget} widget` : c.steps ? "a small app for this" : "a widget for this"}, ${c.appName}`} data-suggestion={c.id} data-source={c.source}>
             <div class="sg-head">
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div class="sg-t">{c.kind === "add" ? `Add the ${c.widgetTitle ?? c.widget} widget?` : c.steps ? "Build a small app for this?" : "Build a widget for this?"}</div>

@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { bare } from "../util";
 import { toPortalError } from "../host";
 import { decideWorkspaceAccess, workspaceAccess, type AccessRequest } from "../workspaceAccess";
+import { Rows } from "../moves";
 
 export function WorkspaceAccessRequests({ org, onDecided }: { org: string; onDecided?: () => void }) {
   const s = useSession();
@@ -54,7 +55,7 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
       {confirmed && <p class="muted" role="note" aria-label="Last confirmed workspace decision" tabIndex={-1} ref={receiptLine}>{confirmed.message}</p>}
       {res.error ? <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={retry}>Retry workspace requests</LinkButton></Banner>
         : !waiting.length ? (res.loading ? <p role="status">Checking workspace access requests…</p> : null)
-        : <ul class="portal-list gap" role="list">
+        : <Rows keys={waiting.map(requestKey)} class="portal-list gap" role="list">
         {waiting.map((r) => (
           <li key={JSON.stringify([r.id, r.workspaceId, r.workspaceName, r.requesterId, r.requester, r.createdAt])}>
             <AccessRow r={r} account={account} org={org} check={decisionChecks.current.get(requestKey(r))}
@@ -68,7 +69,7 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
             }} />
           </li>
         ))}
-      </ul>}
+      </Rows>}
     </Section>
   );
 }

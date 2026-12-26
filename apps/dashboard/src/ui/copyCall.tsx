@@ -181,9 +181,11 @@ function ScopeOn({ store, children }: { store: Pick<Store, "doc" | "editing" | "
   const call = target?.isConnected ? controlCall(store, defs, target) : null;
   const id = "dash-call-line";
   useEffect(() => {
-    if (!target || !call || target.hasAttribute("aria-describedby")) return;
-    target.setAttribute("aria-describedby", id);
-    return () => { if (target.getAttribute("aria-describedby") === id) target.removeAttribute("aria-describedby"); };
+    if (!target || !call) return;
+    // A tile may already be described (whose action it is, ActionTile.tsx): the line comes after that, and only the line goes.
+    const others = () => (target.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((t) => t && t !== id);
+    target.setAttribute("aria-describedby", [...others(), id].join(" "));
+    return () => { const rest = others(); if (rest.length) target.setAttribute("aria-describedby", rest.join(" ")); else target.removeAttribute("aria-describedby"); };
   }, [target, call?.line]);
   /** Does this press copy instead? While the calls are shown, or with ⌥ on a Mac. */
   const copies = (e: { altKey: boolean }) => callsShown() || (e.altKey && mac());

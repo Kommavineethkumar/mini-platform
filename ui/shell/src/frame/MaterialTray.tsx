@@ -118,7 +118,9 @@ export function MaterialTray({ place }: { place: TrayPlace }) {
   // Undo removes this button. Keep its focus on the restored swatch, not the one just undone.
   const putBack = (from: HTMLButtonElement) => {
     const doc = from.ownerDocument;
-    if (!undoMaterial() || !doc.hasFocus() || doc.activeElement !== from) return;
+    // WebKit gives a pressed button no focus, so nothing may have it: the keyboard then still belongs in the tray.
+    const at = doc.activeElement;
+    if (!undoMaterial() || !doc.hasFocus() || (at !== from && at !== null && at !== doc.body)) return;
     const choice = materialState.peek().choice;
     ref.current?.querySelector<HTMLButtonElement>(`[data-material="${choice}"]`)?.focus({ preventScroll: true });
   };

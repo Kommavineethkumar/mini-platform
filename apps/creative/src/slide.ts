@@ -109,7 +109,9 @@ export function closeNotice(el: HTMLElement | null): HTMLElement | null {
   setTimeout(done, exitMs(el) + 120);
   queueMicrotask(() => {
     const near = [ghost.previousElementSibling, ghost.nextElementSibling];
-    if (near.some((n) => n?.matches(".creative-notice, .creative-notice-slot"))) done();
+    // An Undo over the foot of the board is replaced by what failed, which is said at the top.
+    if (ghost.parentElement?.matches(".creative-undo-float")) near.push(ghost.closest(".creative-app")?.querySelector(".creative-said-slot") ?? null);
+    if (near.some((n) => n?.matches(".creative-notice, .creative-notice-slot, .start.slim"))) done();
   });
   return ghost;
 }

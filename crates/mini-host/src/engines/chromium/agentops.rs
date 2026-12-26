@@ -97,6 +97,30 @@ fn is_gone(e: &MiniError) -> bool {
 /// Origins `stored` asks Chromium for other site data, the page's own first.
 const MAX_DATA_ORIGINS: usize = 20;
 
+/// While it lives, a page that is not shown draws, for pictures of it ([`Chromium::frames_for_capture`]).
+struct FramesForCapture {
+    cr: Arc<Chromium>,
+    id: String,
+    tab: Tab,
+    browser: Arc<Browser>,
+}
+
+impl Drop for FramesForCapture {
+    /// The last picture done (or given up) ends the stream, unless the page was shown meanwhile: the stream is the view's then.
+    fn drop(&mut self) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        let (cr, id, tab, browser) = (self.cr.clone(), std::mem::take(&mut self.id), self.tab.clone(), self.browser.clone());
+        rt.spawn(async move {
+            let _guard = tab.stream_lock.lock().await;
+            let last = tab.auto.captures.fetch_sub(1, Ordering::SeqCst) == 1;
+            let hidden = cr.tabs.lock().unwrap().get(&id).is_some_and(|t| !t.visible && t.streaming.is_none());
+            if last && hidden {
+                browser.cdp.post("Page.stopScreencast", json!({}), Some(&tab.session));
+            }
+        });
+    }
+}
+
 impl Chromium {
     // ------------------------------------------------------------------------------------- frames
 
@@ -548,7 +572,25 @@ impl Chromium {
 
     // ------------------------------------------------------------------------------------ capture
 
-    pub async fn capture_area(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+    /// Make a page nobody looks at draw while its picture is taken. All pages are tabs of one window, so Chrome draws only the
+    /// one in front, and that is often not even a page of the person's: the blank one kept ready comes to the front when it is
+    /// made. `Page.captureScreenshot` then waits for a frame that does not come: for seconds, or until the call times out.
+    /// A stream makes Chrome draw the page where it is. Bringing it to the front would do too, but it stops the page the
+    /// person is looking at. The stream is as small as can be; its frames are dropped like any of a page that is not shown.
+    async fn frames_for_capture(self: &Arc<Self>, id: &str, t: &Tab, b: &Arc<Browser>) -> Option<FramesForCapture> {
+        // `show` and `hide` take this lock as well, so a stream of theirs is never mixed up with this one.
+        let _guard = t.stream_lock.lock().await;
+        if self.tabs.lock().unwrap().get(id).is_none_or(|t| t.visible || t.streaming.is_some()) {
+            return None;
+        }
+        let frames = FramesForCapture { cr: self.clone(), id: id.to_owned(), tab: t.clone(), browser: b.clone() };
+        if t.auto.captures.fetch_add(1, Ordering::SeqCst) == 0 {
+            b.cdp.post("Page.startScreencast", json!({ "format": "jpeg", "quality": 1, "maxWidth": 16, "maxHeight": 16 }), Some(&t.session));
+        }
+        Some(frames)
+    }
+
+    pub async fn capture_area(self: &Arc<Self>, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let (area, fmt, quality) = autoplan::parse_capture(args)?;
         let (t, b) = self.owned(id, app)?;
         if t.auto.dialog_open() {
@@ -588,6 +630,7 @@ impl Chromium {
         if let Some((x, y, w, h)) = rect {
             params["clip"] = json!({ "x": x, "y": y, "width": w, "height": h, "scale": 1 });
         }
+        let _frames = self.frames_for_capture(id, &t, &b).await;
         let r = b.cdp.send("Page.captureScreenshot", params, s).await?;
         let data = r["data"].as_str().unwrap_or("").to_string();
         use base64::Engine as _;

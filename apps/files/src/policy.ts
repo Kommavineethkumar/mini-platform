@@ -37,6 +37,7 @@ export function pathSafety(path: string): PathSafety {
   else if (parts.some((p, i) => p === ".config" && parts[i + 1] === "gcloud")) reason = "Cloud credentials are blocked.";
   else if (parts.some((p, i) => p === "library" && parts[i + 1] === "keychains")) reason = "System keychains are blocked.";
   else if (parts.some((p, i) => p === "application support" && parts[i + 1] === "mini")) reason = "Mini's private application data is blocked.";
+  else if (parts.some((p, i) => p === "appdata" && parts[i + 1] === "roaming" && parts[i + 2] === "mini")) reason = "Mini's private application data is blocked.";
   else if (parts.some((p, i) => p === ".local" && parts[i + 1] === "share" && parts[i + 2] === "mini")) reason = "Mini's private application data is blocked.";
   return { blocked: !!reason, secret: !!reason, ...(reason ? { reason } : {}) };
 }

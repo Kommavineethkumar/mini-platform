@@ -54,7 +54,16 @@ export function receiptReason(res: InvokeResponse): string | undefined {
 export interface ReplayOutcome {
   content: string;
   isError: boolean;
+  /** For a failure the host named by code only: why it did not happen and what the person can do, short enough for the step. */
+  reason?: string;
 }
+
+/** The host's receipt keeps a failure's code, never its message. These codes mean the action stopped to ask someone, so they get words. */
+const FAILURE_WORDS: Readonly<Record<string, string>> = {
+  request_expired: "Nobody answered the app's question in time. Ask them to answer it in the app (Browser: Allow for this task), then try again.",
+  request_denied: "The person said no to the app's question. Do not ask again unless they say otherwise.",
+  timeout: "The app did not answer in time. Ask the person to open it, then try again.",
+};
 
 /**
  * The tool result for a denied response that says this very call was already sent: `error.detail.reason` is
@@ -73,5 +82,7 @@ export function replayOutcome(res: InvokeResponse): ReplayOutcome | undefined {
   const { outcome, errorCode } = res.error.detail as { outcome?: unknown; errorCode?: unknown };
   if (outcome === "ok") return { content: "This action already ran once and finished. It was not run again; do not repeat it.", isError: false };
   const code = typeof errorCode === "string" && errorCode ? ` (${errorCode})` : "";
-  return { content: `This action already ran once and failed${code}. It was not run again, and it may have partly applied; check before calling it again.`, isError: true };
+  const words = typeof errorCode === "string" && Object.hasOwn(FAILURE_WORDS, errorCode) ? FAILURE_WORDS[errorCode] : undefined;
+  const content = `This action already ran once and failed${code}. It was not run again, and it may have partly applied; check before calling it again.`;
+  return { content: words ? `${content} ${words}` : content, isError: true, ...(words ? { reason: words } : {}) };
 }

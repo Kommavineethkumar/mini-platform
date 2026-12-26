@@ -1,7 +1,7 @@
 // Reading a plan (plan first): its DONE WHEN statements for the review turn, and the parts a person can judge, in plain
 // words, for "See the plan" in the chat, and its STYLE line, which only code reads. Kept apart from plan.ts so the chat can
 // read a plan without loading the prompts. Pure; it imports only the style table (look.ts).
-import { parseStyle, type Style } from "./look";
+import { DEFAULT_STYLE, parseStyle, type Style } from "./look";
 
 /** How a later change's plan is marked where it is folded into the brief (plan.ts `storedBrief`). */
 export const CHANGE_MARK = "LATER CHANGE";
@@ -18,7 +18,7 @@ export function clip(text: string, max: number): string {
 
 // RECIPE and LOOK are only in plans saved before STYLE: they are still headings, so their lines never run on into a part a
 // person reads, and nothing else reads them.
-const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "APP", "FOR", "TRY"] as const;
+const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
 
@@ -55,7 +55,7 @@ export function doneWhen(plan: string): string[] {
   const all = sections(plan)
     .filter((s) => s.heading === "DONE WHEN")
     .flatMap((s) => items(s.text))
-    .map((s) => clip(s, 300));
+    .map((s) => clip(s, 700));
   return [...new Set(all)].slice(-MAX_DONE_WHEN);
 }
 
@@ -106,6 +106,20 @@ export function planForPeople(plan: string | undefined): PlanPart[] {
   return parts;
 }
 
+/** One screen of the app as the plan names it: "Deals", and what it is for. */
+export interface PlanView { name: string; about: string }
+
+/** The screens a plan names under VIEWS, in order ("Deals: every open deal by stage"). Empty for an app of one view. */
+export function viewsOf(plan: string | undefined): PlanView[] {
+  const text = plan ? sections(plan).find((s) => s.heading === "VIEWS")?.text : "";
+  const views = items(text ?? "").map((line) => {
+    const m = /^\**([^:*]{1,40})\**\s*[:–—-]\s+(.+)$/.exec(line);
+    const about = m ? plainLine(m[2].replace(/^\**\s*/, "")) : "";
+    return m ? { name: m[1].trim(), about: about.charAt(0).toUpperCase() + about.slice(1) } : null;
+  }).filter((v): v is PlanView => v !== null);
+  return views.length > 1 ? views : [];
+}
+
 /** The person's first words with their answer to the planner's question under them: this is what the turn keeps as its ask. */
 export function withAnswer(ask: string, answer: string): string {
   return `${ask.trim()}\n${answer.trim()}`;
@@ -126,11 +140,11 @@ const STYLE_LINE = /^\s*(?:#+\s*)?\**STYLE\**\s*:.*(?:\n|$)/gm;
 
 /**
  * The style a plan settles on: its last STYLE line (a later change's plan comes after the brief), read against the fixed
- * table by `parseStyle`, so unknown or missing words fall back per field. A plan saved before STYLE gets the default style.
+ * table by `parseStyle`, so unknown or missing words fall back per field, to `base`. A plan saved before STYLE gets the default style.
  */
-export function styleOf(plan: string | undefined): Style {
+export function styleOf(plan: string | undefined, base: Style = DEFAULT_STYLE): Style {
   const lines = sections(plan ?? "").filter((s) => s.heading === "STYLE");
-  return parseStyle(lines.length > 0 ? lines[lines.length - 1].text.split("\n")[0] : undefined);
+  return parseStyle(lines.length > 0 ? lines[lines.length - 1].text.split("\n")[0] : undefined, base);
 }
 
 /** Whether a plan has a STYLE line at all. */
@@ -151,7 +165,7 @@ export type TryStep =
   | { kind: "absent"; text: string };
 
 /** The most TRY steps the smoke run takes. */
-export const MAX_TRY_STEPS = 10;
+export const MAX_TRY_STEPS = 16;
 const QUOTED = `"([^"]{1,80})"`;
 const TRY_LINE: ReadonlyArray<[RegExp, (m: RegExpExecArray) => TryStep]> = [
   [new RegExp(`^press\\s+${QUOTED}$`, "i"), (m) => ({ kind: "press", name: m[1] })],

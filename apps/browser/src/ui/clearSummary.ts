@@ -1,4 +1,4 @@
-// The one plain line above Clear browsing data's Clear button: what pressing it will clear, where, and from when, so nothing
+// The one plain line above Clear cookies and site data's Clear button: what pressing it will clear, where, and from when, so nothing
 // about the choice is a surprise afterwards. It names only what the panel shows; nothing is cleared or kept here. Pure.
 import { DATA_KINDS, type DataKind } from "../core/clearData";
 import type { HistoryRange } from "../core/history";

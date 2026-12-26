@@ -4,81 +4,17 @@
 
 use crate::automation::{normalize_origin, AnswerArgs, PromptKind};
 use crate::ops::Store;
+pub use mini_contract::now_ms;
+pub use mini_host::engines::autolog::{clip, Ring, MAX_TEXT, RING};
+pub use mini_host::engines::autostate::{DOM_EVENT_GAP, GRAB_EVENT_GAP, MAX_HOLD, WATCH_MAX};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Whether this engine reports every request with method and status (`network` result `complete`): WebKitGTK
 /// (resource-load signals) and WebView2 (CDP `Network.*`) do; WKWebView only has resource timing.
 pub const NETWORK_COMPLETE: bool = !mini_host::os::Os::current().is_mac();
-
-/// Entries kept per page and per log.
-pub const RING: usize = 500;
-/// Longest console text.
-pub const MAX_TEXT: usize = 2000;
-
-/// Keeps the newest [`RING`] entries, each with a sequence number that only grows (so a caller holding
-/// `next` from an earlier read never sees an entry twice, and learns nothing was lost beyond the ring).
-#[derive(Debug, Clone)]
-pub struct Ring<T> {
-    items: VecDeque<(u64, T)>,
-    seq: u64,
-    cap: usize,
-}
-
-impl<T: Clone> Default for Ring<T> {
-    fn default() -> Self {
-        Ring { items: VecDeque::new(), seq: 0, cap: RING }
-    }
-}
-
-impl<T: Clone> Ring<T> {
-    pub fn with_capacity(cap: usize) -> Self {
-        Ring { items: VecDeque::new(), seq: 0, cap }
-    }
-    /// Add an entry; returns its sequence number (starts at 1).
-    pub fn push(&mut self, item: T) -> u64 {
-        self.seq += 1;
-        self.items.push_back((self.seq, item));
-        while self.items.len() > self.cap {
-            self.items.pop_front();
-        }
-        self.seq
-    }
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-    /// The sequence number of the newest entry ever added (0: none yet).
-    pub fn head(&self) -> u64 {
-        self.seq
-    }
-    /// Entries after `since` (oldest first, at most `limit`) that pass `keep`; without `since`, the newest
-    /// `limit` that pass. Also the cursor to pass as `since` next time: the last entry returned when the
-    /// limit cut the list short, else the head (everything up to it was looked at).
-    pub fn read(&self, since: Option<u64>, limit: usize, keep: impl Fn(&T) -> bool) -> (Vec<(u64, T)>, u64) {
-        let limit = limit.max(1);
-        match since {
-            Some(s) => {
-                let out: Vec<(u64, T)> = self.items.iter().filter(|(n, t)| *n > s && keep(t)).take(limit).cloned().collect();
-                let next = if out.len() == limit { out.last().map(|(n, _)| *n).unwrap_or(s) } else { self.seq.max(s) };
-                (out, next)
-            }
-            None => {
-                let mut out: Vec<(u64, T)> = self.items.iter().rev().filter(|(_, t)| keep(t)).take(limit).cloned().collect();
-                out.reverse();
-                (out, self.seq)
-            }
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.items.clear();
-    }
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConsoleEntry {
@@ -171,18 +107,6 @@ pub fn normalize_level(l: &str) -> &'static str {
     }
 }
 
-pub fn clip(s: &str, max_chars: usize) -> String {
-    if s.len() <= max_chars || s.chars().count() <= max_chars {
-        s.to_string()
-    } else {
-        s.chars().take(max_chars).collect()
-    }
-}
-
-pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
-
 /// The two logs of one page. Kept across navigations; dropped when the page closes.
 #[derive(Debug, Clone)]
 pub struct PageLogs {
@@ -206,13 +130,6 @@ pub struct PageLogs {
     /// `Some(None)` when the response had none.
     doc_cache: Option<Option<String>>,
 }
-
-/// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
-pub const DOM_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(40);
-/// Longest `watch` lease.
-pub const WATCH_MAX: std::time::Duration = std::time::Duration::from_secs(120);
-/// Least time between two `overlayGrab` events of one page (a press is one event; the page side holds 300 ms too).
-pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
@@ -375,12 +292,58 @@ pub enum HookEvent {
     /// The person pressed one of the shell's shortcuts in a Browser page (`assets/automation/page-peek.js`), one of
     /// [`PAGE_SHELL_KEYS`].
     ShellKey(&'static str),
+    /// The person pressed Ctrl+Tab, let go of Control or pressed Escape in a Browser page with the recent-tabs list in play
+    /// (`page-peek.js`), one of [`PAGE_RECENT_ACTS`].
+    RecentTabs(&'static str),
+    /// The person pressed one of the shell's run keys in a Browser page, one of [`PAGE_RUN_KEYS`].
+    ShellRun(&'static str),
+    /// The person pressed one of the Browser's own keys in one of its pages, one of [`PAGE_BROWSER_KEYS`].
+    BrowserKey(&'static str),
+    /// The person pressed a run key they moved to a chord of their own, by the chord's name. Only a name the shell of the page's
+    /// window told ([`crate::autoshared::Shared::set_page_keys`]) goes any further.
+    ShellChord(String),
 }
+
+/// A run key the person moved, as what a press of it looks like: `RunChord` of `sdk/types/shellKeys.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PageKey {
+    /// The chord in the shell's own spelling, a name only the shell reads.
+    pub key: String,
+    /// The physical key (`KeyboardEvent.code`).
+    pub code: String,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub meta: bool,
+}
+/// The longest chord name and key code, as `isRunChord` has them.
+pub const MAX_PAGE_KEY_NAME: usize = 40;
+pub const MAX_PAGE_KEY_CODE: usize = 24;
+
+/// What a native page may say of the Browser's Ctrl+Tab list: `RECENT_ACTS` of `sdk/types/shellKeys.ts`.
+pub const PAGE_RECENT_ACTS: [&str; 4] = ["next", "back", "release", "cancel"];
+
+/// The run keys a native page may hand to the shell on this platform, in the shell's chord spelling: the macOS window's
+/// jumps are Ctrl+1..9 and Ctrl+Cmd+N; elsewhere Alt+1..9, Ctrl+Shift+S and F11 (`RUN_KEYS` of `sdk/types/shellKeys.ts`). The
+/// page names what it sees by modifiers alone and the other platform's names are dropped here.
+#[cfg(target_os = "macos")]
+pub const PAGE_RUN_KEYS: [&str; 12] =
+    ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+Mod+N", "Ctrl+`", "Ctrl+Shift+`"];
+#[cfg(not(target_os = "macos"))]
+pub const PAGE_RUN_KEYS: [&str; 13] =
+    ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Mod+Shift+S", "F11", "Ctrl+`", "Ctrl+Shift+`"];
 
 /// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
 /// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
-pub const PAGE_SHELL_KEYS: [&str; 10] =
-    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H"];
+pub const PAGE_SHELL_KEYS: [&str; 11] =
+    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"];
+
+/// The Browser's own keys a native page may hand on, by what they do: `BROWSER_KEYS` of `sdk/types/shellKeys.ts`.
+pub const PAGE_BROWSER_KEYS: [&str; 37] = [
+    "newTab", "closeTab", "reopenClosedTab", "newPrivateTab", "prevTab", "nextTab", "tab1", "tab2", "tab3", "tab4", "tab5", "tab6", "tab7", "tab8", "tab9",
+    "focusAddress", "find", "findInTabs", "reload", "back", "forward", "zoomIn", "zoomOut", "zoomReset", "bookmark", "history", "downloads", "savePdf",
+    "reader", "readLater", "pinTab", "inspect", "inspectPick", "reopenWindow", "copyMarkdownLink", "sendPage", "agentStorage",
+];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.
@@ -444,6 +407,26 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
                     out.push(HookEvent::ShellKey(combo));
                 }
             }
+            Some("recentTabs") if batch.len() == 1 => {
+                if let Some(act) = ev["act"].as_str().and_then(|a| PAGE_RECENT_ACTS.iter().copied().find(|k| *k == a)) {
+                    out.push(HookEvent::RecentTabs(act));
+                }
+            }
+            Some("shellRun") if batch.len() == 1 => {
+                if let Some(key) = ev["key"].as_str().and_then(|c| PAGE_RUN_KEYS.iter().copied().find(|k| *k == c)) {
+                    out.push(HookEvent::ShellRun(key));
+                }
+            }
+            Some("browserKey") if batch.len() == 1 => {
+                if let Some(key) = ev["key"].as_str().and_then(|c| PAGE_BROWSER_KEYS.iter().copied().find(|k| *k == c)) {
+                    out.push(HookEvent::BrowserKey(key));
+                }
+            }
+            Some("shellChord") if batch.len() == 1 => {
+                if let Some(key) = ev["key"].as_str().filter(|k| !k.is_empty() && k.len() <= MAX_PAGE_KEY_NAME) {
+                    out.push(HookEvent::ShellChord(key.to_string()));
+                }
+            }
             // One per message counts: a batch of them says no more than one.
             Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
             Some("g") if !out.contains(&HookEvent::Grab) => out.push(HookEvent::Grab),
@@ -466,9 +449,6 @@ pub struct Pending<R> {
     pub deadline: Instant,
     pub responder: R,
 }
-
-/// The longest `holdPrompt` keeps a prompt alive, counted from when it was raised (CONTRACT § 3.1.1).
-pub const MAX_HOLD: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 pub struct Prompts<R> {
     next: u64,
@@ -922,6 +902,68 @@ mod tests {
         }
         let two = json!({"n": "secret", "b": [{"k": "shellKey", "combo": "Mod+K"}, {"k": "shellKey", "combo": "Mod+,"}]});
         assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
+    }
+
+    #[test]
+    fn a_page_names_only_a_known_recent_tabs_step_or_run_key_alone_and_with_the_nonce() {
+        let msg = |k: &str, field: &str, v: &Value| json!({"n": "secret", "b": [{"k": k, field: v}]}).to_string();
+        for act in PAGE_RECENT_ACTS {
+            assert_eq!(parse_hook_message(&msg("recentTabs", "act", &json!(act)), "secret"), vec![HookEvent::RecentTabs(act)]);
+        }
+        for key in PAGE_RUN_KEYS {
+            assert_eq!(parse_hook_message(&msg("shellRun", "key", &json!(key)), "secret"), vec![HookEvent::ShellRun(key)]);
+        }
+        assert!(parse_hook_message(&msg("recentTabs", "act", &json!("next")), "guess").is_empty());
+        for act in [json!("open"), json!("Next"), json!(""), json!(1), Value::Null] {
+            assert!(parse_hook_message(&msg("recentTabs", "act", &act), "secret").is_empty(), "{act}");
+        }
+        // The other platform's keys, a key that is no run key, and a number are dropped.
+        let other = if cfg!(target_os = "macos") { ["Alt+3", "Mod+Shift+S", "F11"] } else { ["Ctrl+3", "Ctrl+Mod+N", "Mod+K"] };
+        for key in other.iter().map(|k| json!(k)).chain([json!("Alt+0"), json!(""), json!(3), Value::Null]) {
+            assert!(parse_hook_message(&msg("shellRun", "key", &key), "secret").is_empty(), "{key}");
+        }
+        for key in PAGE_BROWSER_KEYS {
+            assert_eq!(parse_hook_message(&msg("browserKey", "key", &json!(key)), "secret"), vec![HookEvent::BrowserKey(key)]);
+        }
+        for key in [json!("browser.find"), json!("tab0"), json!(""), json!(1), Value::Null] {
+            assert!(parse_hook_message(&msg("browserKey", "key", &key), "secret").is_empty(), "{key}");
+        }
+        let two = json!({"n": "secret", "b": [{"k": "recentTabs", "act": "next"}, {"k": "recentTabs", "act": "release"}]});
+        assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
+    }
+
+    #[test]
+    fn the_page_run_keys_and_steps_are_the_sdk_tables_and_page_peek_names_each() {
+        let sdk = include_str!("../../../sdk/types/shellKeys.ts");
+        for key in PAGE_RUN_KEYS {
+            // Digit keys are generated in the SDK from 1..9; the others are written out.
+            let named = sdk.contains(&format!("\"{key}\""));
+            let digit = key.rsplit_once('+').is_some_and(|(m, d)| d.len() == 1 && d != "N" && d != "S" && sdk.contains(&format!("`{m}+${{n}}`")));
+            assert!(named || digit, "{key}");
+        }
+        let acts = PAGE_RECENT_ACTS.map(|a| json!(a).to_string()).join(", ");
+        assert!(sdk.contains(&format!("export const RECENT_ACTS = [{acts}] as const;")), "RECENT_ACTS");
+        let peek = include_str!("../../../assets/automation/page-peek.js");
+        for act in PAGE_RECENT_ACTS {
+            assert!(peek.contains(&format!("'{act}'")), "{act}");
+        }
+        for key in PAGE_RUN_KEYS.iter().filter(|k| !k.chars().last().is_some_and(|c| c.is_ascii_digit())) {
+            assert!(peek.contains(&format!("'{key}'")), "{key}");
+        }
+        assert!(peek.contains("`Alt+${") && peek.contains("`Ctrl+${"), "the digit jumps");
+    }
+
+    #[test]
+    fn the_page_browser_keys_are_the_sdk_table_and_page_peek_names_each() {
+        let sdk = include_str!("../../../sdk/types/shellKeys.ts");
+        let table = sdk.split("export const BROWSER_KEYS = [").nth(1).and_then(|s| s.split("] as const").next()).unwrap();
+        let named: Vec<&str> = table.split('"').skip(1).step_by(2).collect();
+        assert_eq!(named, PAGE_BROWSER_KEYS);
+        let peek = include_str!("../../../assets/automation/page-peek.js");
+        for key in PAGE_BROWSER_KEYS.iter().filter(|k| !k.starts_with("tab")) {
+            assert!(peek.contains(&format!("'{key}'")), "{key}");
+        }
+        assert!(peek.contains("`tab${k}`"));
     }
 
     #[test]

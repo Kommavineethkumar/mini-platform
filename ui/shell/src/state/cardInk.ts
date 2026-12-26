@@ -63,7 +63,7 @@ export function inkFor(color: Rgb): CardInk {
   return { strip: css(strip), ink: css(ink), muted: css(muted) };
 }
 
-/** From the published colour to what the root carries, or null when there is none worth showing. */
+/** From the published colour to what the shell carries, or null when there is none worth showing. */
 export function cardInk(raw: unknown): CardInk | null {
   const color = readPageColor(raw);
   return color ? inkFor(color) : null;
@@ -100,10 +100,12 @@ export function motionReduced(root: HTMLElement, env: Env = globalThis): boolean
 }
 
 /**
- * Keeps `--card-strip`, `--card-ink` and `--card-ink-muted` on `root` equal to `source`, glided over GLIDE_MS (at once under reduced motion),
+ * Keeps `--card-strip`, `--card-ink` and `--card-ink-muted` on `on` equal to `source`, glided over GLIDE_MS (at once under reduced motion),
  * and removes them whenever the source is null or the person's own colours are in force. Returns the stop, which also clears them.
+ * `root` carries the person's settings. In a window `on` is the shell below it: written on the root, each step of the glide drew
+ * the whole window again (restyleCost.test.ts).
  */
-export function wireCardInk(root: HTMLElement, source: ReadonlySignal<CardInk | null>, env: Env = globalThis): () => void {
+export function wireCardInk(root: HTMLElement, source: ReadonlySignal<CardInk | null>, env: Env = globalThis, on: HTMLElement = root): () => void {
   let shown: Triple | null = null;
   let frame = 0;
   const raf = (f: (t: number) => void) =>
@@ -111,13 +113,13 @@ export function wireCardInk(root: HTMLElement, source: ReadonlySignal<CardInk | 
   const caf = (h: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(h) : clearTimeout(h));
   const set = (t: Triple) => {
     shown = t;
-    for (const [i, v] of VARS.entries()) root.style.setProperty(v, css(t[i] ?? t[0]));
+    for (const [i, v] of VARS.entries()) on.style.setProperty(v, css(t[i] ?? t[0]));
   };
   const clear = () => {
     caf(frame);
     frame = 0;
     shown = null;
-    for (const v of VARS) root.style.removeProperty(v);
+    for (const v of VARS) on.style.removeProperty(v);
   };
   const sameRgb = (a: Rgb, b: Rgb) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
   const paint = (ink: CardInk | null) => {

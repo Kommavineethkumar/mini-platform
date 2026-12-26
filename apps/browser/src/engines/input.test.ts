@@ -1,7 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, buttonName, isAppShortcut, keyEvent, modifiers, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, findInTabsShortcut, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, readLaterShortcut, sendPageShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
+
+describe("Read page later (⇧⌘B)", () => {
+  const press = (key: string, code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>>) => ({ key, code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
+  it("is the Browser's, by the letter typed, and ⌘B and Ctrl+Alt+Shift+B stay the page's", () => {
+    for (const mods of [{ metaKey: true, shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {
+      expect(readLaterShortcut(press("B", "KeyB", mods))).toBe(true);
+      expect(isAppShortcut(press("B", "KeyB", mods))).toBe(true);
+      expect(readLaterShortcut(press("И", "KeyB", mods))).toBe(true);
+      expect(readLaterShortcut(press("X", "KeyB", mods))).toBe(false);
+    }
+    expect(isAppShortcut(press("b", "KeyB", { metaKey: true }))).toBe(false);
+    expect(readLaterShortcut(press("B", "KeyB", { ctrlKey: true, altKey: true, shiftKey: true }))).toBe(false);
+  });
+});
 
 describe("input mapping (from the Chromium spike)", () => {
   it("packs modifiers like CDP: Alt 1, Ctrl 2, Meta 4, Shift 8", () => {
@@ -31,7 +45,7 @@ describe("input mapping (from the Chromium spike)", () => {
     expect(toPage(5, 5, { left: 0, top: 0, width: 0, height: 0 }, { width: 10, height: 10 })).toEqual({ x: 5, y: 5 });
   });
   it("sends text with a printable key and \\r with Enter; shortcuts and arrows carry no text", () => {
-    const k = (key: string, over: Record<string, unknown> = {}) => keyEvent("down", { ...mods(), key, code: "x", keyCode: 0, ...over } as any);
+    const k = (key: string, over: Record<string, unknown> = {}) => keyEvent("down", { ...mods(), key, code: "x", keyCode: 0, ...over } as never);
     expect(k("a")).toMatchObject({ type: "key", action: "down", key: "a", keyCode: 65, text: "a" });
     expect(k("Enter")).toMatchObject({ text: "\r", keyCode: 13 });
     expect(k("ArrowLeft")).not.toHaveProperty("text");
@@ -62,7 +76,7 @@ describe("input queue", () => {
     q.push(mv(1)); q.push(mv(2)); q.push(mv(3)); q.push(dn); q.push(wl(10)); q.push(wl(20)); q.push(mv(9));
     await q.flush();
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.map((e) => (e.type === "mouse" ? `${e.action}${e.x}` : `wheel${(e as any).deltaY}`))).toEqual(["move3", "down1", "wheel30", "move9"]);
+    expect(sent[0].map((e) => (e.type === "mouse" ? `${e.action}${e.x}` : `wheel${(e as any).deltaY}`))).toEqual(["move3", "down1", "wheel30", "move9"]);
   });
   it("sends on a timer when nobody flushes", async () => {
     const send = vi.fn(async () => {});
@@ -250,6 +264,60 @@ describe("native editing and Browser shortcuts", () => {
     expect(agentStorageShortcut({ ...mods({ ctrlKey: true, altKey: true }), ...k, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
     expect(agentStorageShortcut({ ...mods({ metaKey: true, altKey: true }), key: "j", code: "KeyJ" })).toBe(false);
   });
+  it("keeps ⇧⌘C for Inspect Element and gives ⌥⇧⌘C and Ctrl+Alt+Shift+C to Copy as Markdown", () => {
+    const c = { key: "Ç", code: "KeyC" };
+    expect(inspectShortcut({ ...mods({ metaKey: true, shiftKey: true }), key: "C", code: "KeyC" })).toBe("pick");
+    expect(inspectShortcut({ ...mods({ ctrlKey: true, shiftKey: true }), key: "C", code: "KeyC" })).toBe("pick");
+    expect(inspectShortcut({ ...mods({ metaKey: true, shiftKey: true, altKey: true }), ...c })).toBeNull();
+    expect(markdownLinkShortcut({ ...mods({ metaKey: true, shiftKey: true, altKey: true }), ...c })).toBe(true);
+    expect(markdownLinkShortcut({ ...mods({ ctrlKey: true, shiftKey: true, altKey: true }), ...c })).toBe(true);
+    expect(isAppShortcut({ ...mods({ metaKey: true, shiftKey: true, altKey: true }), ...c })).toBe(true);
+    expect(markdownLinkShortcut({ ...mods({ metaKey: true, shiftKey: true }), ...c })).toBe(false);
+    expect(markdownLinkShortcut({ ...mods({ metaKey: true, altKey: true }), ...c })).toBe(false);
+    expect(markdownLinkShortcut({ ...mods({ shiftKey: true, altKey: true }), ...c })).toBe(false);
+    expect(markdownLinkShortcut({ ...mods({ ctrlKey: true, shiftKey: true, altKey: true }), ...c, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
+  });
+  it("sends the page with ⌥⇧⌘S and Ctrl+Alt+Shift+S, and leaves ⇧⌘S and AltGr alone", () => {
+    const s = { key: "Í", code: "KeyS" };
+    for (const m of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(sendPageShortcut({ ...mods({ ...m, shiftKey: true, altKey: true }), ...s })).toBe(true);
+      expect(isAppShortcut({ ...mods({ ...m, shiftKey: true, altKey: true }), ...s })).toBe(true);
+      expect(sendPageShortcut({ ...mods({ ...m, shiftKey: true }), ...s })).toBe(false);
+    }
+    expect(sendPageShortcut({ ...mods({ ctrlKey: true, shiftKey: true, altKey: true }), ...s, getModifierState: (m: string) => m === "AltGraph" })).toBe(false);
+  });
+  it("opens a tab in the group with ⌥⌘T on a Mac only, and keeps ⇧⌥⌘T for the closed window", () => {
+    const t = { key: "†", code: "KeyT" };
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true, altKey: true }), ...t })).toBe(true);
+    expect(isAppShortcut({ ...mods({ metaKey: true, altKey: true }), ...t })).toBe(true);
+    expect(newTabInGroupShortcut({ ...mods({ ctrlKey: true, altKey: true }), ...t })).toBe(false);
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true }), ...t })).toBe(false);
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true, altKey: true, shiftKey: true }), ...t })).toBe(false);
+    expect(newTabInGroupShortcut({ ...mods({ metaKey: true, altKey: true }), key: "k", code: "KeyK" })).toBe(false);
+  });
+  it("goes back to the pinned page on ⌘Return and Ctrl+Return, never in a text field, while composing, or with other keys", () => {
+    const enter = { key: "Enter", code: "Enter", target: document.body as EventTarget | null };
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter })).toBe(true);
+    expect(backToPinShortcut({ ...mods({ ctrlKey: true }), ...enter })).toBe(true);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, target: null })).toBe(true);
+    expect(backToPinShortcut({ ...mods(), ...enter })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true, shiftKey: true }), ...enter })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true, altKey: true }), ...enter })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), key: "Enter", target: document.body })).toBe(true);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, isComposing: true })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, keyCode: 229 })).toBe(false);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, repeat: true })).toBe(false);
+    for (const tag of ["input", "textarea", "select"]) {
+      expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, target: document.createElement(tag) }), tag).toBe(false);
+    }
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    const inner = document.createElement("span");
+    editable.append(inner);
+    expect(backToPinShortcut({ ...mods({ metaKey: true }), ...enter, target: inner })).toBe(false);
+    // Return has no key path from a focused native page, so it is not one of the keys the Browser keeps from the page.
+    expect(isAppShortcut({ ...mods({ metaKey: true }), key: "Enter", code: "Enter" })).toBe(false);
+  });
   it("chunks a large burst into requests no larger than 128 events", async () => {
     const send = vi.fn(async (_events: InputEvent[]) => {});
     const queue = new InputQueue(send, 600);
@@ -258,5 +326,18 @@ describe("native editing and Browser shortcuts", () => {
     await vi.waitFor(() => expect(queue.sent).toBe(400));
     expect(send.mock.calls.map(([events]) => events.length)).toEqual([128, 128, 128, 16]);
     expect(send.mock.calls.flatMap(([events]) => events).map((e) => (e as { text: string }).text)).toEqual(Array.from({ length: 400 }, (_, i) => String(i)));
+  });
+});
+
+describe("Find in all tabs", () => {
+  it("is ⌥⌘F or Ctrl+Alt+F by the physical key, kept from the page, and never ⌘F, ⇧⌥⌘F or AltGr+F", () => {
+    const f = { key: "ƒ", code: "KeyF" }, none = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(findInTabsShortcut({ ...none, ...mod, altKey: true, ...f })).toBe(true);
+      expect(isAppShortcut({ ...none, ...mod, altKey: true, ...f })).toBe(true);
+      expect(findInTabsShortcut({ ...none, ...mod, ...f })).toBe(false);
+      expect(findInTabsShortcut({ ...none, ...mod, altKey: true, shiftKey: true, ...f })).toBe(false);
+    }
+    expect(findInTabsShortcut({ ...none, ctrlKey: true, altKey: true, ...f, getModifierState: (k) => k === "AltGraph" })).toBe(false);
   });
 });

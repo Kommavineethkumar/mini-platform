@@ -202,6 +202,9 @@
   display: flex; align-items: center; gap: var(--sp-3); flex: 0 1 auto; min-width: 0; margin: 0;
   font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--ink);
 }
+/* The row wraps only for Browser's well: a long title is cut at the tools, not the reason they drop to a second row. */
+:root[data-frame="wall"] .wall-top:not(:has(.wall-field:not(:empty))) .wall-ttl { flex: 1 1 0; }
+:root[data-frame="wall"] .wall-top:has(.wall-field:not(:empty)) .wall-ttl { max-width: 45%; }
 :root[data-frame="wall"] .wall-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* side by side: only the side you are on has a filled shape */
 :root[data-frame="wall"] .wall-head[data-aside] .wall-ttl .wall-sh { fill: none; }
@@ -265,6 +268,10 @@
   :root[data-frame="wall"] :is(.wall-app[aria-current="true"], .wall-hit[aria-current="true"]) .wall-sh,
   :root[data-frame="wall"] :is(.wall-row[data-st], .wall-head[data-working]) .wall-sh { fill: Highlight; stroke: Highlight; }
   :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { outline: 2px solid Highlight; }
+  /* something new: a thick ring (its butter is gone); the side you are on keeps its filled mark; a tool that is on is outlined */
+  :root[data-frame="wall"] .wall-app[data-new] .wall-sh { stroke: Highlight; stroke-width: 3; }
+  :root[data-frame="wall"] .wall-head:not([data-aside], [data-working]) .wall-ttl .wall-sh { fill: CanvasText; }
+  :root[data-frame="wall"] .wall-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
@@ -287,7 +294,7 @@
 
 /* Pressed reads one step past hover on the navy wall: the light wash grows (drawn from the row's own ink). */
 :root[data-frame="wall"] { --wall-press: color-mix(in srgb, currentColor 20%, transparent); }
-:root[data-frame="wall"] .wall-row:not(:has([aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
+:root[data-frame="wall"] .wall-row:not(:has(.wall-hit[aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
 :root[data-frame="wall"] :is(.wall-add, .wall-x):active::after { background: var(--wall-press); }
 :root[data-frame="wall"] .wall-key:active::after { background: color-mix(in srgb, var(--wall-key-ink) 32%, transparent); }
 /* The restored-session strip (styles.css .resume-strip) sits above .main and frames.css moves .main down to make room for it, but
@@ -328,3 +335,12 @@
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-frame="wall"][data-motion="reduced"] .wall-app { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root[data-frame="wall"]:not([data-motion="full"]) .wall-app { transition: none; } }
+
+/* Reduced motion: still, working and new were two filled shapes told apart by coral and butter alone, so a still working shape is a dashed
+   outline (an app's keeps its fill, which says open or current). */
+:root[data-frame="wall"][data-motion="reduced"] .wall-app[data-working] .wall-sh { stroke-dasharray: 3 2.5; }
+:root[data-frame="wall"][data-motion="reduced"] :is(.wall-row[data-st="working"], .wall-head[data-working]) .wall-sh { fill: none; stroke-dasharray: 3 2.5; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="wall"]:not([data-motion="full"]) .wall-app[data-working] .wall-sh { stroke-dasharray: 3 2.5; }
+  :root[data-frame="wall"]:not([data-motion="full"]) :is(.wall-row[data-st="working"], .wall-head[data-working]) .wall-sh { fill: none; stroke-dasharray: 3 2.5; }
+}

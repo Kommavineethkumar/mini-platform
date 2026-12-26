@@ -23,10 +23,12 @@ const open = () => { act(() => render(h(FrameInbox, {}), root)); act(() => { inb
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); inboxOpen.value = false; inboxItems.value = []; inboxError.value = null; inboxLoading.value = false; contexts.value = null; });
 afterEach(() => { act(() => { inboxOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; inboxItems.value = []; inboxError.value = null; inboxLoading.value = false; });
 
-it("without a team, shows the kit's empty state with one way forward", () => {
+it("without a team, shows what agents have and one quiet row about teams, with no tabs", () => {
   const panel = open();
-  expect(panel.querySelector(".mini-empty .et")?.textContent).toBe("Not connected to a team");
-  expect(panel.querySelector(".mini-empty .ea button.primary")?.textContent).toBe("Connect to a team");
+  expect(panel.querySelector('[role="tablist"]')).toBeNull();
+  expect(panel.querySelector(".inbox-name")?.textContent).toBe("Inbox");
+  expect(panel.querySelector(".mini-empty .et")).not.toBeNull();
+  expect(panel.querySelector(".inbox-offer")?.textContent).toContain("Connect to a team");
 });
 
 it("while the first read is under way, shows a loading panel, not the last error or a bare sentence", () => {
@@ -47,7 +49,7 @@ it("a failed read says why and offers Try again", () => {
 
 it("an empty inbox says so with the kit's empty state", () => {
   team();
-  expect(open().querySelector(".mini-empty .et")?.textContent).toBe("Nothing yet");
+  expect(open().querySelector(".mini-empty .et")?.textContent).toBe("No notifications yet");
 });
 
 it("keeps the header outside the scrolling rows, and names what a cut line says", () => {
@@ -74,7 +76,8 @@ it("the organisation's name and the where-and-when line are cut with an ellipsis
 it("a clicked inbox row shows no focus ring: only keyboard focus does", () => {
   const css = readFileSync("src/frame/inbox.css", "utf8");
   expect(css).toMatch(/\.inbox-row:focus-visible \{[^}]*outline:/);
-  expect(css).not.toMatch(/\.inbox-row:focus(?!-visible)/);
+  // `data-keys` is there only while the last thing used in the panel was a key (Inbox.tsx).
+  expect(css.replace(".inbox[data-keys] .inbox-row:focus {", "")).not.toMatch(/\.inbox-row:focus(?!-visible)/);
 });
 
 it("the Retry pill and the Tidy checkbox row keep the kit's arrow cursor", () => {

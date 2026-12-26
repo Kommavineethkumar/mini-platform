@@ -178,7 +178,7 @@ try {
     await openShell();
     agent = await openAgent();
     const dlg = await palette(agent, "night crew");
-    assert.equal(await dlg.getByRole("option", { name: /Open the night crew/ }).count(), 0, "a command for a lab that is off");
+    assert.equal(await dlg.getByRole("option", { name: /Open overnight tasks/ }).count(), 0, "a command for a lab that is off");
     await agent.locator("body").press("Escape");
     assert.equal((await api("GET", `apps/${AGENT}/settings`)).labsNightCrew ?? false, false);
     assert.equal(model.turns.filter((t) => t.who).length, 0);
@@ -191,11 +191,11 @@ try {
     await until("labsNightCrew stored", async () => (await api("GET", `apps/${AGENT}/settings`)).labsNightCrew === true);
     const dlg = await until("the palette offers the night crew", async () => {
       const d = await palette(agent, "night crew");
-      if (await d.getByRole("option", { name: /Open the night crew/ }).count()) return d;
+      if (await d.getByRole("option", { name: /Open overnight tasks/ }).count()) return d;
       await agent.locator("body").press("Escape");
       return undefined;
     });
-    await dlg.getByRole("option", { name: /Open the night crew/ }).first().click();
+    await dlg.getByRole("option", { name: /Open overnight tasks/ }).first().click();
     crew = await until("the night crew's view", async () => {
       const f = appFrame(AGENT, "nightcrew");
       if (!f) return undefined;
@@ -264,7 +264,7 @@ try {
     await until("the model is asked", async () => model.turns.length > before);
     await snap(page, "r12b-nightcrew-running");
     await setLab("nightcrew", false);
-    await crew.getByText("The night crew is off").waitFor();
+    await crew.getByText("Overnight tasks are off").waitFor();
     assert.equal(await crew.locator(".nc-page").count(), 0, "the board is still drawn with the lab off");
     const asked = model.turns.length;
     model.release();
@@ -276,7 +276,7 @@ try {
     assert.equal(await crew.getByRole("button", { name: "Stop the night" }).count(), 0, "the night came back running by itself");
     assert.equal(await crew.locator(".nc-col.working .nc-card").count(), 0, "a card is still marked working");
     await setLab("nightcrew", false);
-    await crew.getByText("The night crew is off").waitFor();
+    await crew.getByText("Overnight tasks are off").waitFor();
   });
   }
 
@@ -309,7 +309,7 @@ try {
     agent = await openAgent();
     const menu = await viewOptions();
     await menu.waitFor();
-    assert.equal(await page.getByText("Band steps aside…").count(), 0, "the pace row shows with the lab off");
+    assert.equal(await page.getByText("Hide the top bar…").count(), 0, "the pace row shows with the lab off");
     await page.keyboard.press("Escape");
     await typeFor(agent, 10000);
     assert.equal(await shell.getAttribute("data-chrome"), null);
@@ -321,11 +321,11 @@ try {
     await setLab("chromeond", true);
     await until("the pace row appears", async () => {
       await (await viewOptions()).waitFor();
-      if (await page.getByText("Band steps aside…").count()) return true;
+      if (await page.getByText("Hide the top bar…").count()) return true;
       await page.keyboard.press("Escape");
       return false;
     });
-    await page.getByText("Band steps aside…").click();
+    await page.getByText("Hide the top bar…").click();
     const choice = (l) => page.locator('[role^="menuitem"], button').filter({ hasText: new RegExp(`^${l}`) }).first();
     for (const l of ["Never", "After 8 s", "After 20 s", "After 1 min"]) await choice(l).waitFor();
     await choice("After 8 s").click();
@@ -377,7 +377,7 @@ try {
     await page.locator('.sb-foot button[aria-label="Settings"]').waitFor();
     agent = await until("the Agent pane after a reload", async () => { const f = appFrame(AGENT, "main"); return f && (await f.locator("#app > *").count()) ? f : undefined; });
     await (await viewOptions()).waitFor();
-    assert.match(await page.getByText("Band steps aside…").locator("xpath=ancestor::*[self::button or @role='menuitem'][1]").textContent(), /After 8 s/, "the pane's pace is kept on this device");
+    assert.match(await page.getByText("Hide the top bar…").locator("xpath=ancestor::*[self::button or @role='menuitem'][1]").textContent(), /After 8 s/, "the pane's pace is kept on this device");
     assert.equal(await shell.getAttribute("data-chrome"), null, "a reload starts with the whole band");
     await page.keyboard.press("Escape");
     await setLab("chromeond", false);
@@ -430,13 +430,13 @@ try {
   const lastSaid = () => phone.locator(".rh-last").textContent();
   const centre = async (loc) => { const b = await loc.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
 
-  await check("remote hand, off: a paired phone's Remote has no Hand tab, and the Mac draws no second cursor", async () => {
+  await check("remote hand, off: a paired phone's Remote has no Hand tab, and your computer draws no second cursor", async () => {
     await openShell();
     remote = await openApp(REMOTE, "Remote");
-    await remote.getByRole("button", { name: "Pair a phone" }).first().click();
-    await remote.getByRole("button", { name: "Pair on this network" }).click();
+    await remote.getByRole("button", { name: "Connect a phone" }).first().click();
+    await remote.getByRole("button", { name: "Connect on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
-    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
+    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     phone = await browser.newPage({ viewport: { width: 360, height: 740 } });
     phone.setDefaultTimeout(15000);
     watchPage(phone, "phone");
@@ -452,9 +452,9 @@ try {
     await snap(phone, "r12b-remotehand-phone-off");
   });
 
-  await check("remote hand, on: the phone gets a Hand tab; dragging its pad moves a second cursor on the Mac, labelled with the phone", async () => {
+  await check("remote hand, on: the phone gets a Hand tab; dragging its pad moves a second cursor on your computer, labelled with the phone", async () => {
     await setLab("remotehand", true);
-    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" });
+    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Trackpad" });
     await tab.waitFor({ timeout: 30000 });
     await tab.click();
     await pad().waitFor();
@@ -486,7 +486,7 @@ try {
   await check("remote hand: a tap clicks what the cursor is over; inside a question that holds the window it presses nothing and says why", async () => {
     await tap();
     await page.getByRole("dialog").first().waitFor();
-    await until("the phone hears the click", async () => /Clicked on the Mac/.test(await lastSaid()));
+    await until("the phone hears the click", async () => /Clicked on your computer/.test(await lastSaid()));
     const inDialog = page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first();
     const modal = await inDialog.evaluate((el) => !!el.closest('[role="alertdialog"], [aria-modal="true"]'));
     await delay(700); // the launcher's entrance has finished, so the button is where it will stay
@@ -495,13 +495,13 @@ try {
     assert.equal(over, true, "the cursor is over the launcher's button");
     await tap();
     if (modal) {
-      const heard = await until("the phone hears the refusal", async () => /needs your hand on the Mac/.test(await lastSaid()), 12000).catch(() => false);
-      assert.ok(heard, `the phone hears the refusal; it heard ${JSON.stringify(await lastSaid())}, the Mac's cursor says ${JSON.stringify(await hand.locator(".rhand-tip").textContent().catch(() => null))}`);
+      const heard = await until("the phone hears the refusal", async () => /needs your hand on your computer/.test(await lastSaid()), 12000).catch(() => false);
+      assert.ok(heard, `the phone hears the refusal; it heard ${JSON.stringify(await lastSaid())}, your computer's cursor says ${JSON.stringify(await hand.locator(".rhand-tip").textContent().catch(() => null))}`);
       assert.equal(await page.getByRole("dialog").count() > 0, true, "the dialog was answered by the phone");
       await snap(phone, "r12b-remotehand-phone-refused");
       await page.keyboard.press("Escape");
     } else {
-      await until("the phone hears the click", async () => /Clicked on the Mac/.test(await lastSaid()));
+      await until("the phone hears the click", async () => /Clicked on your computer/.test(await lastSaid()));
     }
     console.log(`       the launcher ${modal ? "holds the window, so the phone's tap was refused" : "is not modal, so the phone's tap opened the app"}`);
   });
@@ -509,13 +509,13 @@ try {
   await check("remote hand: it cannot end or widen its own pairing from the Remote pane (Stop sharing is refused), but the keyboard can move and click", async () => {
     remote = await until("the Remote pane", async () => appFrame(REMOTE) ?? (await openApp(REMOTE, "Remote")));
     const stop = remote.getByRole("button", { name: "Stop sharing" }).first();
-    if (!(await stop.count())) await remote.getByRole("button", { name: /^(Pair a phone|Paired phones)$/ }).first().click();
+    if (!(await stop.count())) await remote.getByRole("button", { name: /^(Connect a phone|Connected phones)$/ }).first().click();
     await stop.waitFor().catch(async (e) => { await snap(page, "r12b-debug-stop"); throw e; });
     await stop.scrollIntoViewIfNeeded();
     await pointAt(...(await centre(stop)));
     await tap();
     await delay(1500);
-    assert.match(await lastSaid(), /needs your hand on the Mac/, "the phone hears the refusal");
+    assert.match(await lastSaid(), /needs your hand on your computer/, "the phone hears the refusal");
     assert.match(await phone.locator(".conn-pill").textContent(), /Live/, "the phone ended its own pairing");
     const before = await hand.boundingBox();
     await pad().focus();
@@ -535,16 +535,16 @@ try {
     assert.equal(await hand.count(), 1, "the cursor left before the lab was turned off");
     await setLab("remotehand", false, page);
     await until("the cursor goes", async () => (await hand.count()) === 0, 5000);
-    await until("the Hand tab goes", async () => !(await phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" }).count()), 30000);
+    await until("the Hand tab goes", async () => !(await phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Trackpad" }).count()), 30000);
     await snap(page, "r12b-remotehand-off-midcursor");
     await setLab("remotehand", true, page);
-    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Hand" });
+    const tab = phone.locator('nav[aria-label="Remote"] [role="tab"]', { hasText: "Trackpad" });
     await tab.waitFor({ timeout: 30000 });
     await tab.click();
     await pad().waitFor();
   });
 
-  await check("remote hand: the Remote pane on this Mac cannot move the cursor, and ending the pairing takes the cursor away at once", async () => {
+  await check("remote hand: the Remote pane on this computer cannot move the cursor, and ending the pairing takes the cursor away at once", async () => {
     await pointAt(600, 400);
     const at = await hand.boundingBox();
     // The same command, sent with the shell's own token and claiming to be a paired phone: the host does not say so.

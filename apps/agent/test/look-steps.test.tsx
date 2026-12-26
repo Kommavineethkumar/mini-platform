@@ -47,6 +47,30 @@ describe("the look's Tool steps choice", () => {
   });
 });
 
+describe("the mode a run was sent in", () => {
+  const showRun = async (run: Partial<Run>, steps: Step[], ctl: unknown = c) => {
+    await act(() => render(<StepsBlock steps={steps} run={{ id: "run_1", steps, status: "running", ...run } as unknown as Run} c={ctl as never} />, root));
+    return root.querySelector<HTMLButtonElement>(".steps-toggle") as HTMLButtonElement;
+  };
+  const going = [step(), step({ id: "s2", title: "Read the calendar", status: "running" })];
+
+  it("starts Chat and Vibe on one live line, and Work with its steps in sight", async () => {
+    for (const mode of ["read", "full"] as const) {
+      const toggle = await showRun({ mode }, going);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(toggle.querySelector(".steps-now")?.textContent).toContain("Read the calendar");
+      render(null, root);
+    }
+    expect((await showRun({ mode: "ask" }, going)).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("never folds away a step that waits on the person, nor a bot's run by its own setting", async () => {
+    expect((await showRun({ mode: "full" }, [step(), step({ id: "s2", title: "Delete the folder", status: "waiting" })])).getAttribute("aria-expanded")).toBe("true");
+    render(null, root);
+    expect((await showRun({ mode: "read" }, going, { state: { runs: {}, conv: { bot: true } }, mini: { ui: { openView() {} } } })).getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
 describe("a finished run's steps", () => {
   it("fold to their head once the run ended, and a click opens them", async () => {
     const toggle = await show([step(), step({ id: "s2", title: "File the reply", status: "error", error: "The folder is gone." })], "done");
@@ -55,7 +79,7 @@ describe("a finished run's steps", () => {
     expect(root.textContent).not.toContain("Send the note");
     expect(toggle.querySelector(".steps-label")?.textContent).toBe("2 steps");
     expect(toggle.querySelector(".steps-failed")?.textContent).toBe("· 1 failed");
-    // Ended, the head has no spinner and no Open trace of its own: the footer holds it.
+    // Ended, the head has no spinner and no See steps of its own: the footer holds it.
     expect(toggle.querySelector(".mini-spin")).toBeNull();
     expect(root.querySelector(".steps-trace")).toBeNull();
     await act(() => toggle.click());
@@ -88,7 +112,7 @@ describe("a finished run's steps", () => {
     expect(toggle.querySelector(".steps-now")?.textContent).toBe("· Read the inbox");
     expect(toggle.querySelectorAll(".mini-spin")).toHaveLength(1);
     expect(root.querySelectorAll(".mini-spin")).toHaveLength(1);
-    expect(root.querySelector(".steps-trace")?.textContent).toBe("Open trace");
+    expect(root.querySelector(".steps-trace")?.textContent).toBe("See steps");
     await act(() => toggle.click());
     // Opened, the spinner is the row's and the head is the chevron again.
     expect(toggle.querySelector(".steps-now")).toBeNull();
@@ -101,15 +125,15 @@ describe("the block's head line", () => {
   it("counts the steps by kind alone, every piece parted by the middle dot", async () => {
     const sub = step({ id: "d1", action: "agent.delegate.v1", virtual: "delegate", title: "Explore · List every note", input: { task: "List every note" } });
     let toggle = await show([sub], "done");
-    expect(toggle.querySelector(".steps-label")?.textContent).toBe("1 sub-task");
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 sub-task");
+    expect(toggle.querySelector(".steps-label")?.textContent).toBe("1 helper");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 helper");
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2" }, { ...sub, id: "d3" }], "done");
     // No "3 steps" before the kinds (it would only say their sum again), and no comma beside the dots.
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 file · 2 sub-tasks");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 2 helpers");
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2", status: "error", error: "No." }], "done");
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 file · 1 sub-task · 1 failed");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 1 helper · 1 failed");
     // The pieces sit in one line of text: no flex gap adds to the space before a separator.
     expect([...(toggle.querySelector(".steps-sum")?.children ?? [])].map((el) => el.className)).toEqual(["steps-label", "steps-failed"]);
   });
@@ -119,7 +143,7 @@ describe("the block's head line", () => {
     const other = (id: string) => step({ id, action: "weather.now.v1", title: "Weather" });
     expect(headFamilies([other("a"), other("b")])).toBe("2 steps");
     expect(headFamilies([other("a")])).toBe("1 step");
-    expect(headFamilies([step({ id: "r", action: "notes.read.v1" }), other("a")])).toBe("1 file · 1 other step");
+    expect(headFamilies([step({ id: "r", action: "notes.read.v1" }), other("a")])).toBe("1 note · 1 other step");
   });
 
   it("names reads in the words of the row under it: the head and Explored agree", async () => {
@@ -130,7 +154,7 @@ describe("the block's head line", () => {
     expect(root.querySelector(".explore-head .t")?.textContent).toMatch(/^Explored 2 searches/);
     render(null, root);
     const mixed = [step({ id: "f", action: "notes.read.v1" }), step({ id: "q", action: "notes.search.v1" }), step({ id: "p", action: "browser.read.v1" }), step({ id: "e", action: "notes.create.v1" })];
-    expect(headFamilies(mixed)).toBe("1 file · 1 search · Looked at 1 page · 1 edit");
+    expect(headFamilies(mixed)).toBe("1 note · 1 search · Looked at 1 page · 1 edit");
   });
 
   it("keeps the same words in a narrow block: no rule hides the kinds or a fan-out child's task", () => {

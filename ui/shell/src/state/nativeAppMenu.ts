@@ -7,6 +7,7 @@ import { appById, closeView, focused, paletteOpen, paletteSeed, tearOff, failToa
 import { launcherOpen } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
+import { saidOf, shownAlready } from "./actionSaid";
 
 const MAX_APP_ACTIONS = 8;
 // crates/mini-desktop/src/ipc.rs parse_app_menu_items rejects the entire menu above this limit, including separators.
@@ -25,31 +26,40 @@ export const shellAppActions = computed<ActionInfo[]>(() =>
 
 const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.newTab", label: "New Tab", shortcut: "t" },
+  // ⌥⌘T: a Mac chord only (Ctrl+Alt+T is the Linux terminal and AltGr+T on Windows layouts), and the menu is a Mac menu.
+  { id: "browser.newTabInGroup", label: "New Tab in Group", shortcut: "Alt+t" },
   { id: "browser.newPrivateTab", label: "New Private Tab", shortcut: "Shift+n" },
   { id: "browser.reopenClosedTab", label: "Reopen Closed Tab", shortcut: "Shift+t" },
+  { id: "browser.reopenWindow", label: "Reopen Closed Window", shortcut: "Alt+Shift+t" },
   { id: "browser.pinTab", label: "Pin or Unpin Tab", shortcut: "Shift+p" },
   { separator: true },
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
   { id: "browser.find", label: "Find in Page…", shortcut: "f" },
+  { id: "browser.findInTabs", label: "Find in All Tabs…", shortcut: "Alt+f" },
   { id: "browser.reload", label: "Reload Page", shortcut: "r" },
   { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
+  { id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" },
+  { id: "browser.sendPage", label: "Send Page to…", shortcut: "Alt+Shift+s" },
+  { id: "browser.readLater", label: "Read Page Later", shortcut: "Shift+b" },
   { id: "browser.history", label: "Show History", shortcut: "y" },
   { id: "browser.downloads", label: "Show Downloads", shortcut: "Shift+j" },
-  { separator: true },
+  // No line here: the desktop takes 32 items, lines included, and this menu is full.
   { id: "browser.back", label: "Back", shortcut: "[" },
   { id: "browser.forward", label: "Forward", shortcut: "]" },
   { id: "browser.prevTab", label: "Previous Tab", shortcut: "Shift+[" },
   { id: "browser.nextTab", label: "Next Tab", shortcut: "Shift+]" },
-  { separator: true },
+  // No line here, for the same reason.
   { id: "browser.zoomIn", label: "Zoom In", shortcut: "=" },
   { id: "browser.zoomOut", label: "Zoom Out", shortcut: "-" },
   { id: "browser.zoomReset", label: "Actual Size", shortcut: "0" },
-  { separator: true },
+  // Nor here: the menu holds `MAX_MENU_ITEMS`, lines included.
   { id: "browser.inspect", label: "Developer Tools", shortcut: "Shift+i" },
   { id: "browser.inspectPick", label: "Inspect Element", shortcut: "Shift+c" },
-  { id: "browser.agentStorage", label: "Agent storage", shortcut: "Alt+k" },
+  { id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" },
 ];
+
+const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1", "browser.page.readLater.v1"]);
 
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,
@@ -67,7 +77,8 @@ export function buildNativeAppMenu(
   ];
   const separators = items.length ? 2 : 1;
   const room = MAX_MENU_ITEMS - items.length - viewItems.length - separators;
-  const appActions = actions.filter((a) => a.appId === f.appId).slice(0, Math.max(0, Math.min(MAX_APP_ACTIONS, room)));
+  // The Browser's own rows already offer what these actions do, so the menu does not list them twice.
+  const appActions = actions.filter((a) => a.appId === f.appId && !(f.appId === "dev.mini.browser" && BROWSER_MENU_DUPLICATES.has(a.id))).slice(0, Math.max(0, Math.min(MAX_APP_ACTIONS, room)));
   if (items.length && appActions.length) items.push({ separator: true });
   // An action that needs input opens the palette to ask for it, so its item ends in an ellipsis; the id stays bare.
   for (const a of appActions) items.push({ id: `action:${a.id}`, label: requiresInput(a) ? `${a.title}…` : a.title });
@@ -118,10 +129,7 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
     try {
       const r = await api.invoke({ action: action.id, input: {} });
       if (r.status === "ok") {
-        const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
-          ? (r.output as { message: string }).message
-          : `${action.title} done.`;
-        toast(msg, { icon: "check" });
+        if (!shownAlready(r.output)) toast(saidOf(r.output) ?? `${action.title}: done.`, { icon: "check" });
       } else if (r.status === "pending") {
         toast(`${action.title} is waiting for approval.`, { private: true, icon: "shield" });
       } else {

@@ -38,7 +38,7 @@ describe("SessionEnded", () => {
   it("says where to go when the host refuses", () => {
     mount(h(SessionEnded, { onRetry: () => {}, open: () => { throw new Error("no host"); } }));
     act(() => button(/Open Settings/).click());
-    expect(root.textContent).toContain("Choose the account menu in the sidebar, then Settings, then Accounts");
+    expect(root.textContent).toContain("Choose the account menu in the sidebar, then Settings › Accounts");
   });
   it("Try again re-checks the session", () => {
     const retry = vi.fn();

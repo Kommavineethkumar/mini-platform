@@ -1,24 +1,17 @@
 // An audit that runs with the tests: every pop-up of the shell takes part in occlusion (CONTRACT § 5, "Pop-ups over native
 // pages") and every menu goes through the kit's one primitive. It reads the source, so a new fixed-position overlay or a
 // hand-made menu fails here with a sentence that says what to do.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { walkFiles } from "../testCss";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const KIT = join(SRC, "..", "..", "kit", "src");
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const n of readdirSync(dir)) {
-    const p = join(dir, n);
-    if (n === "node_modules") continue;
-    if (statSync(p).isDirectory()) walk(p, out); else out.push(p);
-  }
-  return out;
-}
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf8");
-const files = walk(SRC).filter((f) => /\.(tsx|css)$/.test(f) && !/\.test\./.test(f));
+const files = walkFiles(SRC, (n) => /\.(tsx|css)$/.test(n) && !/\.test\./.test(n));
 const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
 
 /**
@@ -54,18 +47,21 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/molt.css": { holder: "frame/Molt.tsx", matches: /occlude\("molt"\)/ }, // Molt (labs.molt): the whole-window veil holds it; a pane's veil and note sit over that app's own iframes only
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
-  "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
+  "frame/keptWidgets.css": { holder: "frame/KeptWidgets.tsx", matches: /occlude\("kept-widget"\)/ }, // a widget kept on screen, only while its card overlaps a native page and the desktop lifts (labs.keepwidget)
+  "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the meeting plan beside its group in the sidebar (labs.cuesheet)
   "frame/welcomeTour.css": { holder: "frame/WelcomeTour.tsx", matches: /useOverlayHold\("welcome-tour"\)/ }, // the Replay tour's card and ring (flow ONB-15) while a tour runs
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
   "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
+  "frame/bringIn/drop.css": { why: "the outline over an empty pane while a file is held over it (frame/bringIn/Mount.tsx): an empty pane has no native page" },
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/unfold.css": { why: "Unfold (labs.unfold): the launch opening, played once as Mini starts and before any app page exists; a click or key skips it, and it is gone in about a second" },
   "frame/fledge.css": { why: "Fledge's lift-and-drop (labs.fledge): the app's icon flying from its pane to the Dock for under a second; it takes no pointer, and over a native page it may sit under it" },
   "frame/frameOpensOverlay.css": { why: "the ?perf=1 app-open table, a corner diagnostic: holding occlusion would swap the native pages being timed for pictures and skew the numbers, so over a native page it may sit under it" },
-  "frame/approvalCard.css": { why: "the layer that \"See what Stain kept\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
+  "frame/approvalCard.css": { why: "the layer that \"See what Mini kept from web pages\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
   "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
   "frame/remoteHand.css": { why: "the remote hand's second cursor (labs.remotehand): a pointer that takes no pointer events; over a native page it may sit under it, and the hand never presses inside a page in a pane" },
+  "frame/windowCaption.css": { why: "the window buttons on Windows, in the title bar where no native page is ever placed" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },
   "frame/Frame.tsx": { why: "the first-run gate's skip button: onboarding has no native pages" },
@@ -132,7 +128,8 @@ describe("menus all go through the kit's Popover", () => {
   });
 
   it("nobody draws a menu by hand", () => {
-    const hand = tsx.filter((f) => /role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
+    // `[role="menu"]` is a selector that finds the kit's menus, not a menu.
+    const hand = tsx.filter((f) => /(?<!\[)role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
     // Overlays.tsx: the workspace list inside the move dialog (a list in a dialog, not a pop-up).
     expect(hand.filter((r) => r !== "frame/Overlays.tsx")).toEqual([]);
   });

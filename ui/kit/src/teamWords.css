@@ -1,0 +1,6 @@
+/* A team's own word where it is used (teamWords.tsx): it reads as the text around it, with a quiet dotted line. */
+.mini-word { border-radius: var(--r-xs); text-decoration: underline dotted var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: help; user-select: text; }
+.mini-word:hover { text-decoration-color: currentColor; background: var(--fill2); }
+.mini-word:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mini-word-means { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; line-clamp: 9; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.mini-word-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }

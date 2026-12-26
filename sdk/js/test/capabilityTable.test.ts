@@ -1,7 +1,7 @@
 // The one table of what each capability means to a person (sdk/types/capabilities.ts), shared by the shell and Builder.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CAPABILITY_IDS, CAPABILITY_REACH, capabilityInfo, capabilitySummary, constraintsOf } from "@mini/types";
+import { CAPABILITY_IDS, CAPABILITY_REACH, actionApps, actionsInWords, capabilityInfo, capabilitySummary, constraintsOf, wideHost } from "@mini/types";
 
 const rust = readFileSync(new URL("../../../crates/mini-contract/src/lib.rs", import.meta.url), "utf8");
 const NOT_RECOGNISED = "Not recognised by this version of Mini, so it cannot say what this reaches";
@@ -13,6 +13,20 @@ describe("the capability list", () => {
   });
   it("has no id twice", () => {
     expect(new Set(CAPABILITY_IDS).size).toBe(CAPABILITY_IDS.length);
+  });
+});
+
+describe("a whole ending in net.fetch hosts", () => {
+  it("is told apart from one site's subdomains, as the host does", () => {
+    const { cases } = JSON.parse(readFileSync(new URL("../contract/host-range.cases.json", import.meta.url), "utf8")) as { cases: { host: string; wide: string | null }[] };
+    for (const c of cases) expect(wideHost(c.host) ?? null, c.host).toBe(c.wide);
+  });
+  it("is marked sensitive and said in words, and never folded away", () => {
+    expect(capabilityInfo("net.fetch", { hosts: ["*.com"] })).toMatchObject({ sentence: "Send and receive data with any website ending in .com", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["a.com", "b.com", "c.com", "d.com", "*.co.uk"] }))
+      .toMatchObject({ sentence: "Send and receive data with any website ending in .co.uk, a.com, b.com and 2 more", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["*.com", "*"] }).sentence).toBe("Send and receive data with any website");
+    expect(capabilityInfo("net.fetch", { hosts: ["*.example.com"] })).toMatchObject({ sentence: "Send and receive data with *.example.com", sensitive: false });
   });
 });
 
@@ -29,20 +43,29 @@ describe("capabilityInfo", () => {
     }
   });
   it("lights the careful ones and not the ordinary ones", () => {
-    for (const id of ["host.pty", "host.process", "host.service", "vault", "portal.api", "activity.read", "browser.data", "device.microphone", "collab.messages", "storage.person", "channels.send", "skills.write"]) {
+    for (const id of ["host.pty", "host.process", "host.service", "vault", "portal.api", "activity.read", "browser.data", "device.microphone", "collab.messages", "storage.person", "channels.send", "skills.write", "net.listen"]) {
       expect(capabilityInfo(id).sensitive, id).toBe(true);
     }
-    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "host.metrics", "channels.read"]) {
+    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "shell.launcher", "shell.settings", "host.metrics", "channels.read"]) {
       expect(capabilityInfo(id).sensitive, id).toBe(false);
     }
   });
   it("reads host.service as sensitive, naming the programs when it has them", () => {
     expect(capabilityInfo("host.service")).toMatchObject({ title: "Helper program", sensitive: true });
-    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this Mac while you use it: a, b");
+    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this computer while you use it: a, b");
   });
   it("names the only actions of other apps a narrowed actions.invoke may call, as the host's review does", () => {
     expect(capabilityInfo("actions.invoke").sentence).toBe("Use actions that other apps offer");
-    expect(capabilityInfo("actions.invoke", { actions: ["*.kept.list.v1", "*.kept.about.v1"] } as never).sentence).toBe("Use only these actions of other apps: *.kept.list.v1, *.kept.about.v1");
+    expect(capabilityInfo("actions.invoke", { actions: ["*.kept.list.v1", "*.kept.about.v1"] } as never).sentence).toBe("Use only these actions of other apps: any app that has it (kept list, kept about)");
+    const actions = ["spending.add.v1", "spending.linked.update.v1", "agent.ask.v1", "keepintouch.people.list.v1"];
+    const actionNames = { "spending.add.v1": { app: "Spending", title: "Add an entry" }, "agent.ask.v1": { app: "Agent", title: "AI answers a question" }, "keepintouch.people.list.v1": { app: "Keep in touch", title: "List people" } };
+    expect(capabilityInfo("actions.invoke", { actions, actionNames } as never).sentence)
+      .toBe("Use only these actions of other apps: Spending (add an entry, linked update), Agent (AI answers a question) and Keep in touch (list people)");
+    // Nobody can name them: still words, never an id.
+    expect(actionsInWords(actions)).toBe("Spending (add, linked update), Agent (ask) and Keepintouch (people list)");
+    expect(actionApps(actions, actionNames)).toBe("Spending, Agent and Keep in touch");
+    expect(actionApps(["*.kept.list.v1", ...actions], actionNames)).toBe("Spending, Agent, Keep in touch and other apps");
+    expect(actionsInWords(["a.one.v1", "a.two.v1", "a.three.v1", "a.four.v1", "a.five.v1"])).toBe("A (one, two, three, four and 1 more)");
   });
   it("shows an id it does not recognise as sensitive, with the reason when there is one", () => {
     expect(capabilityInfo("future.thing")).toEqual({ id: "future.thing", title: "future.thing", sentence: NOT_RECOGNISED, sensitive: true });
@@ -55,6 +78,10 @@ describe("capabilityInfo", () => {
   });
   it("describes the network and files from the request", () => {
     expect(capabilityInfo("net.fetch", { hosts: [] })).toMatchObject({ sentence: "Send and receive data over the internet", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["*"], askLocal: true }).sentence).toBe("Send and receive data with any website and, if you say yes each time, addresses on your own network");
+    expect(capabilityInfo("vault.send", { constraints: { itemId: "i", item: "Stripe test", origin: "https://api.stripe.com:443" } }).sentence).toBe("Send “Stripe test” to api.stripe.com. It is never shown to the app");
+    expect(capabilityInfo("vault.send", { constraints: { origin: "http://10.0.0.5:8080" } }).sentence).toBe("Send a saved key or password to http://10.0.0.5:8080. It is never shown to the app");
+    expect(capabilityInfo("net.fetch.local", { constraints: { at: "10.0.0.5:8080" } }).sentence).toBe("Reach 10.0.0.5:8080 on your own network");
     expect(capabilityInfo("net.fetch", { hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
     expect(capabilityInfo("net.fetch", { hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
     expect(capabilityInfo("host.fs", { roots: ["/work"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sensitive: true });
@@ -93,6 +120,10 @@ describe("capabilitySummary", () => {
     expect(programs({ id: "host.fs", reason: "r", mode: "rw" })).not.toMatch(/does not ask for .*a terminal/i);
     expect(programs({ id: "host.fs", reason: "r", mode: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
     expect(programs({ id: "storage.kv", reason: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
+  });
+  it("does not rule out the network for git that may fetch and push", () => {
+    expect(capabilitySummary([{ id: "host.git", reason: "r", mode: "rw" }])).toBe("Asks to use git (read and change).");
+    expect(capabilitySummary([{ id: "host.git", reason: "r", mode: "r" }])).toBe("Asks to use git (read). It does not ask for network access.");
   });
   it("classifies every id the platform knows, and reads as a sentence", () => {
     expect(Object.keys(CAPABILITY_REACH).sort()).toEqual([...CAPABILITY_IDS].sort());

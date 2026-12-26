@@ -74,7 +74,7 @@ describe("the rows", () => {
   it("come only from the pane's own app, as action rows with the words in the title", () => {
     const rows = wordsItems("search ring", ALL, NOTES);
     expect(rows.map((r) => r.id)).toEqual(["words:notes.search.v1"]);
-    expect(rows[0]).toMatchObject({ kind: "action", title: "Search notes: “ring”", sub: "Your words fill Query · notes.search.v1", data: SEARCH });
+    expect(rows[0]).toMatchObject({ kind: "action", title: "Search notes: “ring”", sub: "Your words fill Query · Notes", data: SEARCH });
     expect(isWordsRow(rows[0]?.id)).toBe(true);
     expect(wordsItems("search ring", ALL, TERM)).toEqual([]);
     expect(wordsItems("search ring", ALL, null)).toEqual([]);

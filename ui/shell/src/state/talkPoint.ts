@@ -210,12 +210,12 @@ export function agentTarget(l: ShellLayout, focusedId: string | null, pairIds: r
 
 // ---------------------------------------------------------------- listening
 
-export interface VoiceLive { listening: boolean; open: boolean; n: number }
+export interface VoiceLive { listening: boolean; open: boolean; n: number; /** A call is on (there only then). */ call?: true }
 export const VOICE_OFF: VoiceLive = { listening: false, open: false, n: 0 };
 
 /** What a `voice.session` state says about listening: open (a session is up) and listening (the microphone is taking words, not muted). */
 export function voiceLiveOf(state: unknown): VoiceLive {
   const s = parseVoiceSession(state);
   if (!s) return VOICE_OFF;
-  return { open: s.phase !== "off", listening: s.phase === "listening" && !s.muted && s.face !== "muted", n: s.n };
+  return { open: s.phase !== "off", listening: s.phase === "listening" && !s.muted && s.face !== "muted", n: s.n, ...(s.call ? { call: true as const } : {}) };
 }

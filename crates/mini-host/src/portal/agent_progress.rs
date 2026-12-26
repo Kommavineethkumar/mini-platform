@@ -140,7 +140,7 @@ fn verify_view(
         || view.context != call.context
         || &view.context != expected
         || state.current_context()? != view.context
-        || !apps::is_first_party(&view.app(state, AGENT_ID)?)
+        || !apps::is_first_party(&view.app_arc(state, AGENT_ID)?)
     {
         return Err(stale());
     }

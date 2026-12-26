@@ -30,8 +30,6 @@ function fixedSizes(css: string): string[] {
 /** Fixed sizes still allowed per app stylesheet (path under apps/). Lower a number as a file is converted; never raise one. */
 const STILL_FIXED: Record<string, number> = {
   "agent/src/ui/agent.css": 2,
-  "browser-chromium/src/runtime.css": 2,
-  "island/src/styles.css": 24,
   "remote/src/styles.css": 2,
 };
 

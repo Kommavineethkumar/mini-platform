@@ -3,13 +3,14 @@
    pop-up's, and the line itself only changes colour on hover, which reduced motion turns off. */
 .canvas-app .sketch-kept {
   display: inline-flex; align-items: center; max-width: 16rem; margin-top: var(--sp-1); margin-left: var(--sp-1);
-  padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-xl); background: var(--mat-thin, var(--pop));
+  padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px); border: 0; border-radius: var(--r-xl); background: var(--mat-thin, var(--pop)); box-shadow: var(--pill-shadow);
   -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter);
   color: var(--muted); font: inherit; font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   cursor: pointer; pointer-events: auto;
   transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
-.canvas-app .sketch-kept:hover, .canvas-app .sketch-kept[aria-expanded="true"] { color: var(--ink); background: var(--hover); }
+/* The wash lies on the pill's own face, so the board does not show through it. */
+.canvas-app .sketch-kept:hover, .canvas-app .sketch-kept[aria-expanded="true"] { color: var(--ink); background: linear-gradient(var(--hover), var(--hover)), var(--mat-thin, var(--pop)); }
 .canvas-app .sketch-kept:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
 :root[data-motion="reduced"] .canvas-app .sketch-kept, :root[data-frame-hidden] .canvas-app .sketch-kept { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app .sketch-kept { transition: none; } }
@@ -44,5 +45,10 @@
 @media print { .canvas-app .sketch-kept { display: none; } }
 /* Talk over the differences (talkOver.ts): the panel's one quiet action, under a hairline. */
 .sketch-kept-act { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
-/* Pick the talk up again (talkAgain.ts): the quiet line that the frame was talked over, above the action. */
-.sketch-kept-talked { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+/* How the talk is going (talkGoing.ts): the quiet line above the action, saying only what Creative confirmed. Its words say the
+   state, so in forced colours it simply takes the system's text colour. */
+.sketch-kept-talked { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) { .sketch-kept-talked { color: CanvasText; } }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .canvas-app .sketch-kept { border: 1px solid CanvasText; } }

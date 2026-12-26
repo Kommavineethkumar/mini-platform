@@ -145,9 +145,10 @@ describe("focus when what had it goes away", () => {
     const room = { scope: { kind: "personal", key: "k", label: { workspace: "k" } }, status: "ready", update: vi.fn(async () => {}), remove: vi.fn(async () => {}) } as unknown as Room<SessionInfo>;
     const state = (ids: number[]) => ({ entries: ids.map((i) => ({ id: `s${i}`, value: { title: `Session ${i}`, kind: "meeting", by, at: now - i * 1000 } })), peers: [], status: "ready", readOnly: false }) as unknown as CollabRoomState<SessionInfo, unknown>;
     await act(() => render(<Home room={room} state={state([1, 2, 3])} error={null} now={now} onOpen={() => {}} />, root));
-    const remove = named(root, "Remove Session 2 from this list")!;
-    await act(() => { remove.focus(); });
-    await click(remove);
+    const more = named(root, "More for Session 2")!;
+    await act(() => { more.focus(); });
+    await click(more);
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === "Remove from this list") as HTMLElement);
     await act(() => render(<Home room={room} state={state([1, 3])} error={null} now={now} onOpen={() => {}} />, root));
     await flush();
     expect(document.activeElement).toBe(root.querySelector('[data-session="s3"] .session-open'));

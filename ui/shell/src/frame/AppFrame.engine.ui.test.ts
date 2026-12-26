@@ -86,6 +86,28 @@ it("flushes the last predicted page rect once even if the slide rounded to its e
   expect(post.mock.calls.filter(([m]) => m.type === "rect")).toHaveLength(1);
 });
 
+it("applies the place an app said last while the shell was moving its page, once the move is over", async () => {
+  vi.stubGlobal("__MINI__", { desktop: true, platform: "linux" });
+  const placed: string[] = [];
+  vi.stubGlobal("ipc", { postMessage(raw: string) { const m = JSON.parse(raw); if (m.type === "webview.bounds") placed.push(`${m.bounds.y}+${m.bounds.h}`); } });
+  root.className = "shell";
+  await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
+  const frame = must(frameById(item.id));
+  const rect = vi.spyOn(must(root.querySelector("iframe")), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 86, 600, 600));
+  await frame.handler({ type: "requestRect" });
+  // The pane has a header, and the page sits under the app's own 38 px bar.
+  await frame.handler({ type: "webview.bounds", pageId: "wv_1", bounds: { x: 0, y: 124, w: 600, h: 562 } });
+  // The other pane closes: the header goes and the top band takes the bar. The shell moves the page with the bar still counted ...
+  rect.mockReturnValue(new DOMRect(0, 48, 1200, 638));
+  notifyPlaced(item.id, { left: 0, top: 48, right: 1200, bottom: 686 });
+  await vi.waitFor(() => expect(placed).toEqual(["124+562", "86+600"]));
+  // ... and the app says at once, and only once, that its page now starts at the top.
+  await frame.handler({ type: "webview.bounds", pageId: "wv_1", bounds: { x: 0, y: 60, w: 1200, h: 626 } });
+  await frame.handler({ type: "webview.bounds", pageId: "wv_1", bounds: { x: 0, y: 48, w: 1200, h: 638 } });
+  expect(placed).toHaveLength(2);
+  await vi.waitFor(() => expect(placed).toEqual(["124+562", "86+600", "48+638"]));
+});
+
 it.each([
   ["macos", "cef_test", true, true],
   ["macos", "cef_test", true, false],

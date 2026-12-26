@@ -28,7 +28,8 @@ const apiMocks = vi.hoisted(() => ({
 const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), contexts: new Set<(a: unknown) => void>(), params: {} as Record<string, unknown>, slot: "pane", width: 1100, client: null as KeptClient | null }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("../src/kept/host", () => ({ keptClient: () => sdk.client }));
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async (real) => ({
+  ...(await real<typeof import("@mini/sdk")>()),
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, get slot() { return sdk.slot; } },
     on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); if (name === "context") sdk.contexts.add(cb); return () => { sdk.contexts.delete(cb); }; }, handle: () => () => {}, sidebar: { on: () => () => {} },
@@ -83,7 +84,7 @@ beforeEach(() => {
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
   use([agent(), browser()]);
 });
-afterEach(() => render(null, root));
+afterEach(() => { render(null, root); localStorage.clear(); });
 const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await tick(); };
 const mount = async () => { await act(async () => { render(<App />, root); }); await tick(); await wait(30); };
@@ -92,6 +93,7 @@ const texts = (sel: string) => [...root.querySelectorAll(sel)].map((e) => e.text
 const rail = () => root.querySelector('nav[aria-label="Sources"]');
 const entry = (id: string) => root.querySelector<HTMLElement>(`.rail-row[data-entry="${id}"]`);
 const keptRow = (title: string) => [...root.querySelectorAll<HTMLElement>(".kept-row")].find((r) => r.querySelector(".title")?.textContent === title);
+const openOthers = async () => { const fold = must(root.querySelector<HTMLDetailsElement>("details.rail-others"), "From other apps"); await act(async () => { fold.open = true; fold.dispatchEvent(new Event("toggle")); }); await tick(); };
 const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
 const MEM = "kept:dev.mini.agent/memory";
 
@@ -130,8 +132,36 @@ describe("the rail beside the list", () => {
     expect(root.querySelector(".rail-foot")).toBeNull();
   });
 
+  it("what other apps keep waits under From other apps, which stays open once opened, and opens by itself for a source in view", async () => {
+    await mount();
+    const fold = () => must(root.querySelector<HTMLDetailsElement>("details.rail-others"), "From other apps");
+    expect(fold().querySelector("summary")?.textContent).toBe("From other apps");
+    expect(fold().open).toBe(false);
+    await openOthers();
+    render(null, root);
+    await mount();
+    expect(fold().open).toBe(true);
+    localStorage.clear();
+    render(null, root);
+    sdk.params = { source: "dev.mini.browser/bookmarks" };
+    await mount();
+    expect(fold().open).toBe(true);
+  });
+
+  it("a notebook of plain notes has no rail: the button above the list leads to the same places", async () => {
+    apiMocks.list.mockImplementation(async () => LIBRARY.filter((n) => (n as { kind?: string }).kind === undefined || (n as { kind?: string }).kind === "note"));
+    await mount();
+    expect(rail()).toBeNull();
+    await click(root.querySelector(".picker-btn"));
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+    expect(rows.map((r) => r.querySelector(".t")?.firstChild?.textContent)).toEqual(["All notes", "Memory", "Bookmarks"]);
+    await click(rows[2]);
+    expect(texts(".kept-row .title")).toContain("Bookmark 2");
+  });
+
   it("arrow keys walk the rail", async () => {
     await mount();
+    await openOthers();
     must(entry("all"), "All notes").focus();
     await act(async () => { must(entry("all"), "All notes").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     expect(document.activeElement).toBe(entry("kind:note"));
@@ -147,8 +177,11 @@ describe("the Agent's memory inside Notes", () => {
     expect(entry(MEM)?.getAttribute("aria-current")).toBe("page");
     expect(texts(".shelf-title")).toEqual(["Memory3"]);
     expect(texts(".shelf-where")[0]).toMatch(/Kept in Agent\. Only you can read this/);
-    expect(texts(".shelf-rows h3.sec")).toEqual(["Follows you everywhere", "This project"]);
+    expect(texts(".shelf-rows h2.sec")).toEqual(["Follows you everywhere", "This project"]);
     expect(texts('.shelf-rows [aria-label="Filter by kind"] button')).toEqual(["All", "Preference1", "How-to1", "Fact1"]);
+    // the kind is under the title, so every title starts at the same place
+    expect(texts(".kept-row .top > :first-child")).toEqual(texts(".kept-row .title"));
+    expect(texts(".kept-row .sub.meta")).toEqual(["Preference", "How-to", "Fact"]);
     await click([...root.querySelectorAll('.shelf-rows [aria-label="Filter by kind"] button')].find((b) => b.textContent?.startsWith("Fact")));
     expect(texts(".kept-row .title")).toEqual(["The staging server is called Orion"]);
     await click([...root.querySelectorAll('.shelf-rows [aria-label="Filter by kind"] button')].find((b) => b.textContent === "All"));
@@ -157,6 +190,7 @@ describe("the Agent's memory inside Notes", () => {
     expect(host.calls.some((c) => c.action === "agent.kept.item.v1" && JSON.stringify(c.input) === JSON.stringify({ source: "memory", id: "m_long" }))).toBe(true);
     const d = must(root.querySelector(".shelf-detail"), "the detail");
     expect(d.querySelector(".shelf-text")?.textContent).toBe("Use pnpm through corepack in this repo; never call npm directly.\nscripts/build.sh enables corepack.");
+    expect([...d.querySelectorAll(".shelf-facts h2")].map((h) => h.textContent)).toEqual(["Where this came from"]);
     expect(d.querySelector("h1")).toBeNull(); // the cut title is the text's start: the text takes its place
     expect([...d.querySelectorAll(".shelf-facts .fact")].map((f) => f.textContent)).toEqual(["KindHow-to", "Written byYou", "Used6 times"]);
     expect(d.textContent).toMatch(/To edit it, pin it or forget it, open it in Agent/);
@@ -287,6 +321,8 @@ describe("another app's source, as the list", () => {
     await click(entry(MEM));
     await click(keptRow("The staging server is called Orion"));
     expect(root.querySelector(".shelf-detail")?.textContent).toContain("Agent did not give more");
+    // the row's own facts say nothing of where it came from
+    expect(texts(".shelf-facts h2")).toEqual(["Details"]);
     const retry = must(button("Retry item details"), "Retry item details");
     const calls = host.calls.length;
     await act(() => { retry.click(); retry.click(); });
@@ -461,6 +497,11 @@ describe("Notes stays Notes", () => {
     await tick(); await wait(10);
     expect(root.querySelector(".kept-row")).toBeNull();
     expect(root.querySelector(".trash-head")).toBeTruthy();
+    // Trash is not one of the rail's sources: none of them says it is the one in view, and All notes leads back.
+    expect(rail()?.querySelector("[aria-current]")).toBeNull();
+    await click(entry("all"));
+    expect(root.querySelector(".trash-head")).toBeNull();
+    expect(entry("all")?.getAttribute("aria-current")).toBe("page");
   });
 });
 

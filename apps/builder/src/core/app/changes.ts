@@ -73,6 +73,11 @@ export function turnChanges(app: AppDraft, i: number): ChangeSummary {
   const before = app.snapshots[turn.parent];
   const after = app.snapshots[turn.sha];
   if (before === undefined || after === undefined) return { kind: "unknown" };
+  return summaryOf(before, after);
+}
+
+/** What is different between two pages. */
+export function summaryOf(before: string, after: string): ChangeSummary {
   const a = partsOf(before);
   const b = partsOf(after);
   return { kind: "parts", added: minus(b, a), removed: minus(a, b) };

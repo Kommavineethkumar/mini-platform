@@ -14,6 +14,8 @@ import { toast, toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { PackExport } from "./Fleet";
+import { CallButton } from "../voiceCall";
+import { LookButton } from "./Looks";
 import { BotWho, botName } from "./Thread";
 import { duplicateBot, errText } from "./actions";
 
@@ -21,9 +23,10 @@ const MENU_WIDTH = 220;
 
 /**
  * `onEdit` opens the bot's settings (the chat owns that sheet). The Studio is mounted here too, so the header works on
- * its own; the chat's copy and this one settle between them which one shows (`BotStudioModal`).
+ * its own; the chat's copy and this one settle between them which one shows (`BotStudioModal`). The chat says no with
+ * `studio`: a Studio drawn in here is only as wide as the chat's column, beside the list and the details panel.
  */
-export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void }) {
+export function BotHeader({ c, s, conv, onEdit, onLooks, studio = true }: { c: Controller; s: UiState; conv: Conversation; onEdit: () => void; onLooks?: () => void; studio?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [ask, setAsk] = useState<"fresh" | "export" | "delete" | null>(null);
   const [copying, setCopying] = useState(false);
@@ -59,6 +62,8 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <span class="bot-presence-state">{botStateLine(botStanding(s, conv))}</span>
         </span>
       </BotWho>
+      {onLooks && <LookButton s={s} conv={conv} onOpen={onLooks} />}
+      <CallButton c={c} who={{ id: conv.id, title: botName(conv), kind: "bot" }} />
       <IconButton icon="more" label={`More for ${name}`} haspopup="menu" expanded={!!menu}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -69,9 +74,9 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <MenuItem icon="refresh" disabled={!conv.items.length} onClick={pick(() => setAsk("fresh"))}>Start fresh</MenuItem>
           <MenuSep />
           <MenuItem icon="edit" onClick={pick(onEdit)}>Edit profile</MenuItem>
-          <MenuItem icon="wand" onClick={pick(() => c.openBotStudio(conv.id))}>Open Bot Studio</MenuItem>
+          <MenuItem icon="gear" onClick={pick(() => c.openBotStudio(conv.id))}>Open bot settings</MenuItem>
           <MenuItem icon="copy" disabled={copying} onClick={pick(() => void duplicate())}>Duplicate</MenuItem>
-          <MenuItem icon="upload" onClick={pick(() => setAsk("export"))}>Export</MenuItem>
+          <MenuItem icon="download" onClick={pick(() => setAsk("export"))}>Export</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={pick(() => setAsk("delete"))}>Delete</MenuItem>
         </Popover>
@@ -91,7 +96,7 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <DeleteConfirm bare c={c} cv={conv} running={!!s.sessions[conv.id]?.running} onClose={() => setAsk(null)} />
         </Dialog>
       )}
-      {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
+      {studio && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
     </div>
   );
 }

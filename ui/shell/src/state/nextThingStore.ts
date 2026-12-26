@@ -9,6 +9,7 @@
 // each one undo step: entering a room, `replaceLayout`, Cairn's reopen, Tape's put back, Journal's reopen, or activating a
 // sidebar tab.
 import { computed, effect, signal } from "@preact/signals";
+import { useEffect } from "preact/hooks";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../api/client";
 import { sidebarCommand } from "../frame/sidebar/commands";
@@ -20,14 +21,15 @@ import { lastVisit, weightOf } from "./gravity";
 import { reopenEntry, journal } from "./journalStore";
 import { labCairn, labDeskHour, labGravity, labJournal, labNextThing, labTape } from "./labs";
 import { columnSlots, type ShellLayout } from "./layout";
-import { SCHEDULE_APP, eventsFromWidget, type MiseEvent, type MiseRoom } from "./mise";
-import { miseState } from "./miseStore";
+import { SCHEDULE_APP, eventsFromWidget, nameableEvents, type MiseEvent, type MiseRoom } from "./mise";
+import { miseClock, miseState, miseTop, miseTurnedAwayAt, personalWorkspace } from "./miseStore";
 import {
-  NEXT_KEY, deskSig, doneNext, emptyNext, nextThing, notNowNext, parseNext, pruneNext, undoNotNowNext,
+  NEXT_KEY, QUIET_MS, deskSig, doneNext, emptyNext, nextThing, notNowNext, parseNext, pruneNext, undoNotNowNext,
   type DeskVisit, type NextStone, type NextTab, type NextState, type NextThing,
 } from "./nextThing";
 import { currentRoomId, enterRoom, roomsState } from "./roomsStore";
 import { bundleEnv, bundleLayout, matchesSaved } from "./savedLayouts";
+import { seasonOffer, seasonTurnedAwayAt, seasonsClock } from "./seasonsStore";
 import { entries } from "./sidebar";
 import { gravityEligible } from "./sidebarModel";
 import { activeWorkspaceId, appById, layout, maxPanes, replaceLayout, toast, undoLayoutStep } from "./store";
@@ -105,6 +107,9 @@ function liveStones(): NextStone[] {
   return cairnState.value.stones.map((s) => ({ id: s.id, paneId: s.paneId, appId: s.appId, app: s.app, title: s.title, kind: s.kind, state: s.state, createdAt: s.createdAt }));
 }
 
+/** One suggestion was turned away, on any card (here, Mise en place's or Seasons'): until this time only a meeting about to start is offered. */
+const quietUntil = computed(() => Math.max(nextState.value.quietUntil, miseTurnedAwayAt.value + QUIET_MS, seasonTurnedAwayAt.value + QUIET_MS));
+
 /** The one next thing now, or null. Null with the lab off, while locked or while presenting. */
 export const theNextThing = computed<NextThing | null>(() => {
   if (!nextThingWanted.value || lockedNow.value || audienceContext.value.presenting) return null;
@@ -114,14 +119,46 @@ export const theNextThing = computed<NextThing | null>(() => {
   void appById.value; // the installed apps decide what can open
   const env = bundleEnv();
   const rooms: MiseRoom[] = roomsState.value.rooms.map((r) => ({ id: r.id, name: r.name, layout: r.layout, visits: r.visits }));
+  const state = { ...nextState.value, quietUntil: quietUntil.value };
   return nextThing({
-    now, events: nextEvents.value, rooms, stones: liveStones(), desks: deskVisits(now), tabs: weightedTabs(now),
-    state: nextState.value, miseNever: miseState.value.never,
+    now, events: nameableEvents(nextEvents.value, personalWorkspace.value), rooms, stones: liveStones(), desks: deskVisits(now), tabs: weightedTabs(now),
+    state, miseNever: miseState.value.never, miseSnoozed: miseState.value.snoozed,
     available: env.available, onScreen: (s) => matchesSaved(l, s, maxCols),
     paneIds: onScreenIds(l), roomId: currentRoomId.value, deskSig: deskSig(columnSlots(l)),
     time: clock, maxCols,
   });
 });
+
+/**
+ * Whose suggestion the start page and the palette show, so there is never more than one: a meeting about to start first (Mise en
+ * place's desk for it, or The next thing's), then the season the schedule offers, then a desk for a usual room, then the next thing.
+ */
+export const suggesting = computed<"mise" | "season" | "next" | null>(() => {
+  const desk = miseTop.value;
+  const next = theNextThing.value;
+  if (desk?.source.kind === "event") return "mise";
+  if (next?.kind === "meeting") return "next";
+  if (seasonOffer.value && quietUntil.value <= seasonsClock.value) return "season";
+  if (desk && quietUntil.value <= miseClock.value) return "mise";
+  return next ? "next" : null;
+});
+/** The desk, the season's offer and the next thing as the start page and the palette show them: at most one is not null. */
+export const shownMise = computed(() => (suggesting.value === "mise" ? miseTop.value : null));
+export const shownSeasonOffer = computed(() => (suggesting.value === "season" ? seasonOffer.value : null));
+export const shownNextThing = computed<NextThing | null>(() => (suggesting.value === "next" ? theNextThing.value : null));
+
+/** How many of the start page's suggestion cards other than the season's own are on screen in this window. */
+const cardsUp = signal(0);
+/** Counts a suggestion card while it is on screen (Mise en place's, The next thing's). */
+export function useSuggestionUp(up: boolean): void {
+  useEffect(() => {
+    if (!up) return;
+    cardsUp.value = cardsUp.peek() + 1;
+    return () => { cardsUp.value = cardsUp.peek() - 1; };
+  }, [up]);
+}
+/** The season's offer as the top bar says it: held back while the start page shows another suggestion. Its menu always has it. */
+export const chipSeasonOffer = computed(() => (cardsUp.value > 0 ? null : seasonOffer.value));
 
 let pullSeq = 0;
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
@@ -142,7 +179,8 @@ async function act(t: NextThing): Promise<boolean> {
   const a = t.act;
   switch (a.kind) {
     case "room": {
-      const ok = roomsState.peek().rooms.some((r) => r.id === a.roomId) && enterRoom(a.roomId);
+      if (!roomsState.peek().rooms.some((r) => r.id === a.roomId)) { toast("That room is no longer here.", { icon: "info" }); return false; }
+      const ok = enterRoom(a.roomId);
       if (ok) announce(`${t.title}.`);
       return ok;
     }

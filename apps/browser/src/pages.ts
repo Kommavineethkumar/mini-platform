@@ -4,8 +4,12 @@
 // window always gets native pages (a refused `create` is shown as an error, never swapped for an iframe); any other
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { computed, effect, signal, untracked } from "@preact/signals";
+import { forgetPageSharing, handleSharing, sharing } from "./pageSharing";
+import { aheadTabs, putAway } from "./aheadTabs";
+import { noteSnoozeLoaded } from "./snoozeSpot";
 import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type AudioPollView, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
+export { sharing } from "./pageSharing";
 import { createProgressGate } from "./progressGate";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import { findCountScript, clearFindScript, pageColorScript } from "./core/scripts";
@@ -13,7 +17,10 @@ import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScri
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
-import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
+import { restingForPlayer } from "./playerGate";
+import { cardInSight } from "./cardInSight";
+import { DEFAULT_MAX_LIVE_TABS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, createTabManager, effectiveMaxLiveTabs, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
+import { markUnseen, unseen } from "./unseen";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
@@ -24,20 +31,24 @@ import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
+import { followable, followIcons, iconMayChange, startTabIcons, tabIcons, type IconPage } from "./tabIcons";
 import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
+import { noteTrailSaved } from "./projectTrail";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
+import { setPageInFront } from "./pageNotice";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
+import { askPageMenu } from "./pageMenuAsked";
 import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
 import { pageLeftBy, startPageSignIns } from "./lookAgainPageSignIn";
@@ -45,12 +56,16 @@ import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
-import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
-import { loadErrorFailed, noteCrash } from "./core/pageFailure";
+import { activeTab, dispatch, history, noteTitle, noteVisit, settings, tabs, uid } from "./state";
+import { loadErrorFailed, noteCrash, STOPPED_BY_YOU } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
-import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
-import { noteFrameLoad, readFrameDocument } from "./frameRefused";
+import { blockedTabs, blockFor, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
+import { darkPending, darkStart } from "./darkPagesLab";
+import { holdStart } from "./hidePartsLab";
+import { forgetFrame, noteFrameLoad, readFrameDocument } from "./frameRefused";
+import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -66,6 +81,10 @@ export interface PageInfo {
   /** From `navigated` events when the host sends them (CR B3c); undefined = unknown, the buttons stay enabled. */
   canBack?: boolean;
   canForward?: boolean;
+  /** A load of a new address that the site has not answered yet: no address, title or document has come back. */
+  unanswered?: boolean;
+  /** The person stopped an address before its site answered, so nothing of it is open. */
+  stopped?: boolean;
   /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
   loadStart?: number;
   /** Local sequence for observed document load completions, separate from timing and address changes. */
@@ -95,6 +114,20 @@ let container: HTMLElement | null = null;
 let ro: ResizeObserver | null = null;
 const wvToTab = new Map<string, string>();
 const loadVersion = new Map<string, number>();
+/** The page (webview id) of each tab whose first address is in History already. */
+const firstVisit = new Map<string, string>();
+
+/**
+ * Record the page a tab was opened at. The built-in engine reports an address only when it changes, so a page opened straight in a
+ * new tab starts loading without ever saying "navigated". Once a page; and not when a tab that was asleep, moved or restored makes
+ * its page again, because its visit has been recorded since the tab was opened. A page the Browser paints itself always says it.
+ */
+function noteFirstVisit(tab: Tab, wvId: string, url: string) {
+  if (firstVisit.get(tab.id) === wvId) return;
+  firstVisit.set(tab.id, wvId);
+  const since = tab.openedAt ?? tab.lastActive;
+  if (!history.peek().some((h) => h.url === url && h.visitedAt >= since)) noteVisit(tab, url);
+}
 const bumpLoad = (id: string) => loadVersion.set(id, (loadVersion.get(id) ?? 0) + 1);
 // Commands awaiting their first load event cannot be settled by an idle host snapshot.
 const pendingLoads = new Map<string, Set<symbol>>();
@@ -199,6 +232,9 @@ export function samePageInfo(a: PageInfo, b: PageInfo): boolean {
 const writePage = (tabId: string, patch: Partial<PageInfo>) => {
   // A load starting drops the old page's colour with it, so it never shows on the next site (brief D3).
   if (patch.loading === true && !pages.value[tabId]?.loading) { loads.begin(tabId); patch = { ...patch, color: undefined }; }
+  // The end of a load settles whether its address answered, unless Stop ended it (control says so itself); a new load drops a stop.
+  if (patch.loading === false && !("unanswered" in patch) && pages.value[tabId]?.unanswered) patch = { ...patch, unanswered: undefined };
+  if (patch.loading === true && pages.value[tabId]?.stopped) patch = { ...patch, stopped: undefined };
   const prev = pages.value[tabId];
   const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
   if (next.loading || patch.loadCompletion !== undefined) next.color = undefined;
@@ -208,6 +244,12 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
     loads.finish(tabId, false);
   }
 };
+
+/** The site sent something for the address it was asked for. */
+function answered(tabId: string) {
+  const p = pages.value[tabId];
+  if (p?.unanswered || p?.stopped) setPage(tabId, { unanswered: undefined, stopped: undefined });
+}
 
 /** Host progress ticks are quantised and written at most once per frame per tab; see progressGate.ts. */
 const progressGate = createProgressGate((tabId, progress) => { if (pages.value[tabId]) writePage(tabId, { progress }); });
@@ -221,7 +263,7 @@ const setPage = (tabId: string, patch: Partial<PageInfo>) => {
 function completeDocumentLoad(tabId: string) {
   // Some adapters can report completion alone. Even the same URL and unchanged loadStart
   // do not make an earlier extraction current. A fragment navigation is not a completion.
-  setPage(tabId, { loading: false, progress: undefined, loadCompletion: (pages.value[tabId]?.loadCompletion ?? 0) + 1 });
+  setPage(tabId, { loading: false, stopped: undefined, progress: undefined, loadCompletion: (pages.value[tabId]?.loadCompletion ?? 0) + 1 });
 }
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
@@ -230,9 +272,11 @@ const trails = new Map<string, Trail>();
 const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
 const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
-const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
-const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
-  : tab.profile ? "Project profiles need a browser engine that keeps their sign-ins apart; a preview frame would share them." : undefined;
+export const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
+// Shown to the person, and read back by core/pageFailure.ts (NEEDS_APP): trying again cannot help here.
+const iframeIsolationError = (tab: Tab) => tab.private ? "Private tabs open pages only in the Mini desktop app. Here a page could not be kept private."
+  : tab.agent ? "The agent’s tabs open pages only in the Mini desktop app. Here a page would share your own sign-ins."
+  : tab.profile ? "Tabs in a project profile open pages only in the Mini desktop app. Here a page would share your personal sign-ins." : undefined;
 const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";
 
 // ---------------------------------------------------------------- geometry
@@ -633,7 +677,7 @@ function commitPending(tabId: string) {
     const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     const oldId = p.replacing.wvId;
     if (oldId) {
-      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       void wv.close(oldId).catch(() => {});
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
@@ -649,7 +693,7 @@ function rollbackPending(tabId: string, reason: string, alreadyClosed = false) {
   dropPending(tabId);
   clearTimeout(p.timer);
   const destId = p.destWvId;
-  wvToTab.delete(destId); forgetPageAudio(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
+  wvToTab.delete(destId); forgetPageAudio(destId); forgetPageSharing(destId); sentBounds.delete(destId); sentVis.delete(destId); closeSurface(destId);
   loads.drop(tabId); scrollRestore.delete(tabId);
   if (!alreadyClosed) void wv.close(destId).catch(() => {});
   if (p.kind === "switch") {
@@ -771,7 +815,9 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
+/** Why a page did not open, for the record. The engine's words name the site, so a private tab's are left out. */
+const failedNote = (id: string) => pages.value[id]?.failed && (tabs.value.tabs.find((t) => t.id === id)?.private ? "The page could not load." : pages.value[id]?.failed);
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, failed: failedNote(id), audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id], icon: tabIcons.value[id]?.icon });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -931,7 +977,7 @@ export function perTabStateForTests(): Record<string, number> {
     recordGen: recordGen.size, liveAdoptions: liveAdoptions.size, pendingCommits: pendingCommits.size,
     pendingTransferOwners: pendingTransferOwners.size, commitWaiters: commitWaiters.size, reclaiming: reclaiming.size,
     reclaimBackoff: reclaimBackoff.size, settling: settling.size, taking: taking.size, pendingNativeHides: pendingNativeHides.size,
-    reopening: reopening.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
+    reopening: reopening.size, firstVisit: firstVisit.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
   };
 }
 
@@ -985,7 +1031,7 @@ export function detachPage(tabId: string) {
   recordGen.delete(tabId);
   bumpEpoch(tabId);
   const id = pages.value[tabId]?.wvId;
-  if (id) { wvToTab.delete(id); forgetPageAudio(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
+  if (id) { wvToTab.delete(id); forgetPageAudio(id); forgetPageSharing(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
   const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
   loads.drop(tabId); dropTabPrompts(tabId); inspectedTabs.delete(tabId);
   setPage(tabId, { wvId: undefined, loading: false, elsewhere: true, starting: undefined });
@@ -1051,7 +1097,7 @@ function take(tabId: string, given?: Transition): { placed: Promise<void>; done:
         await reopening.get(tabId)?.catch(() => {});
       }
       const t = tabs.value.tabs.find((x) => x.id === tabId);
-      if (!t || enforceTab(t)) { await endUncommitted(tabId, txn); return; }
+      if (!t || stopTab(t)) { await endUncommitted(tabId, txn); return; }
       if (pendingCommits.has(tabId)) throw new Error("The page is still being replaced. Try again in a moment.");
       if (!held(tabId)) throw new Error(pages.value[tabId]?.failed || "The tab could not be opened in this window. It stays where it was.");
       if (txn) {
@@ -1104,7 +1150,7 @@ async function giveBack(tabId: string, prev: Owners[string] | undefined, epoch: 
 async function bindLivePage(t: Tab, id: string, owner: Owners[string] | undefined, adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined, adapter: "native" | "offscreen" | undefined) {
   const tabId = t.id;
   wvToTab.set(id, tabId);
-  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: undefined });
+  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: owner?.failed });
   if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
   const muted = t.muted ?? adopted?.muted ?? false;
   await setTabMuted(tabId, muted);
@@ -1158,7 +1204,7 @@ async function reattachOwnPage(tab: Tab): Promise<boolean> {
  */
 async function adoptPage(tabId: string, txn?: Transition) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t || held(tabId) || enforceTab(t)) return;
+  if (!t || held(tabId) || stopTab(t)) return;
   // Finish any automatic ownership check before explicitly taking the page.
   await creating.get(tabId);
   if (held(tabId)) return;
@@ -1196,7 +1242,7 @@ async function adoptPage(tabId: string, txn?: Transition) {
       outranked = !!txn && !supersedes(cur, tabId, viewInstance(), txn.fence);
       if (outranked) return undefined;
       const o = claim(cur, tabId, viewInstance(), Date.now());
-      o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
+      o[tabId] = { ...o[tabId], wvId: samePage ? owner.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
       return o;
     }, { strict: true }));
     if (outranked) throw new FencedError();
@@ -1231,9 +1277,9 @@ async function adoptPage(tabId: string, txn?: Transition) {
 export function ensurePage(tab: Tab): Promise<void> {
   const close = closing.get(tab.id);
   if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
-  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
+  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || putAway(tab)) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
-  if (enforceTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
+  if (stopTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
   if (holdIfProfileMissing(tab)) { if (pages.value[tab.id]?.wvId) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
@@ -1266,7 +1312,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
       if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
       iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, ...trailState(trailOf(tab)) });
+      setPage(tab.id, { loading: true, unanswered: true, loadStart: Date.now(), failed: undefined, ...trailState(trailOf(tab)) });
       return;
     }
     await createNative(tab, target);
@@ -1275,7 +1321,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   return p;
 }
 
-const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
+const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Library › Installed › Browser and allow “Show web pages”.";
 
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
@@ -1293,9 +1339,9 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy() });
+    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab), ...holdStart(tab) });
     const { id } = made;
-    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
+    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !putAway(t))) {
       await wv.close(id).catch(() => {}); return "failed";
     }
     const owner = (await readOwners())[tab.id];
@@ -1333,7 +1379,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         (timer as unknown as { unref?: () => void }).unref?.();
         pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
       } else if (replacing.wvId) {
-        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); forgetPageSharing(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
         await wv.close(replacing.wvId).catch(() => {});
         dropTabPrompts(tab.id);
         for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
@@ -1359,7 +1405,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     if (!offscreen && !externalBrowser() && mode.value !== "iframe") mode.value = "native";
     wvToTab.set(id, tab.id);
     sentBounds.set(id, toSent({ x: b.x, y: b.y, w: b.w, h: b.h }, offscreen ? dpr() : undefined)); // `create` carries no radius: the first place sends it
-    setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
+    setPage(tab.id, { wvId: id, loading: made.loading ?? true, unanswered: made.loading !== false || undefined, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);
     for (const event of earlyEvents.get(id) ?? []) onEvent(event);
@@ -1398,7 +1444,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
       if (failure) setPage(tab.id, { failed: failure, loading: false, starting: undefined });
       else {
         iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-        setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined, ...trailState(trailOf(tab)) });
+        setPage(tab.id, { loading: true, unanswered: true, loadStart: Date.now(), failed: undefined, starting: undefined, ...trailState(trailOf(tab)) });
       }
       // Lazy restore: only tabs that already asked for a page (the active one, a page an agent or a link opened) move to
       // frames now. Restored background tabs stay records (title, favicon, thumbnail) until they are first activated.
@@ -1502,7 +1548,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     clearTimeout(pending.timer);
     if (pending.kind === "switch" && pending.replacing.wvId) {
       const oldId = pending.replacing.wvId;
-      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       await wv.close(oldId).catch(() => {});
     }
   }
@@ -1514,10 +1560,12 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); forgetPageSharing(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
+  forgetFrame(tabId);
+  firstVisit.delete(tabId);
   scrollRestore.delete(tabId);
   recordGen.delete(tabId);
   progressGate.cancel(tabId);
@@ -1540,6 +1588,7 @@ const preconnectSeen = new Map<string, number>();
 export function preconnectUrl(url: string | undefined): void {
   if (!url || standalone || !mini.cap) return;
   if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+  if (blockFor(url)) return; // not even a connection to a site the organization blocks
   const slash = url.indexOf("/", url.indexOf("://") + 3);
   const origin = slash > 0 ? url.slice(0, slash) : url;
   const now = Date.now();
@@ -1566,6 +1615,62 @@ export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
       if (oldest !== undefined) sleptAt.delete(oldest);
     }
     sleptAt.set(tabId, worthRestoring(at) ? at : null);
+  }
+}
+
+/** How many more pages may open without one the person has open being put to sleep for it. */
+export function freePageSlots(): number {
+  const { maxLiveTabs } = settings.peek();
+  const mem = "hostMemoryBytes" in miniEnv && typeof miniEnv.hostMemoryBytes === "function" ? miniEnv.hostMemoryBytes() : undefined;
+  const now = "hostResources" in miniEnv && typeof miniEnv.hostResources === "function" ? miniEnv.hostResources() : undefined;
+  const max = effectiveMaxLiveTabs(maxLiveTabs > 0 ? maxLiveTabs : DEFAULT_MAX_LIVE_TABS, mem, now);
+  const front = activeTab.peek(), ps = pages.peek();
+  // The tab in front counts even while its page is still to be made.
+  const open = Object.values(ps).filter((p) => p.wvId).length + (front && isWebUrl(front.url) && !ps[front.id]?.wvId ? 1 : 0);
+  return Math.max(0, max - open);
+}
+
+/**
+ * Load a tab's page while nobody looks at it (a set of pages getting ready: pageSets.ts), and answer once it is there. It is silent and
+ * no visit until the person opens the tab. After `ms` a page that is not there yet is let go: it loads when it is opened, like any other.
+ * `again`: the tab was there before, so its page goes back to `url` and loads anew, unless something is typed in it.
+ */
+export async function loadUnseen(tabId: string, url: string, again: boolean, ms: number): Promise<"loaded" | "left" | "failed"> {
+  if (mode.peek() === "unknown") await resolveMode();
+  const get = () => findTab(tabs.peek().tabs, tabId);
+  const tab = get();
+  // Frames (no desktop) load only what is shown. A page that an engine draws for this tab already can load anywhere.
+  if (!tab || (mode.peek() === "iframe" && !pages.peek()[tabId]?.wvId) || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
+  const had = !!pages.peek()[tabId]?.wvId;
+  if (had && !again) return "left";
+  if (had && (await Promise.race([evalIn<boolean>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), sleep(FORM_CHECK_MS).then(() => undefined)])) !== false) return "left";
+  const fresh = get();
+  if (!fresh || activeTab.peek()?.id === tabId) return "left";
+  markUnseen(tabId);
+  const from = pages.peek()[tabId]?.loadCompletion ?? 0, end = Date.now() + ms;
+  const state = (): "loaded" | "left" | "failed" | undefined => {
+    const p = pages.peek()[tabId];
+    if (!get() || activeTab.peek()?.id === tabId || p?.elsewhere || p?.askEngine) return "left";
+    if (p?.failed) return "failed";
+    return p?.wvId && !p.loading && (p.loadCompletion ?? 0) > from ? "loaded" : undefined;
+  };
+  try {
+    if (had || fresh.url !== url) await navigate(tabId, url, { record: false });
+    else { if (fresh.sleeping) await dispatch({ type: "wake", id: tabId }); const t = get(); if (t) await ensurePage(t); }
+  } catch { return "failed"; }
+  for (;;) {
+    const done = state();
+    if (done === "loaded" || done === "left") return done;
+    if (done === "failed" || Date.now() >= end) {
+      // Off a computer with no network, or a site that does not answer: nothing half-loaded waits for the person.
+      if (activeTab.peek()?.id !== tabId) await closePage(tabId);
+      return "failed";
+    }
+    await new Promise<void>((resolve) => {
+      let off = () => {};
+      const timer = setTimeout(() => { off(); resolve(); }, Math.max(1, end - Date.now()));
+      off = effect(() => { void pages.value; void activeTab.value; void tabs.value; if (untracked(state)) { clearTimeout(timer); resolve(); queueMicrotask(() => off()); } });
+    });
   }
 }
 
@@ -1606,6 +1711,17 @@ function wantedPageId() {
   if (!visible.value || cover.value || ownHidden || !act || isInternal(act.url)) return;
   const info = pages.value[act.id];
   return info && !info.failed && !info.askEngine ? info.wvId : undefined;
+}
+
+/**
+ * A native page is in front of what the Browser draws in its page area, or is about to be (it is loading, or one of the Browser's
+ * own pop-ups has put it away for a moment): a quiet toast said now would be under it (pageNotice.ts).
+ */
+function nativePageInFront(): boolean {
+  const act = activeTab.peek();
+  if (mode.peek() !== "native" || !visible.peek() || cover.peek() || !act || isInternal(act.url)) return false;
+  const info = pages.peek()[act.id];
+  return !info || !(isOff(info) || info.failed || info.askEngine || info.elsewhere);
 }
 
 // A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
@@ -1754,10 +1870,13 @@ export function hidePageNow(tabId: string) {
 /** The still drawn in place of the active native page while a pop-up of the Browser is open. */
 export const pageStill = signal<{ tabId: string; src: string } | null>(null);
 let ownHidden = false, occSeq = 0;
+/** The view's own pop-up is up and its page was put away for it: a live piece is put away too (ui/PieceSpot.tsx). */
+export const ownPagesAway = signal(false);
 const nextFrame = () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => requestAnimationFrame(() => r())) : setTimeout(r, 32)));
 
 async function occludeOwnPage(on: boolean): Promise<void> {
   const seq = ++occSeq;
+  ownPagesAway.value = on;
   if (!on) {
     ownHidden = false;
     scheduleSync();
@@ -1817,13 +1936,14 @@ function lifeView(): LifeView {
       const wvId = p[id]?.wvId;
       return wvId === undefined ? undefined : JSON.stringify([wvId, pageEpoch.get(id), loadVersion.get(wvId)]);
     },
-    audible: audible.value,
+    // A page that plays sound or shares the screen is never put to sleep.
+    audible: sharing.value.size ? new Set([...audible.value, ...sharing.value]) : audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {
       // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
       if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
-      return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
+      return cardInSight(id) || restingForPlayer(id) || isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
     },
   };
@@ -1968,6 +2088,7 @@ export function startPageEffects() {
     },
   });
   setLocalOcclusion(occludeOwnPage);
+  setPageInFront(nativePageInFront);
   uiTimers.push(whileShown(() => {
     if (!shown.value || cover.value) return;
     const t = activeTab.value;
@@ -2020,6 +2141,16 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    // Icons that pages change while they are open, such as an unread count (tabIcons.ts).
+    startTabIcons(evalIn),
+    effect(() => {
+      const list = tabs.value.tabs, open: IconPage[] = [], front = visible.value ? activeTab.value?.id : undefined;
+      for (const [id, p] of Object.entries(pages.value)) {
+        const t = p.wvId ? findTab(list, id) : undefined;
+        if (t && p.wvId && followable(t) && answersScripts(id)) open.push({ id, wvId: p.wvId, url: t.url, front: id === front, loading: !!p.loading });
+      }
+      untracked(() => followIcons(open));
+    }),
     // Reuse the existing ownership beat to notice split panes. A renewed lease alone needs no budget work.
     effect(() => {
       const me = viewInstance();
@@ -2036,7 +2167,7 @@ export function startPageEffects() {
         lastOpen = open; lastMax = max;
       });
     }),
-    effect(() => { const p = pages.value, t = tabs.value.tabs; untracked(() => syncPageAudio(p, t)); }),
+    effect(() => { const p = pages.value, t = tabs.value.tabs; void unseen.value; untracked(() => syncPageAudio(p, t)); }),
     // The page's text selection is read on a timer only while it can matter (see lasso.ts); this starts and stops it.
     effect(() => { void lassoState(); untracked(() => lasso.sync()); }),
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
@@ -2046,6 +2177,8 @@ export function startPageEffects() {
       // workspaces or background views at startup) defer until shown so they never compete with the foreground tab.
       const t = activeTab.value;
       if (!t || !visible.value) return;
+      // Sites that wait while you focus (Labs): a page that was never opened is not asked for until it may show.
+      if (!t.sleeping && waitFor(t) && !pages.peek()[t.id]?.wvId) return;
       untracked(() => {
         if (!t.sleeping) void ensurePage(t);
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
@@ -2068,15 +2201,17 @@ export function startPageEffects() {
       return effect(() => {
         const ps = pages.value;
         const aud = audible.value;
+        const shares = sharing.value;
         const mutes = muteStatus.value;
         const asks = askingLines.value;
+        const icons = tabIcons.value;
         const dirty: string[] = [];
         const liveIds = new Set<string>();
         for (const [id, p] of Object.entries(ps)) {
           if (!p.wvId) continue;
           liveIds.add(id);
           const m = mutes[id];
-          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${p.failed ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}\0${icons[id]?.icon ?? ""}`;
           if (lastPublished.get(id) !== sig) {
             lastPublished.set(id, sig);
             dirty.push(id);
@@ -2094,20 +2229,22 @@ export function startPageEffects() {
       const live = new Set<string>();
       const open = new Set<string>();
       for (let i = 0; i < list.length; i++) {
-        const t = list[i]!;
+        const t = list[i];
         open.add(t.id);
-        if (!t.snoozedUntil) live.add(t.id);
+        if (!putAway(t, aheadTabs.value)) live.add(t.id);
       }
       // Peek page/frame maps so 5% load progress ticks do not rerun O(T) tab cleanup.
       for (const id of Object.keys(pages.peek())) if (!live.has(id)) void closePage(id);
       for (const id of Object.keys(iframeSrc.peek())) if (!live.has(id)) void closePage(id);
       for (const id of [...trails.keys()]) if (!open.has(id)) trails.delete(id);
       for (const id of Object.keys(blockedTabs.peek())) if (!open.has(id)) forgetBlocked(id);
+      for (const id of Object.keys(warnedTabs.peek())) if (!open.has(id)) forgetLinkTab(id);
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
       untracked(() => { endFinishedTasks(list); endPageMarks(list); endBeforeMarks(list); endPopupOpenerMarks(list); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
+      for (const id of firstVisit.keys()) if (!open.has(id)) firstVisit.delete(id);
       // What was kept for a page that was never made (a reopened tab closed before it was shown) or that is still waking.
       for (const table of [scrollRestore, sleptAt, waking, claimedFrom]) for (const id of [...table.keys()]) if (!open.has(id)) table.delete(id);
     }),
@@ -2125,10 +2262,28 @@ export function startPageEffects() {
         }
       });
     }),
+    // The look-alike warning was turned on or off: open tabs are looked at again. Off, a warned tab gets its page; on, a page for an
+    // address that now draws a warning is closed.
+    effect(() => {
+      const on = settings.value.linkSafety;
+      untracked(() => {
+        if (!on && !Object.keys(warnedTabs.value).length) return;
+        for (const t of tabs.value.tabs) {
+          if (!isWebUrl(t.url) || blockedTabs.value[t.id]) continue;
+          const was = !!warnedTabs.value[t.id];
+          const now = !!stopTab(t, orgPolicy.value, {});
+          if (now && (pages.value[t.id]?.wvId || iframeSrc.value[t.id])) void closePage(t.id);
+          else if (!now && was && t.id === activeTab.value?.id) void ensurePage(t);
+        }
+      });
+    }),
   ];
 }
 
 // ---------------------------------------------------------------- navigation
+
+/** The engine's own word that an address did not open ("Could not open <address>: net::ERR_CONNECTION_REFUSED"). */
+const ADDRESS_FAILED = /\bERR_[A-Z_]+$/;
 
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
@@ -2141,9 +2296,9 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) return; // The tab may have closed in the same save.
-  if (isInternal(url)) { forgetBlocked(tabId); return; }
+  if (isInternal(url)) { forgetBlocked(tabId); forgetWarned(tabId); return; }
   // Checked before the engine is asked for the new address, so nothing was sent to it (Pre-mended's card, core/policyBlock.ts).
-  if (enforceTab(t, orgPolicy.value, { before: true })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
+  if (stopTab(t, orgPolicy.value, { before: true, from: tab.url })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
   if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
@@ -2157,7 +2312,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       if (!iframeSrc.value[tabId]) return;
     }
     iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
-    setPage(tabId, { loading: true, loadStart: Date.now(), ...trailState(trail) });
+    setPage(tabId, { loading: true, unanswered: true, loadStart: Date.now(), ...trailState(trail) });
     // A cross-origin frame never reports its title, so the previous page's title would stay on the tab; drop it and let onFrameLoad name the new page.
     if (t.title) await dispatch({ type: "update", id: tabId, patch: { title: "" } });
     if (opts.record !== false) noteVisit(t, url, hostOf(url));
@@ -2168,7 +2323,8 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (info?.wvId) {
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
-    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    // The address already open stays open while it is asked for again, so only another one waits for an answer.
+    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, loadStart: Date.now(), progress: undefined });
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
     try {
@@ -2179,10 +2335,13 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
       endLoad(info.wvId, pending);
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) {
         setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed: (e as Error).message || "The page could not load." });
+      } else if (pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && ADDRESS_FAILED.test((e as Error).message)) {
+        // The engine told of this load on its way to failing (Chromium does). It is still the last one asked for, so the page says so.
+        setPage(tabId, { loading: false, progress: undefined, failed: (e as Error).message });
       }
       throw e;
     }
-  } else await ensurePage(t);
+  } else if (!waitFor(t)) await ensurePage(t);
 }
 
 // ---------------------------------------------------------------- third-party cookies, inspector, reopen helpers
@@ -2217,7 +2376,7 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
     // lock), and the inspector opens once the person says yes. Locked by the organization or declined: a plain sentence.
     if (reasonOf(e) !== "developer_mode_off") throw e;
     const r = await mini.ui.askDeveloperMode();
-    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organization has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
+    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organisation has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
     try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
     catch (e2) {
       if (String((e2 as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
@@ -2228,6 +2387,9 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
 
 /** Put the page back at this scroll position once it has loaded (reopening a closed tab). */
 export const restoreScrollOnLoad = (tabId: string, at: { x: number; y: number }) => { scrollRestore.set(tabId, at); };
+
+/** Where a page that is not loaded will be scrolled to once it is: it slept there, or came back and was not looked at yet. */
+export const waitingScroll = (tabId: string): { x: number; y: number } | undefined => scrollRestore.get(tabId) ?? sleptAt.get(tabId) ?? undefined;
 
 /** The tab's scroll position now, or undefined when it has none, is at the top, or the page does not answer in time. */
 export const scrollOf = (tabId: string, waitMs = 300) => (pages.value[tabId]?.wvId ? readScroll(tabId, waitMs) : Promise.resolve(undefined));
@@ -2259,7 +2421,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
     dropPending(tabId);
     clearTimeout(inflight.timer);
     const prevDest = inflight.destWvId;
-    wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+    wvToTab.delete(prevDest); forgetPageAudio(prevDest); forgetPageSharing(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
     if (inflight.replacing.wvId) wvToTab.set(inflight.replacing.wvId, tabId);
     pages.value = { ...pages.value, [tabId]: inflight.replacing };
     await wv.close(prevDest).catch(() => {});
@@ -2269,7 +2431,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
       dropPending(tabId);
       clearTimeout(inflight.timer);
       const prevDest = inflight.destWvId;
-      wvToTab.delete(prevDest); forgetPageAudio(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
+      wvToTab.delete(prevDest); forgetPageAudio(prevDest); forgetPageSharing(prevDest); sentBounds.delete(prevDest); sentVis.delete(prevDest); closeSurface(prevDest);
       const { wvId: _w, ...restPage } = pages.value[tabId] ?? { loading: false };
       pages.value = { ...pages.value, [tabId]: { ...restPage, loading: false } };
       await wv.close(prevDest).catch(() => {});
@@ -2278,7 +2440,7 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
         setPage(tabId, { elsewhere: heldElsewhere(inflight.prevOwner) });
       };
       const tab = tabs.value.tabs.find((t) => t.id === tabId);
-      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || enforceTab(tab)) {
+      if (!tab || tab.sleeping || tab.snoozedUntil || isInternal(tab.url) || !isWebUrl(tab.url) || stopTab(tab)) {
         await restoreTransferOwner();
         if (tab && opts.engine !== undefined) await dispatch({ type: "update", id: tabId, patch: { engine: opts.engine } });
         return;
@@ -2460,7 +2622,16 @@ export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId))
  * is then not sent: it would answer nothing, so the caller takes the same fail-safe it takes when a page gives no answer.
  * Scripts that act on the page still run. An engine the host does not describe counts as answering.
  */
-const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
+export const answersScripts = (tabId: string) => returnsEvalValues(engineInfoOfTab(tabId));
+
+/** Whether what is in the page's form fields is what it loaded with. A page that does not say so in time counts as holding something. */
+export async function formIsClean(tabId: string): Promise<boolean> {
+  if (!answersScripts(tabId)) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), FORM_CHECK_MS); });
+  try { return await Promise.race([evalIn<unknown>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), late]) === false; }
+  finally { clearTimeout(timer); }
+}
 
 const frame = (tabId: string) => frames.get(tabId);
 const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;
@@ -2476,6 +2647,10 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
   if (op !== "stop") { void readOnGoing(tabId).catch(() => false); pageLeftBy(tabId, "browser"); }
   const info = pages.value[tabId];
+  if (op === "stop" && info?.loading && info.unanswered) {
+    // A tab that never showed a page has nothing to go back to, so a card with Try again takes the empty page's place.
+    setPage(tabId, { stopped: true, ...(info.loadCompletion && info.wvId ? {} : { failed: STOPPED_BY_YOU }) });
+  }
   if (info?.wvId) {
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
@@ -2493,13 +2668,15 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
       return;
     }
     const pending = beginLoad(info.wvId);
-    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    // The note of a page that did not open goes with that page, and comes back when there is nowhere to go.
+    const { failed, failedEngine } = info;
+    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined, failed: undefined, failedEngine: undefined });
     const loadVer = loads.begin(tabId);
     let result: NavigationResult | undefined;
     try { result = await wv[op](info.wvId); }
     catch (e) {
       endLoad(info.wvId, pending);
-      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed, failedEngine });
       throw e;
     }
     if (result && pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && loads.accepts(tabId, result.loadVersion)) {
@@ -2509,6 +2686,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     }
     if ((op === "back" || op === "forward") && result?.navigated === false) {
       endLoad(info.wvId, pending);
+      if (failed && pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { failed, failedEngine });
       const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
       const hostIdle = res?.webviews ? res.webviews.find((p) => p.id === info.wvId)?.loading === false : true;
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version && !pendingLoads.has(info.wvId) && hostIdle) setPage(tabId, { loading: false, progress: undefined });
@@ -2531,9 +2709,14 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
   if (op === "reload") {
     if (w) { w.location.reload(); } else { const src = iframeSrc.value[tabId]; if (src) { iframeSrc.value = { ...iframeSrc.value, [tabId]: "about:blank" }; setTimeout(() => { iframeSrc.value = { ...iframeSrc.value, [tabId]: src }; }, 30); } }
     setPage(tabId, { loading: true, loadStart: Date.now() });
-  } else if (op === "stop") { try { w?.stop(); } catch { /* ignore */ } setPage(tabId, { loading: false }); }
+  } else if (op === "stop") {
+    try { w?.stop(); } catch { /* ignore */ }
+    if (pages.value[tabId]?.stopped) { const { [tabId]: _stopped, ...rest } = iframeSrc.value; iframeSrc.value = rest; }
+    setPage(tabId, { loading: false });
+  }
   else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }
-  else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
+  // A page of the Browser itself with nothing before it: Back has nowhere to go, and that is no problem to tell of.
+  else if (!tab || isWebUrl(tab.url)) throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
 
 export async function setZoom(tabId: string, factor: number) {
@@ -2592,7 +2775,7 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
   if (!answersScripts(tabId)) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
   const r =await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
-  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : {}), url: r.url };
+  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true, links: r.url } : { tables: true, links: r.url }), url: r.url };
   if (!opts.typeset) return article;
   const want = figuresWanted(article);
   if (!want.length) return article;
@@ -2716,11 +2899,21 @@ async function readPageColor(tab: Tab) {
   }
 }
 
+/** Dark websites (Labs): the page changed its colours. Read the one Mini's bar takes again, or let the bar keep its own. */
+export function pageColorAgain(tabId: string, read: boolean): void {
+  const t = tabs.peek().tabs.find((x) => x.id === tabId), page = pages.peek()[tabId];
+  if (!t || !page || t.private || t.agent || t.peek) return;
+  if (!read) setPage(tabId, { color: undefined });
+  // While the page still loads, `afterLoad` reads it.
+  else if (!page.loading) void readPageColor(t);
+}
+
 function afterLoad(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t || t.private || t.peek) return;
   if (!t.agent) {
-    void readPageColor(t);
+    // Dark websites (Labs): a page about to be turned has its colour read after (darkPages.ts).
+    if (!darkPending(t)) void readPageColor(t);
     if (answersScripts(tabId)) void fetchIcon(t.url, (s) => evalIn(tabId, s));
   }
   scheduleThumb(tabId);
@@ -2728,6 +2921,8 @@ function afterLoad(tabId: string) {
   noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
   // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
   notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
+  // A page that was snoozed further down opens there again.
+  void noteSnoozeLoaded(tabId, (s) => evalIn(tabId, s)).catch(() => {});
 }
 
 // ---------------------------------------------------------------- events
@@ -2762,9 +2957,53 @@ function answerHeldDownload(wvId: string, downloadId: string, allow: boolean) {
   });
 }
 
+/**
+ * Pages opened for a tab without being its page: saving several files (pageFiles.ts) fetches them from one, so the tab's own page
+ * never moves. Their downloads count as the tab's; nothing else they do is shown.
+ */
+const sidePages = new Map<string, Tab>();
+export function addSidePage(wvId: string, tab: Tab): void { wv.onEvent(onEvent); sidePages.set(wvId, tab); }
+export const dropSidePage = (wvId: string): void => { sidePages.delete(wvId); };
+
+function onDownload(e: WebviewEvent, tab: Tab) {
+  if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) return;
+  const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
+  // The engine waits for this answer before the file lands (CONTRACT § 3.1.1), so a blocked file is never saved. An
+  // engine that turns the answer down (an older host) gets today's stop below.
+  const heldId = e.state === "started" && e.awaitsAnswer === true ? e.downloadId : undefined;
+  const waits = !!heldId;
+  const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
+  if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
+  const row = noteDownload(e, { private: tab.private, tabId: tab.id, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
+  // Labs, Projects: Downloads can show one project's (projectTrail.ts).
+  if (policy.rule !== "block" && (e.state === "started" || e.state === "completed")) noteTrailSaved(tab, tabs.peek().tabs, row.url);
+  if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
+  // One of several files saved together (pageFiles.ts), whose one line speaks for them all.
+  if (row.batch && policy.rule !== "block") return;
+  if (policy.rule === "block") {
+    if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
+    else {
+      if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
+      else if (e.state === "started") void wv.stop(e.id).catch(() => {});
+      if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+    }
+  } else if (e.state === "started" && askWhereOn.peek()) {
+    // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
+    // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
+    const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
+    if (policyLine) quietToast(policyLine);
+    void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
+  } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
+  else if (e.state === "completed") quietToast(`${row.name} downloaded`);
+  else if (e.state === "failed") quietToast(`${row.name} didn't download`);
+  else if (e.state === "started") quietToast(`Downloading ${row.name}`);
+}
+
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
   if (!tabId) {
+    const beside = sidePages.get(e.id);
+    if (beside) { if (e.event === "download") onDownload(e, beside); return; }
     if (e.event === "muteState" && [...pendingCommits.values()].some((p) => p.kind === "switch" && p.replacing.wvId === e.id)) {
       handleMuteState(e.id, e);
       return;
@@ -2789,23 +3028,28 @@ function onEvent(e: WebviewEvent) {
   if (askWhereOn.peek()) followPopupEvent(tabId, e);
   switch (e.event) {
     case "navigated":
+      answered(tabId);
+      // The page came after all, by itself: Chromium asks again when the network is back. So the note over it goes.
+      if (e.opened && e.url && isWebUrl(e.url) && pages.value[tabId]?.failed) setPage(tabId, { failed: undefined, failedEngine: undefined });
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
-        if (isWebUrl(e.url) && enforceTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
-        if (isWebUrl(e.url)) noteVisit(tab, e.url);
+        if (isWebUrl(e.url) && stopTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
+        if (isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
         dropTabPrompts(tabId);
-      } else if (e.url && isWebUrl(e.url)) noteVisit(tab, e.url);
+      } else if (e.url && isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
       break;
     case "title":
-      if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
+      answered(tabId);
+      if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); iconMayChange(tabId); }
       break;
     case "loading": {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
+      if (on && e.url && isWebUrl(e.url) && !isOff(pages.value[tabId])) noteFirstVisit(tab, e.id, e.url);
       // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
       // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
       if (on) void readOnGoing(tabId).catch(() => false);
@@ -2829,7 +3073,9 @@ function onEvent(e: WebviewEvent) {
     case "cursor": setCursor(e.id, e.cursor); break;
     case "overlayGrab": void onEngineGrab(e.id, tab); break;
     case "marksPressed": void onMarkPressed(e.id, tabId); break;
+    case "contextMenu": askPageMenu(tabId, e); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
+    case "sharing": handleSharing(e.id, tabId, e); break;
     case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":
       if (e.url && isWebUrl(e.url)) {
@@ -2847,36 +3093,7 @@ function onEvent(e: WebviewEvent) {
         else quietToast(plain, action);
       }
       break;
-    case "download": {
-      if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) break;
-      const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
-      // The engine waits for this answer before the file lands (CONTRACT § 3.1.1), so a blocked file is never saved. An
-      // engine that turns the answer down (an older host) gets today's stop below.
-      const heldId = e.state === "started" && e.awaitsAnswer === true ? e.downloadId : undefined;
-      const waits = !!heldId;
-      const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
-      if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
-      const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
-      if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
-      if (policy.rule === "block") {
-        if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
-        else {
-          if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
-          else if (e.state === "started") void wv.stop(e.id).catch(() => {});
-          if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
-        }
-      } else if (e.state === "started" && askWhereOn.peek()) {
-        // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
-        // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
-        const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
-        if (policyLine) quietToast(policyLine);
-        void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
-      } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
-      else if (e.state === "completed") quietToast(`${row.name} downloaded`);
-      else if (e.state === "failed") quietToast(`${row.name} didn't download`);
-      else if (e.state === "started") quietToast(`Downloading ${row.name}`);
-      break;
-    }
+    case "download": onDownload(e, tab); break;
     case "permission": case "authRequest": case "dialog": case "fileChooser": {
       const parsed = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
       if (!parsed) break;
@@ -2900,7 +3117,7 @@ function onEvent(e: WebviewEvent) {
     }
     case "closed": {
       setFormDirty(tabId, false);
-      forgetPageAudio(e.id);
+      forgetPageAudio(e.id); forgetPageSharing(e.id);
       failDownloadsFor(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);
@@ -2965,8 +3182,8 @@ export function onFrameLoad(tabId: string) {
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
   const href = doc?.URL ?? null;
   if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } });
-  // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
-  noteFrameLoad(tabId, iframeSrc.value[tabId], href);
+  // SET-39: a site that refused to be shown in a frame leaves it blank; the page then says so.
+  noteFrameLoad(tabId, iframeSrc.value[tabId], href, !!tab && !tab.private && !tab.agent);
   afterLoad(tabId);
   fire(tabId);
 }

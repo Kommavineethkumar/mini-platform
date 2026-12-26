@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, TextArea } from "@mini/kit";
+import { AskLeave, Button, Checkbox, Dialog, ErrorNote, TextArea } from "@mini/kit";
 import { viewClient } from "./api";
 import { GoalProposalSharing } from "./GoalProposalSharing";
 import { bare, explain, type Ctx } from "./core";
@@ -210,15 +210,11 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   const offPage = options ? selected.filter(row => !options.orders.some(current => current.workOrderId === row.workOrderId)) : [];
 
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
-    onClose={close} footer={discard ? <>
-      <span role="status">Discard your unsent goal proposal?</span>
-      <Button onClick={() => {
+    onClose={close} footer={discard ? <AskLeave question="Discard your unsent goal proposal?" stay="Keep editing" leave="Discard proposal" onStay={() => {
       if (discardReview.current !== discard) return;
       setDiscard();
       returnToDraft();
-    }}>Keep editing</Button>
-      <Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard proposal</Button>
-    </> : <Button disabled={busy} onClick={close}>Close</Button>}>
+    }} onLeave={() => { if (discardReview.current === discard) leave(); }} /> : <Button disabled={busy} onClick={close}>Close</Button>}>
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
@@ -258,10 +254,12 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         <ul>{review.preview.impact.map(i => <li key={i.workOrderId}>
           {selected.find(s => s.workOrderId === i.workOrderId)?.label} · {i.recipient.name} · {words[i.disposition] ?? "Needs review"}
         </li>)}</ul>
-        <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
-        <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
-      </> : ready && <>
-        <Button disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
+        <div class="work-acts">
+          <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
+          <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+        </div>
+      </> : ready && <div class="pf-goal">
+        <Button size="sm" disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}
           onCompositionEnd={(e) => {
             if (e.target instanceof HTMLTextAreaElement) changeText(e.target.value);
@@ -270,7 +268,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
           }}>
           <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy || !!discard} maxLength={1800} />
         </div>
-        <p>{selected.length} selected (up to 24)</p>
+        <p class="muted">{options && !options.orders.length && !options.next && !offPage.length ? "No work orders to review in this workspace yet. A goal change needs at least one." : <>{selected.length} selected (up to 24)</>}</p>
         {offPage.length > 0 && <section aria-label="Selected from other pages">
           <h4>Selected from other pages</h4>
           <ul>{offPage.map(row => <li key={row.workOrderId}>
@@ -290,8 +288,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
             onChange={on => changeSelection(row, on)} />
         </li>)}</ul>}
         {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
-        <Button disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
-        <Button disabled={busy || goalComposing || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
-      </>}
+        <Button size="sm" disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
+        <Button kind="primary" disabled={busy || goalComposing || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
+      </div>}
   </Dialog>;
 }

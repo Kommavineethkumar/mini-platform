@@ -1,9 +1,11 @@
 // Bot work in the Agent view: Bot Studio's "Can take work", "May assign work" and its work rules (BotWorkSettings,
 // WorkRulesEditor), and the Work page listing each bot's tasks on the team's boards with where their work is, and Start, Post
 // or Turn down for what waits for the owner.
+import { agoInline } from "./agoInline";
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { firstControl, useKeepFocusRef } from "./keyFocus";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ACCEPTS_FROM, MAX_AT_ONCE_LIMIT, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, normTag, resolveRules, taskHasTag, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
@@ -13,17 +15,17 @@ import type { Controller, UiState } from "./controller";
 const ACCEPTS_TEXT: Record<AcceptsFrom, string> = {
   owner: "Only me",
   team: "My teams (people in my workspaces)",
-  org: "Anyone in the organization",
+  org: "Anyone in the organisation",
 };
 
 /** The rows of the rules table, in words (core/work.ts `WORK_SOURCES`). */
 export const ROW_TEXT: Record<WorkSourceId, { label: string; hint?: string }> = {
   own: { label: "My own tasks and mail, my other bots, my personal board" },
   teammate: { label: "Tasks I gave it that a teammate wrote or edited" },
-  colleague: { label: "Tasks from colleagues", hint: "Only while your organization shares bots." },
+  colleague: { label: "Tasks from colleagues", hint: "Only while your organisation shares bots." },
   app: { label: "Tasks and mail written by apps or agents", hint: "An app below follows its own row instead." },
-  org_mail: { label: "Mail from people in my organization" },
-  federated: { label: "Mail from other organizations or portals" },
+  org_mail: { label: "Mail from people in my organisation" },
+  federated: { label: "Mail from other organisations or portals" },
   schedule: { label: "Schedules and triggers" },
 };
 const START_TEXT: Record<StartRule, string> = { start: "Starts on its own", ask: "Waits for my Start", never: "Never" };
@@ -221,8 +223,8 @@ function ScopedBotWorkSettings({ c, conv }: BotWorkSettingsProps) {
             <input type="checkbox" checked={on} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = on; void register(next, accepts); }} />
             <span>Can take work</span>
           </label>
-          <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
-          <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
+          <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organisation shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
+          <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organisation shares bots)</label>
           <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={({ currentTarget }) => { const next = ACCEPTS_FROM.find(value => value === currentTarget.value); currentTarget.value = accepts; if (next && next !== accepts) void register(true, next); }}>
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
@@ -347,13 +349,13 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
         </span>
       )}
       {unreadableDraft && <span class="ag-work-report">
-        <label for={`${id}-private-unavailable`}>Your unsent edits (saved report unavailable)</label>
+        <label class="lbl" for={`${id}-private-unavailable`}>Your unsent edits (saved report unavailable)</label>
         <textarea id={`${id}-private-unavailable`} class="inp" rows={3} readOnly value={unreadableDraft.text} />
       </span>}
       {privateDrafts.map((old, i) => {
         const label = i === 0 ? `${id}-private` : `${id}-private-${i}`;
         return <span class="ag-work-report" key={old.key}>
-          <label for={label}>Your unsent edits to an earlier report{privateDrafts.length > 1 ? ` (${i + 1} of ${privateDrafts.length})` : ""}</label>
+          <label class="lbl" for={label}>Your unsent edits to an earlier report{privateDrafts.length > 1 ? ` (${i + 1} of ${privateDrafts.length})` : ""}</label>
           <textarea id={label} class="inp" rows={3} readOnly value={old.text} />
           {!old.text.trim() && <span class="muted">You left this draft blank.</span>}
         </span>;
@@ -433,7 +435,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
-        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && !checking && <Pill kind={runs.length ? "agent" : "neutral"}>{runs.length}</Pill>}
+        <span style={{ flex: 1 }} />
         {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
@@ -449,9 +452,11 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
-            <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
+            <span class="muted">due {agoInline(r.scheduledAt)}</span>
+            <span class="ag-mail-acts">
+              <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
+              <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
+            </span>
           </li>
         ))}
       </ul>}
@@ -464,6 +469,8 @@ function untagged(tag: string | undefined, t: WorkTask): string | null {
   if (t.work?.state !== "waiting_owner" || t.work.wait !== "start") return null;
   return tag && !taskHasTag(t, tag) ? tag : null;
 }
+
+const WORK_ROW = ".ag-mail-list > li";
 
 export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   const roster = s.convs.filter(x => x.bot);
@@ -488,6 +495,15 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     void load();
     return () => { live = false; checkWork.current = () => {}; };
   }, [c, rosterKey]);
+  // Start, Dismiss, Post and Turn down take their row or their own buttons with them: the keyboard goes on to the row that
+  // follows, else the one before, else to the page's own Check.
+  const kept = useRef<HTMLElement | null>(null);
+  const keep = useKeepFocusRef<HTMLDivElement>(({ row, at }) => {
+    const page = kept.current;
+    const rows = [...page?.querySelectorAll<HTMLElement>(WORK_ROW) ?? []];
+    return firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page]);
+  }, { rows: WORK_ROW, only: WORK_ROW });
+  const page = useCallback((el: HTMLDivElement | null) => { kept.current = el; keep(el); }, [keep]);
   const work = s.work;
   const freshWork = useRef<UiState["work"]>();
   const fresh = !!work && !work.loading && !work.error && !opening.failed;
@@ -502,17 +518,17 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
-  if (opening.failed) return <div class="ag-scroll"><div class="ag-mail">
+  if (opening.failed) return <div ref={page} class="ag-scroll"><div class="ag-mail">
     {scheduled}
     <p role="alert">Could not open Agent Work. Checking again will not move any assignment.</p>
     <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Check again</Button>
   </div></div>;
-  if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
-  if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+  if (!work || (work.loading && !rows.length)) return <div ref={page} class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
+  if (!work.team) return <div ref={page} class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
+  if (!rows.length && !work.error) return <div ref={page} class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   const lastConfirmed = work.loading || !!work.error;
   return (
-    <div class="ag-scroll">
+    <div ref={page} class="ag-scroll mini-settle-sm">
       <div class="ag-mail">
         {scheduled}
         <div class="ag-mail-bar">
@@ -538,14 +554,14 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       <span class="ag-mail-from">{t.assignedByName ?? t.assignedBy ?? "Someone"}</span>
                       <span class="ag-mail-subject">{t.title}</span>
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
-                      <Pill kind={tone(t)}>{workLine(t)}</Pill>
-                      {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
-                      {untagged(b.tag, t) ? <span class="muted">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
+                      <span class="ag-mail-state"><Pill kind={tone(t)}>{workLine(t)}</Pill></span>
+                      {b.details?.[t.id] ? <span class="muted ag-mail-note" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
+                      {untagged(b.tag, t) ? <span class="muted ag-mail-note">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
                       <TaskActions c={c} t={t} ready={fresh} current={() => !!work && freshWork.current === work} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}
                 </ul>
-              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in Bot Studio to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
+              ) : <div class="muted">{b.registered === false ? "Turn on Can take work in the bot's settings to give it tasks." : lastConfirmed ? "Last confirmed: no open tasks." : "No open tasks."}</div>}
             </section>
           );
         })}

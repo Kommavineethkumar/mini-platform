@@ -3,8 +3,10 @@
 // This file is the pure part: what the live line over the box says, what is said once a request is answered, and the
 // shorter words the box shows while a run goes. Nothing here answers a request: a request is still allowed or denied in
 // the shell's review, exactly as from the card in the thread (see AskCard.tsx).
+import { platformKind, type PlatformKind } from "@mini/kit";
 import { numbersMasked } from "../core/stain-number";
 import type { RiskClass, Run, Step } from "../core/types";
+import { haltedWhy } from "./halted";
 
 /** Read like `labsStain`: only `true` turns it on. */
 export const shadesOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsShades === true;
@@ -71,7 +73,7 @@ export function afterword(step: Step | undefined, ask = false): string | undefin
   const name = stepName(step);
   if (step.status === "stopped") return `Not answered, the run stopped: ${name}`;
   if (ask) return step.status === "denied" ? "Skipped the question" : "Answered";
-  if (step.status === "denied") return `Denied: ${name}`;
+  if (step.status === "denied") return `Not allowed: ${name}`;
   return `Allowed: ${name}`;
 }
 
@@ -106,10 +108,14 @@ export function recognitionCtor(win: unknown = typeof window === "undefined" ? u
   return w?.SpeechRecognition ?? w?.webkitSpeechRecognition ?? null;
 }
 
+/** Where this system keeps the microphone switch, in its own words. */
+const microphonePlace = (p: PlatformKind): string =>
+  p === "windows" ? "Settings › Privacy & security › Microphone" : p === "linux" ? "your system's privacy settings" : "System Settings › Privacy & Security › Microphone";
+
 /** Why dictation stopped, in words, for a code the recognizer gave. */
-export function dictationError(code: string): string {
+export function dictationError(code: string, p: PlatformKind = platformKind()): string {
   switch (code) {
-    case "not-allowed": case "service-not-allowed": return "Dictation needs the microphone. Allow it for Mini in System Settings › Privacy & Security › Microphone.";
+    case "not-allowed": case "service-not-allowed": return `Dictation needs the microphone. Allow it for Mini in ${microphonePlace(p)}.`;
     case "audio-capture": return "No microphone was found.";
     case "network": return "Dictation could not reach its speech service.";
     case "no-speech": return "No speech was heard.";
@@ -125,12 +131,75 @@ export function withDictation(base: string, heard: string): string {
   return /\s$/.test(base) ? `${base}${h}` : `${base} ${h}`;
 }
 
+/**
+ * The key that starts and stops dictation in the message box. Not Mod+Shift+U: GTK and IBus take that on Linux to type a
+ * Unicode code point, so it never reached the app there. J is free for the system, the shell, the Browser and text editing on
+ * every platform, so one chord does for all three.
+ */
+export const DICTATE_CHORD = "Mod+Shift+J";
+
+/** `withDictation` for tidied words: a mark or a line break joins straight on ("Fix" and ", then" give "Fix, then"), and a line break said last stays. */
+export function joinDictation(base: string, tidied: string): string {
+  const joined = /^[,.?!\n]/.test(tidied) ? base.replace(/[ \t]+$/, "") + tidied.trimEnd() : withDictation(base, tidied);
+  return joined + (/\n+$/.exec(tidied)?.[0] ?? "");
+}
+
+/** The microphone is offered where the device has speech recognition and the Look's Dictation (or the Shades lab) asks for it. */
+export function dictationOffered(look: { dictation: string }, shades: boolean, ctor: unknown): boolean {
+  return !!ctor && (shades || look.dictation === "on");
+}
+
+/** What the box says under it when listening ended without the person stopping it (nothing when they did). */
+export function dictationEndNote(heard: boolean, byPerson: boolean): string | undefined {
+  if (byPerson) return undefined;
+  return heard ? "Stopped listening. Press the microphone to carry on." : "Nothing heard. Press the microphone to try again.";
+}
+
+const SPOKEN = /\b(comma|question\s+mark|exclamation\s+(?:mark|point)|full\s+stop|new\s+line|new\s+paragraph)\b(?!-)/gi;
+const MARK: Record<string, string> = { comma: ",", "question mark": "?", "exclamation mark": "!", "exclamation point": "!", "full stop": ".", "new line": "\n", "new paragraph": "\n\n" };
+/** A spoken mark is a word when it follows one of these ("a comma", "the question mark", "extra new line"). */
+const TALKED_ABOUT = new Set(["the", "a", "an", "this", "that", "each", "every", "no", "extra", "missing", "trailing", "leading", "serial", "oxford", "word", "literal"]);
+const lastWord = (t: string) => /([\p{L}\p{N}']+)[^\p{L}\p{N}']*$/u.exec(t)?.[1]?.toLowerCase() ?? "";
+const ABBREVIATION = /(?:^|\s)(?:(?:[a-z]\.)+[a-z]|vs|etc|mr|mrs|ms|dr|prof|st)$/i;
+
+/**
+ * What the device heard, with the marks a person spoke and with capitals. Pure and English only: another language comes
+ * back as heard. `before` is the text already in the box (never changed; it says whether a sentence just ended). Said
+ * again on its own output it gives the same text, so it can be run on every update from the raw words.
+ */
+export function tidyDictation(heard: string, before: string, lang: string): string {
+  if (!/^en/i.test(lang)) return heard;
+  let out = "";
+  let at = 0;
+  for (const m of heard.matchAll(SPOKEN)) {
+    const start = m.index ?? 0;
+    const so_far = out + heard.slice(at, start);
+    const prev = lastWord(so_far.trim() ? so_far : before + so_far);
+    if (TALKED_ABOUT.has(prev)) continue;
+    const mark = MARK[(m[1] ?? "").toLowerCase().replace(/\s+/g, " ")] ?? "";
+    out = so_far.replace(/[ \t]+$/, "");
+    // The device often puts a mark of its own where one was spoken: the spoken one replaces it.
+    if (!mark.startsWith("\n")) out = out.replace(/[,.?!]$/, "");
+    out += mark;
+    at = start + m[0].length;
+    // A mark the device put right after the spoken one ("comma," or "full stop.") is the same mark, not a second one.
+    if (/[,.?!]/.test(heard[at] ?? "")) at++;
+    while (heard[at] === " " || heard[at] === "\t") at++;
+    if (!mark.startsWith("\n") && at < heard.length) out += " ";
+  }
+  out += heard.slice(at);
+  if (/(?:^|[.?!\n])[ \t]*$/.test(before)) out = out.replace(/^(\s*)(\p{Ll})/u, (_, w: string, l: string) => w + l.toUpperCase());
+  out = out.replace(/([.?!]\s+|\n\s*)(\p{Ll})/gu, (all, gap: string, l: string, offset: number) =>
+    ABBREVIATION.test(out.slice(0, offset)) ? all : gap + l.toUpperCase());
+  return out.replace(/(^|[\s(])i(?=$|[\s,?!;:)]|\.(?:\s|$)|'(?:m|ll|ve|d)\b)/g, "$1I");
+}
+
 // ---------------------------------------------------------------- how a run ended, and its crew
 
 /** What the box says once a run has ended: a run that failed or was stopped stays until you dismiss it or send again;
- *  one that finished is said for a moment. */
+ *  one that finished is said for a moment. `stopped` is your own stop, which is no fault: it carries no warning. */
 export type EndLine =
-  | { kind: "failed"; runId: string; text: string; retry: boolean }
+  | { kind: "failed" | "stopped"; runId: string; text: string; retry: boolean }
   | { kind: "limit"; runId: string; text: string }
   | { kind: "done"; runId: string; text: string };
 
@@ -146,15 +215,24 @@ const oneLine = (s: string, max = 160): string => {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 
-/** The line for an ended run, or nothing while it still goes (or for a sub-agent's own run, which its lead reports). */
-export function endLine(run: Run | undefined): EndLine | undefined {
+/** Whether you ended this run: Stop in a view, or your stop point. A run with no view (`worker`) records the same reason when
+ *  its time runs out or another device takes it over, so that one is yours only when you pressed Stop on it here (`asked`). */
+export function youStopped(run: Pick<Run, "id" | "status" | "reason" | "origin">, asked?: string): boolean {
+  return run.status === "stopped" && (run.reason === "stop_point" || (run.reason === "stopped" && (run.origin === "ui" || run.id === asked)));
+}
+
+/** The line for an ended run, or nothing while it still goes (or for a sub-agent's own run, which its lead reports). `asked`: the run you pressed Stop on here. */
+export function endLine(run: Run | undefined, asked?: string): EndLine | undefined {
   if (!run || !ENDED.has(run.status) || run.parentRunId) return undefined;
   const retry = !!run.prompt?.trim();
   if (run.status === "error") {
     const why = run.error?.trim();
     return { kind: "failed", runId: run.id, text: why ? `The run failed: ${oneLine(why)}` : "The run failed", retry };
   }
-  if (run.status === "stopped") return { kind: "failed", runId: run.id, text: "You stopped the run", retry };
+  if (run.status === "stopped") {
+    if (youStopped(run, asked)) return { kind: "stopped", runId: run.id, text: run.reason === "stop_point" ? "You ended the run at your stop point" : "You stopped the run", retry };
+    return { kind: "failed", runId: run.id, text: run.reason && run.reason !== "stopped" ? haltedWhy(run).replace(/\.$/, "") : "The run was stopped before it finished", retry };
+  }
   if (run.status === "interrupted") return { kind: "failed", runId: run.id, text: "The run was cut off before it finished", retry };
   if (run.reason === "max_steps") return { kind: "limit", runId: run.id, text: `Stopped at its limit of ${run.maxSteps} steps` };
   if (run.reason === "max_tokens") return { kind: "limit", runId: run.id, text: "Ran out of room to finish its answer" };
@@ -199,7 +277,7 @@ export function crewLine(run: Run | undefined): CrewLine | undefined {
     const n = (p: CrewDot["phase"]) => dots.filter((d) => d.phase === p).length;
     const said = ([["working", "working"], ["queued", "waiting"], ["returned", "returned"], ["failed", "failed"], ["stopped", "stopped"]] as const)
       .filter(([p]) => n(p) > 0).map(([p, w]) => `${n(p)} ${w}`);
-    return { stepId: st.id, text: `Crew: ${said.join(", ")}`, dots };
+    return { stepId: st.id, text: `Helpers: ${said.join(", ")}`, dots };
   }
   return undefined;
 }

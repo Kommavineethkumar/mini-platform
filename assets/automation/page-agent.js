@@ -1956,6 +1956,9 @@
   var MARK_EDGE = 40;
   var MARK_GLOW_MS = 1600;
   var MARK_COLORS = { yellow: 'rgba(255,212,0,.42)', blue: 'rgba(64,156,255,.36)', pink: 'rgba(255,92,170,.34)', green: 'rgba(52,199,89,.36)' };
+  // On a page drawn dark the words are light: a thinner wash keeps the main ones at 4.5 to 1.
+  var MARK_COLORS_DARK = { yellow: 'rgba(255,212,0,.28)', blue: 'rgba(64,156,255,.36)', pink: 'rgba(255,92,170,.34)', green: 'rgba(52,199,89,.3)' };
+  var pageIsDark = () => /dark/.test(safe(() => getComputedStyle(document.documentElement).colorScheme, '') || '') && !safe(() => matchMedia('(prefers-color-scheme: light)').matches, true);
   var MARK_SKIP = { script: 1, style: 1, noscript: 1, template: 1, textarea: 1, select: 1, option: 1 };
   var marksState = null;
   /** Where marks can be found: the document, each open shadow root and each same-origin frame (to XRAY_DEPTH), with the frames above. */
@@ -2055,6 +2058,7 @@
     var vw = globalThis.innerWidth || 0, vh = globalThis.innerHeight || 0;
     var n = 0;
     var glowing = s.glow && Date.now() < s.glow.until ? s.glow.key : null;
+    var wash = pageIsDark() ? MARK_COLORS_DARK : MARK_COLORS;
     for (var i = 0; i < s.marks.length && n < MARK_RECTS_MAX; i++) {
       var m = s.marks[i];
       if (!m.hit) continue;
@@ -2070,7 +2074,7 @@
         s.boxes.push({ l: l, t: t, r: rr, b: bb, key: m.key });
         var box = document.createElement('div');
         box.className = glowing === m.key ? 'mk glow' : 'mk';
-        box.style.cssText = `left:${l}px;top:${t}px;width:${rr - l}px;height:${bb - t}px;background:${MARK_COLORS[m.color]}`;
+        box.style.cssText = `left:${l}px;top:${t}px;width:${rr - l}px;height:${bb - t}px;background:${wash[m.color]}`;
         s.layer.appendChild(box);
         n++;
       }

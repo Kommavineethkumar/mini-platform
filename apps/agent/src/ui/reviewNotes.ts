@@ -91,6 +91,13 @@ export function clearUnsent(notes: ReviewNote[]): ReviewNote[] {
   return without(notes, (n) => n.sentAt === undefined);
 }
 
+/** Puts back notes deleted together, each where it stood by the time it was written. One that is there already stays as it is. */
+export function restoreNotes(notes: ReviewNote[], deleted: readonly ReviewNote[]): ReviewNote[] {
+  const have = new Set(notes.map((n) => n.id));
+  const back = deleted.filter((n) => !have.has(n.id));
+  return back.length ? [...notes, ...back].sort((a, b) => a.createdAt - b.createdAt) : notes;
+}
+
 export function patchKey(n: Pick<ReviewNote, "scope" | "path">): string {
   return JSON.stringify([n.scope, n.path]);
 }

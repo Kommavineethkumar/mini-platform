@@ -27,6 +27,8 @@ describe("an inbox row's words", () => {
       [{ ...base, kind: "task_work", taskId: "t1", assignee: "bot:u2/b", state: "waiting_owner" }, "Rae's bot", "is waiting for its owner on"],
       [{ ...base, kind: "task", taskId: "t1", commentId: "c1" }, "Rae", "mentioned you in"],
       [{ ...base, kind: "message", conversationId: "cv", messageId: "m1" }, "Rae", "mentioned you in"],
+      [{ ...base, kind: "message", conversationId: "cv", messageId: "m1", why: "reply" }, "Rae", "replied to you in"],
+      [{ ...base, kind: "message", conversationId: "cv", messageId: "m1", why: "direct" }, "Rae", "sent you"],
     ];
     for (const [n, who, action] of rows) expect(notificationWords(n)).toEqual({ who, action });
   });

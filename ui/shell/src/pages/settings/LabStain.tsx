@@ -18,11 +18,11 @@ export function vouchSpeedWords(ms: number): string {
 
 /** The lines shown under the Stain lab for these counts: the summary, then the warning when it reads as theatre. */
 export function stainHealthLines(s: StainStats): string[] {
-  if (s.stained === 0) return ["No stained sends yet."];
-  let line = `Last ${s.days} days: ${plural(s.stained, "stained send", "stained sends")}, ${s.vouched} vouched for.`;
-  if (typeof s.medianVouchMs === "number") line += ` Median vouch took ${vouchSpeedWords(s.medianVouchMs)}.`;
+  if (s.stained === 0) return ["No request has tried to send web text yet."];
+  let line = `Last ${s.days} days: ${plural(s.stained, "request", "requests")} to send web text, ${s.vouched} you said were fine.`;
+  if (typeof s.medianVouchMs === "number") line += ` A typical answer took ${vouchSpeedWords(s.medianVouchMs)}.`;
   const out = [line];
-  if (s.theatre) out.push("Vouches are coming fast or often, so the check may have become a habit.");
+  if (s.theatre) out.push("Your answers are coming fast or often, so the check may have become a habit.");
   return out;
 }
 
@@ -32,7 +32,7 @@ export function StainHealth() {
   if (!stats) return null;
   const [summary, warning] = stainHealthLines(stats);
   return (
-    <div class="set-help" role="note" aria-label="Stain health" data-stain-health>
+    <div class="set-help" role="note" aria-label="Requests to send web text" data-stain-health>
       <div>{summary}</div>
       {warning && <div data-stain-theatre>{warning}</div>}
     </div>

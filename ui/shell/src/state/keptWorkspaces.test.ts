@@ -1,7 +1,8 @@
 // Flow ACC-08: the pure model of removing a workspace keeping or deleting its data (state/keptWorkspaces.ts).
+import { WORKSPACE_NAME_MAX } from "@mini/types/workspace";
 import { describe, expect, it } from "vitest";
 import {
-  KEPT_MAX, NAME_MAX, addBackName, addedBackText, deleteConfirmed, keptEntry, keptSub, parseKept, removedText, withKept, withoutKept, type KeptWorkspace,
+  KEPT_MAX, addBackName, addedBackText, deleteConfirmed, keptEntry, keptSub, parseKept, removedText, withKept, withoutKept, type KeptWorkspace,
 } from "./keptWorkspaces";
 
 const layout = { mode: 1, items: [] } as never;
@@ -62,9 +63,9 @@ describe("addBackName", () => {
     expect(addBackName("Recipes", ["Recipes", "Recipes 2", "RECIPES 3"])).toBe("Recipes 4");
   });
   it("stays within the host's limit", () => {
-    const long = "x".repeat(NAME_MAX);
+    const long = "x".repeat(WORKSPACE_NAME_MAX);
     const n = addBackName(long, [long]);
-    expect(n.length).toBeLessThanOrEqual(NAME_MAX);
+    expect(n.length).toBeLessThanOrEqual(WORKSPACE_NAME_MAX);
     expect(n.endsWith(" 2")).toBe(true);
   });
 });

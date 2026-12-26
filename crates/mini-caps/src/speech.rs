@@ -5,13 +5,16 @@
 //! `model/transcribe` and `model/speak` can use the provider `local` with no network at all.
 //!
 //! Ops: `catalog` (what can be installed and what is), `install {id}` (starts a download and returns at
-//! once; progress is in `catalog`), `cancel {id}`, `remove {id}`.
+//! once; progress is in `catalog`), `cancel {id}`, `remove {id}`, `warm {role?}` (read what is installed into the
+//! system's file cache, so the next request starts fast).
 //!
 //! The engine (sherpa-onnx) is a set of command-line tools. It is run once per request and exits: there is
-//! no server, no port and nothing left running between requests. Every address and hash is a constant in
+//! no server, no port and nothing left running between requests. Most of the wait of a first request is reading
+//! hundreds of megabytes of model from the disk, so `warm` reads them ahead of time and lets go: the system keeps
+//! them in memory while it has room, and takes the room back when it needs it. Every address and hash is a constant in
 //! this file, so a new engine or model reaches people only through a reviewed release of Mini.
 
-use crate::util::{arg_str, blocking, json, lock, unknown_op};
+use crate::util::{arg_str, blocking, json, lock, opt_str, unknown_op};
 use mini_contract::{BoxFuture, CapCall, CapOutput, Capability, ErrorCode, MiniError, MiniResult, SideEffect};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -25,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const CAPABILITY: &str = "speech";
-const OPS: &[&str] = &["catalog", "install", "cancel", "remove"];
+const OPS: &[&str] = &["catalog", "install", "cancel", "remove", "warm"];
 
 /// The provider id `model/transcribe` and `model/speak` use for speech on this computer.
 pub const LOCAL_PROVIDER: &str = "on-device";
@@ -459,6 +462,70 @@ pub fn local_models(profile: &Path) -> (Option<&'static str>, Option<&'static st
     (id(Role::Transcribe), id(Role::Speak))
 }
 
+/// How long files read ahead are taken to be still in memory, so a call right after a press reads nothing twice.
+const WARM_FOR: Duration = Duration::from_secs(60);
+
+/// When each pack folder was last read ahead.
+type Warmed = Mutex<HashMap<PathBuf, Instant>>;
+
+/// Read every plain file under `dir` once and keep nothing. Returns the bytes read.
+fn read_ahead(dir: &Path) -> std::io::Result<u64> {
+    let mut read = 0;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        for entry in fs::read_dir(&d)? {
+            let entry = entry?;
+            // The type of the entry itself: a link is neither, so nothing outside the folder is read.
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                dirs.push(entry.path());
+            } else if kind.is_file() {
+                let mut f = File::open(entry.path())?;
+                loop {
+                    let n = f.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    read += n as u64;
+                }
+            }
+        }
+    }
+    Ok(read)
+}
+
+/// Read the engine and the installed model of each of `roles` ahead of a request that is about to come. Answers the ids of
+/// the models that are ready and the bytes read now (none for what was read a moment ago). Nothing installed is no error:
+/// speech may come from a provider that has nothing to load here. Blocking.
+fn warm(root: &Path, catalog: &Catalog, roles: &[Role], warmed: &Warmed) -> (Vec<&'static str>, u64) {
+    // One at a time: a second caller waits for the first and then finds its work done.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _turn = lock(&ONE);
+    let (mut ids, mut bytes) = (Vec::new(), 0);
+    for role in roles {
+        let Some((engine, model)) = ready(root, catalog, *role) else { continue };
+        let mut ok = true;
+        for dir in [pack_dir(root, engine), pack_dir(root, model)] {
+            if lock(warmed).get(&dir).is_some_and(|at| at.elapsed() < WARM_FOR) {
+                continue;
+            }
+            match read_ahead(&dir) {
+                Ok(n) => {
+                    bytes += n;
+                    lock(warmed).insert(dir, Instant::now());
+                }
+                // Removed meanwhile, or unreadable: the request itself will say so in words.
+                Err(_) => ok = false,
+            }
+        }
+        if ok {
+            ids.push(model.id);
+        }
+    }
+    (ids, bytes)
+}
+
 fn not_installed(what: &str) -> MiniError {
     MiniError::not_found(format!("No {what} model is installed on this device yet; install one in Voice › Settings."))
 }
@@ -722,6 +789,8 @@ fn speak_with(root: &Path, catalog: &Catalog, text: &str, speed: Option<f64>, ca
 pub struct SpeechCap {
     /// Installs in progress or failed, by speech folder and model id.
     jobs: Arc<Jobs>,
+    /// What `warm` read a moment ago, by pack folder.
+    warmed: Arc<Warmed>,
 }
 
 type Jobs = Mutex<HashMap<(PathBuf, String), Arc<Job>>>;
@@ -819,11 +888,22 @@ impl Capability for SpeechCap {
     }
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let jobs = self.jobs.clone();
+        let warmed = self.warmed.clone();
         Box::pin(async move {
             let root = root(&call.env.profile_dir());
             let catalog = Catalog::builtin();
             match call.op.as_str() {
                 "catalog" => {}
+                "warm" => {
+                    let roles: &[Role] = match opt_str(&call.args, "role") {
+                        None => &[Role::Transcribe, Role::Speak],
+                        Some("transcribe") => &[Role::Transcribe],
+                        Some("speak") => &[Role::Speak],
+                        Some(_) => return Err(MiniError::invalid("`role` must be transcribe or speak")),
+                    };
+                    let (ready, bytes) = blocking(move || Ok(warm(&root, &catalog, roles, &warmed))).await?;
+                    return json(json!({ "ready": ready, "bytes": bytes }));
+                }
                 "install" => {
                     let id = arg_str(&call.args, "id")?.to_string();
                     start_install(root.clone(), catalog.clone(), jobs.clone(), id, Arc::new(http_fetch))?;

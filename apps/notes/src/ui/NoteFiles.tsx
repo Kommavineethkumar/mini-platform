@@ -1,97 +1,144 @@
-// A note out as a file, and `.md` files in as notes: what the editor's More menu calls (EditorMenus.tsx). The rules are
-// portable.ts, the file handling noteFiles.ts. Export saves what is on screen, so it also works for a note that is not
-// saved yet. Import always ends by saying what it did: a toast when every file became a note, else a list of the files
-// it left out, each with the reason.
+// The note as a file, all notes as files, and notes from other tools: what the editor's More menu calls (EditorMenus.tsx). The
+// rules for one note are portable.ts; bringing in and taking all out are bring/, loaded when they are first asked for. Export
+// saves what is on screen, so it also works for a note that is not saved yet.
+import { useBrought } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
+import { saveFile, saveZip } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
-import { Button, Dialog } from "@mini/kit";
-import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import type { ComponentChildren, ComponentType } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
-import type { NoteView } from "../core";
-import { PICK_ACCEPT, importFiles, importSummary, runImport, saveTextFile, type SendImport } from "../noteFiles";
-import { exportNote, type ExportFormat, type ImportFile, type ImportReport } from "../portable";
+import type { ImportNotesProps } from "../bring/ImportNotes";
+import { titleOf, type NoteView } from "../core";
+import { saveTextFile } from "../noteFiles";
+import { labSwitchOn } from "../labSwitch";
+import { withoutPaths, type Turned } from "../leave/turn";
+import { useLeave } from "../leave/useLeave";
+import { picturesForPage } from "../pictures/host";
+import { usePrint } from "../print/usePrint";
+import { exportNote, type ExportFormat, type WrittenAs } from "../portable";
 import type { Announce, Ref } from "./types";
 
 export interface NoteFiles {
   /** Save the open note's text as a file. */
   exportAs: (format: ExportFormat) => void;
-  /** Open the file picker. Absent where importing does not apply (a shared space, or view only). */
+  /** Save the open note as a Word document. */
+  exportWord: () => void;
+  /** Ask how the note's sources are written before it is copied (leave/): true when it has any, and the copy is made there. */
+  copyOut: (way: "copyFormatted" | "copyMarkdown") => boolean;
+  /** Save the open note as a PowerPoint file: each heading a slide. */
+  exportSlides: () => void;
+  /** Print the open note, or save it as a PDF (labs): absent while the switch is off, or with no note open. */
+  print: (() => void) | undefined;
+  /** Save every note as one ZIP of Markdown files. */
+  exportAll: () => void;
+  /** Open the import window. Absent where importing does not apply (a shared space, or view only). */
   pick: (() => void) | undefined;
-  /** The hidden picker and the import report; drawn once, by the app's root. */
+  /** The import window, and the one a note with sources leaves by; drawn once, by the app's root. */
   view: ComponentChildren;
 }
 
-type Outcome = { report: ImportReport; duplicates: ImportFile[]; workspace: string | undefined };
+/** The button on the toast after an import. The shell sends its words back as `command toast.action`. */
+export const TAKE_BACK = "Take them back";
 
-export function useNoteFiles({ current, draft, canImport, load, workspace, announce }: {
-  current: NoteView | undefined; draft: string; canImport: boolean; load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
+export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared, load, workspace, announce }: {
+  current: NoteView | undefined; draft: string; /** A note is in the editor. */ open: boolean; canImport: boolean;
+  /** The notes on screen where a team keeps them and not this device: they are what "all notes" means there. */
+  shared: readonly NoteView[] | undefined;
+  load: () => Promise<void>; workspace: Ref<string | undefined>; announce: Announce;
 }): NoteFiles {
-  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState<{ Window: ComponentType<ImportNotesProps>; workspace: string | undefined; brought?: BroughtFile[] } | null>(null);
+  /** Stops waiting for the toast's button. */
+  const settled = useRef<(() => void) | undefined>();
   const busy = useRef(false);
-  const [working, setWorking] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  const exportAs = (format: ExportFormat) => {
+  const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
+  const save = (format: ExportFormat, said?: string, pictures?: ReadonlyMap<string, string>, as?: WrittenAs) => {
     const now = Date.now();
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format);
+    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures, as);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
-    if (saveTextFile(file)) void mini.ui.toast(`Saving as ${file.fileName}`);
+    if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
   };
 
-  /** One import from start to report. Only one runs at a time. */
-  const run = async (ws: string | undefined, work: (send: SendImport) => Promise<{ report: ImportReport; duplicates: ImportFile[] }>) => {
+  const exportAs = async (format: ExportFormat, said?: string) => save(format, said, format === "html" ? await pagePictures() : undefined);
+  const saveWord = (t?: Turned) => {
+    const title = titleOf(draft);
+    void Promise.all([import("../leave/word"), import("../leave/turn")]).then(([w, { turnSources }]) => {
+      const name = w.wordName(title);
+      return saveFile(name, w.wordFile(title, t ?? turnSources(draft, { as: "asIs", style: "apa" })), w.WORD_TYPE) ? name : null;
+    }).catch(() => null).then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the document here. Try again."); });
+  };
+  const leave = useLeave({ draft, noteKey: noteOpen ? current?.id ?? "new" : "", pictures: pagePictures, saveAs: (format, as, said) => save(format, said, undefined, as), saveWord });
+  const print = usePrint({ draft, open: noteOpen, pictures: pagePictures, sources: () => leave.ask("print"), saveInstead: (said) => void exportAs("html", said) });
+
+  const exportSlides = () => {
+    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: withoutPaths(draft), team: mini.team ?? null })).catch(() => null)
+      .then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the slides here. Try again."); });
+  };
+
+  const exportAll = async () => {
     if (busy.current) return;
-    busy.current = true; setWorking(true);
-    announce("Importing files…");
+    busy.current = true;
+    announce("Collecting your notes…");
     try {
-      const out = await work((files, duplicates) => api.importFiles(files, duplicates, ws));
-      if (out.report.imported.length) await load();
-      const { title } = importSummary(out.report);
-      announce(title);
-      if (out.report.skipped.length) setOutcome({ ...out, workspace: ws });
-      else { setOutcome(null); void mini.ui.toast(title); }
-    } catch (e) {
-      // Reading or reporting itself failed: nothing is known to be saved, and that is said.
-      setOutcome(null);
-      mini.ui.toastError(`Import did not finish: ${explain(e)}`);
-    } finally { busy.current = false; setWorking(false); }
+      const [{ allNotes }, { notesWord }] = await Promise.all([import("../bring/desk"), import("../bring/model")]);
+      const zip = await allNotes(api, shared);
+      if (!zip) mini.ui.toast("There are no notes to export");
+      else if (saveZip(zip.name, zip.bytes)) mini.ui.toast(`Saving ${notesWord(zip.count)} as ${zip.name}`);
+      else mini.ui.toastError("Could not save a file here. Try again.");
+    } catch (e) { mini.ui.toastError(`Your notes were not exported. ${explain(e)}`); } finally { busy.current = false; }
   };
 
-  const onPicked = (e: Event) => {
-    const el = e.currentTarget as HTMLInputElement;
-    const picked = Array.from(el.files ?? []);
-    // Cleared at once, so picking the same file again is a new pick.
-    el.value = "";
-    if (!picked.length || !canImport) return;
+  const takeBack = async (id: string, ws: string | undefined) => {
+    if (busy.current) return;
+    busy.current = true;
+    settled.current?.();
+    announce("Taking the notes back…");
+    try {
+      const [done, { picturesStay }] = await Promise.all([api.importUndo(id, ws), import("../bring/pictureMemory")]);
+      const message = `${done.message}${await picturesStay(id, ws)}`;
+      await load();
+      mini.ui.toast(message);
+      announce(message);
+    } catch (e) { mini.ui.toastError(explain(e)); } finally { busy.current = false; }
+  };
+  const act = useRef(takeBack);
+  act.current = takeBack;
+  /** From an import on, its toast's button may be pressed. Only the last one can be taken back. */
+  const listen = (id: string, ws: string | undefined) => {
+    settled.current?.();
+    const off = mini.on("command", ({ name, args }) => {
+      if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === TAKE_BACK) void act.current(id, ws);
+    });
+    settled.current = () => { off(); settled.current = undefined; };
+  };
+  useEffect(() => () => settled.current?.(), []);
+
+  const pick = async (brought?: BroughtFile[]) => {
     const ws = workspace.current;
-    void run(ws, (send) => runImport(picked, send, { explain }));
+    try {
+      const marked = !!brought && await (await import("../highlights/read")).areHighlights(brought);
+      const m = marked ? await import("../highlights/ImportHighlights") : await import("../bring/ImportNotes");
+      setOpen({ Window: m.default, workspace: ws, ...(brought ? { brought } : {}) });
+    } catch { mini.ui.toastError("The import window did not open. Try again."); }
+  };
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!canImport) return "Notes can’t import into this shared space. Open your own notes first, then try again.";
+    void pick(files);
+  });
+  const onAdded: ImportNotesProps["onAdded"] = (r) => {
+    void import("../bring/desk").then(({ addedWords, restWords }) => {
+      const said = r.said ?? (r.added ? addedWords(r.added, r.from, r.pictures?.there) : "These notes were already here"), rest = restWords(r);
+      // What it added can be taken back also when it stopped half way.
+      if (r.added) listen(r.import, open?.workspace);
+      mini.ui.toast(r.error === undefined ? (rest ? `${said}. ${rest}` : said) : `${said}. The rest were not: ${explain(r.error)}`, r.added ? TAKE_BACK : undefined);
+      announce(said);
+      return load();
+    });
   };
 
-  const copies = outcome?.duplicates ?? [];
-  const summary = outcome ? importSummary(outcome.report) : null;
-  const close = () => setOutcome(null);
-  const view = (
-    <>
-      <input ref={input} type="file" multiple accept={PICK_ACCEPT} hidden tabIndex={-1} aria-hidden="true" data-notes-import onChange={onPicked} />
-      {outcome && summary && (
-        <Dialog title={summary.title} sub={summary.sub} width={440} onClose={close}
-          footer={<>
-            {copies.length > 0 && (
-              <Button disabled={working} onClick={() => void run(outcome.workspace, (send) => importFiles(copies, send, { duplicates: "keep", explain }))}>
-                {copies.length === 1 ? "Import 1 as a copy" : `Import ${copies.length} as copies`}
-              </Button>
-            )}
-            <Button kind="primary" onClick={close}>Done</Button>
-          </>}>
-          <ul class="import-skipped" aria-label="Files that were skipped">
-            {outcome.report.skipped.map((s, i) => (
-              <li key={`${i}:${s.file}`}><span class="import-file">{s.file}</span><span class="muted">{s.reason}</span></li>
-            ))}
-          </ul>
-        </Dialog>
-      )}
-    </>
-  );
-  return { exportAs, pick: canImport ? () => input.current?.click() : undefined, view };
+  const view = <>{leave.view}{open && canImport && <open.Window workspace={open.workspace} brought={open.brought} onAdded={onAdded} onTakeBack={(l) => void takeBack(l.id, open.workspace)} onHighlights={(files) => void pick(files)} onClose={() => setOpen(null)} />}</>;
+  return { exportAs: (format) => { if (!leave.ask(format)) void exportAs(format); }, exportWord: () => { if (!leave.ask("word")) saveWord(); }, copyOut: leave.ask, exportSlides, exportAll: () => void exportAll(), print, pick: canImport ? () => void pick() : undefined, view };
 }

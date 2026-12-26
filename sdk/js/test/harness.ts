@@ -1,5 +1,5 @@
 import type { BridgeEnv } from "../src/bridge";
-import { createMini, MiniEnv } from "../src/mini";
+import { createMini, type MiniEnv } from "../src/mini";
 
 export const INIT = {
   hostUrl: "http://127.0.0.1:7410", token: "tok_0123456789abcdef", app: { id: "dev.test.app", version: "1.2.3" },
@@ -122,7 +122,7 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
   const kv = o.kv ?? fakeKv(scope.workspaceId);
   const scopeSubs = new Set<(s: CollabScope) => void>(), visSubs = new Set<(v: boolean) => void>();
   const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
-  const hostSubs = new Map<string, Set<(e: MiniEvent) => void>>();
+  const hostSubs = new Map<string, Set<(e: MiniEvent) => void>>(), leaving = new Set<() => void>();
   const posts: { type: string; payload: any }[] = [];
   const requests: { method: string; path: string; body?: any }[] = [];
   const workspace = scope.workspaceId;
@@ -136,8 +136,9 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
     },
     post(type, payload) { posts.push({ type, payload: copy(payload) }); },
     onLocal(cb) { localSubs.add(cb); return () => { localSubs.delete(cb); }; },
-    hostEvent(type, cb) { let s = hostSubs.get(type); if (!s) hostSubs.set(type, (s = new Set())); s.add(cb); return () => { s!.delete(cb); }; },
+    hostEvent(type, cb) { let s = hostSubs.get(type); if (!s) { s = new Set(); hostSubs.set(type, s); } s.add(cb); return () => { s!.delete(cb); }; },
     onVisibility(cb) { visSubs.add(cb); return () => { visSubs.delete(cb); }; },
+    onLeaving(cb) { leaving.add(cb); return () => { leaving.delete(cb); }; },
   };
   return {
     host, kv, posts, requests,
@@ -146,6 +147,8 @@ export function fakeCollabHost(scope: CollabScope, o: { kv?: ReturnType<typeof f
     local(room: string, scopeKey: string, payload: unknown) { [...localSubs].forEach((cb) => cb({ room, scopeKey, payload })); },
     hostEmit(type: string, e: Record<string, unknown> = {}) { hostSubs.get(type)?.forEach((cb) => cb({ type, at: 1, ...e } as MiniEvent)); },
     setVisible(v: boolean) { [...visSubs].forEach((cb) => cb(v)); },
+    /** The shell's "save now", about 300 ms before the page goes. */
+    leave() { for (const cb of [...leaving]) cb(); },
   };
 }
 
@@ -219,6 +222,8 @@ export function fakePortal() {
     up: true, head: 0, clock: 1000, epoch: 1, roomGeneration: "initial", entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
     calls: [] as { method: string; path: string; body?: any }[],
     reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
+    /** Who the next request comes from, as the portal knows it from their session. */
+    who: "usr_me",
     /** A change made by somebody else, straight on the server. */
     set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: ++p.clock }; return p.entries[id]; },
     /** A backup of the room as it stands, and a cold restore of one (the clock keeps running, like a real one). */
@@ -238,6 +243,7 @@ export function fakePortal() {
       // `restoreEpoch` is what the host adds to the portal's answer (crates/mini-host/src/api.rs `collab_forward`).
       if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head, roomGeneration: p.roomGeneration, restoreEpoch: p.epoch };
       if (path.includes("/presence")) return {};
+      const by = p.who;
       const res: CollabSendResult = { head: p.head, roomGeneration: p.roomGeneration, applied: [], rejected: [] };
       (body.ops as any[]).forEach((op, i) => {
         if ((op.op === "restore" || "roomGeneration" in op) && op.roomGeneration !== p.roomGeneration) {
@@ -254,8 +260,8 @@ export function fakePortal() {
         const seqAtRead = cur && (replay || !cur.tomb) ? cur.seq : 0;
         if ((replay || op.op !== "arr") && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== seqAtRead) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
         const seq = ++p.head, at = ++p.clock;
-        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me", at } : { value: op.value, seq, by: "usr_me", at };
-        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at } : { tomb: true, seq, by: "usr_me", at };
+        if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by, at } : { value: op.value, seq, by, at };
+        else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by, at } : { tomb: true, seq, by, at };
         res.applied.push({ i, seq, at });
       });
       res.head = p.head;

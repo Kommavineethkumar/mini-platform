@@ -17,7 +17,7 @@ function ctx(answer: unknown, calls: { capability: string; op: string; args: unk
 describe("vault widget", () => {
   it("the manifest is valid; the widget is secret, glance-only and needs just the vault", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    const w = manifest.widgets[0]!;
+    const w = manifest.widgets[0];
     expect([w.id, w.privacy, w.needs, w.placements]).toEqual(["status", "secret", ["vault"], ["sidebar", "dashboard", "topbar", "menubar"]]);
     const caps = manifest.capabilities.map((c) => c.id);
     for (const n of w.needs) expect(caps).toContain(n);
@@ -42,10 +42,10 @@ describe("vault widget", () => {
       expect(checkWidgetData(d)).toBeNull();
       expect(d.value).toBe("Locked");
       expect(d.glance).toEqual({ text: "Locked", icon: "lock", tint: "warn" });
-      expect(d.caption).toBe("Unlock it in Mini Settings → Vault");
+      expect(d.footer).toEqual({ text: "Unlock in Settings", open: { app: "core", view: "settings", params: { section: "vault" } } });
       expect(JSON.stringify(d)).not.toMatch(/\d+ items?/);
     }
-    expect(vaultGlance({ locked: false, items: "nope" }).value).toBe(0);
+    expect(vaultGlance({ locked: false, items: "nope" })).toMatchObject({ value: 0, footer: { text: "Open Vault", open: { app: "dev.mini.vault" } } });
   });
 
   it("never carries an item name, site, kind or id, and has no items array", async () => {

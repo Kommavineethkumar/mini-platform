@@ -28,6 +28,16 @@
 //
 // The board knows the session (1.7, `boards`; sessionBoards.ts): Creative asks, with a session's id, which boards on this device
 // show that session's cards; Canvas answers each board's name, whether it shows an older version when it can tell, and its way back.
+//
+// The talk in Where this app is (1.8, `talk-key`; talkAgain.ts): Builder asks, with the project of an app made from a frame here,
+// for the key of the talk about that frame, and Canvas answers that opaque key alone: the key the frame carries on the board, else
+// this device's record (The talk travels with the board).
+//
+// The talk finds its board everywhere (1.9, `talk-board`; talkBoard.ts): Creative asks, with a talk's key, which board here holds the
+// frame that talk is about, and Canvas answers the board's name and its way back to the frame alone, read as `talk-key` reads.
+//
+// The board comes back (1.12, `board`; sessionBack.ts): Creative asks, with a session's id, for the stickies in that session's
+// frames on the board; Canvas answers their words, each frame's name and when each was last written, and nothing else.
 import { useEffect, useRef } from "preact/hooks";
 import type { TrailEntry } from "@mini/kit";
 import { collabScopeKey } from "@mini/types";
@@ -45,8 +55,11 @@ import type { FeedbackRoom } from "./panelHooks";
 import { INSTEP_KEY, readInStep, type InStepRecord } from "./boardInStep";
 import { fitBoardNotes, keepSketchDone, readSketchDone, SKETCH_DONE_KEY, sketchChanges } from "./sketchChanges";
 import { keepMade } from "./sketchMade";
+import { readSessionBack, type SessionBackPane } from "./sessionBack";
 import { readSessionBoards, type SessionBoardsPane } from "./sessionBoards";
 import { readSessionCards, SESSION_CARDS_KEY } from "./sessionInStep";
+import { frameTalkKey, readTalkKeyIn, readTalksIn } from "./talkAgain";
+import { readTalkBoard, type TalkBoardPane } from "./talkBoard";
 import { checkBack, readBook, TRAIL_BOOK_KEY } from "./trail";
 
 /** The key Trail's book files an arrival on the shared board of a scope under (App.tsx `boardKey` with no copy board). */
@@ -317,6 +330,58 @@ export function sessionBoardsPane(pane: BoardFeedbackPane, cards: SessionBoardsP
   };
 }
 
+/**
+ * The talk travels with the board (talkAgain.ts): for `talk-key`, the talk keys the frames carry on the shared board of the current
+ * scope, read from the board open here or, as the comments are, from its room opened just to read with presence off. Null for any
+ * other board (a copy is this device's alone, so its record answers) or when the board cannot be read.
+ */
+export const talkBoardsOf = (pane: BoardFeedbackPane) => async (board: string): Promise<((frame: string) => string | null) | null> => {
+  const { collab } = pane;
+  if (!collab) return null;
+  let scope: string;
+  try { scope = collab.scope().key; } catch { return null; }
+  if (board !== sharedBoardKey(scope)) return null;
+  const doc = pane.doc ?? (await readBoardShapes(collab, scope))?.doc ?? null;
+  return doc ? (frame) => frameTalkKey(doc.get(frame as ShapeId)) : null;
+};
+
+/**
+ * What `talk-board` reads of the pane (talkBoard.ts): the shared board as `talkBoardsOf` reads it (open here, or its room opened just
+ * to read with presence off), the copy board open here, and this device's record of the talks it sent.
+ */
+export function talkBoardPane(pane: BoardFeedbackPane): TalkBoardPane {
+  const scope = () => { try { return pane.collab?.scope() ?? null; } catch { return null; } };
+  return {
+    scope,
+    shared: async (key) => pane.doc ?? (pane.collab ? (await readBoardShapes(pane.collab, key))?.doc ?? null : null),
+    copy: () => {
+      const s = scope();
+      return s && pane.copy ? { board: `${collabScopeKey("personal", { workspaceId: s.workspaceId })}|${pane.copy.board}`, doc: pane.copy.doc } : null;
+    },
+    talks: () => readTalksIn(pane.kv),
+  };
+}
+
+/** What `board` reads of the pane: the same book and records, the board open here with its shapes, and the shared board read once. */
+export function sessionBackPane(pane: BoardFeedbackPane): SessionBackPane {
+  const boards = sessionBoardsPane(pane, null);
+  return {
+    scope: boards.scope,
+    book: boards.book,
+    records: boards.records,
+    open: () => {
+      const s = boards.scope();
+      if (!s) return null;
+      if (pane.copy) return { board: `${collabScopeKey("personal", { workspaceId: s.workspaceId })}|${pane.copy.board}`, doc: pane.copy.doc };
+      return pane.doc ? { board: sharedBoardKey(s.key), doc: pane.doc, editedAt: pane.editedAt } : null;
+    },
+    shared: async () => {
+      const s = boards.scope();
+      return s && pane.collab ? readBoardShapes(pane.collab, s.key) : null;
+    },
+  };
+}
+
 const linkApi = (): MiniLink | undefined => { try { return (mini as { link?: MiniLink }).link; } catch { return undefined; } };
 
 /** Serve `work.feedback.canvas` while Canvas's Trail lab is on. `pane` is read at each call, so it always sees the board as it is. */
@@ -346,6 +411,13 @@ export function useServeBoardFeedback(on: boolean, pane: () => BoardFeedbackPane
         made: (m, until) => keepMade(m, now.current(), until),
         // The board knows the session (1.7 feature `boards`, sessionBoards.ts): which boards here show a Creative session.
         boards,
+        // The talk in Where this app is (1.8 feature `talk-key`, talkAgain.ts): the key of the talk about an app's sketch.
+        // The talk travels with the board: the key the frame carries on the shared board answers too.
+        talkKey: (project) => readTalkKeyIn(now.current().kv, project, talkBoardsOf(now.current())),
+        // The talk finds its board everywhere (1.9 feature `talk-board`, talkBoard.ts): which board here holds a talk's frame.
+        talkBoard: (key) => readTalkBoard(key, talkBoardPane(now.current())),
+        // The board comes back (1.12 feature `board`, sessionBack.ts): the stickies in a Creative session's frames on the board.
+        board: (session) => readSessionBack(session, sessionBackPane(now.current())),
       });
     } catch { return; }
     return () => { served?.close(); cards.rest(); };

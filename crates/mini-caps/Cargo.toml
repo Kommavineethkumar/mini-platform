@@ -23,12 +23,15 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 glob = { workspace = true }
 tracing = { workspace = true }
+# Already in the binary (mini-store); `hooks` and `limits` are the authorizer, the progress handler and the size limits of `fs/db`.
+rusqlite = { workspace = true, features = ["hooks", "limits"] }
 # Both are already in the dependency tree (portable-pty / chacha20poly1305); declared here because we call them directly.
 libc = "0.2"
 zeroize = "1"
 mini-seal = { path = "../mini-seal", default-features = false }
 tar = { version = "0.4", default-features = false }
 bzip2 = "0.6"
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = { workspace = true }

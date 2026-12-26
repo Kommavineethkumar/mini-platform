@@ -4,8 +4,10 @@
 // reading" brings back passages kept on other pages that this article touches, and either opens that page in Reader at the
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
+import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, IconButton, Segmented } from "@mini/kit";
+import { useStepSettle } from "./rowMotion";
+import { Button, Chip, ChipGroup, IconButton, reducedMotion, Segmented, useListMotion } from "@mini/kit";
 import {
   HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
@@ -16,8 +18,13 @@ import { hostOf } from "../core/url";
 import {
   forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
+import { highlightsToSession, SESSION_LABEL, useCreativeHere } from "../highlightsSession";
 import { copyText } from "../clipboard";
+import { copyRich } from "../clipboardRich";
+import { escapeHtml, markdownWithSource, quoteHtml, sourceHtml } from "../core/copySource";
+import { focusFell } from "./focusFell";
 import { quietToast } from "../live";
+import { highlightsBoard, sendToBoard } from "../boardSend";
 import { mini } from "../mini";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 import { ListFilterField } from "./ListFilterField";
@@ -125,7 +132,7 @@ export interface RailItem { id: string; color: HighlightColor; parts: HighlightP
 
 async function send(intent: "share.text", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
-    const r = await mini.intents.send({ intent, data });
+    const r = await mini.intents.send({ intent, choose: true, data });
     // "none" (no app handles it, e.g. Notes is not installed) and "denied" are refusals too; "cancelled" is the person's own choice.
     if (!r.ok && (r.status === "error" || r.status === "none" || r.status === "denied")) quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
@@ -188,7 +195,7 @@ const flashFor = 1400;
 export function jumpTo(root: HTMLElement | null, id: string): boolean {
   const marks = [...(root?.querySelectorAll<HTMLElement>(`mark[data-hl="${CSS.escape(id)}"]`) ?? [])];
   if (!marks.length) return false;
-  marks[0]?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  marks[0]?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   for (const m of marks) m.classList.add("hl-flash");
   setTimeout(() => { for (const m of marks) m.classList.remove("hl-flash"); }, flashFor);
   return true;
@@ -196,9 +203,13 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
 
 const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
+/** Thoughts that were being written when their page went out of sight, by page and passage: the box is there again with the page.
+ *  Kept in memory while Mini is open, and never for a private page. */
+const begun = new Map<string, { text: string; original?: string }>();
+
 /** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
-export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
-  const [text, setText] = useState(note ?? "");
+export function Thought({ note, editing, start, onText, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; /** What was written before the page went out of sight. */ start?: string; onText?(text: string): void; onSave(text: string): Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
+  const [text, setText] = useState(start ?? note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const retired = useRef(false);
@@ -212,7 +223,8 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     conflict.current = false;
     retired.current = !editing;
     setWorking(false); setSaveFailed(false);
-    if (editing) { setText(note ?? ""); box.current?.focus(); }
+    // Back on the page, the keyboard stays where the person put it.
+    if (editing) { setText(start ?? note ?? ""); if (start === undefined) box.current?.focus(); }
   }, [editing]);
   const submit = async () => {
     if (retired.current || composing.current || !box.current) return;
@@ -245,7 +257,7 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     <div class="hl-note-edit">
       <textarea ref={box} aria-label={label} readOnly={!!working} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onInput={(e) => { const now = (e.target as HTMLTextAreaElement).value; setText(now); onText?.(now); }}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(e) => {
@@ -348,7 +360,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
-  const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol } | null>(null);
+  const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol; start?: string } | null>(null);
   const activeEdit = useRef<typeof editing>(null);
   const [blockedEdit, setBlockedEdit] = useState<"view" | "thought">();
   const setEditing = (review: typeof editing) => {
@@ -366,8 +378,11 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const clear = (review: readonly string[]) => {
     if (activeClear.current !== review || workspace !== mini.context?.workspace) return;
     setConfirmClear();
+    removedAt.current = 0;
     void forgetPageHighlights(page, review).then((removed) => {
-      if (!removed) quietToast("Highlights changed. Review them again before removing all.");
+      if (removed) return;
+      removedAt.current = undefined;
+      quietToast("Highlights changed. Review them again before removing all.");
     }, fail);
   };
   const [onSite, setSite] = useState<string>();
@@ -391,6 +406,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     activeRailScope.current = railScope;
     return () => { activeRailScope.current = undefined; };
   }, [railScope]);
+  const begunKey = (id: string): string => JSON.stringify([workspace, here, id]);
+  // A thought that was being written when this page went out of sight goes on where it was.
+  useEffect(() => {
+    if (page.private || activeEdit.current) return;
+    const h = items.find((x) => begun.has(begunKey(x.id))), was = h && begun.get(begunKey(h.id));
+    if (h && was) setEditing({ id: h.id, original: was.original, row: null, scope: railScope, start: was.text });
+  }, [items, railScope]);
   const restoreThought = useRef<{ row: HTMLLIElement; scope: symbol }>();
   useLayoutEffect(() => {
     const restore = restoreThought.current;
@@ -399,12 +421,39 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         document.activeElement !== document.body) return;
     restore.row.querySelector<HTMLButtonElement>(".hl-thought-action > button")?.focus();
   }, [editing, railScope]);
+  // A removed highlight takes its buttons with it, and "Remove all" its own: focus goes to the highlight now in its place, to the
+  // question's safe answer, or to the rail once it is empty.
+  const rail = useRef<HTMLElement>(null);
+  // Only what the rail's own rows do: a passage marked in the article lands here and the others make room for it.
+  useListMotion(rail, items.map((h) => h.id), { ready: view === "page", view: page.url, layout: editing?.id });
+  useStepSettle(view, () => rail.current?.querySelectorAll(":scope > :not(.hl-head, .hl-views, .sr-only)"));
+  const removedAt = useRef<number>();
+  useLayoutEffect(() => {
+    const at = removedAt.current;
+    if (at === undefined || !focusFell()) return;
+    removedAt.current = undefined;
+    const left = rail.current?.querySelectorAll<HTMLElement>('.hl-acts button[aria-label="Remove"]') ?? [];
+    (left[Math.min(at, left.length - 1)] ?? rail.current)?.focus({ preventScroll: true });
+  }, [items]);
+  const clearing = !!confirmClear;
+  const wasClearing = useRef(clearing);
+  useLayoutEffect(() => {
+    if (wasClearing.current === clearing) return;
+    wasClearing.current = clearing;
+    if (focusFell()) (rail.current?.querySelector<HTMLElement>(clearing ? ".hl-clear button" : ".hl-clear-btn") ?? rail.current)?.focus({ preventScroll: true });
+  }, [clearing]);
   const currentRail = () => activeRailScope.current === railScope && workspace === mini.context?.workspace;
   const copy = async (text: string, what: string) => {
     const ok = await copyText(text, currentRail);
     if (currentRail()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
   };
-  const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
+  /** This page's highlights with the page they are from under them, so a pasted quote can be opened again. */
+  const copyFrom = async (these: readonly RailItem[], what: string) => {
+    const html = inReadingOrder(these).map((h) => quoteHtml(quoteOf(h)) + (h.note ? `<p>${escapeHtml(h.note).replace(/\n/g, "<br>")}</p>` : "")).join("");
+    const ok = await copyRich({ text: markdownWithSource(gatheredMarkdown(these), page), html: html + sourceHtml(page) }, currentRail);
+    if (currentRail()) quietToast(ok ? `${what} copied with ${these.length === 1 ? "its" : "their"} source` : "Couldn't copy. Select the text and copy it instead.");
+  };
+  const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser", ...sendBack({ view: "main", params: { url: page.url } }) });
   const visible = useRef(true);
   useLayoutEffect(() => () => { visible.current = false; }, []);
   // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
@@ -417,6 +466,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       kin: citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
     }) && fit.cut) quietToast(`Notes got ${fit.count} highlights. ${fit.cut} more didn't fit.`);
   };
+  const canSession = useCreativeHere(items.length > 0 && !page.private);
   const fail = (e: unknown) => quietToast((e as Error).message);
   const thoughtOwnsFocus = (review: typeof editing) =>
     review?.row?.querySelector(".hl-note-edit")?.contains(document.activeElement) === true;
@@ -426,6 +476,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         (thoughtOwnsFocus(review) || (wasFocused && document.activeElement === document.body))) {
       restoreThought.current = { row: review.row, scope: review.scope };
     }
+    begun.delete(begunKey(review.id));
     setEditing(null);
   };
   const saveNote = async (review: typeof editing, text: string) => {
@@ -483,20 +534,32 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     if (highlightsToNotes({ title: readingNoteTitle(q, onSite), markdown: forNotes(r.text), private: page.private }) && r.cut)
       quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
+  // One press sends once: the apps are asked first, which can take a moment.
+  const sending = useRef(false);
+  const sendOnce = (send: () => Promise<boolean>) => {
+    if (sending.current || !visible.current || workspace !== mini.context?.workspace) return;
+    sending.current = true;
+    void send().finally(() => { sending.current = false; });
+  };
+  const toBoard = (board: Parameters<typeof sendToBoard>[0]) => sendOnce(() => sendToBoard(board, { private: page.private }));
+  const toSession = () => sendOnce(() => highlightsToSession(page, inReadingOrder(items)));
   return (
-    <aside class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
+    <aside ref={rail} tabIndex={-1} class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
         <span class="cap">Highlights{view === "page" ? (items.length ? ` · ${items.length}` : "") : ` · ${onSite || q.trim() ? shownCount : total}`}</span>
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
-          <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
+          <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copyFrom(items, items.length === 1 ? "Highlight" : "Highlights")} />
           <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
+          <IconButton icon="grid" size={14} label="Put on a board" onClick={() => toBoard(highlightsBoard([{ url: page.url, title: page.title, items }]))} />
+          {canSession && <IconButton icon="users" size={14} label={SESSION_LABEL} onClick={toSession} />}
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
           {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
           <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={readingToNotes} />
+          <IconButton icon="grid" size={14} label="Put these on a board" onClick={() => toBoard(highlightsBoard(pages, readingNoteTitle(q, onSite)))} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">
@@ -520,8 +583,8 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {kinTab && kinRows.length > 0 && <KinLines tabId={kinTab} rows={kinRows} />}
         {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
         <ol class="hl-list">
-          {items.map((h) => (
-            <li key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
+          {items.map((h, index) => (
+            <li key={h.id} data-flip-key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
               <button type="button" class="hl-quote" disabled={!h.found} title={h.found ? "Jump to it in the article" : undefined}
                 aria-label={h.found ? `Jump to “${short(quoteOf(h))}”` : undefined}
                 aria-describedby={h.found ? hintId : undefined} aria-keyshortcuts={h.found ? "1 2 3 4 C Shift+C" : undefined}
@@ -530,7 +593,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 {quoteOf(h)}
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
-              <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
+              <Thought note={h.note} editing={editing?.id === h.id} start={editing?.start} onText={(text) => { if (!editing || page.private) return; if (text === (editing.original ?? "")) begun.delete(begunKey(editing.id)); else begun.set(begunKey(editing.id), { text, original: editing.original }); }} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
               {editing?.id === h.id && editing.scope === railScope &&
                 <div class="hl-thought-blocked" aria-live="polite" aria-atomic="true">
                   {blockedEdit === "thought" && <p class="hl-empty">Save or cancel your thought before editing another.</p>}
@@ -546,21 +609,21 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                   }
                   setEditing({ id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope });
                 }} /></span>
-                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
+                <IconButton icon="copy" size={13} label="Copy" onClick={() => void copyFrom([h], "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
-                <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
-                <IconButton icon="trash" size={13} label="Remove" onClick={() => void forgetHighlight(page, h.id).catch(fail)} />
+                <IconButton icon="send" size={13} label={SEND_TO} onClick={() => void share(quoteOf(h))} />
+                <IconButton icon="trash" size={13} label="Remove" onClick={() => { removedAt.current = index; void forgetHighlight(page, h.id).catch(fail); }} />
               </div>}
             </li>
           ))}
         </ol>
-        {items.length > 1 && (confirmClear && activeClear.current === confirmClear
+        {items.length > 1 && <div data-flip-key="clear">{confirmClear && activeClear.current === confirmClear
           ? <div class="hl-clear"><span>Remove all {confirmClear.length}?</span>
               <Button size="sm" onClick={() => { if (activeClear.current === confirmClear) setConfirmClear(); }}>Keep</Button>
               <Button size="sm" kind="danger" onClick={() => clear(confirmClear)}>Remove all</Button>
             </div>
-          : <Button size="sm" class="hl-clear-btn" onClick={() => { if (!activeClear.current) setConfirmClear(items.map(item => item.id)); }}>Remove all</Button>)}
-        {onOpen && echoes.length > 0 && <section class="hl-echoes" aria-label="From your other reading">
+          : <Button size="sm" class="hl-clear-btn" onClick={() => { if (!activeClear.current) setConfirmClear(items.map(item => item.id)); }}>Remove all</Button>}</div>}
+        {onOpen && echoes.length > 0 && <section class="hl-echoes" data-flip-key="echoes" aria-label="From your other reading">
           <div class="cap">From your other reading</div>
           <ol class="hl-list">
             {echoes.map((e) => (
@@ -577,7 +640,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         </section>}
       </>}
       {view === "all" && <>
-        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search passages, thoughts, sites, #tags"
+        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search highlights"
           count={found.length ? countWords(onSite ? pages.reduce((n, p) => n + p.items.length, 0) : foundCount) : undefined} />
         {sites.length > 0 && <div class="lff-chips"><ChipGroup label="Sites">
           <Chip size="sm" pressed={!onSite} count={foundCount} onClick={clearSite}>All sites</Chip>

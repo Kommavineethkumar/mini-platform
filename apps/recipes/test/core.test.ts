@@ -7,7 +7,9 @@ import {
   dayRange,
   describeSchedule,
   digestActivity,
+  appInfo,
   formatWhen,
+  midLine,
   handoffFor,
   mayRun,
   nextRuns,
@@ -32,6 +34,20 @@ describe("built-in recipes", () => {
       expect(v.id).toBe(b.id);
       for (const s of b.steps) expect(allowed(b.actions, s.action)).toBe(true);
     }
+  });
+  it("include a weekly reading digest that reads history, saves a note and is suggested for Sunday evening", () => {
+    const r = BUILTIN.find((b) => b.id === "weekly-reading-digest");
+    expect(r?.mode).toBe("ask");
+    expect(r?.actions).toEqual(["browser.history.search.v1", "notes.create.v1"]);
+    expect(r?.apps).toEqual(["dev.mini.browser", "dev.mini.notes"]);
+    expect(r?.suggested).toEqual({ kind: "days", days: [0], at: "18:00" });
+    // Every action the prompt names is one the recipe may use, and the note title carries the date.
+    for (const id of r?.prompt.match(/\b[a-z]+(?:\.[a-z]+)+\.v\d+\b/g) ?? []) expect(r?.actions).toContain(id);
+    expect(r?.prompt).toContain("{{today}}");
+    // The window start reaches the model as a ready time in milliseconds, so it never has to work it out.
+    const asked = render(r?.prompt ?? "", dateVars(MON, 0));
+    expect(asked).toContain(`since ${MON - 7 * 86_400_000}`);
+    expect(asked).toContain("2026-11-02 00:00");
   });
   it("cover Notes, Browser, Terminal, Editor and the Board", () => {
     const apps = new Set(BUILTIN.flatMap((b) => b.apps));
@@ -90,13 +106,14 @@ describe("inputs and templates", () => {
     expect(render("{{url}} {{ steps.0.output.text }} {{steps.0.output.n}} {{missing}}", vars)).toBe("u hello 2 ");
     expect(render("{{steps.0.output.list}}", vars)).toBe("a\nb");
     expect(render("{{today}} {{weekday}}", vars)).toBe("2026-11-02 Monday");
+    expect(render("{{nowMs}} {{weekAgoMs}}", vars)).toBe(`${MON + 3_600_000} ${MON + 3_600_000 - 7 * 86_400_000}`);
     expect(renderDeep({ a: ["{{url}}", 3], b: { c: "{{yesterday}}" } }, vars)).toEqual({ a: ["u", 3], b: { c: "2026-11-01" } });
   });
   it("composes the agent prompt with the recipe's limits", () => {
     const p = composePrompt(r, "Do it", ["- step: ok"]);
     expect(p).toMatch(/^Do it/);
     expect(p).toMatch(/Results of the recipe's steps/);
-    expect(p).toMatch(/Mode: Ask/);
+    expect(p).toMatch(/Mode: Make changes in Mini/);
   });
   it("hands off to the Agent panel with attachments", () => {
     const h = handoffFor("go", r, [{ action: "recipes.activity.v1", label: "Collect", status: "ok", output: { text: "x" }, ms: 1 }, { action: "b", status: "error", ms: 1 }]);
@@ -154,6 +171,12 @@ describe("schedules", () => {
     expect(describeSchedule({ kind: "days", at: "17:00", days: [5] })).toBe("Fridays 17:00");
     expect(describeSchedule({ kind: "weekdays", at: "08:30" })).toBe("Weekdays 08:30");
   });
+  it("has no capital in the middle of a line, except for a day's own name", () => {
+    expect(["Today 08:30", "Tomorrow 17:00", "Fri 17:00", "Sun 4 Jan 09:00"].map(midLine)).toEqual(["today 08:30", "tomorrow 17:00", "Fri 17:00", "Sun 4 Jan 09:00"]);
+  });
+  it("calls the everyday apps what Mini calls them", () => {
+    expect(["dev.mini.files", "dev.mini.checkin", "dev.mini.sysmon"].map((id) => appInfo(id).name)).toEqual(["Files", "Check-ins", "System Monitor"]);
+  });
   it("previews the next runs like the host computes them", () => {
     expect(nextRuns({ kind: "minutes", every: 5 }, 0, MON + 30_000)).toEqual([MON + 300_000, MON + 600_000, MON + 900_000]);
     // Weekdays 08:30 in India (+5:30) = 03:00 UTC; from Friday noon the next is Monday.
@@ -161,6 +184,14 @@ describe("schedules", () => {
     expect(nextRuns({ kind: "weekdays", at: "08:30" }, 330, fri, 2)).toEqual([MON + 7 * 86_400_000 + 3 * 3_600_000, MON + 8 * 86_400_000 + 3 * 3_600_000]);
     expect(formatWhen(MON + 3 * 3_600_000, 330, MON)).toBe("Today 08:30");
     expect(formatWhen(MON + 86_400_000, 0, MON)).toBe("Tomorrow 00:00");
+  });
+
+  it("tells weekly runs apart: a day a week or more ahead carries its date", () => {
+    // Weekly on Sunday 18:00 (UTC), asked on Monday 2 Nov: three Sundays that must not read alike.
+    const runs = nextRuns({ kind: "days", days: [0], at: "18:00" }, 0, MON, 3);
+    const labels = runs.map((r) => formatWhen(r, 0, MON));
+    expect(labels).toEqual(["Sun 18:00", "Sun 15 Nov 18:00", "Sun 22 Nov 18:00"]);
+    expect(new Set(labels).size).toBe(3);
   });
 
   it("calls the next calendar day Tomorrow on the 25-hour day the clocks go back", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseName, fileUrlToPath, isZipHeader, packageLine, pathFromText, pathFromUriList, readDrop } from "./drop";
+import { baseName, fileUrlToPath, packageLine, pathFromText, pathFromUriList, readDrop } from "./drop";
 
 const dt = (data: Record<string, string>, files: unknown[] = []) => ({ getData: (t: string) => data[t] ?? "", files: files as never });
 
@@ -42,11 +42,6 @@ describe("readDrop", () => {
   it("survives engines that throw on getData", () => {
     expect(readDrop({ getData: () => { throw new Error("protected"); }, files: [] as never })).toEqual({ kind: "none" });
   });
-});
-
-it("recognises the zip header of a package", () => {
-  expect(isZipHeader(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0]))).toBe(true);
-  expect(isZipHeader(new Uint8Array([0x7b, 0x22]))).toBe(false);
 });
 
 it("names a chosen package, with its size when the engine gave the file (LIB-05)", () => {

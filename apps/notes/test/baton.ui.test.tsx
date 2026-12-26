@@ -76,7 +76,7 @@ describe("Baton in Notes", () => {
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(textarea().value).toBe(PLAN.text);
     // The note is the person's again; the Agent's version is in History (the worker keeps it).
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1", expect.any(Number));
     expect(said("baton-marker")).toBe("1 Agent edit waiting");
     const review = host.querySelector("[data-testid=baton-review]");
     expect(review?.textContent).toMatch(/1 edit fits what you wrote/);
@@ -176,7 +176,7 @@ describe("Baton in Notes", () => {
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     apiMocks.update.mockClear();
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1", expect.any(Number));
     expect(host.querySelector("[data-testid=baton-marker]")?.textContent).toBe("1 Agent edit waiting");
   });
 
@@ -235,10 +235,13 @@ describe("Baton in Notes", () => {
   });
 
   it("with the lab off, shows nothing and does not listen", async () => {
+    const listening = () => sdk.listeners.get("storage.changed")?.size ?? 0, on = listening();
     await act(async () => { batonLab.set(false); });
     await tick();
     expect(host.querySelector("[data-testid=baton-strip]")).toBeNull();
-    expect(sdk.listeners.get("storage.changed")?.size ?? 0).toBe(0);
+    // The list of notes keeps its own one (App.tsx `offStored`).
+    expect(on).toBe(2);
+    expect(listening()).toBe(1);
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
   });

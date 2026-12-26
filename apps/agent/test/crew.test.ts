@@ -123,7 +123,7 @@ describe("the crew model", () => {
     expect(copyText("Three changes would close the gap.", [
       { task: "Notewise seat pricing", status: "done", summary: "Notewise undercuts us." },
       { task: "Quillstack discounts", status: "error" },
-    ])).toBe("Three changes would close the gap.\n\nSub-agents:\n- Notewise seat pricing: Notewise undercuts us.\n- Quillstack discounts: Failed");
+    ])).toBe("Three changes would close the gap.\n\nHelpers:\n- Notewise seat pricing: Notewise undercuts us.\n- Quillstack discounts: Failed");
   });
 });
 

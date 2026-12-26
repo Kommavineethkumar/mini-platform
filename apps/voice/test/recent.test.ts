@@ -75,13 +75,15 @@ describe("what is kept (core/recent.ts)", () => {
 
   it("is a setting that is on by default, and the key is declared as transcripts for the retention sweep", () => {
     expect(DEFAULTS.keepRecent).toBe(true);
+    expect([DEFAULTS.keepCount, readSettings({ keepCount: "20" }).keepCount, readSettings({ keepCount: "all" }).keepCount]).toEqual([5, 20, 5]);
+    expect(manifest.settings.find((x) => x.key === "keepCount")).toMatchObject({ options: ["5", "20", "50"], default: "5" });
     expect(readSettings({ keepRecent: false }).keepRecent).toBe(false);
     expect(readSettings({ keepRecent: "no" }).keepRecent).toBe(true);
     const s = manifest.settings.find((x) => x.key === "keepRecent");
     expect(s).toMatchObject({ type: "boolean", title: "Keep my last 5 transcripts", default: true });
     expect(s?.description).toMatch(/no recording is kept/);
     expect(s?.description).toMatch(/deletes them/);
-    expect(manifest.retention).toEqual([{ prefix: RECENT_KEY, class: "transcripts" }]);
+    expect(manifest.retention).toContainEqual({ prefix: RECENT_KEY, class: "transcripts" });
     expect(manifest.capabilities.find((c) => c.id === "storage.kv")?.reason).toMatch(/last 5 requests/);
   });
 });

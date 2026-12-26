@@ -22,7 +22,7 @@ const SLIDERS: readonly { key: "density" | "speed" | "glow" | "shade" | "grain";
   { key: "grain", label: "Grain", max: 1, dflt: 0.25 },
 ];
 
-const row = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)", minHeight: 34 } as const;
+const row = { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)", minHeight: 34 } as const;
 
 export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; onClose: () => void; onSaved: (message: string) => void }) {
   const [draft, setDraft] = useState<PackBackdrop>(pack.backdrop ?? {});
@@ -53,12 +53,12 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
       <div data-backdrop-editor style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         <div style={{ position: "relative", height: 200, borderRadius: "var(--r-lg)", overflow: "hidden", border: "1px solid var(--hair)", background: spec.ground }}>
           <ThemeBackdrop spec={spec} avoid="[data-backdrop-mark]" label="preview" />
-          <span data-backdrop-mark aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 1, padding: "10px 16px", borderRadius: "var(--r-md)", background: p.raised, color: p.ink, fontWeight: 650 }}>{pack.name}</span>{/* style-ok: preview label drawn over the canvas */}
+          <span data-backdrop-mark aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 1, padding: "10px 16px", borderRadius: "var(--r-md)", background: p.raised, color: p.ink, fontWeight: "var(--fw-semibold)" }}>{pack.name}</span>{/* style-ok: preview label drawn over the canvas */}
         </div>
         <div style={row}><span>Particles</span>
-          <Segmented<BackdropParticles> label="Particles" value={spec.particles} onChange={(v) => set({ particles: v })} items={BACKDROP_PARTICLES.map((v) => ({ value: v, label: PARTICLE_LABEL[v] }))} /></div>
+          <Segmented<BackdropParticles> kind="choice" label="Particles" value={spec.particles} onChange={(v) => set({ particles: v })} items={BACKDROP_PARTICLES.map((v) => ({ value: v, label: PARTICLE_LABEL[v] }))} /></div>
         <div style={row}><span>Movement</span>
-          <Segmented<BackdropFlow> label="Movement" value={spec.flow} onChange={(v) => set({ flow: v })} items={BACKDROP_FLOWS.map((v) => ({ value: v, label: FLOW_LABEL[v] }))} /></div>
+          <Segmented<BackdropFlow> kind="choice" label="Movement" value={spec.flow} onChange={(v) => set({ flow: v })} items={BACKDROP_FLOWS.map((v) => ({ value: v, label: FLOW_LABEL[v] }))} /></div>
         <div style={row}><span>Light from</span>
           <Select<BackdropLight> ariaLabel="Light from" width={180} value={spec.light} onChange={(v) => set({ light: v })} options={BACKDROP_LIGHTS.map((v) => ({ value: v, label: LIGHT_LABEL[v] }))} /></div>
         {SLIDERS.map((s) => {
@@ -72,7 +72,7 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
           );
         })}
         <div style={row}><span>Move away from the pointer</span>
-          <Segmented<"pointer" | "none"> label="Move away from the pointer" value={spec.react} onChange={(v) => set({ react: v })} items={[{ value: "pointer", label: "On" }, { value: "none", label: "Off" }]} /></div>
+          <Segmented<"pointer" | "none"> kind="choice" label="Move away from the pointer" value={spec.react} onChange={(v) => set({ react: v })} items={[{ value: "pointer", label: "On" }, { value: "none", label: "Off" }]} /></div>
         {(["glow", "particle"] as const).map((k) => {
           const given = draft.colors?.[mode]?.[k];
           const shown = k === "glow" ? spec.glowColor : spec.particleColor;
@@ -86,7 +86,7 @@ export function BackdropEditor({ pack, onClose, onSaved }: { pack: ThemePack; on
           );
         })}
         {errors.length > 0 && (
-          <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
+          <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>
             The background was not saved:
             <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>{/* style-ok: list indent as in ThemePacks */}
           </div>

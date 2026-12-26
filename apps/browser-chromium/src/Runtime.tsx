@@ -2,7 +2,7 @@ import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
 import { Button, Disclosure, ErrorNote, IconButton, MenuItem, MenuSep, Popover, Spinner, inShell } from "@mini/kit";
-import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
+import { formatBytes, problemOf, statusLine, statusShort, statusTone, phaseLabel, downloadActive, rate, timeLeft, type Status } from "./status";
 import "./runtime.css";
 
 interface Running { store: string; pid: number | null; pages: number; product: string; stats?: { processes: number; memoryBytes: number } | null }
@@ -93,7 +93,7 @@ export function App() {
   // A download leads the window title with its percent, so it can be followed from the tab strip.
   const dl = engine?.download;
   const percent = dl && downloadActive(dl) && dl.total ? `${Math.round(Math.max(0, Math.min(1, dl.received / dl.total)) * 100)}% · ` : "";
-  const titleString = engine ? `${percent}${statusLine(engine)}${defaultSuffix}`.slice(0, 200) : null;
+  const titleString = engine ? `${percent}${statusShort(engine)}${defaultSuffix}`.slice(0, 200) : null;
   useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
   useEffect(() => { if (!shown.current.rows) setMenu(null); if (shown.current.notes < 2) setAllNotes(false); });
   // Escape answers the remove question with Keep, as a dialog would.
@@ -169,8 +169,11 @@ export function App() {
   const menuRows = removeRow ? [...rareRows, ...(rareRows.length ? [<MenuSep key="sep" />] : []), removeRow] : rareRows;
   shown.current = { rows: menuRows.length, notes: notes.length };
   const actions = confirmRemove || active ? [] : !downloaded ? (available ? [
-    <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You're offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
-  ] : []) : problem ? [
+    <Button key="download" kind="primary" disabled={disabled || !online} title={online ? undefined : "You are offline. Connect to download Chromium."} onClick={() => void run("download")}>{problem ? "Try again" : "Download Chromium"}{engine.downloadBytes ? ` · ${formatBytes(engine.downloadBytes)}` : ""}</Button>,
+  ] : [
+    // Nothing to download or start here: the way on is the engine that does work.
+    selected ? <Button key="builtin" kind="primary" onClick={builtIn}>Use Built-in</Button> : <Button key="open" kind="primary" onClick={openBrowser}>Open browser</Button>,
+  ]) : problem ? [
     <Button key="check" kind="primary" disabled={disabled || !available} onClick={() => void run("check")}>Try again</Button>,
   ] : !available ? [
     <Button key="open" onClick={openBrowser}>Open browser</Button>,
@@ -212,7 +215,7 @@ export function App() {
         <p>Remove Chromium?{engine.diskBytes ? ` It frees ${formatBytes(engine.diskBytes)}.` : ""} Open Chromium tabs may stop. You can download it again.</p>
         <div class="runtime-actions"><Button kind="danger" disabled={disabled} onClick={() => void run("remove")}>Remove</Button><Button disabled={disabled} onClick={() => setConfirmRemove(false)}>Keep</Button></div>
       </div> : actions.length > 0 && <div class="runtime-actions">{actions}</div>}
-      {!online && !downloaded && available && !active && <p class="runtime-note">You're offline. The download can start once you're connected.</p>}
+      {!online && !downloaded && available && !active && <p class="runtime-note">You are offline. The download can start when you are back online.</p>}
       {checked && healthy && !active && <p class="runtime-note" role="status">Chromium started fine.</p>}
       {showNote && <p class="runtime-note">Tabs already open keep their current engine.</p>}
       <Disclosure class="runtime-details" title="Details" sub={tabs > 0 ? tabsOpen(tabs) : undefined}>

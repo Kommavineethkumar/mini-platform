@@ -1,3 +1,5 @@
+import type { Call, CallWith } from "./call";
+
 // Shared shapes for Voice Island. Pure data: nothing here touches the browser, so the logic is testable in plain vitest.
 
 /** What the session is doing. `off`: no session, the island is at rest. `ready`: open and waiting (not recording). */
@@ -56,6 +58,8 @@ export interface VoiceSettings {
   noiseGate: boolean;
   /** Keep the last 5 final transcripts in `voice.recent` for the widget (core/recent.ts). Off deletes them. */
   keepRecent: boolean;
+  /** How many of them. */
+  keepCount: 5 | 20 | 50;
 }
 
 /** `unknown`: sent, but the Agent's runs cannot be listed so nothing can be confirmed. `unconfirmed`: runs can be listed and none started. */
@@ -78,6 +82,14 @@ export interface Session {
   replyKind: "confirm" | "reply" | null;
   agent: AgentStatus | null;
   error: VoiceError | null;
+  /** The call this session is, or null for an ordinary session (core/call.ts). */
+  call: Call | null;
+  /** Who the words of this session are kept for as a voice message, or null (core/messages.ts). */
+  leaving: CallWith | null;
+  /** The words of this session are for a box in Voice's own view, and go nowhere else (core/ownCalls.ts `dictate`). */
+  dictating: boolean;
+  /** The chat this session goes on in ("Ask more" on a recent request), or "" (core/ownCalls.ts `more`). */
+  follow: string;
   /** Bumped on every `open`, so a late callback of a previous session can be told apart. */
   n: number;
 }

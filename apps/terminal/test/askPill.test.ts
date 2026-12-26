@@ -53,7 +53,7 @@ describe("AskPill", () => {
     pill.render({ x: 5, y: 6, above: false });
     const b = host.querySelector<HTMLButtonElement>("button.askpill");
     if (!b) throw new Error("the pill was not drawn");
-    expect(b.textContent).toBe("Ask the agent");
+    expect(b.textContent).toBe("Ask the Agent");
     expect(b.style.left).toBe("5px");
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     b.dispatchEvent(down);
@@ -82,7 +82,7 @@ describe("AskPill", () => {
 /** The pill in a real pane: the real LiveSession and xterm, with the screen's pixel size faked (happy-dom has no layout). */
 describe("the pill in a live pane", () => {
   const CELL_W = 8, CELL_H = 16;
-  function setup(over: Partial<LiveHooks> = {}) {
+  async function setup(over: Partial<LiveHooks> = {}) {
     const hooks: LiveHooks = {
       onSelection() {}, onContextMenu() {}, onAskAgent() {}, onCopied() {}, onExit() {}, onFind() {}, onFindStep() {}, onZoom() {},
       onConfirmPaste: () => Promise.resolve(true), onLink() {}, ...over,
@@ -91,6 +91,7 @@ describe("the pill in a live pane", () => {
     document.body.appendChild(host);
     const session = new LiveSession(host, { dark: true, settings: { ...DEFAULTS, renderer: "dom", copyOnSelect: false }, os: "mac", hooks });
     session.show();
+    await new Promise<void>((done) => session.term.write("hello world\r\n", done));
     const screen = must(host.querySelector<HTMLElement>(".xterm-screen"));
     const { cols, rows } = session.term;
     screen.getBoundingClientRect = () => ({ left: 0, top: 0, right: cols * CELL_W, bottom: rows * CELL_H, width: cols * CELL_W, height: rows * CELL_H, x: 0, y: 0, toJSON() {} });
@@ -100,9 +101,8 @@ describe("the pill in a live pane", () => {
   }
   afterEach(() => document.body.replaceChildren());
 
-  it("appears for a selection, and is removed with the session", () => {
-    const t = setup();
-    t.session.term.write("hello world\r\n");
+  it("appears for a selection, and is removed with the session", async () => {
+    const t = await setup();
     t.session.term.select(0, 0, 5);
     t.session.refreshAskPill();
     expect(t.pill()).not.toBeNull();
@@ -115,8 +115,8 @@ describe("the pill in a live pane", () => {
     expect(t.pill()).toBeNull();
   });
 
-  it("waits for a left-button drag, and a release outside the pane ends it", () => {
-    const t = setup();
+  it("waits for a left-button drag, and a release outside the pane ends it", async () => {
+    const t = await setup();
     t.session.term.select(0, 0, 5);
     t.pane.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     t.session.refreshAskPill();
@@ -126,8 +126,8 @@ describe("the pill in a live pane", () => {
     t.session.dispose();
   });
 
-  it("is not held back by a right-click press", () => {
-    const t = setup();
+  it("is not held back by a right-click press", async () => {
+    const t = await setup();
     t.session.term.select(0, 0, 5);
     t.pane.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 2 }));
     t.session.refreshAskPill();
@@ -135,9 +135,9 @@ describe("the pill in a live pane", () => {
     t.session.dispose();
   });
 
-  it("is hidden while the Agent is not there, and shown when the answer changes", () => {
+  it("is hidden while the Agent is not there, and shown when the answer changes", async () => {
     let available = false;
-    const t = setup({ askAvailable: () => available });
+    const t = await setup({ askAvailable: () => available });
     t.session.term.select(0, 0, 5);
     t.session.refreshAskPill();
     expect(t.pill()).toBeNull();
@@ -148,7 +148,7 @@ describe("the pill in a live pane", () => {
   });
 
   it("hides by itself when the selected line scrolls off the screen", async () => {
-    const t = setup();
+    const t = await setup();
     const write = (d: string) => new Promise<void>((done) => t.session.term.write(d, done));
     await write("first\r\n");
     t.session.term.select(0, 0, 5);
@@ -156,6 +156,48 @@ describe("the pill in a live pane", () => {
     expect(t.pill()).not.toBeNull();
     await write("a\r\n".repeat(60)); // the screen scrolls: no manual refresh, the scroll hook does it
     expect(t.pill()).toBeNull();
+    t.session.dispose();
+  });
+
+  it("stays away from a selection of nothing but spaces", async () => {
+    const t = await setup();
+    t.session.term.select(0, 2, 5);
+    t.session.refreshAskPill();
+    expect(t.pill()).toBeNull();
+    t.session.dispose();
+  });
+
+  it("a search begins at what is on screen and goes up from there", async () => {
+    const t = await setup(), { term } = t.session, how = { caseSensitive: false, regex: false };
+    await new Promise<void>((done) => term.write(Array.from({ length: 200 }, (_, i) => `\r\nrow ${i} here`).join(""), done));
+    const at = () => { const row = term.getSelectionPosition()?.start.y ?? -1; return term.buffer.active.getLine(row)?.translateToString(true); };
+    await t.session.find("row", how, -1, true); expect(at()).toBe("row 199 here");
+    await t.session.find("row", how, -1); expect(at()).toBe("row 198 here"); // Enter
+    await t.session.find("row", how, 1); expect(at()).toBe("row 199 here"); // Shift+Enter
+    t.session.clearFind();
+    term.scrollToLine(50);
+    const top = term.buffer.active.viewportY;
+    await t.session.find("here", how, -1, true);
+    expect(term.buffer.active.viewportY).toBe(top); // nothing moved: the match was in sight
+    const row = term.getSelectionPosition()?.start.y ?? -1;
+    expect(row).toBeGreaterThanOrEqual(top); expect(row).toBeLessThanOrEqual(top + term.rows);
+    t.session.dispose();
+  });
+
+  it("stays away from a match the find bar selected, until the person selects", async () => {
+    const t = await setup();
+    await t.session.find("hello", { caseSensitive: false, regex: false });
+    expect(t.session.term.getSelection()).toBe("hello");
+    const lit = t.session.term.options.theme?.selectionInactiveBackground;
+    // A query with no match leaves the last one selected, but no longer lit as the current match.
+    await t.session.find("zzz", { caseSensitive: false, regex: false });
+    expect(t.session.term.options.theme?.selectionInactiveBackground).not.toBe(lit);
+    t.session.refreshAskPill();
+    expect(t.pill()).toBeNull();
+    t.pane.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    t.session.term.select(6, 0, 5);
+    document.body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+    expect(t.pill()).not.toBeNull();
     t.session.dispose();
   });
 });

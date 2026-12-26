@@ -75,7 +75,7 @@ describe("context preview (Prompt 35)", () => {
     const b = await previewContext(p, { text: "go", options: runOpts(BETA, { pinnedContext: [] }) });
     expect(a.items.map((x) => x.id)).toEqual([contextItemId("instruction", ALPHA, "AGENTS.md")]);
     expect(b.items.map((x) => x.id)).toEqual([contextItemId("instruction", BETA, "AGENTS.md")]);
-    expect(a.items[0]!.revision).not.toBe(b.items[0]!.revision);
+    expect(a.items[0].revision).not.toBe(b.items[0].revision);
     const r = await runTurn(p, { text: "go", contextReview: reviewFrom(b, []), options: runOpts(BETA, { pinnedContext: [] }) });
     expect(r.run.status).toBe("done");
     expect(payload(p)).toContain("BETA-RULES");

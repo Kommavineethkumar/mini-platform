@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
+import { Button, Chip, ChipGroup, Icon, IconButton, Pill, TextArea, ago, useListMotion, useUnfold, shortcutTitle } from "@mini/kit";
 import { pinLabel, splitPointed, tweaksFor, type Pointed } from "../core/point";
 import { capabilityInfo } from "@mini/types";
 import { askWords, isReachAsk } from "../core/app/reach";
@@ -8,11 +9,16 @@ import { FOLLOW_UPS, freshFollowUps } from "../core/examples";
 import type { Idea } from "../core/ideas";
 import type { Asked } from "../core/askabout";
 import { planForPeople } from "../core/app/planread";
+import { problemWords } from "../core/app/problemWords";
 import { holdLine, type LineHold, type LinedUp, MAX_LINED_UP } from "../core/lineUp";
 import type { CapDraft, Turn } from "../core/types";
-import type { BuildStep } from "./BuildProgress";
+import { type BuildStep, plainFailure } from "./BuildProgress";
 import { pressLine, pressRows, type StepsRead } from "../core/planSteps";
+import { useActedSettle } from "./motion";
 import { useEnterSend } from "./useEnterSend";
+import { useNewestLine } from "./useNewestLine";
+import { QUIET_LINE } from "../core/app/noAnswer";
+import { useReplace } from "./useReplace";
 
 /** The running turn's line: the step in progress while a planned reply is written (Labs), else the engine's own line. */
 function runLine(run: ThreadRun): string | undefined {
@@ -27,8 +33,10 @@ export interface ThreadRun {
   progress?: string;
   /** Capabilities an edit would add, while the engine waits for Allow or Not now (§1.7). */
   approval?: readonly string[];
-  /** What the app would read from other apps (core/app/crossApp.ts `usesSentence`), while the engine waits for Allow or Not now. */
+  /** What the app would read from other apps (core/app/crossApp.ts `usesLine`), while the engine waits for Allow or Not now. */
   uses?: string;
+  /** Some of it is from a website (core/app/webData.ts): Mini asks about that itself when the app first reads it. */
+  usesWeb?: boolean;
   /** The same requests in full (hosts, folders, the app's reason), when the engine gave them: the words name the exact site. */
   asks?: readonly CapDraft[];
   /** The step the progress line belongs to (BuildProgress.tsx), for the stage's checklist. */
@@ -40,6 +48,8 @@ export interface ThreadRun {
    * (core/planSteps.ts). While it writes with a plan, the turn's line says the step ("Step 2 of 4: Add a total row").
    */
   steps?: StepsRead;
+  /** The AI model has given no word for a while (core/app/noAnswer.ts). */
+  quiet?: boolean;
 }
 
 /** Plan first: the one question Builder needs answered before it can make the app. The next thing sent is the answer. */
@@ -71,7 +81,9 @@ export interface ThreadProps {
   onStop: () => void;
   onUndo?: () => void;
   onShowChanges?: (turn: Turn) => void;
-  /** Whether turn `i`'s version can be gone back to (`canGoTo` in core/app/history.ts). */
+  /** The id of the turn people have, when the app is published (core/published.ts `liveVersion`). */
+  published?: string;
+  /** Whether turn `i`'s version can be gone back to, or brought back when it is undone (`canGoTo` and `canGoForwardTo` in core/app/history.ts). */
   canGoTo?: (i: number) => boolean;
   /** Go back to turn `i`'s version; the later turns stay, undone. */
   onGoTo?: (i: number) => void;
@@ -90,11 +102,21 @@ export interface ThreadProps {
   onAnother?: () => void;
   /** App notes (Labs): the quiet line above the box, and a note offered from the last ask. Absent: the lab is off. */
   notes?: ThreadNotes;
+  /** The rules that the team has for all its apps (core/teamRules.ts), in a line. Absent: there are none. */
+  rules?: { line: string; on: boolean; onOpen: () => void };
+  /** Which style the app is in, and a way to another (Styles.tsx). */
+  style?: ComponentChildren;
   /**
    * Words to put in the box, for the person to read, edit and send (Feedback comes home's Change this). A new `key` fills it
    * again; nothing is sent until they send it.
    */
   fill?: { ask: string; key: number };
+  /** The box has taken the words of this key. */
+  onFilled?: (key: number) => void;
+  /** Where words typed and not sent are kept while the chat is not on screen. Absent: they go with it. `kept`: those from before Mini closed. */
+  words?: { get: () => string; set: (text: string) => void; kept?: string };
+  /** What the app was made from, with the way back (ui/origins.tsx): the first line of the chat. Absent: it was made from words alone. */
+  origin?: ComponentChildren;
   /** Shown above the chat (Versions in pictures, Labs). */
   top?: ComponentChildren;
   /** Ask without changing (Labs): questions about the app answered in the chat, with no change to it. Absent: the lab is off. */
@@ -108,6 +130,25 @@ export interface ThreadProps {
   lineUp?: ThreadLineUp;
   /** Plan first: a question Builder asked in place of making the app. Shown as the newest thing in the chat until it is answered. */
   question?: ThreadQuestion;
+  /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
+  unsent?: ThreadUnsent;
+  /** The person stopped a change to the app: one line says that the app is as it was, until something else is sent. */
+  stopped?: boolean;
+  /**
+   * App first (docs/design/builder-no-code.md): the chat is only its box, under the app. It opens upwards while the person writes
+   * and while there is something to read or answer; every version is in the chat itself. Absent: the chat as a column.
+   */
+  docked?: boolean;
+  /** A narrow window shows the app and not the chat's lines: what a new version did is said in one line over the box. */
+  apart?: boolean;
+}
+
+/** An ask that changed nothing: what was asked, and why in plain words. */
+export interface ThreadUnsent {
+  ask: string;
+  message: string;
+  /** Send it again. Absent when the stage already offers that (no app was made at all). */
+  onRetry?: () => void;
 }
 
 /** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
@@ -162,7 +203,7 @@ function PlanView({ plan }: { plan?: string }) {
   if (parts.length === 0) return null;
   return (
     <details class="bd-turn-plan">
-      <summary>See the plan</summary>
+      <summary><Icon name="right" size={12} />See the plan</summary>
       <div class="bd-turn-plan-body">
         {parts.map((part) => (
           <section key={part.label}>
@@ -223,7 +264,7 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
         {waiting.map((l, i) => {
           const about = l.pins.length > 0 ? l.pins.map((p) => pinLabel(p)) : [];
           return (
-            <li key={l.id} class="bd-line-item">
+            <li key={l.id} data-flip-key={l.id} class="bd-line-row"><div class="bd-line-item">
               <span class="bd-line-n" aria-hidden="true">{i + 1}</span>
               <span class="bd-line-words">
                 <span class="bd-line-said">{l.said}</span>
@@ -231,7 +272,7 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
               </span>
               {i > 0 && <Button kind="ghost" size="sm" onClick={() => line.onFront(l.id)} title="Make this the next change">Do next</Button>}
               <IconButton icon="x" size={12} label={`Remove “${l.said}” from the line`} onClick={() => line.onRemove(l.id)} />
-            </li>
+            </div></li>
           );
         })}
       </ol>
@@ -253,19 +294,22 @@ function LineView({ line, running }: { line: ThreadLineUp; running: boolean }) {
   );
 }
 
-function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
-  turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean; onReuse?: () => void;
+function TurnView({ turn, version, last, current, undone, published, problem, running, onUndo, onShowChanges, onGoTo, onFix, onAnother, onReuse, where }: {
+  turn: Turn; version: number; last: boolean; current: boolean; undone: boolean; published?: boolean; problem?: string; running: boolean; onReuse?: () => void;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onGoTo?: () => void; onFix?: () => void; onAnother?: () => void;
   where?: ThreadWhere;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
   const asked = splitPointed(turn.ask);
+  const changed = turn.parent !== turn.sha;
+  // Undo, Redo and Go back: the words that say which version is on screen settle in where they now stand.
+  const state = useRef<HTMLSpanElement>(null);
+  useActedSettle(state, current);
   return (
-    <article class="bd-turn" aria-current={current ? "step" : undefined}>
-      {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
+    <article data-flip-key={turn.id} class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-label={asked.said.trim() ? `You asked: ${asked.said.trim()}` : undefined} aria-current={current ? "step" : undefined}>
       <div class="bd-turn-askrow">
-        {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
+        {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="edit" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
         <p class="bd-turn-ask">{asked.said}</p>
       </div>
       <PointedLine names={asked.pointed} />
@@ -277,24 +321,90 @@ function TurnView({ turn, last, current, undone, problem, running, onUndo, onSho
         </p>
       )}
       <PlanView plan={turn.plan} />
-      {turn.at > 0 && (
-        <time class="bd-turn-when muted" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
-      )}
       {failed && (
         <div class="bd-turn-problem">
-          <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>{problem ? `Something's still wrong: ${problem}` : "Something's still wrong."}</span></p>
-          {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
+          <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span title={problem}>{problem ? `Something's still wrong: ${problemWords({ message: problem })}` : "Something's still wrong."}</span></p>
+          <div class="bd-turn-foot">
+            {onFix && <Button size="sm" onClick={onFix} disabled={running}>Try to fix it</Button>}
+            {onUndo && <Button kind="ghost" size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
+          </div>
         </div>
       )}
-      {((last && current && onUndo) || onShowChanges || onGoTo || onAnother) && (
-        <div class="bd-turn-foot">
-          {last && current && onUndo && <Button size="sm" onClick={onUndo} disabled={running}>Undo this</Button>}
-          {onGoTo && <Button size="sm" onClick={onGoTo} disabled={running}>Go back to this version</Button>}
-          {onShowChanges && turn.parent !== turn.sha && <Button kind="ghost" size="sm" onClick={() => onShowChanges(turn)}>Show changes</Button>}
-          {onAnother && <Button kind="ghost" size="sm" onClick={onAnother} disabled={running}>Try another way</Button>}
-        </div>
-      )}
+      {/* One quiet line per change: which version it made, when, and what only the chat can do with it. Undo is the header's. */}
+      <div class="bd-turn-meta">
+        <span class="bd-turn-version num">Version {version}</span>
+        {(current || undone) && <span ref={state} class="bd-turn-state">{current ? "On screen" : "Undone"}</span>}
+        {published && <span class="bd-turn-state" title="The version people have">Published</span>}
+        {turn.at > 0 && (
+          <time class="bd-turn-when" dateTime={new Date(turn.at).toISOString()} title={new Date(turn.at).toLocaleString()}>{ago(turn.at)}</time>
+        )}
+        <span class="bd-turn-acts">
+          {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
+          {onGoTo && (undone
+            ? <button type="button" class="bd-turn-act" aria-label="Bring back this version" title={`Bring back version ${version}`} onClick={onGoTo} disabled={running}>Bring back</button>
+            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions are kept until your next change.`} onClick={onGoTo} disabled={running}>Go back</button>)}
+          {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
+        </span>
+      </div>
     </article>
+  );
+}
+
+/** Turns kept open at the end of a long chat, and how many there must be before the older ones fold. */
+const SHOWN_TURNS = 4;
+const FOLD_FROM = 7;
+
+/**
+ * How many turns at the start of the chat are folded into one line. None in a short chat. The turn on screen is never folded,
+ * nor any after it: going back a long way opens the chat from there.
+ */
+export function foldedTurns(count: number, head: number): number {
+  if (count < FOLD_FROM) return 0;
+  return Math.min(count - SHOWN_TURNS, Math.max(0, head));
+}
+
+/** One of the older changes: a line, and the change in full while it is open. */
+function EarlierTurn({ turn, n, open, onToggle, view }: { turn: Turn; n: number; open: boolean; onToggle: () => void; view: () => ComponentChildren }) {
+  const row = useRef<HTMLLIElement>(null);
+  const pressed = useUnfold(row, open);
+  return (
+    <li ref={row}>
+      <button type="button" class="bd-earlier-row" aria-expanded={open} onClick={() => { pressed(); onToggle(); }}>
+        <span class="bd-earlier-n num">{n}</span><span class="ell">{splitPointed(turn.ask).said || turn.say}</span>
+      </button>
+      {open && view()}
+    </li>
+  );
+}
+
+/** What the next change does to the versions after the one on screen: they are kept only until then, and this says so before it is sent. */
+export function goingLine(head: number, count: number): string | null {
+  const from = head + 2;
+  if (head < 0 || from > count) return null;
+  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} goes` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} go`} when it is made.`;
+}
+
+/** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
+function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: number) => ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const box = useRef<HTMLElement>(null);
+  const pressed = useUnfold(box, open);
+  const toggle = (id: string) => setShown((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
+  return (
+    // Inside the chat's live log: opening an old change is the person's own press, so it is not read out like news.
+    <section ref={box} class="bd-earlier" aria-label="Earlier changes" aria-live="off">
+      <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={() => { pressed(); setOpen(!open); }}>
+        <Icon name={open ? "down" : "right"} size={12} />{turns.length} earlier changes
+      </button>
+      {open && (
+        <ol class="bd-earlier-list">
+          {turns.map((t, i) => (
+            <EarlierTurn key={t.id} turn={t} n={i + 1} open={shown.has(t.id)} onToggle={() => toggle(t.id)} view={() => view(i)} />
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -315,28 +425,74 @@ function AskedView({ asked, busy, onUse }: { asked: Asked; busy: boolean; onUse:
   );
 }
 
-/** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-/** The newest thing the person asked for, to bring back into the box; undefined before the first ask. */
-export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined {
-  for (let i = turns.length - 1; i >= 0; i--) { const a = turns[i]!.ask.trim(); if (a) return a; }
-  return undefined;
+/** App first: the version on screen in one line, over the box: what Builder said, which version it is, and what can be seen of it. */
+function DockedTurn({ turn, version, count, newest, first, onShowChanges, where, onClose, closing = { icon: "down", label: "Back to the app" } }: {
+  /** `first`: the version the app began with, which changed nothing before it. */
+  turn: Turn; version: number; /** How many versions there are, with those undone. */ count: number; newest: boolean; first: boolean; onShowChanges?: (turn: Turn) => void; where?: ThreadWhere; onClose?: () => void; closing?: { icon: "down" | "x"; label: string };
+}) {
+  return (
+    <article class="bd-dock-turn" aria-label={`Version ${version}, on screen`}>
+      <span class="bd-turn-mark ok" aria-hidden="true"><Icon name="check" size={14} /></span>
+      <p class="bd-turn-say">{turn.say || (turn.status === "stopped" ? "Stopped." : splitPointed(turn.ask).said)}</p>
+      <span class="bd-dock-meta">
+        <span class="num">Version {version}{newest ? "" : ` of ${count}`}</span>
+        {where && <button type="button" class="bd-turn-act" onClick={where.onShow}>Show me</button>}
+        {onShowChanges && !first && turn.parent !== turn.sha && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
+      </span>
+      {onClose && <IconButton icon={closing.icon} size={14} label={closing.label} onClick={onClose} />}
+    </article>
+  );
 }
 
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, top, ask, lineUp, question: planQuestion, where }: ThreadProps) {
-  const [text, setText] = useState("");
+/** What the person asked for, oldest first, in their words (not where they pointed), to bring back into the box. The same ask twice in a row counts once. */
+export function pastAsks(asks: readonly string[]): string[] {
+  return asks.map((a) => splitPointed(a).said.trim()).filter((a, i, all) => a !== "" && a !== all[i - 1]);
+}
+
+/**
+ * Whether Up (or Down) in a box that shows an earlier ask goes on to the next one, or is left to move the caret: on a line with
+ * another above (below) it, or from the middle of a line that may wrap, it is the caret's.
+ */
+export function leavesText(text: string, from: number, to: number, up: boolean): boolean {
+  if (from !== to || (up ? text.slice(0, from) : text.slice(from)).includes("\n")) return false;
+  return text.includes("\n") || from === 0 || from === text.length;
+}
+
+/** The words last handed in to a box. Kept outside the component, since the chat goes away while another screen shows. */
+let lastHandedIn = "";
+
+/**
+ * What the box holds once `ask` is handed in. Words handed in before and left as they were are replaced; words the person
+ * typed stay, with the new ones on a line under them. A box that already has the ask in it stays as it is.
+ */
+export function handIn(text: string, ask: string): string {
+  const kept = lastHandedIn && text.endsWith(lastHandedIn) ? text.slice(0, text.length - lastHandedIn.length).trimEnd() : text.trimEnd();
+  if (kept.includes(ask.trim())) return text;
+  lastHandedIn = ask;
+  return kept ? `${kept}\n${ask}` : ask;
+}
+
+/** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false }: ThreadProps) {
+  const [text, setText] = useState(() => words?.get() || words?.kept || "");
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+  useEffect(() => { wordsRef.current?.set(text); }, [text]);
+  useEffect(() => { if (words?.kept && !text) setText(words.kept); }, [words?.kept]);
   const lineFull = (lineUp?.waiting.length ?? 0) >= MAX_LINED_UP;
+  // Nothing more can be asked for until the change that runs is done, or one of those in line has started.
+  const waits = running !== undefined && (!lineUp || lineFull);
+  const sendNow = (ask: string) => {
+    if (waits) return;
+    // Line up changes (Labs): while a change runs, the next one waits in line under it.
+    if (running) lineUp?.onLineUp(ask);
+    else onSend(ask);
+  };
   const send = () => {
     const ask = text.trim();
-    if (!ask) return;
-    // Line up changes (Labs): while a change runs, Enter puts the words in line under it instead of waiting for nothing.
-    if (running) {
-      if (!lineUp || lineFull) return;
-      setText("");
-      lineUp.onLineUp(ask);
-      return;
-    }
+    if (!ask || waits) return;
     setText("");
-    onSend(ask);
+    sendNow(ask);
   };
   // Ask without changing (Labs): the words go as a question; nothing in the app changes.
   const question = () => {
@@ -354,18 +510,34 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setText(text.trim() ? `${said}\n${text}` : said);
   };
   const boxRef = useEnterSend(send);
-  // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command.
-  const recallLast = (e: KeyboardEvent) => {
+  // An earlier ask or a suggested change takes the place of what is in the box; the person's own words can be put back.
+  const { replace, undo: putBack } = useReplace(text, setText, boxRef);
+  // A button that goes once it is pressed (Allow, Undo, Go back, a pin or a line taken out) hands the keyboard to the box.
+  const chat = useRef<HTMLElement>(null);
+  useKeepFocus(chat, () => chat.current?.querySelector<HTMLElement>(".bd-thread-composer textarea"), { only: ".bd-turn-foot, .bd-turn-acts, .bd-turn-problem, .bd-pins, .bd-notes-offer, .bd-line, .bd-thread-send" });
+  // Up in an empty box brings back the last thing asked, to send again or tweak, the way a terminal recalls a command. Up again
+  // goes to older ones and Down comes back, as far as the empty box. Once the words are changed they are the person's own, and
+  // both keys only move in them.
+  const recalled = useRef<{ at: number; text: string } | null>(null);
+  const onBoxKey = (e: KeyboardEvent) => {
     // Esc in the box while a change is being made stops it, as in most chat apps; what was asked comes back into the box.
     if (e.key === "Escape" && running && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); e.stopPropagation(); stop(); return; }
-    if (e.key !== "ArrowUp" || text || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    const up = e.key === "ArrowUp";
+    if ((!up && e.key !== "ArrowDown") || e.isComposing || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!(e.target instanceof HTMLTextAreaElement)) return;
-    const last = lastAsk(turns);
-    if (!last) return;
-    e.preventDefault();
-    setText(last);
     const area = e.target;
-    requestAnimationFrame(() => { area.setSelectionRange(last.length, last.length); });
+    const from = text && recalled.current?.text === text ? recalled.current : null;
+    if (text ? !from || !leavesText(text, area.selectionStart, area.selectionEnd, up) : !up) return;
+    const asks = pastAsks([...turns.map((t) => t.ask), ...(running ? [running.ask] : unsent ? [unsent.ask] : [])]);
+    const at = (from?.at ?? asks.length) + (up ? -1 : 1);
+    // Past the oldest there is nothing; past the newest is the empty box it began from.
+    if (at < 0) return;
+    e.preventDefault();
+    const next = asks[at] ?? "";
+    recalled.current = next ? { at, text: next } : null;
+    // Words the person had just cleared can still be put back.
+    if (putBack) replace(next); else setText(next);
+    requestAnimationFrame(() => { area.setSelectionRange(next.length, next.length); });
   };
   const pinned = pins ?? [];
   // A new pin means the next words are about it, so the box takes focus (without scrolling the page) when one is added.
@@ -376,18 +548,32 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     lastPins.current = pinCount;
   }, [pinCount, boxRef]);
 
-  // Keep the newest line in view as turns and progress arrive.
-  const logRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [turns.length, running?.progress, running?.approval, running?.uses, problem, lineUp?.waiting.length, lineUp?.hold, planQuestion?.question]);
+  const { logRef, below, toNewest } = useNewestLine(
+    // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
+    [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, stopped, ask?.answering?.soFar, ask?.asked.length],
+  );
+  // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
+  useLayoutEffect(toNewest, [docked, toNewest]);
+  // The changes in line come, go and change places as the person asks. The chat ends with them, so what stands above them in it
+  // is followed too: taking one out brings the whole chat down, not only the rows.
+  useListMotion(logRef, (lineUp?.waiting ?? []).map((l) => l.id));
+
+  // What was just sent settles into its place in the chat, also when it answers Builder's question. One that waited in line
+  // starts by itself, and one the screen opened with came with the screen.
+  const sentRef = useRef<HTMLElement>(null);
+  useActedSettle(sentRef, running?.ask);
+  // The first part pointed at settles in with its quick changes; after that each part comes and goes in the row.
+  const pinBox = useRef<HTMLDivElement>(null);
+  const pinRow = useRef<HTMLUListElement>(null);
+  useActedSettle(pinBox, pinCount > 0);
+  useListMotion(pinRow, pinned.map((p) => p.path));
 
   const lastIndex = turns.length - 1;
   const last = turns[lastIndex];
   // Follow-ups only after a change that worked and is the one on show, and only while the box is empty; never one the person
-  // has already asked for here (ideas from the app leave those out themselves).
-  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim();
+  // has already asked for here (ideas from the app leave those out themselves). A selected part has quick changes of its own.
+  const offerNow = !running && last !== undefined && head === lastIndex && last.status === "done" && !text.trim() && pinned.length === 0;
   const offer: readonly Idea[] = offerNow
     ? (ideas ?? freshFollowUps(suggestions, turns.map((t) => splitPointed(t.ask).said)).map((ask) => ({ id: "follow-up", ask, why: "" })))
     : [];
@@ -395,39 +581,99 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const [filled, setFilled] = useState<Idea | null>(null);
   const why = filled?.why && text === filled.ask ? filled.why : "";
   const fill = (idea: Idea) => {
-    setText(idea.ask);
+    replace(idea.ask);
     setFilled(idea);
-    boxRef.current?.querySelector("textarea")?.focus();
   };
-  // Words handed in from outside the chat (a note that came back): they replace the box's words and wait for Send.
+  // Words handed in from outside the chat (a note that came back, a part to change from About this app): they wait for Send.
+  // What the person typed is never lost: `handIn` says what the box holds after it.
   const fillKey = fillAsk?.key;
   const fillRef = useRef(fillAsk);
   fillRef.current = fillAsk;
+  const onFilledRef = useRef(onFilled);
+  onFilledRef.current = onFilled;
   useEffect(() => {
     const fillAsk = fillRef.current;
     if (fillKey === undefined || !fillAsk) return;
-    setText(fillAsk.ask);
+    setText(handIn(text, fillAsk.ask));
+    onFilledRef.current?.(fillKey);
     setFilled(null);
     boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
     // Only a new key fills the box again; the words in it are the person's from then on.
   }, [fillKey, boxRef]);
+  const folded = foldedTurns(turns.length, head);
+  const going = running ? null : goingLine(head, turns.length);
+  /** Turn `i` in full, with the questions asked after it. */
+  const turnAt = (i: number): ComponentChildren => {
+    const turn = turns[i];
+    if (!turn) return null;
+    return [
+      <TurnView key={turn.id} turn={turn} version={i + 1} last={i === lastIndex} current={i === head} undone={i > head} published={turn.id === published} problem={problem}
+        running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
+        onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
+        onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
+        {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
+        {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
+      ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
+        ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />
+        : null)),
+    ];
+  };
+  // App first: what keeps the box open. What Builder just answered stays until the person goes back to the app (the window's
+  // focus moves into its frame) or presses Close.
+  const [inside, setInside] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const seen = useRef(turns.length);
+  useEffect(() => {
+    if (turns.length > seen.current) setFresh(true);
+    seen.current = turns.length;
+  }, [turns.length]);
+  useEffect(() => {
+    if (!docked) return;
+    const away = () => { if (document.activeElement instanceof HTMLIFrameElement) { setFresh(false); setInside(false); } };
+    window.addEventListener("blur", away);
+    return () => window.removeEventListener("blur", away);
+  }, [docked]);
+  // Read in the chat, it need not be said again over the app.
+  useEffect(() => { if (!apart && !docked) setFresh(false); }, [apart, docked]);
+  const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
+  const wasStopped = stopped === true && !running && !unsent && !planQuestion;
+  const held = running !== undefined || wasStopped || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
+    || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
+  const open = !docked || held || inside || fresh;
+  const close = () => {
+    setFresh(false);
+    setInside(false);
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && chat.current?.contains(at)) at.blur();
+  };
+  const latest = ask?.asked.filter((a) => a.after >= turns.length) ?? [];
+  const dockLog = !docked ? null : (
+    <>
+      {failedNow ? turnAt(lastIndex) : last && !running && !planQuestion && !unsent && (
+        <DockedTurn turn={turns[head] ?? last} version={(turns[head] ? head : lastIndex) + 1} count={turns.length} newest={head === lastIndex} first={head <= 0} onShowChanges={onShowChanges}
+          {...(where && turns[head]?.sha === where.sha ? { where } : {})} onClose={held ? undefined : close} />
+      )}
+      {!failedNow && latest.slice(-1).map((a) => <AskedView key={a.q} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />)}
+    </>
+  );
   return (
-    <section class="bd-thread" aria-label="Chat">
+    // A press beside the words must not take the focus out of the docked box, which would close it under the pointer.
+    <section ref={chat} class={docked ? "bd-thread bd-docked" : "bd-thread"} aria-label="Chat" {...(docked ? { "data-open": open ? "true" : "false" } : {})}
+      onFocusCapture={() => setInside(true)}
+      onBlurCapture={(e) => { if (!(e.relatedTarget instanceof Node && chat.current?.contains(e.relatedTarget))) setInside(false); }}
+      onMouseDown={docked ? (e) => { if (e.target instanceof Element && !e.target.closest("textarea,input,.bd-turn-say,.bd-asked-say")) e.preventDefault(); } : undefined}
+      onKeyDown={docked ? (e) => { if (e.key === "Escape" && !e.defaultPrevented && !held) { e.preventDefault(); close(); } } : undefined}>
+      <div class="bd-thread-card">
       {top}
+      {!docked && origin}
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
-        {turns.map((turn, i) => [
-          <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
-            running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix}
-            onGoTo={onGoTo && canGoTo?.(i) ? () => onGoTo(i) : undefined}
-            onReuse={() => fill({ id: "follow-up", ask: splitPointed(turn.ask).said, why: "" })}
-            {...(onAnother && i === head && turn.status !== "failed" ? { onAnother } : {})}
-            {...(where && i === head && turn.sha === where.sha ? { where } : {})} />,
-          ...(ask?.asked ?? []).map((a, k) => (a.after === i + 1 || (i === lastIndex && a.after > turns.length)
-            ? <AskedView key={`asked-${k}`} asked={a} busy={running !== undefined} onUse={(c) => fill({ id: "follow-up", ask: c, why: "" })} />
-            : null)),
-        ])}
+        {docked ? dockLog : <>
+          {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
+          {turns.slice(folded).map((_, k) => turnAt(folded + k))}
+        </>}
         {ask?.answering && (
-          <article class="bd-turn bd-asked" aria-busy="true">
+          // The answer is written word by word: silent here, and read once when it takes its place in the chat.
+          <article class="bd-turn bd-asked" aria-busy="true" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
             <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{ask.answering.q}</p>
             {ask.answering.soFar
               ? <p class="bd-asked-say">{ask.answering.soFar}</p>
@@ -436,24 +682,25 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </article>
         )}
         {ask?.problem && !ask.answering && <p class="bd-asked-problem" role="status">{ask.problem}</p>}
-        {offer.length > 0 && (
+        {offer.length > 0 && !unsent && (
           <ChipGroup class="bd-turn-next" label={ideas ? "Ideas from your app" : "Ideas for a next change"}>
             {offer.map((idea) => (
-              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why, icon: "wand" } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
+              <Chip key={idea.ask} size="sm" {...(idea.why ? { title: idea.why } : {})} onClick={() => fill(idea)}>{idea.ask}</Chip>
             ))}
           </ChipGroup>
         )}
         {running && (
-          <article key={running.ask} class={`bd-turn${lineUp?.lifted ? " bd-turn-lifted" : ""}`} aria-busy="true">
+          <article ref={sentRef} key={running.ask} data-flip-key="running" class={`bd-turn${lineUp?.lifted ? " bd-turn-lifted" : ""}`} aria-busy="true">
             <p class="bd-turn-ask">{splitPointed(running.ask).said}</p>
             <PointedLine names={splitPointed(running.ask).pointed} />
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
             {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
+            {running.progress && running.quiet && <p class="bd-turn-quiet muted" role="status">{QUIET_LINE}</p>}
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
-                <p>This lets the app {running.uses}. It can only read, never change anything there.</p>
+                <p>{running.uses}{running.usesWeb ? " Mini asks you once more when the app first opens." : ""}</p>
                 <div class="bd-turn-foot">
                   <Button size="sm" onClick={onAllow}>Allow</Button>
                   <Button kind="ghost" size="sm" onClick={onNotNow}>Not now</Button>
@@ -484,33 +731,45 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <article class="bd-turn bd-turn-question">
             <p class="bd-turn-ask">{splitPointed(planQuestion.ask).said}</p>
             <p class="bd-turn-say bd-turn-line"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><span>{planQuestion.question}</span></p>
-            <p class="muted small">Type your answer below and Builder will make the app.</p>
-            <div class="bd-turn-foot">
-              <Button kind="ghost" size="sm" onClick={planQuestion.onSkip}>Choose for me</Button>
+            <p class="bd-turn-hint muted small">Type your answer below and Builder will make the app.</p>
+            <div class="bd-turn-foot bd-turn-skip">
+              <Button size="sm" onClick={planQuestion.onSkip}>Choose for me</Button>
             </div>
+          </article>
+        )}
+        {wasStopped && (
+          <p class="bd-turn-line bd-turn-stopped muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>You stopped this change. Your app is as it was, and your words are in the box.</span></p>
+        )}
+        {unsent && !running && !planQuestion && (
+          <article class="bd-turn bd-turn-unsent" role="status">
+            <p class="bd-turn-ask">{splitPointed(unsent.ask).said}</p>
+            <PointedLine names={splitPointed(unsent.ask).pointed} />
+            {/* No app yet: the stage says what happened, with the ways on. Under it the box only keeps the words. */}
+            {unsent.onRetry ? (
+              <div class="bd-turn-problem">
+                <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
+                <div class="bd-turn-foot">
+                  <Button size="sm" onClick={unsent.onRetry}>Try again</Button>
+                  <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
+                </div>
+              </div>
+            ) : !docked && <p class="bd-turn-line muted"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span>This didn't work, so there is no app yet.</span></p>}
           </article>
         )}
         {lineUp && <LineView line={lineUp} running={running !== undefined} />}
       </div>
-      {pinned.length > 0 && (
-        <div class="bd-pins">
-          <ul class="bd-pin-list" aria-label="What you pointed at">
-            {pinned.map((p, i) => (
-              <li key={p.path} class="bd-pin">
-                <span class="bd-pin-n" aria-hidden="true">{i + 1}</span>
-                <span class="ell">{pinLabel(p)}</span>
-                {onUnpin && <IconButton icon="x" size={12} label={`Stop pointing at ${pinLabel(p)}`} onClick={() => onUnpin(p.path)} />}
-              </li>
-            ))}
-          </ul>
-          <fieldset class="bd-tweaks">
-            <legend class="sr-only">Quick changes</legend>
-            {tweaksForPins(pinned).map((t) => (
-              <button key={t.label} type="button" class="bd-tweak" disabled={Boolean(running)} title={t.ask}
-                onClick={() => { if (!running) onSend(t.ask); }}>{t.label}</button>
-            ))}
-          </fieldset>
+      {apart && (
+        <div class="bd-thread-news" role="status">
+          {fresh && last && !running && !failedNow && !planQuestion && !unsent && head === lastIndex && (
+            <DockedTurn turn={last} version={lastIndex + 1} count={turns.length} newest first={lastIndex === 0} onShowChanges={onShowChanges}
+              {...(where && last.sha === where.sha ? { where } : {})} onClose={() => { setFresh(false); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} closing={{ icon: "x", label: "Dismiss" }} />
+          )}
         </div>
+      )}
+      {below && (
+        <button type="button" class="bd-notes-line bd-newest" onClick={() => { toNewest(); boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true }); }}>
+          <Icon name="down" size={12} /><span class="ell">Go to the newest message</span>
+        </button>
       )}
       {why && <p class="bd-idea-why"><Icon name="wand" size={12} />{why}</p>}
       {notes?.offer && (
@@ -522,23 +781,50 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           </div>
         </div>
       )}
+      {style}
+      {rules && (
+        <button type="button" class={`bd-notes-line${rules.on ? " has-notes" : ""}`} onClick={rules.onOpen} title="See your team's rules for apps">
+          <Icon name="users" size={12} /><span class="ell">{rules.line}</span>
+        </button>
+      )}
       {notes && (
         <button type="button" class={`bd-notes-line${notes.count > 0 ? " has-notes" : ""}`} onClick={notes.onOpen}
           title={notes.count > 0 ? "See or change the notes Builder keeps in mind" : undefined}>
           <Icon name="note" size={12} /><span class="ell">{notes.line}</span>
         </button>
       )}
-      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={recallLast}>
-        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type your next change and press Enter to line it up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : "Ask for a change"}
+      {going && <p class="bd-going muted small" role="status">{going}</p>}
+      <div role="group" aria-label="Message the Builder" class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={onBoxKey}>
+        {/* What was pointed at and its quick changes sit in the box's own frame: the next words are about them. */}
+        {pinned.length > 0 && (
+          <div ref={pinBox} class="bd-pins">
+            <ul ref={pinRow} class="bd-pin-list" aria-label="What you pointed at">
+              {pinned.map((p, i) => (
+                <li key={p.path} data-flip-key={p.path} class="bd-pin">
+                  <span class="bd-pin-n" aria-hidden="true">{i + 1}</span>
+                  <span class="ell">{pinLabel(p)}</span>
+                  {onUnpin && <IconButton icon="x" size={12} label={`Stop pointing at ${pinLabel(p)}`} onClick={() => onUnpin(p.path)} />}
+                </li>
+              ))}
+            </ul>
+            <fieldset class="bd-tweaks">
+              <legend class="sr-only">Quick changes</legend>
+              {tweaksForPins(pinned).map((t) => (
+                <button key={t.label} type="button" class="bd-tweak" disabled={waits} title={t.ask}
+                  onClick={() => sendNow(t.ask)}>{t.label}</button>
+              ))}
+            </fieldset>
+          </div>
+        )}
+        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
-        <div class="bd-thread-send">
-          {text.trim() && (
-            <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed"
-              onClick={() => { setText(""); boxRef.current?.querySelector("textarea")?.focus(); }}>Clear</Button>
-          )}
-          {ask && !running && (
-            <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question} disabled={!text.trim() || Boolean(ask.answering)}
-              title="Ask about your app without changing it">Ask</Button>
+        <div class="bd-thread-send" data-running={running ? "" : undefined}>
+          {putBack ? <Button kind="ghost" size="sm" class="bd-ask-btn" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
+            : text.trim() && <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed" onClick={() => replace("")}>Clear</Button>}
+          <span class="grow" />
+          {ask && !ask.answering && !running && text.trim() && (
+            <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question}
+              title="Ask about your app without changing it">Ask a question</Button>
           )}
           {running && lineUp && text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={send} disabled={lineFull} title="Start this change when the one running is done">Line up</Button>
@@ -547,6 +833,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             ? <IconButton icon="stop" label="Stop" onClick={stop} />
             : <IconButton icon="send" label="Send" onClick={send} disabled={!text.trim()} />}
         </div>
+      </div>
       </div>
     </section>
   );

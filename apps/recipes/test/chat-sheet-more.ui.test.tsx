@@ -64,7 +64,7 @@ it("stays closed for a Bot in its default read-only mode", async () => {
 it("a custom schedule is called Custom, with the cron format in words below it", async () => {
   const { dialog, close } = await sheet({ routine: row({ schedule: { kind: "cron", cron: "0 9 * * 1-5" } }) });
   try {
-    const segments = [...dialog.querySelectorAll('[role="tablist"][aria-label="How often"] [role="tab"]')].map((t) => t.textContent);
+    const segments = [...dialog.querySelectorAll('[role="radiogroup"][aria-label="How often"] [role="radio"]')].map((t) => t.textContent);
     expect(segments).toContain("Custom");
     expect(segments).not.toContain("Cron");
     expect(labelled(dialog, "Custom schedule")).toBeTruthy();

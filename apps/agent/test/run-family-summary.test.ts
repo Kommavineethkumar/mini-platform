@@ -10,8 +10,8 @@ const child = (id: string): FanoutChild => ({ id, subRunId: `r_${id}`, task: `ta
 
 describe("familySummary", () => {
   it("counts one call that fans out to sub-agents as that many sub-tasks", () => {
-    expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 sub-tasks");
-    expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 sub-task");
+    expect(familySummary([tool("p", { name: "agent.delegate.parallel.v1", virtualKind: "fanout", children: [child("t1"), child("t2")] } as Partial<Step>)])).toBe("2 helpers");
+    expect(familySummary([tool("d", { virtual: "delegate" } as Partial<Step>)])).toBe("1 helper");
   });
 });
 
@@ -48,7 +48,45 @@ describe("page actions are not pages looked at", () => {
     expect(headFamilies(steps)).toBe("Looked at 2 pages · 6 actions on pages");
     expect(headFamilies(steps.slice(0, 2))).toBe("Looked at 2 pages");
     expect(headFamilies([page("n", "browser.navigate.v1")])).toBe("Looked at 1 page");
+    // A page that did not open was not looked at.
+    const missed = { ...page("m", "browser.navigate.v1"), status: "error" as const };
+    expect(headFamilies([missed])).toBe("1 page not opened");
+    expect(headFamilies([page("n", "browser.navigate.v1"), missed])).toBe("Looked at 1 page · 1 page not opened");
     const run = { status: "done", startedAt: 0, endedAt: 1, steps, files: [], children: [] } as unknown as Run;
     expect(changesLine(runChanges(run))).toBe("6 actions on pages");
   });
+});
+
+describe("exploreCounts names what was read", () => {
+  const read = (id: string, action: string, input?: unknown): Step => ({ id, kind: "tool", action, title: action, status: "ok", startedAt: 1, endedAt: 2, input });
+  it("calls a note a note and a file a file", () => {
+    expect(exploreCounts([read("a", "notes.get.v1"), read("b", "notes.get.v1")])).toBe("2 notes");
+    expect(exploreCounts([read("a", "files.read.v1"), read("b", "notes.get.v1"), read("c", "editor.open.v1")])).toBe("2 files, 1 note");
+    expect(exploreCounts([read("a", "mcpish.read.v1", { path: "a.txt" })])).toBe("1 file");
+  });
+  it("never calls anything else a file", () => {
+    expect(exploreCounts([read("a", "notes.get.v1"), read("b", "notes.todos.open.v1")])).toBe("1 note, 1 other read");
+    expect(exploreCounts([read("a", "notes.todos.open.v1"), read("b", "mail.read.v1")])).toBe("2 reads");
+  });
+});
+
+describe("exploreCounts for recall tools", () => {
+  const rd = (id: string, action: string): Step => ({ id, kind: "tool", name: action, action, title: action, status: "ok", startedAt: 0 }) as Step;
+  it("says a page is opening until it is there, and only then that it was looked at", () => {
+    const page = (status: Step["status"]): Step => ({ id: `p-${status}`, kind: "tool", title: "Open a page", status, startedAt: 1, action: "browser.navigate.v1", input: { url: "https://example.org/a" } }) as Step;
+    expect(headFamilies([page("running")])).toBe("1 page opening");
+    expect(headFamilies([page("ok")])).toBe("Looked at 1 page");
+    expect(headFamilies([page("ok"), page("running")])).toBe("Looked at 1 page · 1 page opening");
+  });
+
+  it("calls a read of an earlier chat a chat, not a file", () => {
+    expect(exploreCounts([rd("a", "agent.conversations.read.v1")])).toBe("1 chat");
+    expect(exploreCounts([rd("a", "agent.conversations.search.v1"), rd("b", "agent.conversations.read.v1"), rd("c", "agent.conversations.read.v1")])).toBe("2 chats, 1 search");
+  });
+});
+
+it("counts a change that was not allowed as not done, never as an edit", () => {
+  const edit = (id: string, status: string) => ({ id, kind: "tool", action: "notes.create.v1", title: "Create a note", status, risk: "write_local", startedAt: 0 }) as unknown as Step;
+  expect(headFamilies([edit("a", "denied")])).toBe("1 not done");
+  expect(headFamilies([edit("a", "ok"), edit("b", "denied")])).toBe("1 edit · 1 not done");
 });

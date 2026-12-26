@@ -60,7 +60,7 @@ describe("recipes.note.run.v1", () => {
     const { ctx, invoked } = fakeCtx({ actor: NOTES_APP, actions: ACTIONS, invoke: () => ({}) });
     const out = await run({ text: "# Mail\n## Steps\n1. Send: `mail.send.v1` {\"to\": \"a@b.c\"}" }, ctx);
     expect(invoked).toEqual([]);
-    expect(out.steps[0]).toMatchObject({ status: "skipped", error: "external steps need Full mode" });
+    expect(out.steps[0]).toMatchObject({ status: "skipped", error: "a step that sends something out needs “Run every step”" });
     expect(out.status).toBe("partial");
   });
 
@@ -146,7 +146,8 @@ describe("a kept recipe as a note", () => {
       expect(recipe.title).toBe(b.title);
       expect(recipe.mode).toBe(b.mode);
       expect(recipe.prompt).toBe(b.prompt.trim());
-      expect(recipe.steps.map(({ line: _l, ...s }) => s)).toEqual(b.steps.map((s) => ({ ...s })));
+      const whole = (s: { input?: unknown }) => ({ ...s, input: s.input ?? {} }); // no input and an empty one say the same
+      expect(recipe.steps.map(({ line: _l, ...s }) => whole(s))).toEqual(b.steps.map(whole));
       expect(recipe.inputs.map((i) => i.name)).toEqual(b.inputs.map((i) => i.name));
       expect(new Set(recipe.actions)).toEqual(new Set(b.actions));
     }
@@ -190,7 +191,7 @@ describe("recipes.kept.list.v1", () => {
   it("is declared as Notes finds it: read-only, answered by the worker, and kept.items is provided", () => {
     const a = manifest.actions.find((x) => x.id === "recipes.kept.list.v1");
     expect(a).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
+    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }, { id: "linked.items", version: "1.0.0" }]);
     for (const id of [RUN_ACTIONS.recipe.run, RUN_ACTIONS.recipe.stop, RUN_ACTIONS.recipe.runs]) expect(manifest.actions.some((x) => x.id === id), id).toBe(true);
     expect(manifest.actions.find((x) => x.id === RUN_ACTIONS.recipe.run)?.sideEffect).toBe(manifest.actions.find((x) => x.id === "recipes.run.v1")?.sideEffect);
   });

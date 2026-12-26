@@ -30,6 +30,34 @@ export function closedToday(rows: readonly SbEntry[], now: number): SbEntry[] {
     .sort((a, b) => closedAtOf(b) - closedAtOf(a));
 }
 
+/** A row of the closed list: one closed tab, or a closed group (2 or more of its tabs, newest first) that reopens as one. */
+export type ClosedItem =
+  | { kind: "tab"; e: SbEntry }
+  | { kind: "group"; key: string; id: string; title: string; color?: string; /** When its newest tab closed. */ closedAt: number; members: SbEntry[] };
+
+/**
+ * `list` (closed rows, newest first) as the rows to draw: the tabs the Browser closed from one group, when there are 2 or more,
+ * become one group row where the newest of them stood. The Browser only publishes `group` for tabs that reopen into it
+ * (never pinned ones), so a group row restores exactly its members. Groups never merge across apps or ids, whatever their names.
+ */
+export function closedRowsGrouped(list: readonly SbEntry[]): ClosedItem[] {
+  const keyOfGroup = (e: SbEntry) => (e.group ? `${e.appId}\u0000${e.group.id}` : undefined);
+  const count = new Map<string, number>();
+  for (const e of list) { const k = keyOfGroup(e); if (k) count.set(k, (count.get(k) ?? 0) + 1); }
+  const items: ClosedItem[] = [];
+  const made = new Map<string, Extract<ClosedItem, { kind: "group" }>>();
+  for (const e of list) {
+    const k = keyOfGroup(e);
+    if (!k || !e.group || (count.get(k) ?? 0) < 2) { items.push({ kind: "tab", e }); continue; }
+    const have = made.get(k);
+    if (have) { have.members.push(e); continue; }
+    const item: Extract<ClosedItem, { kind: "group" }> = { kind: "group", key: k, id: e.group.id, title: e.group.title, closedAt: closedAtOf(e), ...(e.group.color ? { color: e.group.color } : {}), members: [e] };
+    made.set(k, item);
+    items.push(item);
+  }
+  return items;
+}
+
 // ---------------------------------------------------------------- what was open at an hour (TAB-11)
 
 export interface HourOpen {

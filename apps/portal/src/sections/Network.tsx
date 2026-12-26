@@ -3,13 +3,14 @@
 // docs/superpowers/specs/2026-11-19-people-network-design.md; the List view stays the accessible full alternative.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { BotAvatar, Icon, MenuItem, MenuSep, Pill, Popover, onMotion, reducedMotion } from "@mini/kit";
+import { BotAvatar, Icon, MenuItem, MenuSep, Pill, Popover, gridStep, onMotion, reducedMotion } from "@mini/kit";
 import {
   boundsOf, chainOf, filterCounts, firstName, hashId, hubCount, isWorking, layoutNetwork, matchingIds, orbGradient, relTime,
   tierColorVar, TIER_LABEL,
   type NetFilter, type NetLink, type NetLinkState, type NetTier, type NetworkData, type Pt, type Selection,
 } from "../network";
 import { botSeed } from "../bots";
+import { SlashHint, usePageSearch } from "../pageSearch";
 import { plural } from "../util";
 
 export type { NetFilter } from "../network";
@@ -28,6 +29,8 @@ const TABS: { value: NetFilter; label: string }[] = [
 
 /** Text tabs with counts, a search, a team filter, and how many bots are working right now. */
 export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { data: NetworkData; filter: NetFilter; onFilter(f: NetFilter): void; query: string; onQuery(q: string): void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const slash = usePageSearch(field);
   const counts = useMemo(() => filterCounts(data), [data]);
   const working = useMemo(() => data.bots.filter(isWorking).length, [data]);
   const teams = useMemo(() => {
@@ -42,7 +45,8 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
   return (
     <div class="net-toolbar">
       <div class="net-tabs" role="group" aria-label="Show">
-        {TABS.map((t) => (
+        {/* A tab with nobody in it is not offered, unless it is the one picked. */}
+        {TABS.filter((t) => t.value === "all" || t.value === filter || counts[t.value] > 0).map((t) => (
           <button key={t.value} type="button" class="net-tab" aria-pressed={filter === t.value} onClick={() => onFilter(t.value)}>
             {t.label}{counts[t.value] > 0 && <> <span class="net-tab-n">{counts[t.value]}</span></>}
           </button>
@@ -50,26 +54,26 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
       </div>
       <div class="net-tools">
         <label class="net-search">
-          <Icon name="search" size={13} />
-          <input type="search" value={query} placeholder="Search people and bots" aria-label="Search people and bots" spellcheck={false}
+          <Icon name="search" size={14} />
+          <input ref={field} type="search" value={query} placeholder="Search" aria-label="Search people and bots" spellcheck={false}
             onInput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && query) { e.preventDefault(); e.stopPropagation(); onQuery(""); } }} />
+          {slash && !query && <SlashHint what="search people and bots" />}
         </label>
-        <button type="button" class="net-tbtn" aria-haspopup="menu" aria-expanded={!!menu} aria-pressed={!!team}
+        {(teams.length > 1 || team) && <button type="button" class="net-tbtn" aria-haspopup="menu" aria-expanded={!!menu} aria-pressed={!!team}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
-          <Icon name="filter" size={13} />{team ?? "Filter by team"}
-        </button>
+          <Icon name="filter" size={14} />{team ?? "Filter by team"}
+        </button>}
         {menu && (
           <Popover x={menu.x} y={menu.y} width={220} label="Filter by team" onClose={() => setMenu(null)}>
-            {teams.length === 0 && <MenuItem disabled>No teams yet</MenuItem>}
             {teams.map((t) => <MenuItem key={t} icon="users" check={team === t} onClick={() => { onQuery(team === t ? "" : t); setMenu(null); }}>{t}</MenuItem>)}
             {team && <><MenuSep /><MenuItem icon="x" onClick={() => { onQuery(""); setMenu(null); }}>All teams</MenuItem></>}
           </Popover>
         )}
-        <span class={`net-working${working ? " on" : ""}`} role="status">
+        {data.bots.length > 0 && <span class={`net-working${working ? " on" : ""}`} role="status">
           <span class="net-working-dot" aria-hidden="true" />
           {working ? `${plural(working, "bot")} working now` : "No bots working now"}
-        </span>
+        </span>}
       </div>
     </div>
   );
@@ -107,14 +111,6 @@ function useReducedMotion(): boolean {
     return () => { off(); mq?.removeEventListener?.("change", update); };
   }, []);
   return r;
-}
-
-function FitIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
-    </svg>
-  );
 }
 
 // ---------------------------------------------------------------- canvas
@@ -167,7 +163,7 @@ export function NetworkCanvas(props: {
     return out;
   }, [eff, byPerson]);
 
-  // Reading order for Tab: each person, then their bots, then the people who report to them.
+  // Reading order: each person, then their bots, then the people who report to them.
   const order = useMemo(() => {
     const out: { id: string; kind: Kind }[] = [];
     const seen = new Set<string>();
@@ -422,6 +418,24 @@ export function NetworkCanvas(props: {
       else if (selected) { e.preventDefault(); e.stopPropagation(); onSelect(null); }
     } else if ((e.key === "+" || e.key === "=") && !e.metaKey && !e.ctrlKey) { e.preventDefault(); zoomBy(1.25); }
     else if (e.key === "-" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); zoomBy(0.8); }
+    else moveNode(e, t);
+  };
+
+  // The map is one Tab stop: the arrows go from node to node as they sit on it, Home and End to the ends of a row. Tab then
+  // goes on to that node's handoffs and to the zoom buttons, not through everyone in the organisation.
+  const [stop, setStop] = useState<string | null>(null);
+  const stopId = [stop, selected?.id].find((id) => id && order.some((o) => o.id === id)) ?? order[0]?.id;
+  const moveNode = (e: KeyboardEvent, t: HTMLElement) => {
+    const from = order.findIndex((o) => o.id === t.dataset.node);
+    if (from < 0 || e.defaultPrevented || e.altKey || e.shiftKey || e.isComposing) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key !== "Home" && e.key !== "End") return;
+    const rects = order.map(({ id }) => { const p = pos.get(id) ?? { x: 0, y: 0 }; return { left: p.x - 18, top: p.y - 18, width: 36, height: 36 }; });
+    const to = gridStep(e.key, from, order.length, { rects, ctrl });
+    if (to === null) return;
+    e.preventDefault();
+    const next = order[to]?.id ?? "";
+    canvasRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(next)}"]`)?.focus({ preventScroll: true });
   };
 
   // Tab can land on a node outside the view: bring it in. The canvas never scrolls; it pans.
@@ -487,9 +501,9 @@ export function NetworkCanvas(props: {
           const isSel = selId === id;
           const cls = `net-node net-${kind}${isSel ? " sel" : ""}${dimNode(id) ? " dim" : ""}${drag?.id === id ? " dragging" : ""}${drag?.over === id ? " target" : ""}`;
           const common = {
-            "data-node": id, "data-kind": kind, type: "button" as const, class: cls, "aria-pressed": isSel,
+            "data-node": id, "data-kind": kind, type: "button" as const, class: cls, "aria-pressed": isSel, tabIndex: id === stopId ? 0 : -1,
             onClick: () => { if (!suppressClick.current) onSelect({ kind, id }); },
-            onFocus: () => onNodeFocus(id),
+            onFocus: () => { setStop(id); onNodeFocus(id); },
             onMouseEnter: () => setHoverNode(id),
             onMouseLeave: () => setHoverNode((h) => (h === id ? null : h)),
           };
@@ -525,19 +539,19 @@ export function NetworkCanvas(props: {
           const show = !!l.link?.live || hoverLink === l.id || pop?.id === l.id || hoverNode === l.from || hoverNode === l.to || selId === l.from || selId === l.to;
           const dim = (!!focusSet && selId !== l.from && selId !== l.to) || (!!match && (!match.has(l.from) || !match.has(l.to)));
           return (
-            <button key={l.id} type="button" data-info={l.id} class={`net-info net-chrome${show ? " show" : ""}${dim ? " dim" : ""}`}
+            <button key={l.id} type="button" data-info={l.id} tabIndex={stopId === l.from || stopId === l.to || pop?.id === l.id ? 0 : -1} class={`net-info net-chrome${show ? " show" : ""}${dim ? " dim" : ""}`}
               style={{ transform: `translate(${m.x}px, ${m.y}px) translate(-50%, -50%)` }}
-              aria-label={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} aria-haspopup="dialog" aria-expanded={pop?.id === l.id}
+              aria-label={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} title={`Handoffs from ${nameOf(l.from)} to ${nameOf(l.to)}`} aria-haspopup="dialog" aria-expanded={pop?.id === l.id}
               onMouseEnter={() => { setHoverLink(l.id); hoverPop(l.id); }}
               onMouseLeave={() => { setHoverLink((h) => (h === l.id ? null : h)); leavePop(); }}
               onClick={(e) => { clearTimeout(popTimer.current); setPop({ id: l.id, pinned: true, focus: e.detail === 0 }); }}>
-              <Icon name="info" size={11} />
+              <Icon name="info" size={12} />
             </button>
           );
         })}
       </>
     );
-  }, [links, order, pos, drag, selId, focusSet, match, hoverLink, hoverNode, pop?.id, reduced, byPerson, byBot, hubs, chain, size, onSelect]);
+  }, [links, order, pos, drag, selId, stopId, focusSet, match, hoverLink, hoverNode, pop?.id, reduced, byPerson, byBot, hubs, chain, size, onSelect]);
 
   // -- screen-space chrome
   const toScreen = (p: Pt): Pt => ({ x: p.x * v.k + v.x, y: p.y * v.k + v.y });
@@ -602,14 +616,14 @@ export function NetworkCanvas(props: {
       {hint}
 
       <div class="net-zoom net-chrome" role="toolbar" aria-label="Zoom">
-        <button type="button" class="net-zbtn" aria-label="Zoom out" disabled={v.k <= K_MIN + 1e-6} onClick={() => zoomBy(0.8)}><Icon name="minus" size={14} /></button>
+        <button type="button" class="net-zbtn" aria-label="Zoom out" title="Zoom out" disabled={v.k <= K_MIN + 1e-6} onClick={() => zoomBy(0.8)}><Icon name="minus" size={14} /></button>
         <button type="button" class="net-zpct" aria-label={`Zoom ${pct}%`} aria-haspopup="menu" aria-expanded={!!zoomMenu}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setZoomMenu(zoomMenu ? null : { x: r.left - 20, y: r.top - 6 }); }}>
           {pct}% <Icon name="down" size={12} />
         </button>
-        <button type="button" class="net-zbtn" aria-label="Zoom in" disabled={v.k >= K_MAX - 1e-6} onClick={() => zoomBy(1.25)}><Icon name="plus" size={14} /></button>
+        <button type="button" class="net-zbtn" aria-label="Zoom in" title="Zoom in" disabled={v.k >= K_MAX - 1e-6} onClick={() => zoomBy(1.25)}><Icon name="plus" size={14} /></button>
         <span class="net-zsep" aria-hidden="true" />
-        <button type="button" class="net-zbtn" aria-label="Fit to screen" title="Fit" onClick={fit}><FitIcon /></button>
+        <button type="button" class="net-zbtn" aria-label="Fit to screen" title="Fit to screen" onClick={fit}><Icon name="fit" size={14} /></button>
       </div>
       {zoomMenu && (
         <Popover x={zoomMenu.x} y={zoomMenu.y} up width={150} label="Zoom" onClose={() => setZoomMenu(null)}>

@@ -211,19 +211,19 @@ pub struct StartIssue {
     pub message: String,
 }
 
-const USE_BUILTIN: &str = "You can try again, or use Built-in in Settings › Browser engine.";
+const USE_BUILTIN: &str = "You can try again, or use Built-in in Settings › Advanced › Browser engine.";
 
 /// The program could not be launched at all.
 pub fn spawn_error(e: &std::io::Error, os: Os) -> MiniError {
     use std::io::ErrorKind::*;
     let (reason, msg) = match (e.kind(), e.raw_os_error()) {
-        (NotFound, _) => ("damaged", "The engine's program is missing. Download it again in Settings › Browser engine.".to_string()),
+        (NotFound, _) => ("damaged", "The engine's program is missing. Download it again in Settings › Advanced › Browser engine.".to_string()),
         (PermissionDenied, _) => (
             "permission",
             if os == Os::Mac {
-                "macOS did not let Mini run the engine (permission denied). Download it again in Settings › Browser engine; if it keeps happening, use Built-in.".to_string()
+                "macOS did not let Mini run the engine (permission denied). Download it again in Settings › Advanced › Browser engine; if it keeps happening, use Built-in.".to_string()
             } else {
-                "This computer did not let Mini run the engine (permission denied). Download it again in Settings › Browser engine.".to_string()
+                "This computer did not let Mini run the engine (permission denied). Download it again in Settings › Advanced › Browser engine.".to_string()
             },
         ),
         // EBADARCH (86) on macOS, ENOEXEC (8) elsewhere: a program built for another processor or not a program at all.
@@ -240,7 +240,14 @@ pub fn exit_issue(code: Option<i32>, signal: Option<i32>, log: &str, os: Os) -> 
     if low.contains("profile appears to be in use") || low.contains("opening in existing browser session") || low.contains("processsingleton") {
         return StartIssue {
             reason: "profile_in_use",
-            message: "A browser from an earlier run is still holding the engine's profile. Quit it in Activity Monitor (Chromium or Google Chrome for Testing) and try again.".into(),
+            message: format!(
+                "A browser from an earlier run is still holding the engine's profile. Quit it in {} (Chromium or Google Chrome for Testing) and try again.",
+                match os {
+                    Os::Mac => "Activity Monitor",
+                    Os::Windows => "Task Manager",
+                    Os::Linux => "your system monitor",
+                }
+            ),
         };
     }
     if let Some(sig) = signal {
@@ -476,6 +483,9 @@ mod tests {
         let lock = exit_issue(Some(0), None, "[1:1:ERROR] Opening in existing browser session.\n", Os::Mac);
         assert_eq!(lock.reason, "profile_in_use");
         assert!(lock.message.contains("Activity Monitor"));
+        for (os, tool) in [(Os::Windows, "in Task Manager ("), (Os::Linux, "in your system monitor (")] {
+            assert!(exit_issue(Some(0), None, "[1:1:ERROR] Opening in existing browser session.\n", os).message.contains(tool));
+        }
         let bad = exit_issue(Some(1), None, "dyld: Bad CPU type in executable\n", Os::Mac);
         assert_eq!(bad.reason, "arch");
         let plain = exit_issue(Some(3), None, "line one\nFATAL: no display\n\n", Os::Linux);

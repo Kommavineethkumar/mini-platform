@@ -9,6 +9,7 @@
 import { pageTitle } from "./core/url";
 import { quietToast } from "./live";
 import { mini } from "./mini";
+import { sayPutAway } from "./snoozeRuns";
 import { tabs } from "./state";
 import { closeDuplicateTabs, closeTabOutcome, closeUnpinnedTabs, duplicatesToCloseNow, reopenClosed, undoCloseTab, unpinnedToClose } from "./tabActions";
 
@@ -34,6 +35,7 @@ export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietT
       mini.context?.project === project && !tabs.peek().tabs.some(row => row.id === id)) {
     fail(`${words} Browser couldn’t confirm it was saved for reopening.`);
   }
+  if (outcome === "put-away") { sayPutAway(id); return false; }
   if (outcome !== "remembered") return false;
   const say = deps.toast ?? quietToast;
   say(words, {

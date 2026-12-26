@@ -14,6 +14,7 @@ import { chooseNewTabIdentity, clearProfile, ensureProfile, openIn } from "../pr
 import { newTabIdentity, profiles, projectsSupported } from "../profileState";
 import { quietToast } from "../live";
 import { useOcclusion } from "../tabActions";
+import { useFocusBack } from "./focusFell";
 
 export { IdentityChip } from "./IdentityChip";
 
@@ -50,7 +51,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
         const l = labelOf(c, profiles.value);
         return (
           <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => { if (stillOffered(c)) onChose(c); }}
-            lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
+            lead={<Icon name={ICON[l.kind]} size={14} />} title={l.label} meta={i < 9 && choices.length > 1 ? <kbd>{i + 1}</kbd> : undefined}
             trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
       })}
@@ -108,6 +109,7 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
   const [choices, setChoices] = useState<ProjectChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const live = useRef(false);
   const pending = useRef(false);
   const reading = useRef(false);
@@ -203,6 +205,7 @@ export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectI
   const name = ask.projectName || "this project";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [retired, setRetired] = useState(false);
   const active = useRef<{ scope: string; retired: boolean }>();
   const opening = useRef<object>();
@@ -277,6 +280,7 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
   useOcclusion(true, "profile-clear");
   const l = labelOf({ kind: "project", key: profileKey }, profiles.value);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState<string | null>(null);
   const [remove, setRemove] = useState(false);
   const removeBox = useRef<HTMLInputElement | null>(null);

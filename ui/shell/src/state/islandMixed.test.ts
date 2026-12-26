@@ -26,7 +26,7 @@ function world(apps: BrokerApp[]) {
   const b = new LinkBroker({ now: () => t, apps: () => apps, frame: (id) => frames.get(id), schedule: (fn) => fn(), after: () => () => {} }, { builtins: [BUILTIN] });
   return { b, mk, apps, advance: (ms: number) => { t += ms; } };
 }
-const status = (f: { posted: Record<string, unknown>[] }) => f.posted.filter((m) => m.type === "link.status").map((m) => `${m.state}${m.reason ? ":" + m.reason : ""}`);
+const status = (f: { posted: Record<string, unknown>[] }) => f.posted.filter((m) => m.type === "link.status").map((m) => `${m.state}${m.reason ? `:${m.reason}` : ""}`);
 const accept = (version: string) => async (n: string) => (n === "link.open" ? { output: { accept: true, version } } : { output: null });
 const prov = (b: LinkBroker, f: BrokerFrame, link: string, version: string, features: string[] = []) => b.hello(f, { type: "link.hello", link, role: "provider", version, features });
 const cons = (b: LinkBroker, f: BrokerFrame, link: string, range = "^1.0.0") => b.hello(f, { type: "link.hello", link, role: "consumer", range, features: [] });

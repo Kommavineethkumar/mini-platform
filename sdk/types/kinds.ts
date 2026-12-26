@@ -1,5 +1,5 @@
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md § 3; AK1, AK13). Pure functions; the only import is the
-// languagePack checker, which is pure too.
+// languagePack and extensionPoints checkers, which are pure too.
 //
 // Mirror of crates/mini-contract/src/kinds.rs: same rules, same messages. Both are tested against the one shared fixture,
 // sdk/js/contract/kinds.cases.json. Change the Rust side, this file and the fixture together.
@@ -10,6 +10,7 @@
 //   7 nothing -> install error
 // A declared `kind` is optional and must agree with the derived one.
 
+import { extensionPointsProblem } from "./extensionPoints.ts";
 import { languagePackProblem } from "./languagePack.ts";
 
 export type AppKind = "app" | "plugin" | "service" | "pack" | "extension";
@@ -37,6 +38,7 @@ export interface Extends { app: string; point: string; range: string }
 export const TOP_LEVEL_SLOTS: readonly string[] = ["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
 
 export const MSG_PLUGIN_SCREEN = "A plugin has no screen of its own. Split it into an app and a plugin.";
+export const MSG_POINTS_APP = "Only an app can declare extensionPoints: add-ons attach to something a person opens.";
 export const MSG_NOTHING = "This package contributes nothing. Add a view (an app), a worker or actions (a service), extends (a plugin), a pack block or a webExtension block.";
 export const MSG_SKILLS_ONLY = 'A package with only skills must be a pack: add "pack": { "type": "skills" }.';
 export const MSG_PACK_WORKER = "A pack has no code of its own: remove entry.worker (the host reads a pack's data and runs its helper programs).";
@@ -134,11 +136,14 @@ export function kindProblems(manifest: unknown, opts: KindOptions = {}): string[
       if (bad) return [bad];
     }
   }
+  const points = extensionPointsProblem(m);
+  if (points) return [points];
   const pack = packProblem(m);
   if (pack) return [pack];
   for (const name of ["webExtension", "background"]) if (has(m, name) && !isObj(m[name])) return [`${name} must be an object`];
   const d = deriveKind(m);
   if ("error" in d) return [d.error];
+  if (has(m, "extensionPoints") && d.kind !== "app") return [MSG_POINTS_APP];
   if (typeof declared === "string" && declared !== d.kind) {
     out.push(`kind is "${declared}", but this manifest is ${article(d.kind)} ${d.kind}: ${d.reason}. Remove "kind" or change the manifest.`);
   }

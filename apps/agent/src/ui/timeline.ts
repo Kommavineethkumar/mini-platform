@@ -45,12 +45,12 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
     for (const s of r.steps) {
       const waiting = s.status === "waiting" && live;
       if (s.cause) {
-        out.push({ id: `${r.id}:${s.id}`, kind: s.virtual === "ask" ? "question" : s.request || s.status === "waiting" || s.status === "denied" ? "approval" : s.status === "error" ? "error" : "run", live: waiting, at: s.startedAt, itemId: it.id, runId: r.id, label: s.title, cause: s.cause, detail: s.summary ?? s.error });
+        out.push({ id: `${r.id}:${s.id}`, kind: s.virtual === "ask" ? "question" : s.request || s.status === "waiting" || s.status === "denied" ? "approval" : s.status === "error" ? "error" : "run", live: waiting, at: s.startedAt, itemId: it.id, runId: r.id, label: s.title === "Model" ? "The model replied" : s.title, cause: s.cause, detail: s.summary ?? s.error });
         continue;
       }
       if (s.kind !== "tool") continue;
       if (s.request || (s.status === "waiting" && s.virtual !== "ask")) {
-        out.push({ id: `${r.id}:${s.id}`, kind: "approval", at: s.startedAt, itemId: it.id, runId: r.id, live: waiting, label: `${s.status === "waiting" ? (waiting ? "Needs your OK" : "Approval interrupted") : s.status === "denied" ? "Denied" : s.status === "stopped" ? "Stopped" : s.status === "error" ? "Error recorded" : "Allowed"}: ${clip(s.title, 70)}` });
+        out.push({ id: `${r.id}:${s.id}`, kind: "approval", at: s.startedAt, itemId: it.id, runId: r.id, live: waiting, label: `${s.status === "waiting" ? (waiting ? "Needs your OK" : "Approval interrupted") : s.status === "denied" ? "Not allowed" : s.status === "stopped" ? "Stopped" : s.status === "error" ? "Error recorded" : "Allowed"}: ${clip(s.title, 70)}` });
       } else if (s.virtual === "ask") {
         out.push({ id: `${r.id}:${s.id}`, kind: "question", at: s.startedAt, itemId: it.id, runId: r.id, live: waiting, label: `${s.status === "waiting" ? (waiting ? "Asked you" : "Question interrupted") : s.status === "stopped" ? "Stopped" : "You answered"}: ${clip(s.title, 70)}` });
       } else if (s.status === "error") {
@@ -62,10 +62,10 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
   for (const cp of conv.checkpoints ?? []) {
     if (!cp.files.length) continue;
     const item = conv.items.find((i) => i.kind === "run" && i.runId === cp.runId);
-    out.push({ id: cp.id, kind: "checkpoint", at: cp.createdAt, label: `Checkpoint: ${clip(cp.label, 60)}`, detail: `${cp.files.length} file${cp.files.length === 1 ? "" : "s"}`, ...(item ? { itemId: item.id } : {}), runId: cp.runId });
+    out.push({ id: cp.id, kind: "checkpoint", at: cp.createdAt, label: `Changed files: ${clip(cp.label.replace(/^Before /, ""), 60)}`, detail: `${cp.files.length} change${cp.files.length === 1 ? "" : "s"}`, ...(item ? { itemId: item.id } : {}), runId: cp.runId });
   }
-  // AGT-22: the checkpoints the person named, where they are in the thread shown now.
-  for (const m of visibleMarks(conv)) out.push({ id: m.id, kind: "checkpoint", at: m.at, label: `Checkpoint: ${clip(m.label, 60)}`, detail: "Added by you", itemId: m.afterItemId });
+  // The points the person saved, where they are in the thread shown now.
+  for (const m of visibleMarks(conv)) out.push({ id: m.id, kind: "checkpoint", at: m.at, label: `Saved point: ${clip(m.label, 60)}`, detail: "Saved by you", itemId: m.afterItemId });
   for (const b of conv.branches ?? []) {
     if (!b.forkedAtItemId) continue;
     out.push({ id: `br-${b.id}`, kind: "branch", at: b.createdAt, label: `Branch “${clip(b.label, 50)}”`, itemId: b.forkedAtItemId });

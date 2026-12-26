@@ -1,0 +1,40 @@
+/* Follow the host (Labs, SessionLead.tsx). The host's controls and the follower's chip sit in one quiet row under the live
+   bar. On the board, the host's place is a soft ring in the host's own colour round the card they are on, with their first
+   name on a small tag; when the host moves to another card the ring glides there (and the board follows), and a call to
+   come over sends one ripple out from the card. The ring never takes a press. Kit tokens only; still with reduced motion;
+   plain outlines in forced colours. */
+.creative-app .lead-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .lead-note { font-size: var(--fs-meta); }
+.creative-app .lead-row.host.on .lead-note { color: var(--ink); }
+.creative-app .lead-row.follower { align-self: flex-start; padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-2); border-radius: var(--r-md); background: color-mix(in srgb, var(--peer, var(--accent)) 10%, var(--raised)); color: var(--ink); }
+.creative-app .lead-row.follower.paused { background: transparent; color: var(--muted); }
+.creative-app .lead-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--peer, var(--accent)); }
+.creative-app .lead-row.follower:not(.paused) .lead-dot { animation: lead-beat calc(var(--dur-slow) * 6) var(--ease-in-out) infinite; }
+.creative-app .lead-row.follower.paused .lead-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--peer, var(--accent)); /* style-ok: a hollow dot while looking around */ }
+.creative-app .lead-who { font-weight: var(--fw-semibold); }
+
+/* On the board: absolutely placed in the lanes' own box, above the cards and below the reactions in the air. */
+.creative-app .lead-mark, .creative-app .lead-ripple { position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; border-radius: var(--c-card-r, var(--r-sm)); pointer-events: none; } /* style-ok: local stacking, over the cards of these lanes only */
+.creative-app .lead-mark { border: 2px solid var(--peer, var(--accent)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--peer, var(--accent)) 18%, transparent); transition: opacity var(--dur-slow) var(--ease); /* style-ok: the host's halo round the card */ }
+.creative-app .lead-mark.gliding { transition: transform calc(var(--dur-slow) * 2) var(--ease), width calc(var(--dur-slow) * 2) var(--ease), height calc(var(--dur-slow) * 2) var(--ease), opacity var(--dur-slow) var(--ease); }
+.creative-app .lead-mark.out { opacity: 0; }
+.creative-app .lead-tag { position: absolute; top: 0; left: var(--sp-2); display: inline-flex; align-items: center; max-width: 12em; padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--peer, var(--accent)); color: var(--on-peer, var(--on-accent)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: translateY(-60%); }
+.creative-app .lead-ripple { border: 2px solid var(--peer, var(--accent)); animation: lead-ripple calc(var(--dur-slow) * 5) var(--ease) both; }
+
+@keyframes lead-beat { 0%, 60%, 100% { box-shadow: 0 0 0 0 transparent; } 80% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--peer, var(--accent)) 30%, transparent); /* style-ok: the dot beats softly while the board follows */ } }
+@keyframes lead-ripple { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.35; } }
+
+:root[data-motion="reduced"] .creative-app :is(.lead-mark, .lead-mark.gliding) { transition: none; }
+:root[data-motion="reduced"] .creative-app :is(.lead-dot, .lead-ripple) { animation: none; }
+:root[data-motion="reduced"] .creative-app .lead-ripple { opacity: .6; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app :is(.lead-mark, .lead-mark.gliding) { transition: none; }
+  :root:not([data-motion="full"]) .creative-app :is(.lead-dot, .lead-ripple) { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .lead-ripple { opacity: .6; }
+}
+@media (forced-colors: active) {
+  .creative-app :is(.lead-mark, .lead-ripple) { border-color: Highlight; box-shadow: none; }
+  .creative-app .lead-tag { background: Highlight; color: HighlightText; }
+  .creative-app .lead-dot { background: Highlight; }
+  .creative-app .lead-row.follower { border: 1px solid CanvasText; }
+}

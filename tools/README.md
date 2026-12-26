@@ -4,13 +4,19 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 
 | Path | What it does |
 | --- | --- |
+| `chromium-pack.mjs` | The Chromium pack's pinned version: `check` (in the gate) fails when it is 22 days old, `pnpm chromium:update` moves it to the current stable one and tries it. See [chromium-update.md](../docs/dev/chromium-update.md) |
 | `pack-apps.mjs` | Zips built apps into `packages/.local/<appId>.minipkg` and writes `packages/.local/catalog.json` |
+| `app-version.mjs` | Every app's version, and the one way to raise it: `raise <app> <major\|minor\|patch> "What changed"` ([MERGING](../docs/dev/MERGING.md)) |
+| `sorted-lines.mjs` | Keeps the lists that many branches add to in order, so that two new lines do not clash (`--write` puts them right) |
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
+| `pack-sdk.mjs` | Packs `@mini/types`, `@mini/sdk` and `@mini/kit` as installable files, for an app outside this repository (`developer/outside.md`) |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots); `e2e/gate-list.txt` names the scripts the merge gate runs and records those it does not yet |
+| `team-window.mjs` | Mini's own window with a small team in it (Linux, or under `xvfb-run`), for looking at team features; `docs/dev/TESTING.md` section 5 |
 | `shots/` | Deterministic screenshot check, no committed PNGs: `node tools/shots/run.mjs vs <base-rev> [--matrix quick|full]` captures the base commit (temporary worktree) and the current tree on this machine, then compares them pixel by pixel (identical/different counts, diff images). `run.mjs determinism` captures the tree twice and must show 0 differences. Pages: the kit gallery (`ui/shell/lab/kit`), `lab/band`, `lab/widgets`; matrix scheme x density x look. Needs an installed Chrome (see `chrome-path.mjs`) and `playwright-core`. Scripts: `pnpm shots:vs`, `pnpm shots:determinism`, `pnpm shots:capture`; tests `pnpm test:shots` |
 | `lint-style.mjs` | `pnpm lint:style`: hard-coded colour, font-size, radius, spacing, shadow and z-index literals that bypass the design tokens, counted per file and rule in `ui/shell/src`, `ui/kit/src` and `apps/*` against `tools/lint-style-baseline.json`. A rise or a new file with literals fails; a fall passes and asks for `pnpm lint:style --update`. `--update` refuses to raise a number unless `--allow-raise --reason "<why>"`. Allowlist: `tools/lint-style-allow.json` (`ui/kit/src/tokens.css` first); per-line opt-out `/* style-ok: <reason> */`. Rules and counting decisions: header comment of the script. Tests: `pnpm test:lint-style` (not run by the gate) |
+| `ui-a11y-runtime.mjs` | Opens every app and the shell's pages in WebKitGTK (Linux) and checks them as someone with a keyboard, a screen reader, large text or a narrow pane would: names and states, Tab order, what each button opens and where focus goes, 320 and 400 px, 130 % and 200 % text, contrast, Reduce motion. Findings are grouped by cause; the options are at the top of the file |
 | `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, `cargo deny check bans licenses sources`) and exits non-zero if any step failed, timed out or could not run |
 | `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`). Any difference fails: a rise or new rule is a regression to fix; a fall fails until you run `pnpm lint --update` and commit the baseline, so the freed room cannot be refilled. A malformed baseline fails with one line saying how to regenerate it. Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison. `pnpm lint:biome` compares Biome alone in a few seconds, with no cargo build, for a quick check before a merge |
 
@@ -23,7 +29,7 @@ pnpm --filter "./apps/**" build        # every app: dist/manifest.json, dist/ico
 node tools/pack-apps.mjs               # -> packages/.local/*.minipkg + packages/.local/catalog.json
 ```
 
-The root `pnpm build` runs the same two steps (plus the shell). The generated directory is ignored by Git; `packages/catalog.json` is a separate checked-in reference.
+The root `pnpm build` runs the same two steps (plus the shell). The generated directory is ignored by Git.
 
 `pack-apps.mjs` options:
 
@@ -51,10 +57,13 @@ Options: `--id` (default `dev.local.<name>`), `--title`, `--publisher id:Name`, 
 ## Dev host
 
 ```sh
+node tools/dev-host/server.mjs --app apps/notes --build "pnpm watch"      # one app from its folder, shown again after every build
 node tools/dev-host/server.mjs [--port 7411] [--packages packages/.local] [--workspace /tmp/mini-ws]
 ```
 
-Then open `http://127.0.0.1:7411/shell?app=dev.mini.notes&theme=dark&slot=pane` (query: `app`, `view`, `slot`, `theme`, `w`, `h`, `params` as JSON).
+Open `http://127.0.0.1:7411` for the page people work in: the screen, the widgets, the launcher commands, what the person allows, what other apps answer and the stored data ([Testing](../developer/testing.md#3-the-dev-host); `dev-host/workbench.mjs`, `dev-host/workbench/`).
+
+For a script, open `http://127.0.0.1:7411/shell?app=dev.mini.notes&theme=dark&slot=pane` (query: `app`, `view`, `slot`, `theme`, `w`, `h`, `params` as JSON).
 
 What it mocks, from `docs/HOST_API.md`:
 
@@ -63,7 +72,7 @@ What it mocks, from `docs/HOST_API.md`:
 * `storage.kv` (in memory), `host.fs` (real files, confined to the workspace folder; the `${workspace}` placeholder is expanded), `host.pty` (real shells through `python3` and `pty-helper.py`, with the PTY WebSocket, resize and scrollback replay), `actions/invoke` (worker actions run `worker.js` in Node with a `ctx`; UI actions are sent to the open view through the fake shell), the events WebSocket.
 * The fake shell page does the bridge handshake (`hello` / `init`) and records what the app sends in `window.__shell` (`messages`, `toasts`, `opened`, `send`, `setTheme`).
 
-What it does not do: approvals (everything declared is granted), vault, model, net.fetch, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
+What it does not do: approvals (a declared capability works until you turn it off on the page), a real vault, model, webview, accounts, the portal, or any persistence. It is for developing and testing; the product is the Rust host.
 
 ## End-to-end checks
 
@@ -131,7 +140,7 @@ node tools/e2e/rehearsal-host-storage.mjs "$(node -p "require('./scratchpad/read
 
 ```sh
 pnpm --dir apps/notes build && pnpm --dir apps/terminal build
-node tools/pack-apps.mjs --apps notes,terminal --out /tmp/mini-pkgs        # scratch folder: packages/catalog.json stays as committed
+node tools/pack-apps.mjs --apps notes,terminal --out /tmp/mini-pkgs        # scratch folder: packages/.local stays as it is
 MINI_LOCAL_PACKAGES=/tmp/mini-pkgs MINI_SHELL_DIST=<dir with index.html> cargo build -p mini --no-default-features
 node tools/app-release-pilot.mjs --scratch /tmp/mini-release-pilot --bin target/debug/mini
 node tools/e2e/app-release.e2e.mjs --binary target/debug/mini --evidence /tmp/app-release.json
@@ -162,6 +171,7 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | Step | Command | In |
 |------|---------|----|
 | `check-case` | `node tools/check-case.mjs` | `--fast` and default |
+| `keyboard-reach` | `node tools/keyboard-reach.mjs`: nothing in the shell, the kit or an app can be pressed with a mouse only. A plain element with a click handler needs a role, a `tabIndex` or a key handler, or a comment that says where the same is done with keys (`keys-ok: ...`) | `--fast` and default |
 | `check-look-adoption` | `node tools/check-look-adoption.mjs --structure`: the app stylesheets' look hooks, without git history (the zero-change proof is `pnpm check:look-adoption`, on a branch). Besides the slots, fallbacks and twins it fails a control whose fill is hooked but whose radius (or shadow) is not, for every pair of `tools/look-adoption-fills.mjs` (row, card, tile, group, button, segmented, thumb, badge, chip: all strict); `--report` shows the "half" column, which counts only pairs set to `strict: false` (none). A rest `background: transparent` (or `none`, `inherit`) is not an un-hooked twin of a hooked hover or selected fill, a radius may fall back to a token the stylesheet declares from kit tokens (`--r-in`), and a rule split out of a shared rule is proved against each of its selectors in the merge-base. The accepted forms are in the comment at the top of `tools/check-look-adoption.mjs` | `--fast` and default |
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |

@@ -11,6 +11,10 @@ export interface FrameCandidate {
   /** Where it is placed: pane, dock, sidebar-panel, full-page or hidden (mounted by the shell for one call). */
   slot: string;
   ready: boolean;
+  /** False for a view in the layout that is out of sight (behind a column): it counts as hidden. Left out: not known. */
+  seen?: boolean;
+  /** How recently the person used it, 0 the latest; breaks ties between views that rank alike. */
+  used?: number;
 }
 
 export interface OrderOpts {
@@ -25,21 +29,26 @@ export interface OrderOpts {
 export function frameRank(c: FrameCandidate, o: OrderOpts): number {
   let r = 0;
   if (c.slot === "sidebar-panel") r += 100;
-  else if (c.slot === "hidden") r += 50;
+  else if (c.slot === "hidden" || c.seen === false) r += 50;
   if (o.handlerView && c.viewId !== o.handlerView) r += 200;
   if (o.mainView && c.viewId !== o.mainView) r += 10;
   if (!c.ready) r += 5;
   return r;
 }
 
-/** Candidates best-first. Stable: frames that rank equally keep their open order. */
+/** Candidates best-first. Stable: frames that rank equally, and were used alike, keep their open order. */
 export function orderFrames<T extends FrameCandidate>(frames: readonly T[], o: OrderOpts = {}): T[] {
-  return frames.map((f, i) => ({ f, i, r: frameRank(f, o) })).sort((a, b) => a.r - b.r || Number(b.f.instance === o.preferredInstance) - Number(a.f.instance === o.preferredInstance) || a.i - b.i).map((x) => x.f);
+  return frames.map((f, i) => ({ f, i, r: frameRank(f, o) })).sort((a, b) => a.r - b.r || Number(b.f.instance === o.preferredInstance) - Number(a.f.instance === o.preferredInstance) || (a.f.used ?? 0) - (b.f.used ?? 0) || a.i - b.i).map((x) => x.f);
 }
 
 /** A frame that has no handler for the action says `not_found`; any other error is the real answer. */
 export function isNoHandler(err: { code?: string } | undefined | null): boolean {
   return err?.code === "not_found";
+}
+
+/** The SDK's own answer for a name nothing in the view handles (sdk/js `mini.ts`); an app's `not_found` about the thing itself has other words. */
+export function saysNoHandler(err: { code?: string; message?: string } | undefined | null): boolean {
+  return isNoHandler(err) && !!err?.message?.startsWith("This view does not handle ");
 }
 
 /** The view to mount hidden when no open frame handled the action: the declared handler, else the first view. */

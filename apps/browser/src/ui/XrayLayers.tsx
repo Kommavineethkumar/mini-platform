@@ -75,9 +75,9 @@ function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
     <div class="xray-layers" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Scripts by layer</div>
       {l === "failed" ? <>
-        <div role="alert" class="muted">Couldn’t read the scripts for this page.</div>
+        <div role="alert" class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn’t read the scripts for this page.</div>
         <Button size="sm" kind="ghost" onClick={retry}>Retry scripts</Button>
-      </> : <div role="status" class="muted">Checking scripts…</div>}
+      </> : <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>Checking scripts…</div>}
     </div>
   );
   return (
@@ -106,9 +106,9 @@ function LayerItem({ layer, cutting }: { layer: Layer; cutting?: LayerCutting })
   const allCut = !!cutting && !undoable.length && layerAllCut(layer, cutting.cut);
   return (
     <li class={`xray-layer xray-layer-${layer.key}`} title={names.join("\n")} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
-      <div style={rowStyle}>
+      <div style={{ ...rowStyle, minHeight: "var(--hit-sm)" }}>
         <span style={nameStyle}>{layer.name} <span class="muted">· {layerFigures(layer.scripts, layer.bytes, layer.sizePartial)}</span></span>
-        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+        <span style={{ flex: "none", maxWidth: "60%", display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
           {layer.sites.length > 1 && <Button size="sm" kind="ghost" expanded={open} title={`The sites in ${layer.name}`} onClick={() => setOpen(!open)}>{`${layer.sites.length} sites`}</Button>}
           {allCut && cutting && <span class="muted xray-layer-cut" style={{ fontSize: "var(--fs-meta)" }}>{`Cut on ${cutting.page}`}</span>}
           {cutting && !undoable.length && toCut.length > 0 && <Button size="sm" kind="ghost" title={layerCutTitle(layer, toCut, cutting.page)} onClick={() => { const sites = toCut; cutting.onCut(sites, true); setDone({ sites, everywhere: false }); }}>{layerCutButton(toCut)}</Button>}

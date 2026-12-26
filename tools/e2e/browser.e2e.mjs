@@ -2,7 +2,7 @@
 // The fake shell has no native webview, so pages open in a preview frame ("Preview mode"); everything the app itself does (tabs,
 // address bar, bookmarks, history, downloads panel, private tabs, persistence, the agent actions) is real.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 // MINI_BROWSER_CPU_RATE=4 exercises interaction after launch with Chromium CPU throttling.
 const rate = Number(process.env.MINI_BROWSER_CPU_RATE ?? 1);
@@ -10,7 +10,8 @@ assert.ok(Number.isFinite(rate) && rate >= 1, "Expected a CPU slowdown factor of
 const t = await setup();
 const APP = "dev.mini.browser";
 const open = async () => {
-  const o = await t.open(APP, { w: 1100, h: 700 });
+  // In Mini's own window the sidebar lists the tabs, so by itself the Browser shows no strip while there is only one.
+  const o = await t.open(APP, { w: 1100, h: 700, settings: { tabStrip: "always" } });
   if (rate > 1) {
     const cdp = await o.page.context().newCDPSession(o.frame);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
@@ -23,11 +24,11 @@ const invoke = async (action, input = {}) => {
   return { status: r.status, body: await r.json() };
 };
 // biome-ignore lint/performance/useDomNodeTextContent: the tab text is compared as rendered (line breaks between its parts become "/")
-const tabs = (frame) => frame.evaluate(() => [...document.querySelectorAll("[role=tab]")].map((e) => ({ title: e.title, text: e.innerText.replace(/\n/g, "/"), selected: e.getAttribute("aria-selected") === "true" })));
+const tabs = (frame) => frame.evaluate(() => [...document.querySelectorAll("[role=tab][data-tab-id]")].map((e) => ({ text: e.innerText.replace(/\n/g, "/"), selected: e.getAttribute("aria-selected") === "true" })));
 const iframes = (frame) => frame.evaluate(() => [...document.querySelectorAll("iframe")].map((i) => i.src));
 // Click first and let focus finish: focusing swaps the short display text for the full address, which a same-instant fill would race.
 const go = async (frame, text) => { const a = frame.getByLabel("Address and search"); await a.click(); await frame.waitForTimeout(150); await a.fill(text); await a.press("Enter"); };
-const menu = async (frame, name) => { await frame.getByRole("button", { name: "More", exact: true }).click(); await frame.getByRole("menuitem", { name }).click(); };
+const menu = async (frame, name) => { await frame.getByRole("button", { name: "More", exact: true }).click(); const row = await browserMenuRow(frame, name); assert.ok(row, `the menu has no ${name}`); await row.click(); };
 const newTab = async (frame) => { await frame.getByRole("button", { name: "New tab", exact: true }).click(); await frame.waitForTimeout(400); };
 // History is written to storage in batches a moment after a visit, so ask until it shows up (or give up).
 const historyFor = async (q, want) => { let n = []; for (let i = 0; i < 30; i++) { n = (await invoke("browser.history.search.v1", { q })).body.output.entries; if (want ? n.length : i > 8) break; await new Promise((r) => setTimeout(r, 250)); } return n; };
@@ -39,14 +40,16 @@ try {
   await check("new tab page: address bar, top sites, search engines, empty tab strip entry", async () => {
     await frame.getByRole("button", { name: "Open Wikipedia" }).waitFor();
     assert.equal(await frame.getByLabel("Address and search").inputValue(), "");
+    await frame.getByRole("button", { name: "Search with: Web" }).click();
     for (const n of ["Web", "GitHub", "MDN", "Wikipedia"]) await frame.getByRole("radio", { name: n, exact: true }).waitFor();
+    await page.keyboard.press("Escape");
     assert.deepEqual((await tabs(frame)).map((x) => x.text), ["New tab"]);
     assert.equal(await frame.getByRole("button", { name: "Back", exact: true }).isDisabled(), true);
     await snap(page, "browser-newtab");
   });
 
   await check("downloads panel shows its empty state", async () => {
-    await frame.getByRole("button", { name: "Downloads", exact: true }).click();
+    await menu(frame, "Downloads");
     await frame.getByText("No downloads yet").waitFor();
     await frame.getByText("Files you download show up here.").waitFor();
     await page.keyboard.press("Escape");
@@ -65,9 +68,9 @@ try {
     await go(frame, "example.com"); await settle(frame);
     assert.deepEqual(await iframes(frame), ["https://example.com/"]);
     const ts = await tabs(frame);
-    assert.equal(ts.length, 1); assert.match(ts[0].text, /example\.com/); assert.equal(ts[0].title, "https://example.com/");
+    assert.equal(ts.length, 1); assert.match(ts[0].text, /example\.com/); assert.equal(await frame.getByLabel("Address and search").getAttribute("title"), "https://example.com/");
     await frame.getByRole("button", { name: "Connection is secure. Site information" }).waitFor();
-    await frame.getByText("Preview mode: pages open in a frame").waitFor();
+    await frame.getByText("Some sites may not open fully here, and pages can't be read or searched.").waitFor();
   });
 
   await check("typing plain words searches the web engine", async () => {
@@ -89,7 +92,7 @@ try {
     let ts = await tabs(frame);
     assert.equal(ts.length, 2); assert.equal(ts.filter((x) => x.selected).length, 1); assert.equal(ts[1].selected, true);
     await go(frame, "example.org"); await settle(frame, 400);
-    await frame.locator("[role=tab]").first().click(); await settle(frame, 300);
+    await frame.locator("[role=tab][data-tab-id]").first().click(); await settle(frame, 300);
     assert.equal((await tabs(frame))[0].selected, true);
     await frame.getByRole("button", { name: /^Close example\.org/ }).click(); await settle(frame, 400);
     assert.equal((await tabs(frame)).length, 1);
@@ -137,7 +140,7 @@ try {
     await frame.getByRole("button", { name: "Clear history" }).click();
     const chooseEverything = async () => {
       await frame.getByRole("group", { name: "Delete history from" }).getByRole("button", { name: "Everything" }).click();
-      await frame.getByText(/^Delete all history \([1-9]\d* pages?\)\?$/).waitFor();
+      await frame.getByText(/^Delete all history \([1-9]\d* pages?\)\?/).waitFor();
     };
     await chooseEverything();
     await frame.getByRole("button", { name: "Cancel" }).click(); await settle(frame, 300);
@@ -162,6 +165,23 @@ try {
     assert.deepEqual(h.body.output.entries, []);
   });
 
+  // Preview mode has no native webview, so a results page cannot be read here: the action must say so plainly, never invent results.
+  await check("agent action browser.search.v1: refuses empty words, opens the engine's results in an agent tab and says it could not read them", async () => {
+    const bad = await invoke("browser.search.v1", { query: "   " });
+    assert.equal(bad.status, 400); assert.equal(bad.body.error.code, "invalid_input"); assert.equal(bad.body.error.message, "Say what to search for.");
+    const r = await invoke("browser.search.v1", { query: "mini e2e search", limit: 3 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const out = r.body.output;
+    assert.equal(out.query, "mini e2e search");
+    assert.equal(typeof out.engine, "string");
+    assert.equal(out.ok, false, JSON.stringify(out));
+    assert.ok(["unreadable", "no_results", "blocked"].includes(out.reason), out.reason);
+    assert.equal(out.injection.flagged, false);
+    assert.ok(out.untrusted && out.tabId, JSON.stringify(out));
+    const listed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    assert.ok(listed.some((x) => x.id === out.tabId && /mini(\+|%20)e2e(\+|%20)search/.test(x.url)), JSON.stringify(listed.map((x) => x.url)));
+  });
+
   await check("tab.new action opens a fresh start-page tab in the open view", async () => {
     const n = (await tabs(frame)).length;
     assert.equal((await invoke("browser.tab.new.v1")).body.output.opened, true); await settle(frame, 800);
@@ -180,6 +200,7 @@ try {
 
   await check("search-engine chips on the start page search that site", async () => {
     await newTab(frame);
+    await frame.getByRole("button", { name: "Search with: Web" }).click();
     await frame.getByRole("radio", { name: "GitHub", exact: true }).click();
     const q = frame.getByRole("textbox", { name: "Search or enter address" });
     await q.fill("preact"); await q.press("Enter"); await settle(frame);
@@ -193,15 +214,42 @@ try {
     const snoozed = (await invoke("browser.tabs.list.v1")).body.output.tabs.filter((x) => x.snoozedUntil);
     assert.equal(snoozed.length, 1); assert.match(snoozed[0].url, /github\.com/);
     await frame.getByRole("button", { name: "More", exact: true }).click();
-    await frame.getByRole("menuitem", { name: /github\.com/ }).click(); await settle(frame, 700);
+    await (await browserMenuRow(frame, /github\.com/)).click(); await settle(frame, 700);
     assert.equal((await tabs(frame)).length, before);
     assert.equal((await invoke("browser.tabs.list.v1")).body.output.tabs.filter((x) => x.snoozedUntil).length, 0);
+  });
+
+  await check("the agent renames, recolours and dissolves a tab group", async () => {
+    // Checked through the actions the agent calls: the preview shell has no way to read the sidebar's group titles here.
+    const listed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    const free = listed.filter((x) => !x.pinned && !x.agent && !x.snoozedUntil && !x.group).slice(0, 2);
+    assert.equal(free.length, 2);
+    const made = await invoke("browser.tabs.group.v1", { groups: [{ name: "E2E reading", tabIds: free.map((x) => x.id) }] });
+    assert.equal(made.status, 200); assert.equal(made.body.output.applied.grouped, 2);
+    assert.equal("edited" in made.body.output.applied, false);
+    const edited = await invoke("browser.tabs.group.v1", { edit: [{ group: "e2e READING", name: "Trip planning", color: "green" }] });
+    assert.equal(edited.status, 200);
+    assert.deepEqual(edited.body.output.applied.edited, { renamed: [{ from: "E2E reading", to: "Trip planning" }], recoloured: [{ group: "Trip planning", color: "green" }], dissolved: [] });
+    assert.deepEqual(edited.body.output.applied.skippedGroups, []);
+    const renamed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    for (const x of free) assert.equal(renamed.find((y) => y.id === x.id)?.group, "Trip planning");
+    const miss = await invoke("browser.tabs.group.v1", { edit: [{ group: "No such group", name: "X" }] });
+    assert.deepEqual(miss.body.output.applied.skippedGroups, [{ group: "No such group", reason: "no_such_group" }]);
+    const bad = await invoke("browser.tabs.group.v1", { edit: [{ group: "Trip planning" }] });
+    assert.equal(bad.status, 400); assert.equal(bad.body.error.code, "invalid_input");
+    const gone = await invoke("browser.tabs.group.v1", { dissolve: ["trip planning"] });
+    assert.deepEqual(gone.body.output.applied.edited.dissolved, [{ group: "Trip planning", tabs: 2 }]);
+    const after = (await invoke("browser.tabs.list.v1")).body.output.tabs;
+    assert.equal(after.length, listed.length);
+    for (const x of free) assert.equal(after.find((y) => y.id === x.id)?.group, null);
+    assert.equal((await invoke("browser.tabs.group.v1")).body.output.groups.some((g) => g.name === "Trip planning"), false);
   });
 
   await check("find in page and reader mode say plainly when the preview frame cannot be read", async () => {
     await menu(frame, "Find in page");
     await frame.getByLabel("Find in page").waitFor();
-    await frame.getByRole("button", { name: "Reader mode", exact: true }).click();
+    await frame.getByRole("button", { name: "Close find" }).click();
+    await menu(frame, "Reader mode");
     await frame.getByText("This page can't be read in the browser preview").first().waitFor();
     await page.keyboard.press("Escape"); await settle(frame, 300);
   });
@@ -231,22 +279,22 @@ try {
   });
 
   await check("tabs and bookmarks survive closing and reopening the app", async () => {
-    await go(frame, "persist.example"); await settle(frame, 800);
+    await newTab(frame); await go(frame, "persist.example"); await settle(frame, 800);
     await page.close();
     ({ page, frame } = await open());
     await settle(frame, 800);
     const ts = await tabs(frame);
-    assert.ok(ts.some((x) => /New tab/.test(x.text)), JSON.stringify(ts));
+    assert.ok(ts.some((x) => /persist\.example/.test(x.text)), JSON.stringify(ts));
     assert.ok((await tabs(frame)).length >= 2, JSON.stringify(ts));
     const r = await invoke("browser.bookmarks.list.v1");
     assert.ok(r.body.output.bookmarks.some((b) => b.url === "https://en.wikipedia.org/"));
-    assert.ok(!ts.some((x) => /private-site/.test(x.text + x.title)), "private tab must not be restored");
+    assert.ok(!ts.some((x) => /private-site/.test(x.text)), "private tab must not be restored");
   });
 
   await check("Back and Forward walk the tab's own history: A, B, C, back twice shows A with Forward on; a new page from A drops B and C; Reload keeps the place", async () => {
     const back = frame.getByRole("button", { name: "Back", exact: true }), fwd = frame.getByRole("button", { name: "Forward", exact: true });
     const addr = frame.getByLabel("Address and search");
-    const here = async () => ({ url: await addr.inputValue(), sel: (await tabs(frame)).find((x) => x.selected)?.title ?? "", back: !(await back.isDisabled()), fwd: !(await fwd.isDisabled()) });
+    const here = async () => ({ url: await addr.inputValue(), sel: (await tabs(frame)).find((x) => x.selected)?.text ?? "", back: !(await back.isDisabled()), fwd: !(await fwd.isDisabled()) });
     await newTab(frame);
     assert.equal(await back.isDisabled(), true); assert.equal(await fwd.isDisabled(), true);
     for (const h of ["trail-a.example", "trail-b.example", "trail-c.example"]) { await go(frame, h); await settle(frame, 500); }
@@ -273,7 +321,8 @@ try {
   });
 
   await check("no console errors besides the embedding refusals of the preview frame", async () => {
-    const real = t.errors.filter((e) => !/Content Security Policy|frame-ancestors|Refused to frame|violates/.test(e));
+    // 502: the host could not ask a made-up site whether it may be shown in a frame (apps/browser/src/frameRefused.ts).
+    const real = t.errors.filter((e) => !/Content Security Policy|frame-ancestors|Refused to frame|violates|status of 502/.test(e));
     assert.deepEqual(real, []);
     t.errors.length = 0;
   });

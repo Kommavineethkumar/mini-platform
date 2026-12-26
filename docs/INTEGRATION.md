@@ -81,7 +81,8 @@ Limits and rates are in `LINK_LIMITS` (`sdk/js/src/link.ts`); the broker also ca
 * **Activities** are registered in the shell (one registry, pure code in `@mini/sdk/activities`): at most 3 visible, ordered by priority, running before ended, then the earliest start; the rest sit behind a count. The host only validates and routes (`notify/activity` → the app-scoped event `island.activity`), so a restarted host loses nothing the shell does not also hold, and a restarted shell is refilled by the apps that start again.
 * **The top-bar takeover** (the whole bar, or the full stage) is a capability of the **Island** app, not Voice. Voice is the provider of the *voice activity*; Island decides how to show it. The shell honours `island.mode` from `dev.mini.island` (and, until the migration is done, `dev.mini.voice-island`).
 * **Audio level** flows Voice → shell → Island as a `signal` of one number. See "Level signal" below.
-* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). Voice stays the only party that touches the microphone and the model.
+* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). `start` with `{call: {id, title, kind}}` calls a bot or a chat, and `{call: {}}` the main Agent (feature `calls`; an older Voice starts an ordinary session). Voice stays the only party that touches the microphone and the model.
+* **A text read aloud** in Voice's own view shares the one voice with the session. That view says so with `reading` (`{id, on, at, of}`) and the state carries the id in `reading` ("" when nothing is read; an older Voice never sets it). When a talk begins, `voice.stop.v1` is called or another view reads, the id goes and the view stops; Mini's own words wait up to 300 ms for that. While it reads there is an ordinary activity, `voice.reading` ("Reading aloud", with Stop), which never says what is read. `reading` is one of the calls Voice answers to its own view only (`apps/voice/src/core/ownCalls.ts`).
 
 ### Level signal
 
@@ -105,6 +106,22 @@ An app can be installed for the person (Personal), for a workspace or project, a
 
 **Which copy counts as the real one** is decided by where it came from, not by what its manifest says: for an id in Mini's namespace (`dev.mini.*`) a copy that did not come from the bundled catalogue is never installed from a portal or a file (CONTRACT § 1), and among enabled copies the first-party one runs first whatever the scope. A developer-mode link of such an id is allowed but marked `firstParty: false` and does not take over the island.
 
+## An app's own things in the person's other places
+
+An app sees one workspace or project at a time. To let a person find what they made in another one, ask `mini.places.count()` whether there is another place, show one button, and call `mini.places.read("<room>")` when they press it (CONTRACT § 5, "This app's own room in the person's other places"). Open what they pick with `openView({context, params})`; the app then runs there with that place's own rights.
+Never read before the press, check every value as data from outside, and drop the answer when the list closes. Draw `failed` places as "could not be read now" and show nothing at all when the count is 0.
+The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewhere.ts` (Creative's `sessions` today). Adding one is a deliberate step with a review: the app learns which other workspaces, projects and organisations the person has.
+
+To let a person take something to another place, call `mini.places.take({view, params, carries, what})` when they press for it (CONTRACT § 5, "Taking something to another place"). They choose the place in Mini's own dialog and your `view` opens there with `params`: show what came, and add it only on their press. Say `carries: "words"` whenever anything a person wrote goes along; a team's words stay in its organisation. The app never learns which place was chosen. Only for the apps listed in `ui/shell/src/state/takeTo.ts` (Creative today).
+
+You need nothing for "Another project…" in the "Send to…" window (Labs): Mini opens your view for `share.text`, `share.url` or `create.event` in the other project. Its `data` has the words alone, with no `back`, and `from` may name an app that is not there (CONTRACT § 3.8, "To another project").
+
+To let a person bring something from another place, call `mini.places.look(context, "<room>")` for the one place and thing they picked (CONTRACT § 5, "Looking into one room of another place"), show what may be brought, and add only what they tick. The shell refuses a team's room outside its organisation. Apply your own rules about what is hidden from this person before you show anything.
+
+## `linked.items`: an interface consumed by action
+
+Status: v1, 2026-12. For app authors: [developer/linked-items.md](../developer/linked-items.md); the design is [design/item-links.md](design/item-links.md) and the parsers are `@mini/sdk/linked`. It works as `kept.items` below does: an app declares it and answers one read-only worker action, `<ns>.linked.items.v1`, which says what the items of some keys are called. Platform tools is the one consumer, with `actions.invoke` narrowed to `*.linked.items.v1`. An app that is absent, off, slow or refuses costs the rows of its own items and nothing else.
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
@@ -114,9 +131,9 @@ Notes is the one place where a person sees what every app keeps (notes, clips, A
 **It is not a frame link, and that is on purpose.** A frame link (`voice.session`, `island.activities`) needs both apps' frames alive, and the shell relays between them. The questions Notes asks ("what do you keep about this page?") must be answered when the provider has no window open, from its **worker**, and under the **provider's** own rules. So the provider declares the interface the usual way and answers two read-only worker actions; the consumer calls them through the dispatcher (`actions.invoke`). The host checks the call (grant, the target's rules, input), runs it in the provider's worker with the consumer as the actor, and logs it. There is no `link.*` handshake and no broker.
 
 ```jsonc
-// provider (Agent, Browser)
-"provides": [ { "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] } ]
-// actions `<ns>.kept.list.v1` and `<ns>.kept.about.v1`: "sideEffect": "none", "handler": "worker"
+// provider (Agent, Browser, Reader, Articles)
+"provides": [ { "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] } ]
+// actions `<ns>.kept.list.v1`, `<ns>.kept.about.v1` and, optional, `<ns>.kept.item.v1`: "sideEffect": "none", "handler": "worker"
 
 // consumer (Notes)
 "consumes": [ { "id": "kept.items", "range": "^1.0.0", "optional": true } ],
@@ -146,6 +163,34 @@ How the rules above apply:
 | consumer on an older host (no `actions` narrowing) | the narrowing key is ignored and `actions.invoke` is unnarrowed; everything else works |
 | host older than `actions.invoke/list` | no catalogue: no providers, Notes shows its own sections only |
 
+## `dates.items`: the days an app knows, beside the person's events
+
+Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full page for app authors is
+[developer/dates-items.md](../developer/dates-items.md); the shapes, limits and parsers are `@mini/sdk/dates`.
+
+A trip, a bill, a chore or a birthday has a day, and Schedule is where a person looks at days. Each app keeps its things and
+answers one read-only worker action, `<ns>.dates.list.v1` with `{ from, to }`, consumed by action for the same reasons as
+`kept.items`: no window needs to be open, the provider's own rules apply, and the host logs the call. Trips, Bills, Chores,
+Keep in touch, Cookbook, Shared costs (the costs that come every month), the Portal (project target dates and milestones), Canvas (what stands on a board's timelines) and the Reader (dates circled in PDFs, with its Labs switch on) provide it; Schedule consumes it, `optional`.
+
+What is different from `kept.items`:
+
+1. **Picked, not found.** Schedule lists the providers, and asks only those the person switched on.
+2. **Only the person.** A provider answers Schedule itself or the person, and refuses every other app and every assistant,
+   also one that works for either (`mayReadDates`). Schedule never returns another app's dates from its own actions, never
+   writes them to a schedule and never keeps them: `schedule.events.list.v1` is as it was. Both sides have a test for it.
+3. **No amounts, codes or addresses.** A calendar is often on a shared screen. A provider gives a name and a day.
+4. **A press goes home.** Each date says a view and params of the provider's own app; Schedule opens that app, whatever an
+   answer says.
+
+| situation | what happens |
+| --- | --- |
+| no provider installed | the picker says which apps have dates |
+| a picked app is removed or switched off | its dates go; it stays picked and comes back with the app |
+| a provider is slow (4 s), fails or answers nonsense | what was read before stays, and the picker says it did not answer |
+| a date is malformed | that one is dropped, never moved to another day |
+| one app has many dates on a day | in a week or month its first two, then "3 more from Chores"; a single day shows all |
+
 ## `work.here`: a frame link for who is working somewhere now
 
 Status: v1.2, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Who is there now"; the
@@ -158,10 +203,10 @@ at most three presence colours and never a name or id. No provider, `down`, an e
 
 ## `work.feedback`: a frame link for what people said about work Builder sent out
 
-Status: v1.7, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
+Status: v1.11, 2026-12, part of Trail (Labs). The full rules are in [design/trail.md](design/trail.md), "Feedback comes home"; the
 shapes and parsers are `@mini/sdk` `workFeedback.ts`. Canvas provides `work.feedback.canvas`, Creative `work.feedback.creative`
 (one id per provider, as for `work.here`); Builder consumes both, `optional`, Canvas consumes `work.feedback.creative`,
-`optional`, for 1.6's `talk`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
+`optional`, for 1.6's `talk`, 1.10's `talk-live` and 1.11's `review-live`, and Creative consumes `work.feedback.canvas`, `optional`, for 1.7's `boards`. One call, `notes` with `{ project }`; the answer is
 `{ notes: [{ id, text, part?, at, resolved?, answered?, answers? }], place: { title, back } }`, text only, at most 50 notes and 8 KB.
 Providers read their own stored rooms with presence off, so nobody is put in a room to be asked; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing came back.
@@ -182,8 +227,9 @@ being cut or joined). Creative puts it in the newest review session started from
 (`fromApp: { app: "builder", at, ask: true }`) and answers `{ ok: true, id }`, `id` an opaque hash of that card, or `{ ok: false }`
 for no such session, a view-only or ended one, or three questions there still without an answer. A note that answers it (a card
 right under it in its lane, or stacked on it) comes back from `notes` with `answers: <that id>`; the question itself never does.
-Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.7.0` with `answered`, `update`, `ask`,
-`screen`, `made`, `boards`):
+Canvas serves the same call on `work.feedback.canvas` (its manifest and the catalog say `1.12.0` with `answered`, `update`, `ask`,
+`screen`, `made`, `boards`, `talk-key`, `talk-board`, `board`; 1.9's `talk-board` with exactly `{ key }` answers which board holds the frame
+that talk is about, `{ ok: true, board: { name, back } }`, `{ ok: true }` or `{ ok: false }`, asked by Creative's "Where this session is"):
 it opens one comment thread with no author (`fromApp: { app: "builder", at, ask: true }`) on that project's newest arrival on the
 shared board, pinned to the arrival's heading, and answers `{ ok: true, id }`, `id` an opaque hash of the board and the thread,
 or `{ ok: false }` for no arrival, a view-only board, Board history, presenting, or three questions there still open. Each reply
@@ -245,7 +291,210 @@ anything else as no answer; Creative reads each `back` again by its own rule bef
 opens and when its "Where this session is" panel opens, only a Canvas that lists `boards` (`boards(session)` on the consumer source
 answers `known` or `absent`), and with no answer shows what it showed before ("Where this session is" in
 [design/trail.md](design/trail.md)). No card words, names, ids of people or votes travel either way.
+1.8 (Canvas feature `talk-key`, Creative feature `talk-back`; both manifests and the catalog say `1.8.0`, Canvas's list ending in
+`talk-key`, Creative's in `talk`, `talk-back`) lets Builder show the talk about the frame an app was made from. Builder calls
+`talk-key` on Canvas with exactly `{ project }` (`parseWorkFeedbackTalkKeyAsk`); Canvas answers `{ ok: true, key }` with the
+16-letter key of the newest talk about the frame it keeps as that app's sketch, `{ ok: true }` for none, or `{ ok: false }`
+(`parseWorkFeedbackTalkKey`). Builder then calls `talk` on Creative with exactly `{ key, back: true }` (`parseWorkFeedbackTalkArgs`),
+only when Creative lists `talk-back`; a started talk's answer then also carries `back`, the session's way back, words only, as a
+`notes` answer's. A reply carries `back` only when asked, so Canvas's 1.6 `talk` sees no change, and a Creative without the feature
+refuses `back`. Builder asks when the app's working screen opens and when its "Where this app is" panel opens ("The talk in Where
+this app is" in [design/trail.md](design/trail.md)). Only the project id and the talk key travel out; no card words, names, ids of
+people or votes come back.
+1.10 (Creative feature `talk-live`; both manifests and the catalog say `1.10.0`, Creative's list ending in `talk`, `talk-back`,
+`talk-live`) says whether anyone is in a talk right now. Canvas (the frame's made mark) and Builder ("Where this app is") call
+`talk-live` on Creative with exactly `{ key }` (`parseWorkFeedbackTalkLiveAsk`), only when Creative lists `talk-live`; Creative
+answers `{ ok: true, here }` with `here` a whole number 0 to 999 (people in that talk's session now, one per person, counted from
+a session room it already has open on that device), `{ ok: true }` when it cannot tell (no such talk, or the session is not open
+there: Creative never opens a room to look, which would put the person in it), or `{ ok: false }`. `parseWorkFeedbackTalkLive` reads
+exactly those keys and anything else as no answer; `workTalkLiveHere` gives the count to show, 1 or more, else nothing. It is a
+separate read-only call rather than a flag on `talk`, because `talk` reads the session's cards and `talk-live` is asked again while
+a mark is on screen (every 30 s, on focus, never while hidden). With no count, the asker shows nothing more and never says nobody
+is there ("Live across apps" in [design/trail.md](design/trail.md)). Only the talk key travels out and only the count comes back:
+no names, ids, colours or presence entries.
+1.11 (Creative feature `review-live`; both manifests and the catalog said `1.11.0` then and say `1.12.0` now, Creative's list ending in `talk-live`,
+`review-live`) says the same of the review a sketch was sent to before it was built. Canvas (the frame's made mark and Where this
+frame went's review row) calls `review-live` on Creative with exactly `{ sketch }`, the sketch's 16-letter key it sent the review
+with; Builder (the review session's row in "Where this app is") with exactly `{ sketch, session }`, the key kept with the app's
+sketch and the session its row names from Creative's own `notes` answer (`parseWorkFeedbackReviewLiveAsk`), only when Creative lists
+`review-live`. Creative answers as for `talk-live`, read by the same `parseWorkFeedbackTalkLive`: a count only from the session this
+device's record started with that key, still listed, open here, whose kept sketch carries the same key; with `session`, only when it
+is that session; else `{ ok: true }`. A call of its own, not a second shape of `talk-live`, because the two keys name different
+things in different records, so each has its feature ("Live across apps", "Live in the review too", in
+[design/trail.md](design/trail.md)). Only the sketch's key (and, from Builder, a session id Creative gave it) travels out; only the
+count comes back.
 `ui/shell/src/state/workFeedbackMixed.test.ts` runs the real broker with the real provider helper and parser.
+
+## `coding.lastrun`: a frame link for the errors of the last run
+
+Status: v1.3, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
+parsers are `@mini/sdk/last-run` (`sdk/js/src/lastRun.ts`). Terminal provides it. The Editor consumes it, `optional`, only while its
+switch `labsRunErrors` is on; the Agent, `optional`, only while its Add menu is open. Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
+reads nothing and loads nothing, and the state it leaves behind is `{ v: 1, run: null }`.
+The state is one run: the last command, of all sessions of that view, that failed and named places in files, and what came of it
+when the same command ran again (running, fewer errors left, passed). A finished check of `tsc -w` counts as a run when the errors
+read are as many as tsc says it found. At most 40 places with 160 characters each, fewer where 8 KB would not hold them; the counts
+are always the whole ones. A command Terminal did not keep is `null`, and what looks like a secret is covered in the command and in
+every message, whatever the person's own setting for the screen is.
+One call, `again` with `{ id }`, the id of the run in the state. It **never runs anything**: `terminal.last.run.v1` takes only the
+person's own press, and a link call is an app's word. The provider brings that session forward and puts the run's own command at its
+prompt, only when the shell is connected, idle, at an empty prompt and in the folder the command ran in; the person presses Enter.
+The answer is `{ ok: true }` or `{ ok: false, say }` with the reason in plain words. No provider, `down` or a timeout: the marks of
+the run that is known stay, and the list does not offer it.
+1.1 adds a second call, `read` with `{ id }`, answered only to the Agent, which asks for `^1.1.0` and calls it when the person presses
+"Last errors in Terminal". The answer is `{ ok: true, title, text, ran? }`, the very attachment of Terminal's "Ask the Agent about it"
+(`askLastIntent`: secrets covered, at most 40,000 characters), or `{ ok: false, say }`. `again` stays the Editor's alone. For a run that
+runs again or watches, and when no answer comes, the Agent uses the places the state names and says that the full output is not there.
+1.2 adds an optional field to the state, `run.tests`, when the command ran tests (`ui/kit/src/testResults.ts` reads vitest, jest,
+`node --test`, pytest, `cargo test` and `go test`): `{ failed, list: [{ name, path, line?, words?, passed? }], whole }`. `failed` is the
+runner's own count. `list` holds at most 40 tests that failed, `name` being the groups and the test's own name with ` > ` between them;
+after only those ran again (or the whole command) and passed, the same tests with `passed`. `whole` names files of which every test ran,
+so one that is not in `list` passed; it is empty whenever the list is not complete. A test whose file is not known by its full path is
+left out. The Editor keeps asking for `^1.0.0`: without the field it shows no results beside tests. An older Editor ignores the field.
+1.3 adds errors of a command that keeps running (`apps/terminal/src/serverErrors.ts`: Vite, Next, webpack, esbuild, Node, nodemon, tsx,
+uvicorn, Flask, Django, Rails, Go and cargo watch): a run with `watching`, `exit: 1`, no `tries` or `left`, and `server: true` when the
+command said where it serves. `endedAt - took` is when the program last took in the files, so a file written after that is another text.
+When the errors go, the state is the run told before them, or `null`. The call `dismiss` with `{ id }`, the Editor's alone, says that the
+person has seen them. An older Editor shows such a run as one of a watch mode.
+1.3 also adds the call, `ended` with `{ command, cwd, exit, endedAt }`, from the Editor alone, about a command it ran itself ("Run and fix").
+It runs nothing. While "What to do after a command fails" is on in Terminal, a pass has Terminal remember how the project's files are
+(`apps/terminal/src/since`), and a failure is answered with `{ passedAt, changed, since? }`: when the command last passed, in either
+app, how many files are different since (`null`: not known), and those files as `show.changes` takes them (`@mini/sdk/since-pass`).
+Anything else is answered with `null` (an older Terminal: `{ ok: false }`), and nothing is said.
+`ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
+
+## `coding.values`: a frame link for the values that added lines print
+
+Status: v1.0, 2026-12, part of "See a value when it runs" (Labs, `labsSeeValue` in the Editor). The shapes and parsers are
+`@mini/sdk/shown-values` (`sdk/js/src/shownValues.ts`). Terminal provides it; the Editor consumes it, `optional`, only while its switch is
+on, and Terminal refuses any other consumer. While nobody is there Terminal reads and loads nothing for it.
+A line that the Editor added prints `mini:` with four letters or digits, and a value. Terminal reads finished lines from its own screen
+and publishes `{ v: 1, runs, places }`, at most every 300 ms: the last four commands, and for each mark the newest run that printed it,
+how often it did, and the last value. The marks are the whole address. What a program prints names no file and no line, so all it can do
+is put words beside a line that already holds that mark. At most 200 places, 20 values each, 300 characters a value, shorter where many
+places share the 8 KB of a state. What looks like a secret is covered before it is published. One call, `list` with `{ id, run }`, answers
+`{ ok: true, values }`, newest first. Nothing is kept on disk.
+
+## `editor.front`: a frame link for the file in front in the Editor
+
+Status: v1.0, 2026-12, part of "From your work" in the Agent's Add menu. The shape and parser are `@mini/sdk/editor-front`
+(`sdk/js/src/editorFront.ts`). The Editor provides it (`apps/editor/src/frontLink.ts`), the Agent consumes it, `optional`, only while
+its Add menu is open, and so does Terminal, only while its tab menu or its profiles menu is open, for "New tab in the Editor's folder"
+(`apps/terminal/src/editorFolder.tsx`: it uses the folder alone); the Editor refuses any other consumer and tells nothing while nobody asks.
+The state is `{ v: 1, file }`, `file` exactly `{ path, name, line, selection?: { from, to }, unsaved? }` or `null`. `path` is relative to
+the workspace folder. It holds none of the file's words: the Agent reads the saved file with `editor.read.v1` when the person presses, and
+says so when there are edits that are not saved. `null` for a draft, a file from outside the folder, one that is not text and one that may
+hold passwords or keys by its path (`maySecret`; the Agent checks that again). No calls. With two Editor panes the shell picks one.
+The mixed test is in `ui/shell/src/state/lastRunMixed.test.ts`.
+
+## `coding.checks`: a frame link for how a fix went
+
+Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/coding-checks` (`sdk/js/src/codingChecks.ts`). Terminal provides it, the
+Agent consumes it, `optional`, only while "Run … again to check the fix" is on screen; Terminal refuses any other consumer.
+The state is `{ v: 1, checks: [{ chat, command, folder, running, last }] }`, at most 8, `last` being `{ startedAt, endedAt, exit, errors }`
+or null: only commands the Agent named itself, each beside the chat id it gave (with "Put in Terminal", or by `follow`). Nothing else
+that ran is told. Calls: `follow { chat, command, cwd?, session, since }` keeps the command for a session that is open, without showing,
+typing or running anything; `result { chat }`, on the person's press on "Add the result", answers with the words and the attachment
+"Tell the Agent it still fails" would hand over, or `{ ok: false, say }` once another command ran there. Without Terminal the line stays
+as it was. `ui/shell/src/state/codingChecksMixed.test.ts` runs the real broker with the manifests both apps ship.
+
+## `agent.changes`: a frame link for putting one file back to before a run
+
+Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/agent-changes` (`sdk/js/src/agentChanges.ts`). The Agent provides it
+(`apps/agent/src/changesLink.ts`), the Editor consumes it, `optional`, only while a review is on screen that a chat opened with
+`show.changes` and `run`; the Agent refuses any other consumer. Every call names `{ chat, run, path }` as that hand-off did, and
+anything else is answered `{ is: "no" }`.
+
+| call | what it does |
+| --- | --- |
+| `check` | says how the file stands (`there`, `back`, `changed`, `no`) and changes nothing |
+| `before` | answers with its text from before the run and `seen`, a mark of the text it would replace; only for a file that changed since, never for one that may hold passwords or keys, at most 400,000 characters |
+| `back` | puts it back, on the person's press in the Editor; a file that changed since only with the `seen` they compared with |
+| `again` | undoes that |
+
+The Agent does the writing, by the rules of Undo under a reply: the same copies, the same check, the same asking, the same Undo, and
+the chat then names the file as put back. The last commit is not asked, so what the person had not committed before the run stays. A rule
+that makes Mini ask first can take longer than a call may: the answer is then `waiting`, and the state `{ v: 1, n, failed? }`, which
+counts what was done, says when it is over. No provider or `down` (the chat was closed, an older Agent): the review has no such button.
+
+## `ask.agent` with `reply`: an answer the sender takes back
+
+Status: 2026-12, no link: two intents (CONTRACT § 3.8). An app that asks the Agent for a commit message adds
+`reply: { intent: "commit.message", ref? }` to the data of `ask.agent`. The Agent keeps the sender the host stamped with that message,
+and only in that chat its newest finished answer has "Use as commit message"; the press sends `commit.message { text, ref }` to the
+sender with `replyTo`. The Agent knows no other intent here: a new kind of answer needs its own words on the button and its own rule
+for what of the answer is taken (`apps/agent/src/core/commitMessage.ts`). The Editor sends it from Review and commit and handles the
+answer. An older Agent ignores `reply`, and the answer is copied by hand. The full table is in
+[design/cross-app-flow.md](design/cross-app-flow.md).
+
+## `editor.saved`: a frame link for "a file was saved"
+
+Status: v1.0, 2026-12. The parser and the listener are `@mini/sdk/editor-saved` (`sdk/js/src/editorSaved.ts`). The Editor provides it
+(`apps/editor/src/saved.ts`). Terminal consumes it, `optional`, only while a command repeats ("Run again when you save", Labs;
+`apps/terminal/src/repeatSaves.ts`), and so does the Browser, only while a page is open that the person chose "Refresh when files are
+saved" for (`apps/browser/src/refreshOnSave.ts`: pages of this computer alone); the Editor refuses any other consumer. The state is
+`{ count, at, path? }`: how many files this view of the Editor has written, when the last one was (Unix ms), and its place in the
+workspace folder, left out when its name says it may hold passwords or keys (`.env`, `*.pem`, `.ssh/`). Never what is in a file. No
+calls. A consumer takes the first state after the link comes up as where the count stands; a save is a higher count with an `at` after
+the consumer began to listen. With several views of the Editor open, the link holds one of them. No provider or `down`: Terminal still
+has the host's watch on the command's own folder, and the Browser refreshes nothing.
+
+## `editor.camein`: a frame link for how much came in with a pull
+
+Status: v1.0, 2026-12, part of "What came in after a pull" (Labs, `labsAfterPull` in Terminal). The shapes, the parsers and the one call
+are `@mini/sdk/came-in` (`sdk/js/src/cameIn.ts`). The Editor provides it (`apps/editor/src/camein/`), because it may read git and
+Terminal may not; Terminal consumes it, `optional`, once after a pull, a merge or a change of branch, and the Editor refuses any other
+consumer. No state. The call `between` takes `{ folder, from, to, tip?, paths, examples }`: the repository, the two commits, and what
+Terminal wants to know about (at most 40 paths and 4 lists of settings such as `.env.example`). The answer is
+`{ files, commits, changed, names }`: how many files differ, how many commits came in (`null` when there are too many to count), which of
+the paths differ, and which setting names are new in the lists. Never a line of a file or a value. No provider or `down`: Terminal says
+only what git printed itself, and offers what the files on disk say.
+
+"See them" is the intent `show.changes` with `between: { folder, from, to, tip? }`, which the Editor shows read only, and `open.file`
+with `settings: { example, names? }` opens the person's `.env` with the names that are missing in it.
+
+## `coding.site`: a frame link for the page a command serves
+
+Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/coding-site` (`sdk/js/src/codingSite.ts`). Terminal provides it
+(`apps/terminal/src/siteLink.ts`), the Editor consumes it, `optional`, for "See your site beside" in its More menu; Terminal refuses any
+other consumer. The state is `{ v: 1, site: { url, label } | null }`: the address a running command printed for its own server, which
+Terminal's bar shows as "Running at localhost:5173" already. Only this computer's own names count (`localhost`, `*.localhost`,
+`127.x.x.x`, `[::1]`), and an address with a sign-in, a query or a part after `#` is never told, since those can carry a key. When
+several sessions serve, the one in front is told of. No calls, and nobody checks that the server answers. No provider or `down`: no row.
+
+## `coding.page`: a frame link for the page being built
+Status: v1.1, 2026-12 (1.1 added what a save changed), part of "Your page, checked as you save" (Labs). The shapes and parsers are `@mini/sdk/site`
+(`sdk/js/src/site.ts`). The Browser provides it, the Editor consumes it, `optional`, only while its switch `labsYourPage` is on; the
+Browser refuses any other consumer (`refused`). No page is read and nothing is loaded for it until the link is open.
+The state is `{ v: 1, sites }`: at most four pages served from this computer that are open in the Browser, the one used last first.
+Never a private tab, an agent's tab or a page from anywhere else. Each has its tab's id, its host and path (never what follows a
+`?`), when it last loaded or took in new code (`at`), and the errors it has had since then: the words, without a stack and with
+what looks like a secret covered, and the file and line they come from, as the page's own server says through its source maps. At
+most 20 errors with 200 characters each, fewer where 8 KB would not hold them; `total` counts all.
+Two calls. `check` with `{ save, files }` says that these files were just written: the Browser looks whether each page took them in
+by itself, loads a page again that uses one of them and does not, and says what became of it in `after: { save, what }` (`updated`,
+`loaded`, `same`, or `waits` when something is typed into the page, which is then left as it is). `show` with `{ id }` brings that
+tab forward. Both answer `{ ok }` at once; nothing of the page is in the answer. No provider, `down` or a timeout: the Editor shows
+nothing.
+Two more since 1.1. `before` (no arguments) says that the person began to change a file: the Browser takes a picture of the page used
+last and keeps it in memory. After the next save that a page takes in, `after.look` says whether it looks otherwise (`changed` or
+`same`; what moves by itself is left out), and `after.sight` that the page was in sight, where the Browser then rings the part on the
+page itself. `picture` with `{ id }` answers that part before and after as two small pictures (`parseSitePicture`), or `{ ok: false }`.
+A provider of 1.0 does not know them, answers `{ ok: false }` and sends no `look`: the Editor then shows words only. `ui/shell/src/state/siteMixed.test.ts` runs the real broker with both sides of the shapes.
+
+## `coding.look`: a frame link for what the Agent did to the page being built
+
+Status: v1.0, 2026-12, part of "Your page after a change" (Labs). The shapes and parsers are `@mini/sdk/page-look`
+(`sdk/js/src/pageLook.ts`). The Browser provides it, the Agent consumes it, `optional`, only while its switch `labsPageAfter` is on;
+any other consumer is `refused`. It is for the person's eyes: the Agent's window draws it, and neither a model nor a tool gets it.
+`hold` with `{ key }` (a run's id) says that a run begins: the Browser keeps in memory how the two pages from this computer used
+last look. `turn` with `{ key, files }` says that it ended and wrote these files: each page that took the code in, by itself or by
+being loaded again (never one with something typed into it), is compared. `picture` with `{ key }` answers the part that is otherwise
+before and after, and `show` brings the page forward. The state is `{ v: 1, looks }`, one for each key that has something to say:
+`key`, `address` (host and path), `look` (`changed` or `same`), `errors` (a count, never their words) and `at`. Six keys are kept, those that
+say something longest, and all of it goes when the Agent closes the link. Private tabs, agents' tabs and pages from anywhere else are never in it. A page
+that did not take the code in is not spoken of. No provider, `down` or a timeout: the Agent shows nothing.
+`ui/shell/src/state/lookMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `work.cards`: a frame link for the cards a session has now
 
@@ -258,6 +507,79 @@ Each `id` is an opaque hash (`workCardId`), never a room entry id or a person's 
 anything a veil hides, or cards Builder wrote. Creative reads its own stored room with presence off; a slow read answers with the
 last answer. No provider, `down`, an error or a timeout all read as nothing new. `ui/shell/src/state/workCardsMixed.test.ts` runs
 the real broker with the real provider helper and parser.
+
+## `work.glance`: a frame link for a live window on a session
+
+Status: v1.0, 2026-12, part of Live windows (Labs, off by default). The full rules are in
+[design/live-windows.md](design/live-windows.md); the shapes and parsers are `@mini/sdk` `workGlance.ts`. Creative provides
+`work.glance.creative` (feature `watch`) only while its `labsLiveWindow` switch is on; Notes consumes it, `optional`. `glance`
+takes exactly `{ session }` (`parseGlanceAsk`) and answers a `WorkGlance`: `{ session, title, kind, lanes: [{ title, count }],
+latest: [{ id, text, lane }], last?, here?: { count, hues }, at }`, at most 8 lanes, the newest 5 cards, words 140 and titles
+120 characters, at most 3 hues (`fitWorkGlance`, `parseWorkGlance`, which never throw). `watch` takes exactly `{ sessions }`,
+at most 4 (`parseWatchAsk`), answers `{ ok }`, and keeps those rooms open for 45 seconds; renew it every 20 seconds. The state
+Creative publishes is `{ v: 1, glances }` (`glanceState`, `parseGlanceState`, which drops a bad glance and keeps the rest),
+within 8 KB. Each card `id` is an opaque hash (`cardIdOf`); never names, votes, reactions, drafts, stacks or cards an app
+wrote. Rooms opened to read have presence off; `here` comes only from a session screen open on that device. Only a session
+listed in the workspace answers. No provider or `down` reads as "Open Creative to watch it live", over the last window kept.
+
+## `work.together`: a frame link for building an app together
+
+Status: v1.1, 2026-12 (1.1 added the `credit` feature), part of "Build an app together" (Labs, off by default). The full rules
+are in [design/creative-build-together.md](design/creative-build-together.md); the shapes and parsers are `@mini/sdk`
+`workTogether.ts`. Builder provides `work.together.builder` 1.1.0 (features `build`, `stop`, `credit`) only while its
+`labsTogether` switch is on; Creative consumes
+it, `optional`, only on the device of the person whose Builder builds for a session. `build` takes exactly `{ turn, ask, session,
+by, fresh }` (`parseTogetherBuild`: a 8–24 letter turn word, the ask at most 1200 characters, the session's title 120 and the
+steerer's first name 60, words only) and answers `{ ok: true }` or `{ ok: false, reason }` (`busy`, `off`, `refused`); Creative
+calls it only after that person pressed Build it. `stop` takes exactly `{ turn }` and answers `{ ok }`. The state Builder publishes
+is `{ v: 1, phase, turn?, app?, steps?, step?, doing?, screen?, at }` (`fitTogetherState`, `parseTogetherState`, which never
+throw): only about the turns a session sent, and only `{ v: 1, phase: "idle", at }` while another app is open in Builder; words
+only (step names, one line of what it is changing, the app's parts as work.feedback's `WorkScreen`), never code, files, keys or
+other apps. No provider or `down` reads as "Open Builder beside". Creative copies the state into the session's room for everyone
+else (at most once a second).
+`credit` (1.1) takes exactly `{ turn, names }` (`parseTogetherCredit`: the session's last built turn, and one to 24 first names,
+each at most 60 characters, words only, none twice; refused whole otherwise, never cut) and answers like `build`. Creative sends it
+only from the bench person's device, on that person's own press of Finish, and only when the provider's features (the link's
+`peer.features`) include `credit`: Creative's range stays `^1.0.0`, and a 1.0 Builder simply gets no credit. Builder keeps the
+names with the app that turn built (on that device), and says them in one line on the app's working screen.
+Builder keeps, on its device, which app each session builds (by the session's title, at most 12 sessions), so a change from one
+session never goes into another session's app; a session it does not know gets a new app. While the person at Builder has a yes to
+give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
+`stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
+
+## Taking files dropped on your app
+
+A person can drag files out of Files and drop them on another app that is open beside it (Labs, "Drag a file into another app"). To
+take them, say so while what your view shows can hold a file, and stop when it cannot. That is all: Mini draws the drop area, says
+in its own words what will happen, offers the same row in Files' menu for people without a mouse, and calls you once, on the drop.
+
+```tsx
+useEffect(() => {
+  if (!board) return;                                        // nothing open: the pointer says no by itself
+  return mini.files.take({
+    says: "board",                                           // "Add to this board"
+    accept: ["picture", ".csv"],                             // left out: any file, no folder
+    onFiles: ({ files, at }) => {                            // [{ path: "Trip/sea.png", name: "sea.png", kind: "picture" }]
+      if (shared) return { ok: false, reason: "Other people see this board, so your file was not added to it." };
+      place(files, at);                                      // `at`: where they were let go, in your view; none from the menu
+      return { ok: true };
+    },
+  });
+}, [board?.id]);
+```
+
+* **You get a path, not the file.** Read it with what your app may read already (`host.fs` with `${workspace}`, or `files.picture.read.v1`
+  for a picture), when you need it. Do not ask for a new capability for this, and do not copy a file that is in the workspace already:
+  keep its path. An app that cannot read the workspace folder answers with a plain sentence.
+* **A path is the person's own business.** It must never reach a shared board, a shared note or a room. Refuse in one sentence, or keep
+  the name alone. `linkedFile` and `withoutFilePlaces` in `apps/notes/src/files/model.ts` show both ways.
+* **Offer Undo** for what you added, and say what you did; the shell only speaks for you when you answer `{ ok: false, reason }`.
+* **An app that opens files** with an `open.file` intent in its manifest gets "Open here" with no code at all.
+* `says` can be "note", "message", "board", "card", "event" or "here". A new kind of place is a new word in `sdk/types/fileDrop.ts`
+  and its label in `ui/shell/src/state/fileCarry.ts`, so that every app says the same thing in the same way.
+* Try it in a test without a drag: keep what you pass to `mini.files.take` and call its `onFiles` (`apps/notes/test/file-drop.ui.test.tsx`).
+
+The wire is CONTRACT § 5, "Files dropped on a view".
 
 ## Adding an integration
 

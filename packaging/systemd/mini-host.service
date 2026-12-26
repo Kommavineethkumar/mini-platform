@@ -5,9 +5,10 @@
 #   sudo install -m 644 mini-host.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now mini-host
 #
-# Then, as that user and with the same data folder, connect it and start Relay (docs/DISTRIBUTION.md, "Run Mini on a server"):
+# Then, as that user and with the same data folder, set it up; it prints what is missing and a link that finishes the rest
+# in a browser (docs/DISTRIBUTION.md, "Run Mini on a server"):
 #
-#   sudo -u mini env MINI_HOME=/var/lib/mini-host mini relay start --direct https://mini.example.com --auto
+#   sudo -u mini env MINI_HOME=/var/lib/mini-host mini setup https://mini.example.com
 #
 # Data lives in /var/lib/mini-host (the profile: databases, vault, settings): back that folder up.
 # The host listens on 127.0.0.1:7410 and Relay's gateway on 127.0.0.1:17411. Neither is exposed: your own HTTPS

@@ -9,7 +9,7 @@ describe("island priority", () => {
     const order: IslandEntry["kind"][] = ["needs", "listening", "working", "done", "admin", "rest"];
     for (let i = 0; i < order.length - 1; i++) {
       // the newer low-priority entry must not beat the older high-priority one
-      const hi = e("hi", order[i]!, now - 500), lo = e("lo", order[i + 1]!, now);
+      const hi = e("hi", order[i], now - 500), lo = e("lo", order[i + 1], now);
       const got = pickIsland([lo, hi], now);
       expect(got?.appId).toBe("hi");
     }
@@ -36,7 +36,7 @@ describe("applyIsland", () => {
     let m = applyIsland({}, { appId: "a", state: "working", text: "Hi", progress: 0.4 }, 5);
     expect(m.a).toMatchObject({ kind: "working", text: "Hi", progress: 0.4, at: 5 });
     m = applyIsland(m, { appId: "a", state: "done", text: "Bye" }, 9);
-    expect(m.a!.kind).toBe("done");
+    expect(m.a.kind).toBe("done");
     expect(applyIsland(m, { appId: "a", state: "rest" })).toEqual({});
     const same = {};
     expect(applyIsland(same, { appId: "zzz", state: "rest" })).toBe(same);

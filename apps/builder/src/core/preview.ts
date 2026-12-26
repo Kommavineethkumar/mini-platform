@@ -2,7 +2,13 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
-import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { jobPageScripts } from "./app/jobs";
+import { readSamples } from "./app/samples";
+import { webIdOk, webSamples } from "./app/webData";
+import { lockPage } from "./app/lockPage";
+import { bootRealUse } from "./app/realPreview";
+import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
@@ -12,16 +18,19 @@ import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
 import { bootWatch } from "./watchWork";
 import { bootPointAt, findParts, partWords, readPointAt } from "./pointAt";
+import { bootSpots, MAX_SPOTS } from "./teamSpots";
+import { bootTogether } from "./teamTry";
 import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
 import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
 import { bootWords, MAX_WORDS } from "./words";
 import { bootLook } from "./look";
+import { bootShots, bootViews, MAX_SCREEN_NAME, MAX_SCREENS, screenTabs } from "./screens";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
 import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { usesActions } from "./app/crossApp";
-import { appKitStyle } from "./app/kit";
+import { appKitStyle, blocksFor } from "./app/kit";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -144,10 +153,12 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
 
 /**
  * The preview iframe's sandbox. An html app may use `alert` / `confirm` / `prompt`, so it also gets `allow-modals`, and it may
- * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. Nothing
- * here lets it navigate, open a window or reach the network: the CSP below still has `default-src 'none'`.
+ * save a file it made itself (a Blob behind `a[download]`), so it gets `allow-downloads` as the installed frame does. It also has
+ * `allow-forms`, as the installed frame does: without it the browser drops a form's submit before the app hears it, so Save and
+ * Enter do nothing here. Nothing lets it send, navigate, open a window or reach the network: the CSP below still has
+ * `default-src 'none'` and `form-action 'none'`.
  */
-export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-modals allow-downloads" : "allow-scripts");
+export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow-scripts allow-forms allow-modals allow-downloads" : "allow-scripts");
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";
@@ -166,21 +177,56 @@ export interface AppPreviewOptions {
   look?: boolean;
   /** Show where it changed (Labs `labsWhereChanged`): add the script that notes the app's parts and walks through what changed (whereChanged.ts). */
   where?: boolean;
+  /** A teammate's app: add the numbered marks on the parts that people commented on (teamSpots.ts). */
+  spots?: boolean;
+  /** A teammate's app that is tried together: its records are the ones that everyone who tries it adds to, by way of Builder (teamTry.ts). */
+  together?: { id: string; name: string };
+  /** Tell Builder what the app holds each time it saves, once the person has pressed or typed something in it, so a changed app opens with
+   *  what they put in while trying it (ui/usePreview.ts). Not for an app that is tried together, whose records are everyone's. */
+  tried?: boolean;
   /** Watch it work (Labs `labsWatchWork`): add the script that shows where a change is landing while it is written (watchWork.ts). */
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
   pointAt?: boolean;
   /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
   fit?: { phone: boolean };
+  /** The app's screens (screens.ts): add the script that says which screens there are and opens one when Builder asks. */
+  views?: boolean;
+  /** A copy out of sight that sends back a picture of each screen (screens.ts, ui/ScreenPictures.tsx). "first": the first screen
+   *  is all that is wanted, of an app that draws at once (ui/readyPictures.ts). */
+  shots?: boolean | "first";
   /**
    * Builder answers the app's `mini.ask` over the preview channel with its own model (app/reach.ts `previewAsker`). Absent,
    * and always in the smoke run: `mini.ask` rejects with a plain message, as `mini.fetch` always does here.
    */
   answers?: boolean;
+  /**
+   * Your own data in the preview (Labs, app/realPreview.ts): `mini.use` is answered by Builder over the preview channel, and the page is
+   * locked first (app/lockPage.ts). `answers` is off then, so nothing the page holds is put to a model. Never in the smoke run.
+   */
+  real?: boolean;
+  /** Builder says beside the app that other apps' data is a sample, so the page does not say it too. */
+  noted?: boolean;
 }
+
+/** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
+const SHOT_SETTLE_MS = 350;
+const SHOT_WAIT_MS = 120;
+
+/** The most of what was put in while trying an app that Builder carries over to the next version, as JSON. */
+const TRIED_CHARS = 900_000;
+
+/** How long an app that is tried together waits for the records before it starts without. */
+const TOGETHER_WAIT_MS = 4000;
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
 export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click in between, so the preview stopped showing them.";
+
+/** The sample answers the page brings, and rows for each website's data it reads (app/webData.ts). */
+function previewSamples(page: string) {
+  const { samples } = readSamples(page);
+  return [...samples.filter((s) => !webIdOk(s.of)), ...webSamples(page, samples, new Date())];
+}
 
 /**
  * The preview document of an html app: the app's own page (sanitised again, which changes nothing on a clean source) with the
@@ -190,31 +236,42 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
  */
 export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): string {
   const page = sanitize(html).html;
+  const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE };
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,
     sites: derived.sites,
     ask: derived.caps.includes("model"),
-    answers: Boolean(o.answers) && !o.smoke,
+    answers: Boolean(o.answers) && !o.smoke && !real,
     away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
+    // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
+    samples: o.smoke && o.theme === "dark" ? [] : previewSamples(page),
+    sampleNote: o.smoke || (o.noted && !derived.sites.length) ? "" : PREVIEW_SAMPLE_NOTE,
   };
-  const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
-  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach})`;
+  const samples = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
+  const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
+  const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
+  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
+  const spots = o.spots && !o.smoke ? `\n(${inScript(bootSpots.toString())})(window, ${asJson({ channel, max: MAX_SPOTS })});` : "";
   const watch = o.watch && !o.smoke ? `\n(${inScript(bootWatch.toString())})(window, ${asJson({ channel })});` : "";
   const pointAt = o.pointAt && !o.smoke
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
   const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page)))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${watch}${pointAt}${fit}`;
-  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
+  const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
+  const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
+  const doc = appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  return real ? lockPage(doc, CSP_META) : doc;
 }
 
 /**
@@ -228,11 +285,16 @@ export function appPage(page: string, head: string): string {
   const script = runnableScript(page);
   const afterHead = open ? open.index + open[0].length : 0;
   const cut = script && script.start < afterHead ? script.start : afterHead;
+  // The app's tools and scheduled jobs (app/tools.ts, app/jobs.ts), as functions the page can run too.
+  head += toolPageScripts(page, page.slice(0, cut) + head);
+  head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
-  return `${before}${script.body}\n},${map})</script>${page.slice(script.end)}`;
+  // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
+  const blocks = blocksFor(script.body);
+  return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
 }
 
 /** 1-based line of offset `i` in `text`. */
@@ -243,10 +305,26 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>): unknown };
-  const store = mb.memory(cfg.kv);
-  mb.kv(store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number }, reach?: unknown, share?: unknown) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump(): Record<string, unknown> } };
+  const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
+  // What the app holds, after each save that follows a press or a key of the person's. What it fills itself with as it starts is not
+  // told: the next version does that again, in its own way.
+  let theirs = false;
+  const tell = () => {
+    const all = JSON.stringify({ type: "tried", kv: store.dump() });
+    try { win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: all.length > (cfg.tried ?? 0) ? '{"type":"tried"}' : all }, "*"); } catch { /* detached */ }
+  };
+  const host = !cfg.tried ? store : { ...store, cap: async (capability: string, op: string, args: Record<string, unknown>) => {
+    const answer = await store.cap(capability, op, args);
+    if (theirs && capability === "storage.kv" && (op === "setMany" || op === "deleteMany")) tell();
+    return answer;
+  } };
+  if (cfg.tried) for (const press of ["pointerdown", "keydown"]) win.addEventListener(press, () => { theirs = true; }, true);
+  mb.kv(share ? { ...host, share } : host, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
+  // Builder is the only one this page listens to: a copy of the app in another frame (the one with the person's own data, app/realPreview.ts)
+  // cannot hand it anything. The page's messages to itself are its own business.
+  win.addEventListener("message", (e) => { if (e.source && e.source !== win.parent && e.source !== win) e.stopImmediatePropagation(); }, true);
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");

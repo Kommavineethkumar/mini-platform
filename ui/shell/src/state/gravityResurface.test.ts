@@ -34,7 +34,7 @@ describe("resurfaceOf", () => {
     const r = resurfaceOf(spec, [old, child, other], [spec, old, child, other]);
     expect(r?.about).toBe("Spec");
     expect(r?.rows.map((x) => [x.entry.id, x.why])).toEqual([["Old", "opened Spec"], ["Child", "opened from Spec"]]);
-    expect(r && resurfaceSentence(r)).toBe("2 tabs that sank to Later are related to Spec.");
+    expect(r && resurfaceSentence(r)).toBe("2 tabs that moved to Later are related to Spec.");
   });
 
   it("offers a sunk page an Agent chat in front cited, matched by address", () => {
@@ -45,7 +45,7 @@ describe("resurfaceOf", () => {
     const news = tab("News", { url: "https://news.example/a" });
     const r = resurfaceOf(chat, [es, news], [chat, found, elsewhere, es, news]);
     expect(r?.rows.map((x) => [x.entry.id, x.why])).toEqual([["ES", "cited in Ring buffers"]]);
-    expect(r && resurfaceSentence(r)).toBe("“Elasticsearch bulk API” sank to Later and is related to Ring buffers.");
+    expect(r && resurfaceSentence(r)).toBe("“Elasticsearch bulk API” moved to Later and is related to Ring buffers.");
   });
 
   it("never offers a private or redacted tab, nor anything for a private row in front", () => {

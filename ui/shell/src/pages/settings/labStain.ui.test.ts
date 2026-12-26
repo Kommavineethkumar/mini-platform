@@ -15,14 +15,14 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMoc
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
 it("says the counts in plain sentences, and the warning only when it reads as theatre", () => {
-  expect(stainHealthLines(stats())).toEqual(["No stained sends yet."]);
+  expect(stainHealthLines(stats())).toEqual(["No request has tried to send web text yet."]);
   expect(stainHealthLines(stats({ stained: 12, allowed: 8, denied: 2, vouched: 3, vouchShare: 0.3, medianVouchMs: 4200 }))).toEqual([
-    "Last 30 days: 12 stained sends, 3 vouched for. Median vouch took 4 seconds.",
+    "Last 30 days: 12 requests to send web text, 3 you said were fine. A typical answer took 4 seconds.",
   ]);
-  expect(stainHealthLines(stats({ stained: 1, allowed: 1 }))).toEqual(["Last 30 days: 1 stained send, 0 vouched for."]);
+  expect(stainHealthLines(stats({ stained: 1, allowed: 1 }))).toEqual(["Last 30 days: 1 request to send web text, 0 you said were fine."]);
   expect(stainHealthLines(stats({ stained: 9, allowed: 6, vouched: 5, medianVouchMs: 700, theatre: true }))).toEqual([
-    "Last 30 days: 9 stained sends, 5 vouched for. Median vouch took under a second.",
-    "Vouches are coming fast or often, so the check may have become a habit.",
+    "Last 30 days: 9 requests to send web text, 5 you said were fine. A typical answer took under a second.",
+    "Your answers are coming fast or often, so the check may have become a habit.",
   ]);
   expect(vouchSpeedWords(1400)).toBe("1 second");
   for (const line of stainHealthLines(stats({ stained: 9, vouched: 5, medianVouchMs: 700, theatre: true }))) expect(line).not.toMatch(/—/);
@@ -35,7 +35,7 @@ it("never rounds a median up past the two seconds the warning is about", () => {
   expect(vouchSpeedWords(2000)).toBe("2 seconds");
   expect(vouchSpeedWords(999)).toBe("under a second");
   expect(stainHealthLines(stats({ stained: 6, allowed: 5, vouched: 5, medianVouchMs: 1900, theatre: true }))[0]).toBe(
-    "Last 30 days: 6 stained sends, 5 vouched for. Median vouch took 1 second.",
+    "Last 30 days: 6 requests to send web text, 5 you said were fine. A typical answer took 1 second.",
   );
 });
 
@@ -44,9 +44,9 @@ it("shows one quiet line from the host, and the calm warning when the host says 
   act(() => render(h(StainHealth, {}), root));
   await flush();
   expect(get).toHaveBeenCalledTimes(1);
-  const note = root.querySelector('[aria-label="Stain health"]');
-  expect(note?.textContent).toContain("Last 30 days: 4 stained sends, 2 vouched for. Median vouch took 1 second.");
-  expect(root.querySelector("[data-stain-theatre]")?.textContent).toBe("Vouches are coming fast or often, so the check may have become a habit.");
+  const note = root.querySelector('[aria-label="Requests to send web text"]');
+  expect(note?.textContent).toContain("Last 30 days: 4 requests to send web text, 2 you said were fine. A typical answer took 1 second.");
+  expect(root.querySelector("[data-stain-theatre]")?.textContent).toBe("Your answers are coming fast or often, so the check may have become a habit.");
 });
 
 it("says nothing when the host has no counts to give", async () => {

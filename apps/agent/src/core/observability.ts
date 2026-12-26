@@ -1,5 +1,5 @@
 import type { Conversation, Goal } from "./types";
-export interface StepCause { kind: "plan_step" | "goal_criterion" | "todo" | "hook" | "user" | "continuation" | "child" | "schedule" | "resume"; ref?: string; text?: string }
+export interface StepCause { kind: "plan_step" | "goal_criterion" | "todo" | "hook" | "rule" | "user" | "continuation" | "child" | "schedule" | "resume"; ref?: string; text?: string }
 export function toolCause(conv: Conversation): StepCause | undefined {
   const plan = conv.activePlan?.steps.find((s) => s.status === "in_progress");
   if (plan) return { kind: "plan_step", ref: plan.id, text: plan.text };

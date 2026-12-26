@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { closingSeconds, emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage, wordsLabel } from "../src/core/liveBits";
+import { CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, closingAnnouncement, historyId, keepView, replayMessage, wordsToSend, wordsLabel } from "../src/core/liveBits";
 import { ClosingCountdown, HistoryList } from "../src/ui/LiveBits";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
@@ -91,6 +91,16 @@ describe("HistoryList (VOI-06)", () => {
     expect(must(r.querySelector(".hist-status")).textContent).toBe("Replaying the answer.");
     expect(document.querySelector('[role="menu"]')).toBeNull(); // the menu closed on the pick
   });
+  it("opens a cut answer from its More menu, and folds it again", async () => {
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    Object.defineProperty(must(r.querySelector(".a")), "scrollHeight", { configurable: true, get: () => 90 }); // cut at two lines
+    await openMore(r, "what's on today?");
+    await act(() => { must(menuItem("Show more of the answer")).click(); });
+    expect(must(r.querySelector(".a")).classList.contains("whole")).toBe(true);
+    await openMore(r, "what's on today?");
+    await act(() => { must(menuItem("Show less")).click(); });
+    expect(must(r.querySelector(".a")).classList.contains("whole")).toBe(false);
+  });
   it("Keep in Notes hands what was heard, and only that, to Notes' sheet as a transcript", async () => {
     const onKeep = vi.fn();
     const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onKeep={onKeep} />);
@@ -101,6 +111,19 @@ describe("HistoryList (VOI-06)", () => {
     expect(onKeep).toHaveBeenCalledWith("what's on today?");
     expect(keepView("  what's on today? ")).toEqual({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text: "what's on today?", app: "Voice", kind: "transcript", prefer: "page" } } });
     expect(keepView("   ")).toBeNull();
+  });
+  it("Send to… hands on the row it belongs to", async () => {
+    const onSend = vi.fn();
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onSend={onSend} />);
+    await openMore(r, "what's on today?");
+    await act(async () => { must(menuItem("Send to…")).click(); });
+    expect(onSend).toHaveBeenLastCalledWith(expect.objectContaining({ text: "what's on today?", reply: "Design crit at 3:00." }));
+  });
+  it("names what is sent by its first words", () => {
+    expect(wordsToSend(" Rerun the\nfailing shard ", "On it.")).toEqual({ title: "Rerun the failing shard", text: "Rerun the\nfailing shard\n\nMini answered: On it." });
+    expect(wordsToSend("Hello", "", "Scout")).toEqual({ title: "Hello", text: "Hello" });
+    expect(must(wordsToSend("word ".repeat(60), "")).title.length).toBeLessThanOrEqual(80);
+    expect(wordsToSend("  ", "x")).toBeNull();
   });
   it("has no Keep in Notes without a place to keep it (an older host view)", async () => {
     const bare = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
@@ -164,7 +187,7 @@ describe("word count on a recent request", () => {
   });
   it("shows on each row beside when it was said", async () => {
     const r = await mount(<HistoryList s={state({ history: [{ id: historyId(1), text: "what's on today?", at: Date.now(), agent: null, reply: "" }] })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
-    expect(must(r.querySelector(".hist-words")).textContent).toBe("· 3 words");
+    expect(must(r.querySelector(".hist-words")).textContent).toBe(" · 3 words");
   });
 });
 

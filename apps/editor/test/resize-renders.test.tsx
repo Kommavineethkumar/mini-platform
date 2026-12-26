@@ -56,3 +56,18 @@ it("a 60-frame drag that stays wide does not re-render the Editor; crossing 640 
   expect(root.querySelector(".ed")?.classList.contains("compact")).toBe(false);
   expect(renders).toBeGreaterThan(0);
 });
+
+it("in a narrow pane a press beside the open file list, or Escape in it, puts it away", async () => {
+  const at = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel);
+  expect(at(".tree-scrim")).toBeNull(); // beside the file there is nothing to put away
+  await act(async () => { fire(400); });
+  expect(at(".welcome-s")?.textContent).not.toContain("sidebar"); // the words name only what is on the screen
+  const show = () => act(async () => { at('button[aria-label="Show files"]')?.click(); });
+  await show();
+  expect(at(".tree-col")).toBeTruthy();
+  await act(async () => { at(".tree-scrim")?.click(); });
+  expect(at(".tree-col")).toBeNull();
+  await show();
+  await act(async () => { at(".trow")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(at(".tree-col")).toBeNull();
+});

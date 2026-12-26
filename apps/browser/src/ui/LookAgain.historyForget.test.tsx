@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), forget one page from History: a row whose page Mini keeps text of has a button that forgets that text in the
+// Look again, forget one page from History: a row whose page Mini keeps text of has a button that forgets that text in the
 // profile it was visited in, without opening the page. The first press asks under the row (it can't be undone, and unseen changes
 // go too); Forget forgets, Cancel leaves it. The visit stays in History. Nothing shows, and the index is not read, with the switch
 // off, in a private tab or for an Agent visit.
@@ -20,8 +20,9 @@ vi.mock("../state", () => ({
   settings, tabs, ready, history, allHistory, bookmarks, bm: () => bookmarks.value,
   clearHistory: async () => true, loadHostHistory: async () => {}, hostHistoryStatus: signal(undefined), mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
 }));
-vi.mock("../mini", () => ({ mini: { kv: {} } }));
-vi.mock("./common", () => ({ SiteTile: () => null, SiteBadge: () => null }));
+vi.mock("../mini", () => ({ standalone: false, isVisible: () => true, mini: { kv: {} } }));
+vi.mock("../peekLink", () => ({ peekFromIntent: async () => false }));
+vi.mock("./common", async (original) => ({ ...await original<typeof import("./common")>(), SiteTile: () => null, SiteBadge: () => null }));
 
 const { HistoryPage } = await import("./Pages");
 const L = await import("../lookAgain");
@@ -135,7 +136,7 @@ describe("forgetting a page from its History row", () => {
     expect(await L.snapshots().read(OTHER)).toBeDefined();
     expect(chips()).toEqual([]);
     expect(forgetButton("Harbour story")).toBeNull();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini forgot the text it kept of this page.");
+    expect(root.querySelector('.la-hist-ask [role="status"]')?.textContent).toContain("Mini forgot the text it kept of this page.");
     expect(rows()).toEqual(expect.arrayContaining(["Harbour story", "Other start"]));
     expect(onOpen).not.toHaveBeenCalled();
     expect(onOpenAtChange).not.toHaveBeenCalled();

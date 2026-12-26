@@ -49,6 +49,18 @@ describe("replayOutcome", () => {
     expect(replayOutcome(denied({ reason: "already_ran" }))?.isError).toBe(true);
   });
 
+  it("says in words why a call that failed because nobody answered did not happen, and what to do next", () => {
+    const expired = replayOutcome(denied({ reason: "already_ran", outcome: "error", errorCode: "request_expired" }));
+    expect(expired?.reason).toBe("Nobody answered the app's question in time. Ask them to answer it in the app (Browser: Allow for this task), then try again.");
+    expect(expired?.content).toContain("already ran once and failed (request_expired)");
+    expect(expired?.content).toContain(expired?.reason ?? "?");
+    expect(replayOutcome(denied({ reason: "already_ran", outcome: "error", errorCode: "request_denied" }))?.reason).toMatch(/said no/);
+    expect(replayOutcome(denied({ reason: "already_ran", outcome: "error", errorCode: "timeout" }))?.reason).toMatch(/did not answer in time.*open/);
+    // A code with no words of its own, and a success, carry no separate reason.
+    expect(replayOutcome(denied({ reason: "already_ran", outcome: "error", errorCode: "upstream_error" }))?.reason).toBeUndefined();
+    expect(replayOutcome(denied({ reason: "already_ran", outcome: "ok" }))).not.toHaveProperty("reason");
+  });
+
   it("leaves every other answer as the denial it is", () => {
     for (const reason of ["in_progress", "outcome_unknown"]) expect(replayOutcome(denied({ reason }))).toBeUndefined();
     expect(replayOutcome(denied())).toBeUndefined();

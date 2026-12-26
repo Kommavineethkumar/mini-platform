@@ -22,6 +22,8 @@ export interface SpeechDecl {
 /** One provider from `model/models` (`providers`). Unlike the model rows, it is there even when the provider lists no models. */
 export interface ProviderRow {
   id: string;
+  /** The name the person gave it in Settings › Models. */
+  name?: string;
   kind?: string;
   gateway?: boolean;
   /** False when the provider is turned on but cannot be used (shown disabled). */
@@ -33,10 +35,18 @@ export interface ProviderRow {
 export const ON_DEVICE = "local_speech";
 /** That model hears English only (crates/mini-caps/src/speech.rs); the host skips it for other languages. */
 export const isEnglish = (language?: string) => !language || language === "en" || language.startsWith("en-");
-const nameOf = (p: { id: string; kind: string }) => (p.kind === ON_DEVICE ? "On this device" : p.id);
+/** The kinds as Settings › Models calls them. A provider that was never given a name has its kind, or its kind's own word, for one. */
+const KIND_NAMES: Readonly<Record<string, string>> = { openai: "OpenAI", openai_compatible: "OpenAI-compatible" };
+/** What a person calls a provider: its own name; its kind in plain words, or its id, only when it has none. */
+export const nameOf = (p: { id: string; kind: string; name?: string }): string => {
+  if (p.kind === ON_DEVICE) return "On this device";
+  const name = p.name?.trim() || p.id;
+  return (Object.hasOwn(KIND_NAMES, name) && KIND_NAMES[name]) || name;
+};
 
 export interface SpeechProvider {
   id: string;
+  name?: string;
   kind: "openai" | "openai_compatible" | typeof ON_DEVICE;
   /** The speech model the host will use (or the first listed), for display. */
   model: string;
@@ -73,12 +83,14 @@ export function speechProviders(models: ModelEntry[], rows: ProviderRow[] = []):
     if (p) Object.assign(p, { model, auto: true, declared: true });
     else out.push({ id: r.id, kind: r.kind, model, auto: true, declared: true });
   }
+  for (const p of out) { const name = rows.find((r) => r.id === p.id)?.name; if (name) p.name = name; }
   return out;
 }
 
 /** A provider that can read text aloud through `model/speak`. */
 export interface Speaker {
   id: string;
+  name?: string;
   kind: SpeechKind;
   model: string;
   /** The voice it declares; undefined leaves the choice to the provider. */
@@ -91,7 +103,7 @@ export function speakers(rows: ProviderRow[]): Speaker[] {
   for (const r of rows) {
     if (!usable(r)) continue;
     const model = r.speech?.speak ?? (r.kind === "openai" ? "gpt-4o-mini-tts" : "");
-    if (model) out.push({ id: r.id, kind: r.kind, model, ...(r.speech?.voice ? { voice: r.speech.voice } : {}) });
+    if (model) out.push({ id: r.id, kind: r.kind, model, ...(r.name ? { name: r.name } : {}), ...(r.speech?.voice ? { voice: r.speech.voice } : {}) });
   }
   return out;
 }
@@ -121,15 +133,30 @@ export interface Choice {
   wav?: true;
 }
 
+function listenerFor(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[]): { named?: SpeechProvider; auto?: SpeechProvider } {
+  const remote = providers.filter((p) => p.kind !== ON_DEVICE);
+  return {
+    named: providers.find((p) => p.id === s.provider),
+    auto: (isEnglish(s.language) ? providers.find((p) => p.kind === ON_DEVICE) : undefined) ?? remote.find((p) => p.declared) ?? remote.find((p) => p.auto),
+  };
+}
+
+/** Who gets the recording when somebody speaks, as `chooseEngine` chooses; "" when it stays on this computer or nothing listens. */
+export function recordingGoesTo(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[], hasWebSpeech: boolean): string {
+  const { engine, wav } = chooseEngine(s, providers, hasWebSpeech), { named, auto } = listenerFor(s, providers), by = named ?? auto;
+  if (engine === "browser") return "Your browser's speech service";
+  return engine === "server" && !wav && by ? nameOf(by) : "";
+}
+
+/** What stands for the speech model while there is none. */
+export const NO_ENGINE = "No voice model";
 /** As the host chooses: the named provider; else speech on this computer when it is installed and the language is English; else a declared model, then a guessed one. */
 export function chooseEngine(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[], hasWebSpeech: boolean): Choice {
-  const named = providers.find((p) => p.id === s.provider);
+  const { named, auto } = listenerFor(s, providers);
   const wav = (p: SpeechProvider) => (p.kind === ON_DEVICE ? { wav: true as const } : {});
   if (s.provider === "browser" && hasWebSpeech) return { engine: "browser", label: "Browser speech recognition" };
   if (named) return { engine: "server", provider: named.id, label: `${nameOf(named)} · ${named.model}`, ...wav(named) };
-  const remote = providers.filter((p) => p.kind !== ON_DEVICE);
-  const auto = (isEnglish(s.language) ? providers.find((p) => p.kind === ON_DEVICE) : undefined) ?? remote.find((p) => p.declared) ?? remote.find((p) => p.auto);
   if (auto) return { engine: "server", label: `${nameOf(auto)} · ${auto.model}`, ...wav(auto) };
   if (hasWebSpeech) return { engine: "browser", label: "Browser speech recognition" };
-  return { engine: "none", label: "No voice model" };
+  return { engine: "none", label: NO_ENGINE };
 }

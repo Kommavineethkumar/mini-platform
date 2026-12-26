@@ -103,6 +103,13 @@
   width: var(--hit); height: var(--hit); padding: 0; border: 0; background: none; font: inherit; cursor: default;
 }
 .frame-hit::after { content: ""; position: absolute; z-index: -1; inset: calc((var(--hit) - var(--draw, var(--hit))) / 2); }
+/* How a row's run stands (shared.tsx RowRun), in the row's own ink, at its end. */
+.frame-run { flex: none; display: inline-flex; margin-inline-start: auto; }
+.frame-run:not(:has(.sb-run)) { display: contents; }
+.frame-run .sb-run { color: inherit; }
+/* the lamp's titles leave no room before the sign, and the ruler's rows run to the sidebar's edge */
+:root[data-frame="lamp"] .frame-run:has(.sb-run) { margin-inline-start: var(--sp-1); }
+:root[data-frame="ruler"] .frame-run:has(.sb-run) { margin-inline-end: var(--sp-3); }
 
 /* ───────────── the hosted field ─────────────
    (FrameField.tsx, class .frame-field): Browser's band drawn inside a frame's pane head. Its buttons keep the shell's floor for

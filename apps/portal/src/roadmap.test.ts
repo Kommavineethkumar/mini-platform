@@ -2,7 +2,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt } from "./roadmap";
+import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt, scrollToToday, todayOutside } from "./roadmap";
 import { rollupProjects, type ProjectRow } from "./projects";
 import type { MeWorkspace, Milestone, Project } from "./types";
 
@@ -51,7 +51,7 @@ describe("buildRoadmap", () => {
     expect(b.marks.find((m) => m.id === "m2")).toMatchObject({ closed: true, overdue: false, tone: "ok" });
   });
   it("draws the bar from the first mark (or today) to the target", () => {
-    expect(r.lanes[0]!.bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
+    expect(r.lanes[0].bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
   });
   it("spans whole months around every mark, at least three months", () => {
     expect(dayOf(r.start)).toBe("2026-09-01");
@@ -69,15 +69,15 @@ describe("agenda", () => {
   it("lists every mark in date order, grouped by month", () => {
     const g = agenda(buildRoadmap(rows, miles, TODAY), "en-GB");
     expect(g.map((x) => x.month)).toEqual(["2026-10", "2026-11", "2026-12", "2027-01"]);
-    expect(g[0]!.marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
+    expect(g[0].marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
   });
 });
 
 describe("markWords and keyboard movement", () => {
   const r = buildRoadmap(rows, miles, TODAY, "en-GB");
   it("says what, when and how far along", () => {
-    expect(markWords(r.lanes[0]!.marks[0]!, TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
-    expect(markWords(r.lanes[0]!.marks[2]!, TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
+    expect(markWords(r.lanes[0].marks[0], TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
+    expect(markWords(r.lanes[0].marks[2], TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
   });
   it("moves within a lane and to the nearest mark in the next lane", () => {
     expect(moveFocus(r, { lane: 0, mark: 0 }, "ArrowRight")).toEqual({ lane: 0, mark: 1 });
@@ -418,5 +418,67 @@ it("shows the exact linked milestone before same-title siblings, and preserves k
     expect(toggle()).toBeUndefined();
   } finally {
     await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});
+
+describe("opening at today", () => {
+  it("puts today a quarter into the months beside the project names, and never before the start", () => {
+    expect(scrollToToday(900, 200, 1000)).toBe(500);
+    expect(scrollToToday(260, 200, 1000)).toBe(0);
+  });
+  it("says which way today is once it is off screen or under the names", () => {
+    expect(todayOutside(900, 200, 1000, 500)).toBeNull();
+    expect(todayOutside(900, 200, 1000, 750)).toBe("earlier");
+    expect(todayOutside(1300, 200, 1000, 0)).toBe("later");
+  });
+  it("offers Today only while it is out of view, and goes there", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    loadMilestones.mockReset().mockImplementation(async (id: string) => miles.get(id) ?? []);
+    const rect = (left: number, right: number) => ({ left, right, width: right - left, top: 0, bottom: 0, height: 0, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const boxOf = () => must(root.querySelector<HTMLElement>(".portal-roadmap"), "timeline");
+    // Laid out by hand: a box of 1000, names of 200, and today 900 from the content's start.
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const scrolled = this.closest(".portal-roadmap")?.scrollLeft ?? 0;
+      return this.matches(".portal-roadmap-todaylabel") ? rect(890 - scrolled, 910 - scrolled) : this.matches(".portal-roadmap-name") ? rect(0, 200) : rect(0, 1000);
+    });
+    const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    const today = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Today");
+    try {
+      await act(() => render(h(Roadmap, { rows, today: TODAY, onOpen: vi.fn() }), root));
+      expect(boxOf().scrollLeft).toBe(500);
+      expect(today()).toBeUndefined();
+      await act(() => { boxOf().scrollLeft = 850; boxOf().dispatchEvent(new Event("scroll")); });
+      await act(() => must(today(), "Today button").click());
+      await vi.waitFor(() => expect(boxOf().scrollLeft).toBe(500));
+      await act(() => { boxOf().dispatchEvent(new Event("scroll")); });
+      expect(today()).toBeUndefined();
+    } finally {
+      spy.mockRestore(); wide.mockRestore();
+      await act(() => render(null, root));
+      root.remove();
+      loadMilestones.mockReset();
+    }
+  });
+});
+
+it("calls nothing on a closed project's lane late or off track", async () => {
+  const closed = (status: ProjectRow["status"]) => rows.map((r) => r.key === "p_a" ? { ...r, status, health: "off_track" as const, targetDate: "2026-11-05", open: 3 } : r).filter((r) => r.key === "p_a");
+  for (const status of ["completed", "archived"] as const) {
+    const lane = must(buildRoadmap(closed(status), miles, TODAY).lanes[0], "lane");
+    expect(lane.marks.some((m) => m.overdue || m.tone === "danger")).toBe(false);
+    expect(lane.tone).not.toBe("danger");
+  }
+  const root = document.body.appendChild(document.createElement("div"));
+  loadMilestones.mockReset().mockResolvedValue([]);
+  try {
+    await act(() => render(h(Roadmap, { rows: closed("completed"), today: TODAY, onOpen: vi.fn() }), root));
+    const name = must(root.querySelector(".portal-roadmap-name button"), "name");
+    expect(name.textContent).toContain("Completed");
+    expect(name.textContent).not.toContain("Off track");
+    expect(name.getAttribute("aria-label")).toBe("Alpha, Completed. Open details");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
   }
 });

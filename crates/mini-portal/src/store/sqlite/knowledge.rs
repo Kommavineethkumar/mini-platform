@@ -4,7 +4,7 @@
 
 use super::{db_err, SqliteTx};
 use crate::model::MemberScope;
-use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder, KnHit, KnRepo, KnowledgeTx};
+use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder, KnHit, KnRepo};
 use mini_contract::{MiniError, MiniResult};
 use rusqlite::{params, Row};
 use serde_json::Value;
@@ -107,11 +107,11 @@ fn head_row(r: &Row) -> rusqlite::Result<KnEntryHead> {
     })
 }
 
-impl KnowledgeTx for SqliteTx<'_> {
-    fn kn_repo(&mut self, org_id: &str) -> MiniResult<Option<KnRepo>> {
+impl SqliteTx<'_> {
+    pub fn kn_repo(&mut self, org_id: &str) -> MiniResult<Option<KnRepo>> {
         self.one(&format!("SELECT {REPO_COLS} FROM knowledge_repo WHERE org_id = ?1"), [org_id], repo_row)
     }
-    fn kn_put_repo(&mut self, r: &KnRepo) -> MiniResult<()> {
+    pub fn kn_put_repo(&mut self, r: &KnRepo) -> MiniResult<()> {
         self.exec(
             &format!(
                 "INSERT INTO knowledge_repo({REPO_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
@@ -136,7 +136,7 @@ impl KnowledgeTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn kn_delete_repo(&mut self, org_id: &str) -> MiniResult<()> {
+    pub fn kn_delete_repo(&mut self, org_id: &str) -> MiniResult<()> {
         // Entries go through DELETE so the trigger takes their full-text rows with them.
         self.exec("DELETE FROM knowledge_entries WHERE org_id = ?1", [org_id])?;
         self.exec("DELETE FROM knowledge_folders WHERE org_id = ?1", [org_id])?;
@@ -144,10 +144,10 @@ impl KnowledgeTx for SqliteTx<'_> {
         self.exec("DELETE FROM knowledge_repo WHERE org_id = ?1", [org_id])?;
         Ok(())
     }
-    fn kn_connected_orgs(&mut self) -> MiniResult<Vec<String>> {
+    pub fn kn_connected_orgs(&mut self) -> MiniResult<Vec<String>> {
         self.many("SELECT org_id FROM knowledge_repo ORDER BY org_id", [], |r| r.get(0))
     }
-    fn kn_replace_folders(&mut self, org_id: &str, rows: &[KnFolder]) -> MiniResult<()> {
+    pub fn kn_replace_folders(&mut self, org_id: &str, rows: &[KnFolder]) -> MiniResult<()> {
         self.exec("DELETE FROM knowledge_folders WHERE org_id = ?1", [org_id])?;
         for f in rows {
             // The org of the call, not the row's own, so a row can never land in another organisation.
@@ -168,10 +168,10 @@ impl KnowledgeTx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn kn_folders(&mut self, org_id: &str) -> MiniResult<Vec<KnFolder>> {
+    pub fn kn_folders(&mut self, org_id: &str) -> MiniResult<Vec<KnFolder>> {
         self.many(&format!("SELECT {FOLDER_COLS} FROM knowledge_folders WHERE org_id = ?1 ORDER BY path"), [org_id], folder_row)
     }
-    fn kn_upsert_entry(&mut self, e: &KnEntry) -> MiniResult<()> {
+    pub fn kn_upsert_entry(&mut self, e: &KnEntry) -> MiniResult<()> {
         let h = &e.head;
         // An update, not a delete and insert, so the row keeps its id and the update trigger swaps its full-text row.
         self.exec(
@@ -188,18 +188,18 @@ impl KnowledgeTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn kn_delete_entry(&mut self, org_id: &str, path: &str) -> MiniResult<()> {
+    pub fn kn_delete_entry(&mut self, org_id: &str, path: &str) -> MiniResult<()> {
         self.exec("DELETE FROM knowledge_entries WHERE org_id = ?1 AND path = ?2", [org_id, path])?;
         Ok(())
     }
-    fn kn_entry(&mut self, org_id: &str, path: &str) -> MiniResult<Option<KnEntry>> {
+    pub fn kn_entry(&mut self, org_id: &str, path: &str) -> MiniResult<Option<KnEntry>> {
         self.one(
             &format!("SELECT {HEAD_COLS}, e.body FROM knowledge_entries e WHERE e.org_id = ?1 AND e.path = ?2"),
             [org_id, path],
             |r| Ok(KnEntry { org_id: org_id.to_string(), head: head_row(r)?, body: r.get(10)? }),
         )
     }
-    fn kn_entries_in(&mut self, org_id: &str, folder: &str) -> MiniResult<Vec<KnEntryHead>> {
+    pub fn kn_entries_in(&mut self, org_id: &str, folder: &str) -> MiniResult<Vec<KnEntryHead>> {
         self.many(
             &format!(
                 "SELECT {HEAD_COLS} FROM knowledge_entries e WHERE e.org_id = ?1 AND e.folder = ?2 \
@@ -209,10 +209,10 @@ impl KnowledgeTx for SqliteTx<'_> {
             head_row,
         )
     }
-    fn kn_entry_paths(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
+    pub fn kn_entry_paths(&mut self, org_id: &str) -> MiniResult<Vec<String>> {
         self.many("SELECT path FROM knowledge_entries WHERE org_id = ?1 ORDER BY path", [org_id], |r| r.get(0))
     }
-    fn kn_search(&mut self, org_id: &str, folders: &[String], fts: &str, limit: i64) -> MiniResult<Vec<KnHit>> {
+    pub fn kn_search(&mut self, org_id: &str, folders: &[String], fts: &str, limit: i64) -> MiniResult<Vec<KnHit>> {
         if folders.is_empty() || limit <= 0 {
             return Ok(Vec::new());
         }
@@ -229,7 +229,7 @@ impl KnowledgeTx for SqliteTx<'_> {
             .map_err(fts_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(fts_err)
     }
-    fn kn_set_skipped(&mut self, org_id: &str, path: &str, reason: Option<&str>) -> MiniResult<()> {
+    pub fn kn_set_skipped(&mut self, org_id: &str, path: &str, reason: Option<&str>) -> MiniResult<()> {
         match reason {
             Some(reason) => self.exec(
                 "INSERT INTO knowledge_skipped(org_id, path, reason) VALUES (?1,?2,?3) \
@@ -240,7 +240,7 @@ impl KnowledgeTx for SqliteTx<'_> {
         };
         Ok(())
     }
-    fn kn_skipped(&mut self, org_id: &str, limit: i64) -> MiniResult<(Vec<(String, String)>, i64)> {
+    pub fn kn_skipped(&mut self, org_id: &str, limit: i64) -> MiniResult<(Vec<(String, String)>, i64)> {
         let rows = self.many(
             "SELECT path, reason FROM knowledge_skipped WHERE org_id = ?1 ORDER BY path LIMIT ?2",
             params![org_id, limit.max(0)],
@@ -251,7 +251,7 @@ impl KnowledgeTx for SqliteTx<'_> {
             .unwrap_or(0);
         Ok((rows, total))
     }
-    fn kn_counts(&mut self, org_id: &str) -> MiniResult<(i64, i64)> {
+    pub fn kn_counts(&mut self, org_id: &str) -> MiniResult<(i64, i64)> {
         let entries = self
             .one("SELECT COUNT(*) FROM knowledge_entries WHERE org_id = ?1", [org_id], |r| r.get(0))?
             .unwrap_or(0);
@@ -260,7 +260,7 @@ impl KnowledgeTx for SqliteTx<'_> {
             .unwrap_or(0);
         Ok((entries, folders))
     }
-    fn kn_scope_roles(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>> {
+    pub fn kn_scope_roles(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>> {
         self.many(
             "SELECT 'workspace', m.workspace_id, m.role FROM workspace_members m \
                JOIN workspaces w ON w.id = m.workspace_id WHERE w.org_id = ?1 AND m.user_id = ?2 \

@@ -48,7 +48,7 @@
 // "Nothing left. Loosen “workspace Design”?" press looks in every workspace, with Put it back. Nothing is restored until a
 // layout is picked. The sketch still reads every workspace, and says so.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Kbd } from "@mini/kit";
+import { Button, Kbd, formatShortcut } from "@mini/kit";
 import {
   RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, forgotLine, loosenOffer, loosenedLine, notItClueLoosening, notItClueOffer, pruneClueLevels, rankRecall,
   recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip, type RecallWorkspaceClue,
@@ -95,12 +95,12 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
   };
   const toggle = (i: number, label: string) => (
     <button key={i} type="button" class="rcl-pane" aria-pressed={picks.includes(i)} tabIndex={i === at ? 0 : -1}
-      style={i < cols ? { flexGrow: entry.weights[sortedCols[i]!.col] ?? 1 } : undefined}
+      style={i < cols ? { flexGrow: entry.weights[sortedCols[i].col] ?? 1 } : undefined}
       onFocus={() => setAt(i)} onClick={() => { setAt(i); onToggle(i); }}>{label}</button>
   );
   const n = picks.length;
   return (
-    <div class="rcl-pick" role="region" aria-label="Pick the panes to bring back">
+    <section class="rcl-pick" aria-label="Pick the panes to bring back">
       <div class="rcl-pick-head">
         <b>Bring back part of this layout</b>
         <span class="muted">{when}. Pick the panes you want back. What is on screen now is replaced, and Undo puts it back.</span>
@@ -110,10 +110,10 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
         {entry.dock && <div class="rcl-pick-dock">{toggle(cols, paneLabel(entry, cols, recallAppName))}</div>}
       </div>
       <div class="rcl-pick-acts">
-        <Button size="sm" kind="primary" icon="refresh" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
+        <Button size="sm" kind="primary" icon="history" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
         <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -381,7 +381,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   }
 
   return (
-    <div class="rcl" ref={root} role="region" aria-label="Layouts I had: narrow it down">
+    <section class="rcl" ref={root} aria-label="Layouts I had: narrow it down">
       {head}
       <div class="rcl-clues">
         {choices.apps.length > 0 && <ChipGroup id="rcl-apps" label="Apps that were open" chips={choices.apps.map((a) => ({ id: a.id, label: a.name }))} picked={clues.apps} onPick={toggleApp}
@@ -452,7 +452,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
                 {r.notIt > 0 && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(e); }} aria-label={takeBackLabel(recallApps(e, recallAppName))}>{TAKE_BACK}</button>}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(e); }} aria-label={`Forget this layout: ${recallApps(e, recallAppName)}`}>Forget</button>
-                {selected && <Kbd>↵</Kbd>}
+                {selected && <Kbd silent>{formatShortcut("Enter")}</Kbd>}
               </span>
             </div>
           );
@@ -475,22 +475,9 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
         <PanePicker entry={pickedEntry} picks={picking.picks} onToggle={togglePane} onRestore={restoreSome} onCancel={cancelPick} when={recallWhen(pickedEntry.at, now)} />
       )}
       <div class="rcl-foot">
-        <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
-        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>{formatShortcut("Tab")}</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
+        <span><Kbd>{formatShortcut("Enter")}</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>{formatShortcut("Backspace")}</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>{formatShortcut("Shift+Backspace")}</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
-    </div>
-  );
-}
-
-/** In the palette's detail panel for a "Layouts I had" row: the way into the clue form. */
-export function RecallNarrowHint({ onNarrow, thing = false, workspace }: { onNarrow: () => void; thing?: boolean; /** From the scoped search: the workspace the form starts in. */ workspace?: string }) {
-  return (
-    <div class="rcl-hint">
-      {workspace
-        ? <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, starting with only {workspace}. Press <Kbd>⇥</Kbd>.</div>
-        : <div class="muted">Not sure? Narrow it down by the apps that were open, roughly when, and the room, or sketch where it was. Press <Kbd>⇥</Kbd>.</div>}
-      {thing && <div class="muted"><Kbd>↵</Kbd> opens it beside the pane you are in. <Kbd>⇧↵</Kbd> opens it here, in that pane's place.</div>}
-      <div><Button size="sm" icon="search" onClick={onNarrow}>Narrow it down…</Button></div>
-    </div>
+    </section>
   );
 }

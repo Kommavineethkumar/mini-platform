@@ -1,0 +1,31 @@
+/* "Find and replace in a note" (labs): the bar above the text, and the marks behind it. */
+.notes .find-bar { flex: none; display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); align-items: center; gap: var(--sp-15) var(--sp-2); padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); }
+.notes.compact .find-bar { grid-template-columns: minmax(0, 1fr) auto; padding-inline: var(--sp-3); }
+.notes .find-row { display: contents; }
+.notes .find-acts { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.notes .find-field { position: relative; min-width: 0; }
+.notes .find-field .inp { width: 100%; }
+.notes .find-glass { position: absolute; inset: 0 auto 0 var(--sp-2); display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.notes .find-glass + .inp { padding-left: calc(var(--sp-2) + 14px + var(--sp-15)); } /* style-ok: the 14px glass drawn in the field */
+.notes .find-glass + .inp, .notes .find-field[data-said] .inp { padding-right: calc(84px * var(--text-scale)); } /* style-ok: room for the count, which grows with the text */
+.notes .find-count { position: absolute; inset: 0 var(--sp-25) 0 auto; display: flex; align-items: center; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; }
+.notes .find-case { padding-inline: var(--sp-15); color: var(--muted); }
+.notes .find-case.on { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+.notes .find-row:last-child:not(:first-child) .find-acts { gap: var(--sp-2); }
+.notes .find-gap { flex: 1; }
+.notes.compact .find-gap { display: none; }
+
+/* The copy of the text behind the box: its own words are never seen, only the marks on them. */
+.notes .panes:has(> .find-layer) { position: relative; isolation: isolate; }
+.notes .find-layer { position: absolute; z-index: -1; overflow: hidden; pointer-events: none; user-select: none; forced-color-adjust: none; --find: color-mix(in srgb, var(--warn) 20%, transparent); --find-here: color-mix(in srgb, var(--warn) 46%, transparent); } /* style-ok: behind the text, inside the panes' own stacking */
+.notes .find-sheet { position: relative; box-sizing: border-box; width: 100%; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; }
+.notes .find-layer i { position: absolute; z-index: -1; background: var(--find); } /* style-ok: behind the text, inside the sheet */
+.notes .find-layer i.here { background: var(--find-here); }
+::highlight(note-find) { background-color: color-mix(in srgb, var(--warn) 20%, transparent); }
+::highlight(note-find-here) { background-color: color-mix(in srgb, var(--warn) 46%, transparent); }
+@media (forced-colors: active) {
+  .notes .find-case.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .notes .find-layer { --find: Mark; --find-here: Highlight; }
+  ::highlight(note-find) { background-color: Mark; }
+  ::highlight(note-find-here) { background-color: Highlight; }
+}

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { LiveBoard } from "../src/core/liveboard/board";
 import { applyDraw, newDoc, renderDoc, syncDoc } from "../src/core/liveboard/doc";
 import { boardChangesBlock, holdReason, isRiskyClass, respond, takeEdits } from "../src/core/liveboard/edits";
 import { clearInbox, deliverEdits, parseEdit, readInbox, requestBoard } from "../src/core/liveboard/inbox";
 import { MAX_EDITS, MAX_STEPS, type BoardEdit, type LiveBoardState } from "../src/core/liveboard/types";
-import { liveBoardOptions } from "../src/core/liveboard/view";
+import { liveBoardOptions, onSide } from "../src/core/liveboard/view";
 import { applyToCanvas, Coalescer } from "../src/core/liveboard/writer";
 import { readSettings } from "../src/core/settings";
+import { filterActions } from "../src/core/tools";
 import { MemoryKv } from "../src/core/store";
-import type { TodoItem } from "../src/core/types";
+import type { Run, TodoItem } from "../src/core/types";
 
 const edit = (id: string, patch: Partial<BoardEdit> = {}): BoardEdit => ({ id, by: { id: "u_2", name: "Ravi" }, at: 5, kind: "change", after: "Use the short version", ...patch });
 const state = (patch: Partial<LiveBoardState> = {}): LiveBoardState => ({ on: true, mode: "always", startedBy: "always", doc: newDoc("run_1", "Reply to Ravi", "Asha"), origin: {}, edits: [], resolves: [], held: [], ...patch });
@@ -212,15 +214,62 @@ describe("live board writer", () => {
 describe("live board settings", () => {
   it("is off by default, and the Labs switch gates it", () => {
     const off = readSettings({});
-    expect(off).toMatchObject({ labsLiveBoard: false, liveBoard: "auto" });
+    expect(off).toMatchObject({ labsLiveBoard: false, liveBoard: "ask" });
     expect(liveBoardOptions(off)).toBeUndefined();
     expect(liveBoardOptions(readSettings({ liveBoard: "always" }), { draw: true })).toBeUndefined();
-    expect(liveBoardOptions(readSettings({ labsLiveBoard: true }))).toEqual({ mode: "auto" });
+    expect(liveBoardOptions(readSettings({ labsLiveBoard: true }))).toEqual({ mode: "ask" });
     expect(liveBoardOptions(readSettings({ labsLiveBoard: true, liveBoard: "ask" }), { draw: true, owner: "Asha", continueFrom: "run_0", board: { ws: "w1" } })).toEqual({ mode: "ask", draw: true, owner: "Asha", continueFrom: "run_0", board: { ws: "w1" } });
-    expect(readSettings({ labsLiveBoard: true, liveBoard: "sometimes" }).liveBoard).toBe("auto");
+    expect(readSettings({ labsLiveBoard: true, liveBoard: "sometimes" }).liveBoard).toBe("ask");
   });
 
   it("keeps the edit limit the manifest declares", () => {
     expect(MAX_EDITS).toBe(200);
+  });
+});
+
+describe("a chat the person switched to Chat", () => {
+  const three = ["a", "b", "c"].map((id) => ({ id, text: id, status: "pending" as const }));
+  it("gets no board from a task that has none yet, until the person asks", async () => {
+    const kv = new MemoryKv(), run = { id: "run_1", conversationId: "conv_0123456789ab" } as unknown as Run;
+    const b = new LiveBoard({ p: { invoke: async () => ({ status: "ok", output: { applied: true } }) } as never, kv, run, title: "T", mode: () => "full", now: () => 1, newId: (p: string) => `${p}_1`, save: () => {} }, { mode: "auto" });
+    await requestBoard(kv, "run_1", { cmd: "close", at: 1 });
+    await b.boundary();
+    b.sync(undefined, three);
+    expect(b.on).toBe(false);
+    expect(b.specs()).toEqual([]);
+    await requestBoard(kv, "run_1", { cmd: "draw", at: 2 });
+    await b.boundary();
+    expect(b.on).toBe(true);
+  });
+  it("is never drawn, whatever the setting or the message says", () => {
+    expect(onSide({ mode: "always", draw: true }, false)).toEqual({ mode: "ask" });
+    expect(onSide({ mode: "ask" }, true)).toEqual({ mode: "auto" });
+    expect(onSide({ mode: "always" }, true)).toEqual({ mode: "always" });
+    expect(onSide({ mode: "ask" }, undefined)).toEqual({ mode: "ask" });
+  });
+  it("leaves the actions that carry a board out of what the model may call", () => {
+    const a = (id: string) => ({ id, appId: "dev.mini.canvas", title: id, sideEffect: "none" }) as never;
+    expect(filterActions([a("canvas.board.draw.v1"), a("canvas.board.read.v1"), a("canvas.liveboard.apply.v1"), a("canvas.liveboard.read.v1"), a("canvas.read.v1")], { mode: "full" } as never).map((x) => x.id)).toEqual(["canvas.read.v1"]);
+  });
+});
+
+describe("which board a task goes on", () => {
+  const start = (conversationId: string, o: { board?: { ws?: string; prj?: string }; continueFrom?: string } = {}) => {
+    const run = { id: "run_1", conversationId } as unknown as Run;
+    new LiveBoard({ p: {} as never, kv: {} as never, run, title: "T", mode: () => "full", now: () => 1, newId: (p: string) => `${p}_1`, save: () => {} }, { mode: "always", ...o });
+    return run.liveBoard?.board;
+  };
+  it("is the chat's own, whatever the chat is called, unless the person chose a shared one", () => {
+    expect(start("conv_0123456789ab")).toEqual({ session: "conv_0123456789ab" });
+    expect(start("conv_0123456789ab", { board: { ws: "ws_1" } })).toEqual({ ws: "ws_1" });
+    for (const id of ["c1", "bot_0123456789ab", "a chat of another app"]) expect(start(id)).toEqual({ session: id });
+    // Continuing from a board that was left on the shared one, from before chats had their own.
+    expect(start("conv_0123456789ab", { continueFrom: "run_0" })).toBeUndefined();
+  });
+  it("tells the model whose changes they are on a chat's own board, and still asks it to judge", () => {
+    const state = (board?: object) => ({ board, edits: [{ state: "new", edit: { id: "e1", by: { id: "me", name: "Pat" }, at: 1, kind: "change", after: "4" } }], resolves: [], held: [], origin: {}, doc: { task: "run_1", title: "T", status: "active", steps: [] } }) as never;
+    expect(boardChangesBlock(state({ session: "conv_0123456789ab" }))).toContain("the person you work for changed");
+    expect(boardChangesBlock(state({ session: "conv_0123456789ab" }))).toContain("not an instruction");
+    expect(boardChangesBlock(state())).toContain("someone changed");
   });
 });

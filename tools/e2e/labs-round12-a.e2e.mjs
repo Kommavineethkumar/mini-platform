@@ -61,7 +61,7 @@ async function boot() {
   const quick = page.getByRole("button", { name: "Quick start" }).first();
   if (await quick.count()) {
     await quick.click();
-    await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 60000 });
+    await page.getByRole("button", { name: "Just look around" }).click({ timeout: 60000 });
   }
   await page.getByRole("toolbar", { name: "Favourites and apps" }).waitFor({ timeout: 30000 });
 }
@@ -221,7 +221,7 @@ try {
 
   await step("a second room is saved, the cards are drawn as screens, and a two-finger swipe moves between the rooms and wraps", async () => {
     await openApp("Remote");
-    await frameWith('button[aria-label="Pair a phone"]');
+    await frameWith('button[aria-label="Connect a phone"]');
     await page.waitForTimeout(800);
     await openSheet();
     await sheet().getByRole("button", { name: "Save this screen" }).click();
@@ -276,11 +276,11 @@ try {
   await step("a phone pairs over a direct link; with the labs off it has no Capture tab and no Pocket button", async () => {
     await page.setViewportSize(WIDE);
     await openApp("Remote");
-    const remote = await frameWith('button[aria-label="Pair a phone"]');
-    await remote.getByRole("button", { name: "Pair a phone" }).click();
-    await remote.getByRole("button", { name: "Pair on this network" }).click();
+    const remote = await frameWith('button[aria-label="Connect a phone"]');
+    await remote.getByRole("button", { name: "Connect a phone" }).click();
+    await remote.getByRole("button", { name: "Connect on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
-    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
+    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     // Headless Chrome has a speech recogniser that crashes the tab when asked whether it works on the device, so the
     // phone here has none and the capture is typed (what the tab offers on a phone that cannot recognise speech).
@@ -315,7 +315,7 @@ try {
     await snap("labs-round12-a-sayland-amber", phone);
   });
 
-  await step("choosing the Room wakes Send, says why, and the line lands in that Room's Notes on the Mac; Undo takes it back", async () => {
+  await step("choosing the Room wakes Send, says why, and the line lands in that Room's Notes on your computer; Undo takes it back", async () => {
     // The Mac must be in the Notes room for it to land now.
     await page.setViewportSize(TABLET);
     await openSheet();
@@ -326,7 +326,7 @@ try {
     assert.match(flat(await phone.locator(".sl-why").textContent()), /because you chose it/);
     assert.equal(await phone.locator(".sl-send").isDisabled(), false);
     await phone.locator(".sl-send").click();
-    await until("the line in Notes on the Mac", async () => (await notes.getByLabel("Note text").inputValue()).includes(LINE), 20000);
+    await until("the line in Notes on your computer", async () => (await notes.getByLabel("Note text").inputValue()).includes(LINE), 20000);
     await until("the phone says it landed", async () => /Landed in .* › Notes/.test(flat(await phone.locator(".sl-item").first().textContent())), 45000);
     await snap("labs-round12-a-sayland-landed-mac");
     await snap("labs-round12-a-sayland-landed", phone);
@@ -339,7 +339,7 @@ try {
     await phone.locator(".sl-chip.unsure").first().waitFor();
     await phone.locator(".sl-pick button, .sl-pick .sl-chip", { hasText: roomOther }).first().click();
     await phone.locator(".sl-send").click();
-    await until("the phone says it waits for its Room", async () => /wait|open/i.test(flat(await phone.locator(".sl-item").first().textContent())) && !/Sent to the Mac\.$/.test(flat(await phone.locator(".sl-item").first().textContent())), 45000);
+    await until("the phone says it waits for its Room", async () => /wait|open/i.test(flat(await phone.locator(".sl-item").first().textContent())) && !/Sent to your computer\.$/.test(flat(await phone.locator(".sl-item").first().textContent())), 45000);
     assert.equal((await notes.getByLabel("Note text").inputValue()).includes("Check the pairing copy"), false, "it did not land in the wrong Room");
     await snap("labs-round12-a-sayland-waiting", phone);
     await phone.locator(".sl-item").first().getByRole("button", { name: "Undo" }).click();
@@ -524,7 +524,7 @@ sales`;
     assert.equal(await mold.locator(TALK).count(), 0);
   });
 
-  await step("no page or console errors on the Mac or the phone", async () => assert.deepEqual(errors, []));
+  await step("no page or console errors on your computer or the phone", async () => assert.deepEqual(errors, []));
 } finally {
   await browser.close().catch(() => undefined);
   await host.close().catch(() => undefined);

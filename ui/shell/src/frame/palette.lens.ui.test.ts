@@ -71,7 +71,7 @@ function paneBox(id: string, r: { left: number; top: number; width: number; heig
 function openPanes(ids: [string, string][], focus: string) {
   apps.value = Object.keys(ACTIONS).map((id) => ({
     id, enabled: true, version: "1", scope: { kind: "personal" },
-    manifest: { name: NAMES[id], views: [{ id: "main", title: NAMES[id] }], actions: ACTIONS[id]!.map(([aid, title]) => ({ id: aid, title, sideEffect: "none", handler: "worker" })) },
+    manifest: { name: NAMES[id], views: [{ id: "main", title: NAMES[id] }], actions: ACTIONS[id].map(([aid, title]) => ({ id: aid, title, sideEffect: "none", handler: "worker" })) },
   })) as never;
   const items: ViewItem[] = ids.map(([id, appId]) => ({ id, appId, viewId: "main", slot: "pane" }));
   layout.value = { mode: Math.min(3, ids.length), items } as never;
@@ -111,7 +111,7 @@ describe("switch off", () => {
     act(() => render(h(Palette, {}), root)); await flush();
     expect(scrim().className).toBe("pal-scrim");
     expect(dims()).toEqual([]);
-    expect(foot()).toContain("edit fields");
+    expect(foot()).not.toContain("fill in"); // the selected row has no fields, so Tab is not offered for them
     expect(foot()).not.toContain("next pane");
     expect(await press("Tab")).toBe(false);
     expect(focusedId.value).toBe("n1");
@@ -191,7 +191,7 @@ describe("switch on: Tab moves the bar", () => {
     twoPanes();
     act(() => render(h(Palette, {}), root)); await flush();
     await type("find");
-    expect(foot()).toContain("edit fields");
+    expect(foot()).not.toContain("next pane");
     await press("Tab");
     expect(focusedId.value).toBe("n1");
     expect(barAnchorPane.value).toBe("n1");
@@ -279,7 +279,7 @@ describe("switch on: ⇧⌘K for the whole window", () => {
     twoPanes();
     barWholeWindow.value = true;
     act(() => render(h(Palette, { standalone: true }), root)); await flush();
-    expect(palette().getAttribute("aria-label")).toBe("Command palette");
+    expect(palette().getAttribute("aria-label")).toBe("Command bar");
     act(() => render(null, root));
     expect(barWholeWindow.value).toBe(true);
   });

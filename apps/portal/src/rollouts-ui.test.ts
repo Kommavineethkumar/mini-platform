@@ -1402,7 +1402,7 @@ it.each(["typed", "composing"] as const)("protects a %s pilot draft from stale S
   const note = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Pilot note"]');
   const original = note();
   if (!original) throw new Error("Missing pilot note");
-  const first = starters()[0]!, second = starters()[1]!;
+  const first = starters()[0], second = starters()[1];
   const text = "Keep these observations in the first check";
   await act(async () => {
     if (mode === "composing") original.dispatchEvent(new Event("compositionstart", { bubbles: true }));

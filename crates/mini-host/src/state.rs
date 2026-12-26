@@ -2,7 +2,7 @@
 
 use crate::backends::{PtyApi, VaultApi};
 use mini_contract::{
-    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, Grant, InstalledApp, MiniError, MiniResult, Rule, WorkerExecutor,
+    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, Grant, InstalledApp, MiniError, MiniResult, WorkerExecutor,
 };
 use mini_store::{AccountRow, LocalWorkspace, Store, TokenKind, TokenRow};
 use rand::RngCore;
@@ -36,6 +36,8 @@ pub struct PendingReview {
     pub created_at: i64,
     /// The existing install (another publisher or source) this one replaces, when the person asked.
     pub replaces: Option<serde_json::Value>,
+    /// The installed version's actions an agent would be asked about less in this one (updates.rs `asks_less`).
+    pub asks_less: Vec<String>,
     /// Set when this is an update of the installed version: what it adds (updates.rs).
     pub update: Option<crate::updates::UpdateInfo>,
     /// Manual Portal updates recheck this exact install and context on confirmation.
@@ -105,8 +107,8 @@ impl Drop for BinaryFrames {
 
 /// The settings cache: the store revision it was read at, and the settings.
 type CachedSettings = Option<(u64, Arc<serde_json::Map<String, Value>>)>;
-/// The rules cache: the store revision it was read at, the rules, and when the earliest one expires.
-type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
+/// The rules cache: the store revision it was read at, the pre-indexed rules, and when the earliest one expires.
+type CachedRules = Option<(u64, Arc<crate::rule_index::RuleIndex>, Option<i64>)>;
 
 /// Cached immutable app asset file in RAM (`version~sha256` packages only).
 #[derive(Clone)]
@@ -237,6 +239,48 @@ pub const APP_FILE_CACHE_MAX_ITEM: usize = 4 * 1024 * 1024;
 /// How many contexts keep an [`ActionIndex`] at once (the oldest goes first).
 pub const ACTION_INDEX_CONTEXTS: usize = 8;
 
+/// Fast word-at-a-time non-cryptographic hasher for internal bounded host caches (`ActionIndex`, `RuleIndex`, `HostCaches`).
+#[derive(Default)]
+pub struct FxHasher(u64);
+
+const FX_K: u64 = 0x517cc1b727220a95;
+
+impl FxHasher {
+    #[inline]
+    fn mix_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FX_K);
+    }
+}
+
+impl std::hash::Hasher for FxHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let (chunks, rem) = bytes.as_chunks::<8>();
+        for &chunk in chunks {
+            self.mix_u64(u64::from_ne_bytes(chunk));
+        }
+        if !rem.is_empty() {
+            let mut tail = [0u8; 8];
+            tail[..rem.len()].copy_from_slice(rem);
+            self.mix_u64(u64::from_ne_bytes(tail));
+        }
+    }
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.mix_u64(u64::from(i));
+    }
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.mix_u64(i as u64);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type FxHashMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+
 /// Who answers an action id in one context ([`ActionIndex`]): indexes into [`ActionIndex::apps`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionSlot {
@@ -255,13 +299,13 @@ pub struct ActionIndex {
     pub workspace: String,
     pub project: Option<String>,
     pub org: Option<String>,
-    pub actions: HashMap<String, ActionSlot>,
+    pub actions: FxHashMap<String, ActionSlot>,
 }
 
 impl ActionIndex {
     /// Run [`crate::apps::visible_indices`] (the scope-winner and namespace rules) once and record each enabled winner's actions.
     fn build(apps: Arc<Vec<InstalledApp>>, ctx: &Context) -> Self {
-        let mut actions: HashMap<String, ActionSlot> = HashMap::new();
+        let mut actions: FxHashMap<String, ActionSlot> = FxHashMap::default();
         for (i, enabled) in crate::apps::visible_indices(&apps, ctx) {
             if !enabled {
                 continue;
@@ -290,9 +334,111 @@ impl ActionIndex {
     }
 }
 
+/// Zero-allocation lookup key for two-string cache maps (`grants`).
+pub(crate) trait StrPairRef {
+    fn pair(&self) -> (&str, &str);
+}
+impl std::hash::Hash for dyn StrPairRef + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let (a, b) = self.pair();
+        a.hash(state);
+        0xffu8.hash(state);
+        b.hash(state);
+    }
+}
+impl PartialEq for dyn StrPairRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.pair() == other.pair()
+    }
+}
+impl Eq for dyn StrPairRef + '_ {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct StrPairKey(pub(crate) Box<str>, pub(crate) Box<str>);
+impl StrPairRef for StrPairKey {
+    #[inline]
+    fn pair(&self) -> (&str, &str) {
+        (&self.0, &self.1)
+    }
+}
+impl std::hash::Hash for StrPairKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self as &dyn StrPairRef).hash(state);
+    }
+}
+impl<'a> std::borrow::Borrow<dyn StrPairRef + 'a> for StrPairKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn StrPairRef + 'a) {
+        self
+    }
+}
+pub(crate) struct StrPairLookup<'a>(pub(crate) &'a str, pub(crate) &'a str);
+impl StrPairRef for StrPairLookup<'_> {
+    #[inline]
+    fn pair(&self) -> (&str, &str) {
+        (self.0, self.1)
+    }
+}
+
+/// Zero-allocation lookup key for `visible_apps` cache (`(app_id, workspace, project, org)`).
+pub(crate) trait VisibleAppKeyRef {
+    fn tuple(&self) -> (&str, &str, Option<&str>, Option<&str>);
+}
+impl std::hash::Hash for dyn VisibleAppKeyRef + '_ {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let (id, ws, proj, org) = self.tuple();
+        id.hash(state);
+        0xffu8.hash(state);
+        ws.hash(state);
+        0xffu8.hash(state);
+        proj.hash(state);
+        0xffu8.hash(state);
+        org.hash(state);
+    }
+}
+impl PartialEq for dyn VisibleAppKeyRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.tuple() == other.tuple()
+    }
+}
+impl Eq for dyn VisibleAppKeyRef + '_ {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VisibleAppKey {
+    pub(crate) id: Box<str>,
+    pub(crate) workspace: Box<str>,
+    pub(crate) project: Option<Box<str>>,
+    pub(crate) org: Option<Box<str>>,
+}
+impl VisibleAppKeyRef for VisibleAppKey {
+    #[inline]
+    fn tuple(&self) -> (&str, &str, Option<&str>, Option<&str>) {
+        (&self.id, &self.workspace, self.project.as_deref(), self.org.as_deref())
+    }
+}
+impl std::hash::Hash for VisibleAppKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self as &dyn VisibleAppKeyRef).hash(state);
+    }
+}
+impl<'a> std::borrow::Borrow<dyn VisibleAppKeyRef + 'a> for VisibleAppKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn VisibleAppKeyRef + 'a) {
+        self
+    }
+}
+pub(crate) struct VisibleAppLookup<'a>(pub(crate) &'a str, pub(crate) &'a str, pub(crate) Option<&'a str>, pub(crate) Option<&'a str>);
+impl VisibleAppKeyRef for VisibleAppLookup<'_> {
+    #[inline]
+    fn tuple(&self) -> (&str, &str, Option<&str>, Option<&str>) {
+        (self.0, self.1, self.2, self.3)
+    }
+}
+
 /// Versioned in-memory read-through caches on `HostState`, automatically invalidated by `Store`'s atomic revision counters.
 #[derive(Default)]
 pub struct HostCaches {
+    pub(crate) patches: RwLock<HashMap<String, crate::apps::dev_patch::Patch>>,
     pub apps: RwLock<Option<(u64, Arc<Vec<InstalledApp>>)>>,
     /// Per-context action lookups over `apps` (at most [`ACTION_INDEX_CONTEXTS`]), see [`HostState::action_index`].
     pub action_index: RwLock<Vec<Arc<ActionIndex>>>,
@@ -300,9 +446,8 @@ pub struct HostCaches {
     pub active: RwLock<Option<(u64, Context)>>,
     pub rules: RwLock<CachedRules>,
     #[allow(clippy::type_complexity)]
-    pub grants: RwLock<(u64, HashMap<(String, String), (Arc<Vec<Grant>>, Option<i64>)>)>,
-    #[allow(clippy::type_complexity)]
-    pub tokens: RwLock<(u64, u64, HashMap<String, (crate::auth::Caller, Option<i64>, Instant)>)>,
+    pub(crate) grants: RwLock<(u64, FxHashMap<StrPairKey, (Arc<Vec<Grant>>, Option<i64>)>)>,
+    pub tokens: crate::token_cache::TokenCache,
     pub agent_touch: Mutex<HashMap<String, Instant>>,
     /// `(caller, idempotency key)` of every keyed call running in this host process (receipts.rs).
     pub invokes_in_flight: Mutex<HashSet<(String, String)>>,
@@ -316,14 +461,16 @@ pub struct HostCaches {
     /// Bumped by [`HostState::forget_cached_workspaces`] after a write the store's revision does not count.
     pub workspaces_forgotten: std::sync::atomic::AtomicU64,
     pub accounts: RwLock<Option<(u64, Arc<Vec<AccountRow>>)>>,
-    pub data_versions: RwLock<(u64, HashMap<String, u32>)>,
-    pub app_settings: RwLock<(u64, HashMap<String, Arc<Value>>)>,
+    pub data_versions: RwLock<(u64, FxHashMap<String, u32>)>,
+    pub app_settings: RwLock<(u64, FxHashMap<String, Arc<Value>>)>,
     #[allow(clippy::type_complexity)]
     pub icons: RwLock<(u64, HashMap<String, (axum::body::Bytes, Arc<str>)>)>,
     /// Per-(app_id, workspace) in-memory sidebar entries cache with coalesced SQLite write-behind.
     pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
     pub bot_host_id: std::sync::OnceLock<String>,
+    /// What a pause of background work passed over (botwork.rs). One host's own: another in the same process has its own pauses.
+    pub(crate) bot_held: std::sync::Mutex<crate::botwork::Held>,
     /// Bounded SWR cache of per-account portal catalog entries: `(account_id, path) -> (fetched_at, entries)`.
     #[allow(clippy::type_complexity)]
     pub portal_catalog: RwLock<HashMap<(String, String), (Instant, Vec<Value>)>>,
@@ -334,14 +481,17 @@ pub struct HostCaches {
     /// Pre-serialized and pre-gzipped `/api/v1/catalog` body (`?swr=1` / `?local=1`) keyed by mode + context + revisions.
     pub catalog_swr_body: RwLock<Option<CachedCatalogBody>>,
     /// `(app_revision, (app_id, workspace, project, org) -> visible Arc<InstalledApp>)` — eliminates
-    /// deep-cloning 80–135 KB manifests on every capability call.
+    /// deep-cloning 80–135 KB manifests and per-lookup key String allocations on every capability call.
     #[allow(clippy::type_complexity)]
-    pub visible_apps: RwLock<(u64, HashMap<(String, String, Option<String>, Option<String>), Option<Arc<InstalledApp>>>)>,
+    pub(crate) visible_apps: RwLock<(u64, FxHashMap<VisibleAppKey, Option<Arc<InstalledApp>>>)>,
     /// `(kv_leash_flagged_revision, task -> flagged)` — O(1) check in `leash::run_flagged`.
-    pub leash_flagged: RwLock<(u64, HashMap<String, bool>)>,
+    pub leash_flagged: RwLock<(u64, FxHashMap<String, bool>)>,
     /// `(leash_revision, (line_id, task) -> flagged_when_counted)` — skips 500-row SQLite scan in `leash::note_use`.
     #[allow(clippy::type_complexity)]
-    pub leash_counted: RwLock<(u64, HashMap<(String, String), bool>)>,
+    pub leash_counted: RwLock<(u64, FxHashMap<(String, String), bool>)>,
+    /// `((kv_core_revision, account_revision), (account, org) -> Arc<policy::Effective>)` — avoids deep-cloning org policy JSON on every agent dispatch.
+    #[allow(clippy::type_complexity)]
+    pub effective_policy: RwLock<((u64, u64), FxHashMap<(String, String), Arc<crate::policy::Effective>>)>,
 }
 
 pub struct CachedCatalogBody {
@@ -387,6 +537,10 @@ pub struct HostState {
     pub wire: WireBus,
     /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
+    /// Finished downloads the person may keep a copy of in the workspace's folder (engines/kept_downloads.rs).
+    pub kept_downloads: crate::engines::kept_downloads::KeptDownloads,
+    /// Helpers apps keep running (service.rs).
+    pub services: Arc<crate::service::Services>,
     /// Ids of requests that changed status (decided or expired).
     pub decided: broadcast::Sender<String>,
     pub caps: HashMap<String, Arc<dyn Capability>>,
@@ -398,9 +552,15 @@ pub struct HostState {
     pub ended_tasks: Mutex<HashSet<String>>,
     /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
     pub moving: crate::apps::migrate::Moving,
+    /// The changes agent runs listed first, and what the person's one yes to each list still covers (together.rs).
+    pub together: crate::together::Lists,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
+    /// `net.fetch` questions waiting for the person, so requests sent at once share one card (net_ask.rs).
+    pub net_asks: crate::net_ask::Queues,
+    /// Rows from websites, held for every app that may read them (`webdata.rs`).
+    pub webdata: crate::webdata::WebData,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
     /// MCP sessions of external agents (guests, TRUST-HOST.md Part 5): session id (the invocation `task`) → when the host first
@@ -409,6 +569,8 @@ pub struct HostState {
     /// Labs "Stain": the address-like tokens agent runs read on web pages, per run, with the site (stain_origins.rs). In
     /// memory only, bounded, a day long.
     pub stain_origins: Mutex<crate::stain_origins::Index>,
+    /// The names behind the ids an agent acts on, for the words of its approval cards (item_names.rs). In memory only, bounded.
+    pub item_names: Mutex<crate::item_names::Index>,
     /// ACP agents kept for the next turn of their conversations (acp_session.rs).
     pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
@@ -418,8 +580,12 @@ pub struct HostState {
     pub org_cache: Mutex<crate::orgdata::OrgCache>,
     /// `portal.api` GET answers kept for the callers that asked with `maxAgeMs` (portal_reads.rs).
     pub portal_reads: Mutex<crate::portal_reads::PortalReads>,
+    /// Who a team's people are heard from right now (people_here.rs).
+    pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
+    /// When the last logged round of each app's own action that found nothing to do was (dispatch.rs `idle_round_again`).
+    pub idle_rounds: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
@@ -430,8 +596,15 @@ pub struct HostState {
     pub widgets: crate::widgetrt::Hub,
     /// Services and background tasks: triggers, runs, budgets (bgwork.rs).
     pub bgwork: crate::bgwork::Hub,
+    /// The folders whose new files start a schedule (schedule/watching.rs).
+    pub watching: crate::schedule::Watching,
+    /// Counts the accesses the person took back, so a program or terminal that was starting, or a command that is running, looks
+    /// again at whether its app may still have it (caps.rs, `apps::access_taken`).
+    pub taken: tokio::sync::watch::Sender<u64>,
     /// Proactive top-bar activities: rate limits and what is live (proactive.rs, AK18).
     pub proactive: crate::proactive::Hub,
+    /// The live entries that are up, for a shell that starts or comes back (live_entries.rs).
+    pub live_entries: crate::live_entries::Hub,
     /// Remote control plane, shell mirror and mobile/relay pairing (`dev.mini.remote`, remote.rs).
     pub remote: crate::remote::Hub,
     pub event_sync_started: std::sync::atomic::AtomicBool,
@@ -452,8 +625,13 @@ pub fn random_token(prefix: &str) -> String {
     format!("{prefix}_{}", hex::encode(b))
 }
 
+#[inline]
+pub fn hash_token_bytes(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
 pub fn hash_token(token: &str) -> String {
-    hex::encode(Sha256::digest(token.as_bytes()))
+    hex::encode(hash_token_bytes(token))
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -474,10 +652,14 @@ impl HostState {
         self.port.store(p, Ordering::Relaxed)
     }
 
-    pub fn emit(&self, event: Event) {
+    pub fn emit(&self, mut event: Event) {
         if event.kind == FRAME_EVENT {
             self.send_frame(event);
             return;
+        }
+        // Before anyone hears of it, so an app that presses at once finds its download known.
+        if event.kind == "webview.event" {
+            self.kept_downloads.note(&mut event);
         }
         if matches!(
             event.kind.as_str(),
@@ -485,9 +667,22 @@ impl HostState {
         ) {
             self.token_changed.notify_waiters();
         }
+        // Before it is sent, so whoever hears of a change finds it in the list too; and also when nobody listens.
+        self.live_entries.hear(&event);
+        let has_wire = self.wire.has_receivers();
+        let has_events = self.events.receiver_count() > 0;
+        if !has_wire && !has_events {
+            return;
+        }
         let event = Arc::new(event);
-        self.wire.publish(event.clone());
-        let _ = self.events.send(event);
+        if has_wire && has_events {
+            self.wire.publish(event.clone());
+            let _ = self.events.send(event);
+        } else if has_wire {
+            self.wire.publish(event);
+        } else {
+            let _ = self.events.send(event);
+        }
     }
 
     /// Encode a `webview.frame` event outside any page-table lock so base64 decoding and wire packing never block other tabs.
@@ -657,6 +852,14 @@ impl HostState {
                 app.enabled = false;
             }
         }
+        if self.dev {
+            let patches = self.caches.patches.read().unwrap_or_else(|e| e.into_inner());
+            for app in &mut apps {
+                if let Some(patch) = patches.get(&app.id) {
+                    patch.apply(app);
+                }
+            }
+        }
         let list = Arc::new(apps);
         if let Ok(mut g) = self.caches.apps.write() {
             *g = Some((rev, list.clone()));
@@ -802,14 +1005,29 @@ impl HostState {
         Ok(val)
     }
 
+    /// Update a single app's cached raw `core:app-settings` entry in place when its write advanced
+    /// `kv_app_settings_revision` by 1, preserving all other apps' cached entries across Lab/setting toggles.
+    pub fn update_cached_app_settings(&self, app_id: &str, val: Arc<Value>, before_rev: u64, after_rev: u64) {
+        if let Ok(mut g) = self.caches.app_settings.write() {
+            if g.0 == before_rev && after_rev == before_rev.wrapping_add(1) && g.1.len() <= 256 {
+                g.0 = after_rev;
+                g.1.insert(app_id.to_string(), val);
+            } else {
+                g.0 = after_rev;
+                g.1.clear();
+                g.1.insert(app_id.to_string(), val);
+            }
+        }
+    }
+
     /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.
     pub fn cached_grants_for(&self, app_id: &str, capability: &str) -> MiniResult<Arc<Vec<Grant>>> {
         let rev = self.store.grants_revision();
-        let now = now_ms();
         if let Ok(g) = self.caches.grants.read() {
             if g.0 == rev {
-                if let Some((list, exp)) = g.1.get(&(app_id.to_string(), capability.to_string())) {
-                    if exp.is_none_or(|e| now < e) {
+                let lookup = StrPairLookup(app_id, capability);
+                if let Some((list, exp)) = g.1.get(&lookup as &dyn StrPairRef) {
+                    if exp.is_none_or(|e| now_ms() < e) {
                         return Ok(list.clone());
                     }
                 }
@@ -819,11 +1037,11 @@ impl HostState {
         let earliest_exp = list.iter().filter_map(|x| x.expires_at).min();
         let arc = Arc::new(list);
         if let Ok(mut g) = self.caches.grants.write() {
-            if g.0 != rev || g.1.len() > 512 {
+            if g.0 != rev || g.1.len() > 4096 {
                 g.0 = rev;
                 g.1.clear();
             }
-            g.1.insert((app_id.to_string(), capability.to_string()), (arc.clone(), earliest_exp));
+            g.1.insert(StrPairKey(app_id.into(), capability.into()), (arc.clone(), earliest_exp));
         }
         Ok(arc)
     }
@@ -859,52 +1077,39 @@ impl HostState {
     }
 
     pub fn create_local_workspace(&self, name: &str, folder: Option<String>) -> MiniResult<LocalWorkspace> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 80 {
-            return Err(MiniError::invalid("Workspace name must be 1–80 characters."));
-        }
-        if let Some(f) = &folder {
-            validate_folder(f)?;
-        }
-        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name: name.into(), folder, created_at: now_ms() };
+        let name = mini_contract::workspace_name(name)?;
+        let folder = folder.as_deref().map(folder_from).transpose()?;
+        let ws = LocalWorkspace { id: format!("local:{}", new_id("ws")), name, folder, created_at: now_ms() };
         self.store.workspace_insert(&ws)?;
         Ok(ws)
     }
 
-    pub fn seed_starter_workspace(&self, ws_id: &str) -> MiniResult<LocalWorkspace> {
-        let missing = || MiniError::new(mini_contract::ErrorCode::NotFound, "That workspace does not exist.");
-        let ws = self.store.workspace_get(ws_id)?.ok_or_else(missing)?;
-        if ws.folder.as_deref().is_some_and(|folder| std::path::Path::new(folder).is_dir()) {
-            return Ok(ws);
+    /// The folder a team workspace has on this computer (D104), or `None`. `workspace` is its id here (`acct_…/ws_…`).
+    pub fn team_folder(&self, workspace: &str) -> MiniResult<Option<String>> {
+        Ok(self.store.kv_get(TEAM_FOLDERS, workspace)?.and_then(|v| v.as_str().map(String::from)))
+    }
+
+    /// Every team workspace's folder on this computer, by workspace id.
+    pub fn team_folders(&self) -> MiniResult<HashMap<String, String>> {
+        let rows = self.store.kv_get_prefix(TEAM_FOLDERS, "")?;
+        Ok(rows.into_iter().filter_map(|(id, v)| v.as_str().map(|f| (id, f.to_string()))).collect())
+    }
+
+    /// Give a team workspace a folder on this computer, or take it away (the files stay). The caller checks the folder and
+    /// that the workspace is the person's.
+    pub fn set_team_folder(&self, workspace: &str, folder: Option<&str>) -> MiniResult<()> {
+        match folder {
+            Some(f) => self.store.kv_set(TEAM_FOLDERS, workspace, &Value::String(f.to_string())),
+            None => self.store.kv_delete(TEAM_FOLDERS, workspace).map(|_| ()),
         }
-        let workspaces = self.profile.join("workspaces");
-        let dir = workspaces.join("personal");
-        let io_error = |e: std::io::Error| MiniError::new(mini_contract::ErrorCode::Internal, format!("Could not seed workspace: {e}"));
-        for path in [&workspaces, &dir] {
-            if !path.exists() {
-                std::fs::create_dir_all(path).map_err(io_error)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(io_error)?;
-                }
-            }
+    }
+
+    /// An account was removed from this computer: forget which folders its workspaces had. The files stay.
+    pub fn forget_team_folders(&self, account: &str) -> MiniResult<()> {
+        for (workspace, _) in self.store.kv_get_prefix(TEAM_FOLDERS, &format!("{account}/"))? {
+            self.store.kv_delete(TEAM_FOLDERS, &workspace)?;
         }
-        let dir = dir.canonicalize().unwrap_or(dir);
-        for (name, content) in [
-            ("Welcome to Mini.md", "# Welcome to Mini\n\nYour workspace is ready. Make it your own!\n\n## Find anything\n\nOpen the Command Palette with ⌘K or Ctrl+K to launch apps, calculate, convert units, and open quicklinks.\n\n## Work with files\n\nEdit your files in Files and Editor, and restore earlier Checkpoints when you need them. Capture ideas and revisit revisions in Notes.\n\n## Get things done\n\nHand tasks to Agent and organize work on Team Board. Use Vault to generate credentials and 2FA codes, and Builder to prototype mini-apps.\n"),
-            ("Scratchpad.md", "# Scratchpad\n\nA place for notes and ideas.\n\n- [ ] Try ⌘K Command Palette\n- [ ] Edit this file and create a Checkpoint in Files\n- [ ] Ask Agent to summarize Welcome to Mini.md\n"),
-        ] {
-            use std::io::Write;
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)) {
-                Ok(mut file) => file.write_all(content.as_bytes()).map_err(io_error)?,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {},
-                Err(e) => return Err(io_error(e)),
-            }
-        }
-        let folder = dir.to_string_lossy().into_owned();
-        self.store.workspace_update(ws_id, None, Some(Some(folder.as_str())))?;
-        self.store.workspace_get(ws_id)?.ok_or_else(missing)
+        Ok(())
     }
 
     pub fn agent_mode(&self) -> String {
@@ -921,6 +1126,31 @@ impl HostState {
     pub fn vault(&self) -> MiniResult<&Arc<dyn VaultApi>> {
         self.vault.as_ref().ok_or_else(crate::backends::vault_unavailable)
     }
+}
+
+/// Which folder each team workspace has on this computer, by workspace id. Only this host reads it: it is never sent to a
+/// portal, so nobody else learns a path of the person's.
+const TEAM_FOLDERS: &str = "core:team-folders";
+
+/// A folder as the person typed it, checked: a leading `~` is their home folder, and what is stored is the full path.
+pub fn folder_from(raw: &str) -> MiniResult<String> {
+    let folder = expand_home(raw)?;
+    let folder = folder.to_str().ok_or_else(|| MiniError::invalid("Folder must be a path Mini can read."))?.to_string();
+    validate_folder(&folder)?;
+    Ok(folder)
+}
+
+/// A typed path with a leading `~` made the person's home folder. Not checked.
+pub(crate) fn expand_home(raw: &str) -> MiniResult<PathBuf> {
+    let raw = raw.trim();
+    Ok(match raw.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
+            let home = std::env::home_dir().ok_or_else(|| MiniError::invalid("Your home folder could not be found."))?;
+            let rest = rest.trim_start_matches(std::path::is_separator);
+            if rest.is_empty() { home } else { home.join(rest) }
+        }
+        _ => PathBuf::from(raw),
+    })
 }
 
 pub fn validate_folder(f: &str) -> MiniResult<()> {
@@ -942,6 +1172,74 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
         (dir, state)
+    }
+
+    fn team_account() -> AccountRow {
+        AccountRow {
+            id: "acct1".into(),
+            portal_url: "http://127.0.0.1:9".into(),
+            user: json!({ "id": "u1" }),
+            me: json!({ "orgs": [{ "id": "org1", "workspaces": [{ "id": "w1", "projects": [{ "id": "p1" }] }] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    /// A team workspace's folder is this computer's, for the workspace and its projects, and goes with the membership.
+    #[test]
+    fn a_team_folder_follows_the_address_and_the_membership() {
+        let (_dir, state) = bare_state();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().to_str().unwrap();
+        state.store.account_upsert(&team_account()).unwrap();
+        let ctx = |account: Option<&str>, workspace: &str, project: Option<&str>| Context {
+            account: account.map(String::from),
+            org: Some("org1".into()),
+            workspace: workspace.into(),
+            project: project.map(String::from),
+        };
+        let env = crate::env::host_env(&state);
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", None)), None);
+        state.set_team_folder("acct1/w1", Some(path)).unwrap();
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", None)), Some(PathBuf::from(path)));
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", Some("p1"))), Some(PathBuf::from(path)));
+        // Another workspace, a project that is not there, or an address with no account opens nothing.
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w2", None)), None);
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", Some("p2"))), None);
+        assert_eq!(env.workspace_folder(&ctx(None, "acct1/w1", None)), None);
+        // Taken out of the workspace: the folder is no longer opened for it.
+        state.store.account_upsert(&AccountRow { me: json!({ "orgs": [] }), ..team_account() }).unwrap();
+        assert_eq!(env.workspace_folder(&ctx(Some("acct1"), "acct1/w1", None)), None);
+        state.forget_team_folders("acct1").unwrap();
+        assert!(state.team_folders().unwrap().is_empty());
+        assert!(folder.path().is_dir(), "the files stay");
+    }
+
+    /// Only a personal workspace whose record names no folder is known to have none (project hooks rely on this).
+    #[test]
+    fn a_personal_workspace_is_unbound_only_when_its_record_says_so() {
+        let (_dir, state) = bare_state();
+        let env = crate::env::host_env(&state);
+        let unbound = |id: &str| env.personal_workspace_unbound(&Context { workspace: id.into(), ..Default::default() });
+        let plain = state.create_local_workspace("Plain", None).unwrap();
+        assert!(unbound(&plain.id));
+        let folder = tempfile::tempdir().unwrap();
+        let bound = state.create_local_workspace("Bound", Some(folder.path().to_str().unwrap().into())).unwrap();
+        assert!(!unbound(&bound.id));
+        folder.close().unwrap();
+        assert!(!unbound(&bound.id), "a folder that is set but gone from the disk is not proof");
+        assert!(!unbound("local:unknown"));
+        assert!(!unbound("acct1/w1"), "a team workspace is answered by workspace_folder");
+    }
+
+    #[test]
+    fn a_typed_folder_may_start_at_home() {
+        let home = std::env::home_dir().expect("tests run with a home folder");
+        assert_eq!(folder_from(" ~ ").unwrap(), home.to_str().unwrap());
+        assert_eq!(folder_from("~nobody").unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        assert_eq!(folder_from("projects/mini").unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
     }
 
     /// Every subscriber gets the one event [`HostState::emit`] wrapped, not a copy, and it goes out byte for byte as before.

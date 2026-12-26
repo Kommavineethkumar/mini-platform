@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): which changes the person has seen. The hub's rule is that Mini takes the new version
+// Look again (browse.html#look-again): which changes the person has seen. The hub's rule is that Mini takes the new version
 // of a page as the one it remembers only after every change has been seen; until then the old baseline stays and the chip comes
 // back on the next visit, counting what is still unseen. A change counts as seen when its row in the diff panel has been on
 // screen, or when it was the current mark in the page (stepping to it). This file is the pure part: a stable id for each change,

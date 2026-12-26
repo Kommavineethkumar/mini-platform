@@ -312,20 +312,20 @@ it("says when a Files search stopped before checking all possible matches", asyn
   await wait(300);
   await act(async () => { pending[0]?.ok({ results: [], truncated: true }); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("No matches in the files checked");
-  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+  expect(host.textContent).toContain("The search stopped before it had looked everywhere. Open a folder to search inside it.");
 
   await type("limited-with-results");
   await wait(300);
   await act(async () => { pending[1]?.ok({ ...hit("one-match.md"), truncated: true }); await vi.advanceTimersByTimeAsync(0); });
   expect(names()).toEqual(["one-match.md"]);
-  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+  expect(host.textContent).toContain("The search stopped before it had looked everywhere. Open a folder to search inside it.");
 
   await type("complete-empty");
   await wait(300);
   await act(async () => { pending[2]?.ok({ results: [], truncated: false }); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("No matches");
   expect(host.textContent).not.toContain("in the files checked");
-  expect(host.textContent).not.toContain("Search was incomplete");
+  expect(host.textContent).not.toContain("stopped before it had looked");
 });
 
 it("searches Files only after the input method commits the text", async () => {
@@ -351,17 +351,16 @@ it("searches Files only after the input method commits the text", async () => {
   expect(names()).toEqual(["資料.md"]);
 });
 
-it.each(["quick filter", "Escape"])("retires old Files search rows when clearing with %s", async action => {
+// All, Files and Folders narrow what a search found and keep the words (day.ui.test.tsx), so only Escape clears it here.
+it("retires old Files search rows when clearing with Escape", async () => {
   await type("retired");
   await wait(300);
   await act(async () => { pending[0]?.ok(hit("retired.md")); });
   const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'));
-  const filter = must([...host.querySelectorAll<HTMLButtonElement>(".quick-filters button")].find(b => b.textContent === "Files"));
   expect(old.textContent).toContain("retired.md");
   apiMocks.read.mockClear();
   await act(() => {
-    if (action === "quick filter") filter.click();
-    else input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     old.click();
   });
   expect(apiMocks.read).not.toHaveBeenCalled();

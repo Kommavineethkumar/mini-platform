@@ -91,7 +91,7 @@ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () 
 const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await flush(); };
 const click = async (el: Element | undefined | null) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement | undefined;
-const tab = (text: string) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.trim() === text);
+const tab = (text: string) => [...document.querySelectorAll('[role="radio"]')].find((b) => b.textContent?.trim() === text);
 const need = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected something here"); return v; };
 const rows = () => [...document.querySelectorAll<HTMLElement>(".tb-in-row")];
 const rowTitles = () => rows().map((r) => r.querySelector(".tb-in-title")?.textContent);
@@ -205,6 +205,49 @@ describe("the unread Inbox", () => {
     } finally { acknowledge(); observe.mockRestore(); }
   });
 
+  it.each(["removed keyboard row", "newer row", "pointer row"] as const)(
+    "preserves focus when an exact Mail read confirmation changes Unread: %s", async ownership => {
+      seedTeam();
+      const mail = need(fake.convs[2]);
+      mail.mine = [{ address: ME, readSeq: 0, unread: 1 }];
+      const second = { ...mail, id: "same-subject", lastAt: 999 };
+      fake.convs = [mail, second];
+      const open = sdk.mini.messages.open;
+      let acknowledge = () => {};
+      const held = new Promise<void>(resolve => { acknowledge = resolve; });
+      const mark = vi.fn(async () => { await held; });
+      const observer = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+        const handle = open(id);
+        return { ...handle, async markRead(o) { await mark(); await handle.markRead(o); } };
+      });
+      const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      try {
+        await mount(TEAM);
+        await click(toggle());
+        expect(ids()).toEqual(["c3", "same-subject"]);
+        expect(rowTitles()).toEqual(["Launch", "Launch"]);
+        const original = need(rows()[0]);
+        // This mounted test injects the browser's modality result; physical tests drive real keyboard and pointer.
+        const modality = vi.spyOn(original, "matches").mockImplementation(selector => selector === ":focus-visible" && ownership !== "pointer row");
+        try {
+          await focus(original);
+          await click(original);
+          await vi.waitFor(() => expect(mark).toHaveBeenCalledTimes(1));
+          const next = need(rows()[1]);
+          if (ownership === "newer row") await focus(next);
+          await act(async () => { acknowledge(); await held; });
+          await vi.waitFor(() => expect(ids()).toEqual(["same-subject"]));
+          expect(document.activeElement).toBe(ownership === "removed keyboard row" ? search() : ownership === "newer row" ? next : document.body);
+          expect(host.querySelector('[role="log"]')?.textContent).toContain("Dates attached");
+          expect(fake.read).toEqual([{ conversation: "c3", seq: 1 }]);
+          expect(fake.sent).toEqual([]);
+        } finally { modality.mockRestore(); }
+      } finally {
+        acknowledge(); observer.mockRestore(); hasFocus.mockRestore();
+      }
+    },
+  );
+
   it("does not present failed or retired unread scope as confirmed empty", async () => {
     seedTeam();
     const readChannel = need(fake.convs[0]);
@@ -223,6 +266,9 @@ describe("the unread Inbox", () => {
       await mount({ ...TEAM, project: "next-empty-project" });
       expect(host.querySelector(".tb-in-search-row button[aria-pressed]")).toBeNull();
       expect(host.textContent).toContain("No conversations yet");
+      // one empty state, not a second one asking to pick from a list that has nothing in it
+      expect(host.textContent).not.toContain("Pick a conversation");
+      expect(host.querySelector<HTMLElement>(".tb-in-tools")?.hidden).toBe(true);
     } finally { list.mockRestore(); }
   });
 });
@@ -347,7 +393,7 @@ it("distinguishes removable same-name Mail recipients by their existing exact ch
   await mount(TEAM);
   await click(btn("New"));
   const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-  await click([...dialog.querySelectorAll('[role="tab"]')].find(t => t.textContent?.trim() === "Mail"));
+  await click([...dialog.querySelectorAll('[role="radio"]')].find(t => t.textContent?.trim() === "Mail"));
   const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
   await focus(to);
   await type(to, "Cal");
@@ -373,6 +419,45 @@ it("distinguishes removable same-name Mail recipients by their existing exact ch
   expect(fake.created).toEqual([]);
 });
 
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "keeps focus in the exact unsent Mail draft when removing a recipient (%s)", async trigger => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
+    await click([...dialog.querySelectorAll('[role="radio"]')].find(tab => tab.textContent?.trim() === "Mail"));
+    const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
+    const subject = need(dialog.querySelector<HTMLInputElement>('input:not([role="combobox"])'));
+    const body = need(dialog.querySelector("textarea"));
+    await focus(to);
+    await type(to, "Priya");
+    await key(to, "Enter");
+    await type(subject, "Release draft");
+    await type(body, "Keep this unsent text.");
+    const remove = need(dialog.querySelector<HTMLButtonElement>('button[aria-label="Remove Priya Raman"]'));
+    const readCalls = sdk.mini.portal.request.mock.calls.length;
+    const mailCalls = sdk.mini.messages.mail.send.mock.calls.length;
+    const docFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await focus(trigger === "unfocused" ? subject : remove);
+      if (trigger === "pointer") {
+        await act(() => { remove.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+      } else await click(remove);
+      expect(remove.isConnected).toBe(false);
+      expect(dialog.querySelector(".tb-in-chip")).toBeNull();
+      expect(document.activeElement).toBe(trigger === "keyboard" ? to : trigger === "unfocused" ? subject : document.body);
+      expect(subject.value).toBe("Release draft");
+      expect(body.value).toBe("Keep this unsent text.");
+      expect(sdk.mini.portal.request.mock.calls).toHaveLength(readCalls);
+      expect(sdk.mini.messages.mail.send.mock.calls).toHaveLength(mailCalls);
+      expect(fake.sent).toEqual([]);
+      expect(fake.created).toEqual([]);
+    } finally {
+      docFocus.mockRestore();
+    }
+  },
+);
+
 describe("the list", () => {
   it.each(["search", "Unread", "Drafts"] as const)("clears local Inbox filters from an empty %s view without opening or writing", async attention => {
     seedTeam();
@@ -395,7 +480,7 @@ describe("the list", () => {
       expect(rows()).toHaveLength(0);
       await click(need(btn("Clear filters")));
       expect(search.value).toBe("");
-      expect(tab("All")?.getAttribute("aria-selected")).toBe("true");
+      expect(tab("All")?.getAttribute("aria-checked")).toBe("true");
       expect(btn("Clear filters")).toBeUndefined();
       expect(btn("Unread")?.getAttribute("aria-pressed")).toBe("false");
       expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
@@ -511,10 +596,85 @@ describe("the list", () => {
     await click(tab("Mail"));
     expect(rowTitles()).toEqual(["Launch"]);
     await click(tab("All"));
+    // Said once the typing rests, in a line that was there before it had words.
+    const said = need(document.querySelector('.tb-in-list > [role="status"]'));
+    await vi.waitFor(() => expect(said.textContent).toBe(""));
     await type(need(document.querySelector<HTMLInputElement>('input[type="search"]')), "desi");
     expect(rowTitles()).toEqual(["# design"]);
+    await vi.waitFor(() => expect(said.textContent).toBe("1 conversation found"));
     await type(need(document.querySelector<HTMLInputElement>('input[type="search"]')), "nothing like this");
     expect(document.body.textContent).toContain("Nothing matches");
+    await vi.waitFor(() => expect(said.textContent).toBe("Nothing matches."));
+  });
+
+  it("says who was picked for a mail, and who was taken off", async () => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    await click([...need(document.querySelector('[role="dialog"]')).querySelectorAll('[role="radio"]')].find((b) => b.textContent === "Mail"));
+    const to = need(document.querySelector<HTMLInputElement>("#tb-in-new-to"));
+    const said = need(to.closest(".tb-in-field")?.querySelector('[role="status"]'));
+    expect(said.textContent).toBe("");
+    await focus(to);
+    await type(to, "pri");
+    await key(to, "Enter");
+    await vi.waitFor(() => expect(said.textContent).toBe("Priya Raman added"));
+    await key(to, "Backspace");
+    await vi.waitFor(() => expect(said.textContent).toBe("Priya Raman removed"));
+  });
+
+  it("keeps the keyboard in the list when Try again worked and left", async () => {
+    seedTeam();
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const read = vi.spyOn(sdk.mini.messages, "conversations").mockRejectedValueOnce(new Error("The portal did not answer"));
+    try {
+      await mount(TEAM);
+      const again = need(btn("Try again"));
+      await focus(again);
+      await click(again);
+      await vi.waitFor(() => expect(btn("Try again")).toBeUndefined());
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('input[type="search"]')));
+    } finally { read.mockRestore(); foreground.mockRestore(); }
+  });
+});
+
+describe("somebody who may only read", () => {
+  const who = (org: string, ws: string) => ({ user: { id: "usr_me", name: "Vinny Kumar" }, orgs: [{ id: "org1", name: "Acme", role: org, workspaces: [{ id: "ws1", name: "Eng", role: ws, projects: [] }] }] });
+  const box = () => document.querySelector("textarea");
+  const row = (title: string) => rows().find((r) => r.querySelector(".tb-in-title")?.textContent === title)?.querySelector("button") ?? rows().find((r) => r.querySelector(".tb-in-title")?.textContent === title);
+
+  it("lets a guest of the organisation read, and offers nothing to write or start", async () => {
+    seedTeam(); fake.portal["/me"] = who("guest", "viewer");
+    await mount(TEAM);
+    expect(btn("New")).toBeUndefined();
+    await click(row("# design"));
+    expect(document.querySelector(".tb-in-items")?.textContent).toContain("Thoughts?");
+    expect(box()).toBeNull();
+    expect(document.querySelector(".tb-in-readonly")?.textContent).toBe("You can read this conversation, but not write in it.");
+    expect(fake.read.length).toBeGreaterThan(0);
+  });
+  it("tells a guest with no conversation what would be here, with nothing to press", async () => {
+    seedTeam(); fake.convs = []; fake.portal["/me"] = who("guest", "viewer");
+    await mount(TEAM);
+    expect(document.body.textContent).toContain("You can read them as a guest, but not write.");
+    expect(btn("New")).toBeUndefined();
+  });
+  it("lets a viewer of the workspace write to a person and only read its channel", async () => {
+    seedTeam(); fake.portal["/me"] = who("member", "viewer");
+    fake.convs[0] = { ...fake.convs[0], scope: { kind: "workspace", id: "ws1" } } as never;
+    await mount(TEAM);
+    expect(btn("New")).toBeDefined();
+    await click(row("# design"));
+    expect(box()).toBeNull();
+    await click(row("Priya Raman"));
+    expect(box()).not.toBeNull();
+  });
+  it("offers everything when the Portal does not say who they are", async () => {
+    seedTeam(); fake.portal["/me"] = { orgs: "?" };
+    await mount(TEAM);
+    expect(btn("New")).toBeDefined();
+    await click(row("# design"));
+    expect(box()).not.toBeNull();
   });
 });
 
@@ -961,7 +1121,7 @@ describe("Team Board Inbox current-head previews", () => {
       await flush();
       expect(read).toHaveBeenCalledTimes(1);
       await resync();
-      await vi.waitFor(() => expect(row("c2").textContent).toContain("Priya Raman: Ready to review"), { timeout: 2000 });
+      await vi.waitFor(() => expect(row("c2").textContent).toContain("Ready to review"), { timeout: 2000 });
       expect(read.mock.calls).toEqual([[1, 1], [1, 1]]);
       expect(row("c2").getAttribute("aria-label")).toContain("2 unread");
       expect(row("c1").textContent).toContain("Thoughts?");
@@ -1162,6 +1322,51 @@ it.each(["exact row", "removed row", "pointer"] as const)(
       get.mockRestore();
       narrow.mockRestore();
     }
+  },
+);
+
+it.each(["same ordered list", "refreshed same order", "a teammate's newer row reordered the list"] as const)(
+  "restores only the same narrow Inbox scroll position after explicit pointer Back: %s", async scene => {
+    const reordered = scene === "a teammate's newer row reordered the list";
+    seedTeam();
+    const mail = need(fake.convs[2]);
+    mail.mine = [{ address: ME, readSeq: 1, unread: 0 }];
+    const other = { ...mail, id: "sibling-mail", lastAt: 800 };
+    fake.convs = [mail, other];
+    const measure = HTMLElement.prototype.getBoundingClientRect;
+    const narrow = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("tb-in") ? new DOMRect(0, 0, 620, 720) : measure.call(this);
+    });
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    try {
+      await mount(TEAM);
+      const scroller = () => need(host.querySelector<HTMLElement>(".tb-in-rows"));
+      scroller().scrollTop = 420;
+      const old = scroller();
+      await click(need(rows()[0]));
+      expect(host.querySelector(".tb-in-log")?.textContent).toContain("Dates attached");
+      if (reordered) {
+        const message = { ...msg("sibling-mail", 2, PRIYA, "Newer message in the other Mail", 2_000), subject: "Launch" };
+        await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "sibling-mail", message } });
+      } else if (scene === "refreshed same order") {
+        await emitHost("portal.resync", { account: "acct", orgId: "org1" });
+        await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2), { timeout: 1500 });
+        await flush();
+      }
+      const back = need(host.querySelector<HTMLButtonElement>('button[aria-label="All conversations"]'));
+      const count = [get.mock.calls.length, list.mock.calls.length];
+      await act(() => { back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+      expect(host.querySelector(".tb-in-log")).toBeNull();
+      expect(scroller()).not.toBe(old);
+      expect(scroller().scrollTop).toBe(reordered ? 0 : 420);
+      expect(rows().map(row => row.dataset.conversation)).toEqual(reordered ? ["sibling-mail", "c3"] : ["c3", "sibling-mail"]);
+      expect(scroller().contains(document.activeElement)).toBe(false);
+      expect([get.mock.calls.length, list.mock.calls.length]).toEqual(count);
+      expect(fake.read).toEqual([]);
+      expect(fake.sent).toEqual([]);
+    } finally { get.mockRestore(); list.mockRestore(); foreground.mockRestore(); narrow.mockRestore(); }
   },
 );
 
@@ -1526,7 +1731,7 @@ it.each(["recover", "keyboard retry", "close", "new scope", "refused", "queued"]
       await mount(TEAM);
       await click(btn("New"));
       const dialog = () => need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-      const kind = [...dialog().querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail");
+      const kind = [...dialog().querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail");
       await click(kind);
       await type(need(dialog().querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
       const label = [...dialog().querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject");
@@ -1731,6 +1936,36 @@ it.each(["body", "subject"] as const)("waits for composed %s text before sending
   } finally { spy.mockRestore(); }
 });
 
+it("only resolves confirmed Mail mentions using the exact current local member names", async () => {
+  seedTeam();
+  const mail = need(fake.convs.find(c => c.id === "c3"));
+  const name = "Priya Raman";
+  const raw = `Check @{${PRIYA}} before Friday. Keep plain @Priya, reply@example.invalid, @{user:missing}, and @{user:incomplete`;
+  const shown = raw.replace(`@{${PRIYA}}`, `@${name}`);
+  const older = mail.last as { id: string; from: string; seq: number; at: number; subject: string; preview: string };
+  mail.members = [ME, PRIYA, "user:missing"];
+  mail.last = { ...older, preview: raw };
+  const sameTitle = conv({ id: "same-title-mail", kind: "mail", title: "Launch", head: 1, members: [ME],
+    last: { ...older, id: "decoy-m1", preview: raw } });
+  fake.hist.c3 = [msg("c3", 1, PRIYA, raw)];
+  fake.convs.push(sameTitle);
+  await mount(TEAM);
+  const row = need(rows().find(el => el.dataset.conversation === "c3"));
+  const decoy = need(rows().find(el => el.dataset.conversation === "same-title-mail"));
+  expect(row.querySelector(".tb-in-line")?.textContent).toContain(shown);
+  expect(row.getAttribute("aria-label")).toContain(shown);
+  expect(decoy.querySelector(".tb-in-line")?.textContent).toContain(raw);
+  expect(decoy.getAttribute("aria-label")).toContain(raw);
+  const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+  await type(search, "before Friday");
+  expect(rows()).toHaveLength(0); // Preview text is not added to search.
+  await type(search, "");
+  await click(rows().find(el => el.dataset.conversation === "c3"));
+  expect(host.querySelector(`button[aria-label="@${name}: message ${name}"]`)).not.toBeNull();
+  expect(fake.sent).toEqual([]);
+  expect(fake.created).toEqual([]);
+});
+
 it("preserves same-head mail previews on failure and refreshes newer heads without showing old excerpts", async () => {
   seedTeam();
   const first = need(fake.convs[2]);
@@ -1810,7 +2045,7 @@ it.each(["Escape", "header Close", "backdrop", "explicit Cancel", "clean header 
       await click(btn("New"));
       const dialog = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]');
       const editor = need(dialog());
-      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await click([...editor.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
       const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
       const label = need([...editor.querySelectorAll<HTMLLabelElement>("label")].find(el => el.textContent === "Subject"));
       const subj = need(document.getElementById(label.htmlFor)) as HTMLInputElement;
@@ -1876,7 +2111,7 @@ it("locks new Mail wording and To until the exact first send settles, then resto
     await mount(TEAM);
     await click(btn("New"));
     const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-    await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+    await click([...dialog.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
     const to = need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to"));
     await type(to, PRIYA);
     await key(to, "Enter");
@@ -1940,7 +2175,7 @@ it.each(["finished edits before repaint", "subject composition", "message compos
       await mount(TEAM);
       await click(btn("New"));
       const dialog = need(host.querySelector('[role="dialog"][aria-label="New conversation"]'));
-      await click([...dialog.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await click([...dialog.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
       await type(need(dialog.querySelector<HTMLInputElement>("#tb-in-new-to")), PRIYA);
       const subjectLabel = need([...dialog.querySelectorAll("label")].find(el => el.textContent === "Subject"));
       const subj = need(document.getElementById(subjectLabel.htmlFor)) as HTMLInputElement;
@@ -2134,7 +2369,7 @@ it.each(["Channel", "Direct message"] as const)(
 
     expect(fake.created).toEqual([]);
     expect(sdk.mini.messages.mail.send).not.toHaveBeenCalled();
-    expect(next.getAttribute("aria-selected")).toBe("true");
+    expect(next.getAttribute("aria-checked")).toBe("true");
     await prepare(to);
     await click(footer(to));
     expect(fake.created).toEqual([to === "Channel"
@@ -2177,10 +2412,10 @@ it.each([
     expect(spy).toHaveBeenCalledExactlyOnceWith(mode.from === "Channel"
       ? { kind: "channel", title, scope: { kind: "workspace", id: "ws1" }, members: [] }
       : { kind: "dm", members: [PRIYA] });
-    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.getAttribute("aria-checked")).toBe("true");
     expect(next.closest("fieldset")?.disabled).toBe(true);
     await act(() => next.click());
-    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.getAttribute("aria-checked")).toBe("true");
     expect(fake.created).toEqual([]);
 
     await act(async () => { release(); await held; });
@@ -2189,7 +2424,7 @@ it.each([
       expect(next.closest("fieldset")?.disabled).toBe(false);
       expect(host.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')?.value).toBe(title);
       await click(next);
-      expect(next.getAttribute("aria-selected")).toBe("true");
+      expect(next.getAttribute("aria-checked")).toBe("true");
       expect(fake.created).toEqual([]);
     } else {
       await vi.waitFor(() => expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).toBeNull());
@@ -2211,11 +2446,10 @@ describe("calm inbox", () => {
     await mount(TEAM);
     expect(document.body.textContent).toContain("No conversations yet");
     expect(primaries()).toEqual(["New conversation"]);
-    const header = need(btn("New"));
-    expect(header.classList.contains("primary")).toBe(false);
-    expect(header.getAttribute("title")).toBe("New conversation");
+    // One button for one thing: the header's New comes back with the first conversation.
+    expect([...host.querySelectorAll("button")].filter((b) => /^New/.test(b.textContent ?? "")).map((b) => b.textContent)).toEqual(["New conversation"]);
     expect(tab("Channels")).toBeUndefined();
-    await click(header);
+    await click(need(btn("New conversation")));
     expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).not.toBeNull();
   });
 
@@ -2333,6 +2567,51 @@ it("preserves the exact focused Inbox button through a live reorder", async () =
   }
 });
 
+it("makes same-subject older-year Mail rows distinguishable before opening them", async () => {
+  seedTeam();
+  const year = new Date().getFullYear();
+  const boundary = new Date(year, 0, 1).getTime();
+  const stamp = (id: string, at: number) => conv({ id, kind: "mail", title: "Release update", head: 1, lastAt: at,
+    mine: [{ address: ME, readSeq: 1, unread: 0 }],
+    last: { id: `${id}-one`, seq: 1, from: PRIYA, at, preview: "Follow-up details", subject: "Release update" } });
+  const earlier = new Date(year - 2, 11, 31, 23, 59).getTime(), previous = boundary - 60_000;
+  fake.convs = [
+    stamp("earlier", earlier), stamp("previous", previous), stamp("current", boundary),
+    conv({ id: "direct", kind: "dm", head: 1, lastAt: previous, mine: [{ address: ME, readSeq: 1, unread: 0 }] }),
+  ];
+  fake.hist = { direct: [msg("direct", 1, PRIYA, "A direct update", previous)] };
+  const get = vi.spyOn(sdk.mini.messages, "get");
+  try {
+    await mount(TEAM);
+    expect(rows().map(row => row.dataset.conversation)).toEqual(["current", "previous", "direct", "earlier"]);
+    const row = (id: string) => need(rows().find(button => button.dataset.conversation === id));
+    const format = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
+    const compact = new Intl.DateTimeFormat(undefined, {
+      day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+    });
+    for (const [id, at] of [["earlier", earlier], ["previous", previous]] as const) {
+      const time = need(row(id).querySelector<HTMLTimeElement>("time"));
+      expect(time.getAttribute("datetime")).toBe(new Date(at).toISOString());
+      expect(time.textContent).toBe(compact.format(at));
+      expect(time.title).toBe(format.format(at));
+      expect(row(id).getAttribute("aria-label")).toContain(format.format(at));
+      expect(row(id).getAttribute("aria-label")).toContain("Follow-up details");
+    }
+    expect(row("current").querySelector("time")).toBeNull();
+    expect(row("direct").querySelector("time")).toBeNull();
+    const date = new Date(previous);
+    expect(row("direct").querySelector(".tb-in-time")?.textContent).toBe(date.toLocaleString([], {
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    }));
+    const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "Release");
+    expect(rows().map(button => button.dataset.conversation)).toEqual(["current", "previous", "earlier"]);
+    expect(get).not.toHaveBeenCalled();
+    expect(fake.read).toEqual([]);
+    expect(fake.sent).toEqual([]);
+  } finally { get.mockRestore(); }
+});
+
 it("distinguishes archived Mail years without adding a control or changing the current-year label", async () => {
   seedTeam();
   const year = new Date().getFullYear();
@@ -2359,8 +2638,8 @@ it("distinguishes archived Mail years without adding a control or changing the c
   expect(time(1).querySelector('[aria-hidden="true"]')?.textContent).not.toBe(time(2).querySelector('[aria-hidden="true"]')?.textContent);
   const today = new Date(dates[2]);
   const compact = today.toDateString() === new Date().toDateString()
-    ? today.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : today.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    ? today.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : today.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   expect(time(3).querySelector('[aria-hidden="true"]')?.textContent).toBe(compact);
   expect(host.querySelector('[data-id="c3-m4"][role="note"] b')?.textContent).toBe("Portal");
   expect(fake.sent).toEqual([]);
@@ -2424,7 +2703,7 @@ it.each(["selected chip", "same-turn text", "same-turn blur", "first Escape in p
       await mount(TEAM);
       await click(btn("New"));
       const editor = need(host.querySelector<HTMLElement>('[role="dialog"][aria-label="New conversation"]'));
-      await click([...editor.querySelectorAll('[role="tab"]')].find(item => item.textContent?.trim() === "Mail"));
+      await click([...editor.querySelectorAll('[role="radio"]')].find(item => item.textContent?.trim() === "Mail"));
       const recipient = need(editor.querySelector<HTMLInputElement>("#tb-in-new-to"));
       const headerClose = need(editor.querySelector<HTMLButtonElement>('button[aria-label="Close"]'));
       const review = () => host.querySelector('[role="alertdialog"][aria-label="Discard this mail draft?"]');

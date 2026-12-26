@@ -19,6 +19,7 @@ const fn verb(name: &'static str, subs: &'static [&'static str]) -> Verb {
 /// Every command the help text lists, in its order.
 pub const VERBS: &[Verb] = &[
     verb("doctor", &[]),
+    verb("setup", &[]),
     verb("relay", &["status", "start", "stop", "test", "sessions", "pair", "revoke"]),
     verb("accounts", &["list", "disconnect"]),
     verb("open", &[]),

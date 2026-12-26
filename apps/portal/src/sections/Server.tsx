@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table, textPx } from "@mini/kit";
+import { Button, Card, Dialog, Field, Icon, Pill, Stat } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
+import { FitTable } from "../fitTable";
+import { Async, confirmDialog, CopyButton, downloadText, EmptyState, Failed, LoadingRows, Note, Page, PageHead, toast, useResource } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
+import { Reveal } from "../moves";
+import { PortalSettings } from "./PortalSettings";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
+import { healthWords, plainCount } from "../adminWords";
+import "./admin.css";
 
 const LABELS: Record<string, string> = { users: "Users", orgs: "Organisations", organisations: "Organisations", packages: "Packages", listings: "Listings", devices: "Devices", invites: "Invites", audit: "Audit events", blobBytes: "Package storage", packageBytes: "Package storage", auditRows: "Audit events", versions: "Package versions" };
 const pretty = (k: string) => LABELS[k] ?? k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
@@ -163,8 +168,9 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
     }
   };
   return <section aria-label="Record restore receipt">
+    <Reveal shows={opened ? "form" : notice ?? "closed"}>
     {notice && <p role="status">{notice}</p>}
-    {error && !recordedInHealth && <p role="alert">{error}</p>}
+    <Reveal shows={error && !recordedInHealth ? error : ""}>{error && !recordedInHealth && <Failed error={error} />}</Reveal>
     {!opened ? <Button size="sm" disabled={!proof.currentBackupId || stale || refreshing || waitingForNewReport} onClick={() => { setNotice(undefined); reset(); setOpened(true); }}>Review restore receipt</Button> : <>
       <p>Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.</p>
       <label>Restore receipt JSON
@@ -173,7 +179,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
       </label>
       <Button size="sm" disabled={!text.trim() || saving} onClick={preview}>Preview receipt</Button>
       <Button size="sm" kind="ghost" disabled={saving} onClick={() => { if (!inFlight.current) { reset(); setOpened(false); } }}>Cancel receipt</Button>
-      {review && <section aria-label="Restore receipt preview">
+      <Reveal shows={review ? "review" : ""}>{review && <section aria-label="Restore receipt preview">
         <p>{review.outcome === "passed" ? "Passed" : "Failed"} on {new Date(review.checkedAt).toLocaleString()}</p>
         <p>Backup: <code>{review.backupId}</code></p>
         <p style={{ overflowWrap: "anywhere" }}>Backup digest: <code>{review.contentSha256}</code></p>
@@ -184,8 +190,9 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
           : (stale || waitingForNewReport) && <p role="status">Refresh health to check the current backup before recording.</p>}
         {recordedInHealth && <p role="status">Portal reports this exact restore receipt was recorded.</p>}
         <Button disabled={!!wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || saving} size="sm" onClick={() => void record()}>{saving ? "Recording…" : "Record reviewed receipt"}</Button>
-      </section>}
+      </section>}</Reveal>
     </>}
+    </Reveal>
   </section>;
 }
 
@@ -257,21 +264,21 @@ function Health({ account }: { account: string }) {
   }, [account]);
   return (
     <section aria-label="Service health">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div class="adm-health-head">
         <span role="status">{report
           ? `${stale ? "Last report (not current)" : "Last report"}: ${fmtTime(report.generatedAt)}`
           : loading ? "Checking Portal…" : "No current health report."}</span>
         <Button size="sm" disabled={loading} onClick={() => refresh.current()}>{loading ? "Checking…" : "Refresh health"}</Button>
       </div>
-      {error && <div role="alert">{error}</div>}
+      <Failed error={error} />
       {!report && loading && <LoadingRows rows={4} />}
-      {report && <Table rows={report.components} columns={[
-        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
-        { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
-          ? <Pill kind="warn" dot>stale report</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{c.status}</Pill> },
-        { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "never observed"}</span> },
-        { key: "d", title: "What we know", render: (c: api.HealthComponent) => stale ? `Last reported ${c.status}. ${c.detail}` : c.detail },
-        { key: "n", title: "Next check", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : c.nextCheck },
+      {report && <FitTable label="Parts of this server" rows={report.components} columns={[
+        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted adm-wrap">{c.affectedWorkflow}</div></> },
+        { key: "s", title: "State", width: 110, narrow: "keep", render: (c: api.HealthComponent) => stale
+          ? <Pill kind="warn" dot>Out of date</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{healthWords(c.status)}</Pill> },
+        { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "Never"}</span> },
+        { key: "d", title: "What we know", render: (c: api.HealthComponent) => <div class="adm-wrap">{stale ? `Last reported ${healthWords(c.status).toLowerCase()}. ` : ""}{plainCount(c.detail)}</div> },
+        { key: "n", title: "Next check", blank: (c: api.HealthComponent) => !stale && c.status === "healthy", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : <div class="adm-wrap">{c.nextCheck}</div> },
       ]} />}
       {report && <RestoreRehearsal proof={report.restoreProof} oldReport={stale} />}
       {report?.restoreProof && <RestoreReceiptReview account={account} proof={report.restoreProof}
@@ -313,11 +320,11 @@ function DiagnosticExport({ account }: { account: string }) {
     } finally { exporting.current = false; if (current()) setBusy(false); }
   };
   return <div>
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-      <div style={{ fontWeight: 650, fontSize: textPx(13.5) }}>Service health</div>
-      <Button disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
+    <div class="adm-sub-head">
+      <div class="adm-sub-title">Diagnostic report</div>
+      <Button size="sm" disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
     </div>
-    {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
+    <Reveal shows={status?.message ?? ""}>{status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}</Reveal>
   </div>;
 }
 
@@ -368,11 +375,11 @@ export function VersionBlock() {
     }
   };
   return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-    <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Block a package version</div>
-    <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+    <div class="adm-sub-title">Block a package version</div>
+    <div class="adm-block-fields">
       <Field label="Package" value={pkg} onInput={(value) => editDraft("pkg", value)} placeholder="com.example.app" mono disabled={busy} />
       <Field label="Version" value={version} onInput={(value) => editDraft("version", value)} placeholder="1.0.0" mono disabled={busy} />
-      <Field label="Reason" value={note} onInput={(value) => editDraft("note", value)} placeholder="Optional, kept in the activity log" disabled={busy} />
+      <Field label="Reason (optional)" value={note} onInput={(value) => editDraft("note", value)} placeholder="Kept in the activity log" disabled={busy} />
     </div>
     <div style={{ display: "flex", gap: "var(--sp-2)" }}>
       <Button kind="danger" disabled={!ready || busy} onClick={() => void act(true)}>Block version</Button>
@@ -397,16 +404,16 @@ export function PrivateCatalog({ status, email, check }: { status?: BundleStatus
   const imported = Object.keys(status?.origins ?? {}).length;
   return <section aria-label="Private catalog" class="pt-bundle">
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
-      <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Private catalog</div>
+      <div class="adm-sub-title">Private catalog</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
         {check && <Button size="sm" disabled={check.loading} onClick={check.retry}>
           {check.loading ? "Checking bundle status…" : "Check bundle status"}
         </Button>}
-        {(!check || check.canImport) && <Button onClick={() => setOpen(true)}>Import signed bundle…</Button>}
+        {(!check || check.canImport) && <Button size="sm" onClick={() => setOpen(true)}>Import signed bundle…</Button>}
       </div>
     </div>
     {check?.loading && <p role="status">Checking the last signed-bundle import…</p>}
-    {check?.failed && <p role="alert">Could not check the last signed-bundle import.</p>}
+    {check?.failed && <Failed error="Could not check the last signed-bundle import." />}
     {status && <p class="muted" style={{ margin: 0 }}>
       {imported > 0 ? `${imported} app version${imported === 1 ? "" : "s"} here came from a signed bundle` : "No app here came from a signed bundle yet"}
       {status.highestBundleVersion != null ? ` · newest bundle imported: version ${status.highestBundleVersion}` : ""}.
@@ -418,7 +425,7 @@ export function PrivateCatalog({ status, email, check }: { status?: BundleStatus
       <ol class="pt-bundle-steps" aria-label="Checks on the last bundle">
         {verifySteps(last.outcome).map((st) => {
           const [icon, word] = STEP_MARK[st.state];
-          return <li key={st.label} class="pt-bundle-step" data-state={st.state}><span class="pt-bundle-mark" data-state={st.state}><Icon name={icon} size={13} /></span><span>{st.label}</span><span class="sr-only">{word}</span></li>;
+          return <li key={st.label} class="pt-bundle-step" data-state={st.state}><span class="pt-bundle-mark" data-state={st.state}><Icon name={icon} size={14} /></span><span>{st.label}</span><span class="sr-only">{word}</span></li>;
         })}
       </ol>
       {summary.ok && last.packages.length > 0 && <p class="muted mono" style={{ margin: 0, overflowWrap: "anywhere" }}>{last.packages.map((p) => `${p.appId} ${p.version}`).join(" · ")}</p>}
@@ -459,20 +466,20 @@ function OrganisationDirectory({ account }: { account: string }) {
   };
 
   return <section aria-label="Organisations on this server">
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)" }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-3)", marginBottom: "var(--sp-2)" }}>
       <h3>Organisations on this server</h3>
       <Button size="sm" disabled={orgs.loading} onClick={() => void check()}>
         {orgs.loading ? "Checking organisations…" : orgs.error ? "Retry organisation list" : "Check organisations"}
       </Button>
     </div>
     {orgs.loading ? <LoadingRows rows={2} /> : orgs.error ?
-      <p role="alert">Organisation list unavailable. {orgs.error.message}</p> :
+      <Failed error={`Organisation list unavailable. ${orgs.error.message}`} /> :
       orgs.data?.length === 0 ? <EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." /> :
-      orgs.data && <Table rows={orgs.data} columns={[
+      orgs.data && <FitTable label="Organisations on this server" rows={orgs.data} columns={[
         { key: "n", title: "Organisation", render: o => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
         { key: "s", title: "Short name", render: o => <span class="mono">{o.slug}</span> },
-        { key: "m", title: "Members", width: 100, render: o => o.memberCount ?? o.members ?? "—" },
-        { key: "c", title: "Created", width: 130, render: o => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },
+        { key: "m", title: "Members", width: 100, blank: o => o.memberCount === undefined && o.members === undefined, render: o => o.memberCount ?? o.members ?? "—" },
+        { key: "c", title: "Created", width: 130, blank: o => !o.createdAt, render: o => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },
       ]} />}
   </section>;
 }
@@ -495,22 +502,26 @@ function OperatorServer({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
+      {/* What a person can change here comes before the long report on how the server is doing. */}
+      <PortalSettings account={s.account} />
       <Health account={s.account} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
           return tiles.length ? (
-            <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-              {tiles.map(([k, v]) => <Card key={k} style={{ flex: "1 1 160px", minWidth: 160, padding: "var(--sp-4)" }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
+            <div class="adm-server-stats">
+              {tiles.map(([k, v]) => <Card key={k} style={{ padding: "var(--sp-4)" }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
             </div>
-          ) : <EmptyState icon="server" title="No statistics reported" />;
+          ) : <EmptyState icon="server" title="No numbers yet" sub="Counts of people, workspaces and apps show here once this server reports them." />;
         }}
       </Async>
       <OrganisationDirectory account={s.account} />
       <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalog" autoOpen={s.nav.params.open === "advanced"}>
-        <DiagnosticExport account={s.account} />
-        <VersionBlock />
-        <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
+        <div class="portal-fold-stack">
+          <DiagnosticExport account={s.account} />
+          <VersionBlock />
+          <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
+        </div>
       </Fold>
     </Page>
   );

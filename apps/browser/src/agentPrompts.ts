@@ -17,6 +17,7 @@ import { isBlocking, type Prompt } from "./core/prompts";
 import { authHost, hostOf } from "./core/url";
 import { vaultGlance, type VaultStatusReader } from "./core/loginOffer";
 import { agentRefusal } from "./askAgentNo";
+import { assertMayChange } from "./agentReadPages";
 import { assertNotStopped, BlockedByDialog, CALL, mustBeDriving, pickTab, type Call } from "./agentGuard";
 import { holdForPerson, onPromptQueued, promptsOf, settlePrompt } from "./live";
 import { PENDING_NOTE } from "./automation";
@@ -165,6 +166,8 @@ async function resolvePrompt(input: PromptInput, mode: "answer" | "dismiss") {
   if (!tab.agent) throw new MiniApiError("forbidden", "That is one of the person's own tabs, so its prompts are theirs to answer. Ask them with ask_user (waitFor this tab).");
   await pickTab(input);
   mustBeDriving(tab);
+  // Closing a dialog leaves the page as it was; answering one (OK, a value, a sign-in) can change what is behind it.
+  if (mode === "answer" && input.accept !== false && input.cancel !== true) await assertMayChange(tab);
   const p = promptsOf(tab.id).find((x) => x.requestId === input.promptId);
   if (!p) throw gone();
   // The approval card shows the dialog text it was given; if the dialog is not the one that text came from, nothing is done.

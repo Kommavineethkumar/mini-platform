@@ -1,11 +1,11 @@
 /* Moving day (start.html#moving): labelled boxes, a strip of tape on each, and one Move in press. Tokens only. */
 .mv-src { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 
-.mv-boxes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-3); }
+.mv-boxes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-3); }
 .mv-box {
   position: relative; display: flex; flex-direction: column; gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-4) var(--sp-3); border-radius: var(--r-xl);
-  background: var(--raised); box-shadow: var(--card-shadow), inset 0 0 0 1px var(--hair);
+  background: var(--raised); box-shadow: var(--card-shadow);
   transition: opacity var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease);
 }
 /* The tape across the lid: solid while packed, gone once unpacked, dashed while the box is sealed. */
@@ -14,23 +14,25 @@
 .mv-box[data-state="unpacked"] .mv-tape, .mv-box[data-state="left"] .mv-tape { opacity: 0; }
 .mv-box[data-state="moving"] .mv-tape { background: var(--sel); }
 .mv-box[data-state="unavailable"], .mv-box[data-state="left"] { background: var(--wash); }
-.mv-box[data-state="unavailable"] .mv-head, .mv-box[data-state="unavailable"] .mv-rule { opacity: var(--op-disabled); }
-.mv-box[data-state="packed"][data-bring="no"] .mv-head { opacity: var(--op-disabled); }
+.mv-title h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+/* A box that will not come along: a quieter icon and title. Its count, its status and its rule stay readable, since they say why. */
+.mv-box:is([data-state="unavailable"], [data-state="packed"][data-bring="no"]) .mv-title h3 { color: var(--muted); }
 
 .mv-head { display: flex; align-items: center; gap: var(--sp-2); }
 .mv-ic { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--wash); color: var(--ink); }
+.mv-box:is([data-state="unavailable"], [data-state="packed"][data-bring="no"]) .mv-ic { opacity: var(--op-disabled); }
 .mv-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.mv-title h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .mv-count { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .mv-status { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); text-align: right; }
 .mv-box[data-state="unpacked"] .mv-status, .mv-box[data-state="sealed"] .mv-status { color: var(--ok-ink); }
 
-.mv-rule, .mv-why, .mv-note, .mv-fine { margin: 0; font-size: var(--fs-sm); line-height: 1.45; text-wrap: pretty; }
+.mv-rule, .mv-why, .mv-note, .mv-fine { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); text-wrap: wrap; } /* not "pretty": WebKit evens the lines out, and in a box this narrow half of it stays empty */
 .mv-rule { color: var(--muted); }
 .mv-why, .mv-fine { display: flex; gap: var(--sp-1); align-items: flex-start; color: var(--muted); }
 .mv-why svg, .mv-fine svg { flex: none; margin-top: var(--sp-05); }
 .mv-note { color: var(--ink); }
 
+.mv-act:empty { display: none; }
 .mv-act { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: auto; }
 .mv-bring { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .mv-file { display: none; }
@@ -44,3 +46,4 @@
   :root:not([data-motion="reduced"]) .mv-box[data-state="moving"] { animation: mv-lift var(--dur-enter) var(--ease) both; }
 }
 @keyframes mv-lift { from { transform: none; } to { transform: translateY(-2px); } }
+@media (forced-colors: active) { .mv-box { border: 1px solid CanvasText; } }

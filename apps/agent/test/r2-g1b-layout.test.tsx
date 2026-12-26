@@ -172,13 +172,13 @@ describe("step rows", () => {
 
 describe("failed run box", () => {
   it("lets the box under the artwork carry the only danger wash (the kit's ErrorNote paints its own inline, so the stack showed a seam at Retry)", () => {
-    expect(css).toMatch(/\.ag-art-thread \.run-failed > \[role="alert"\] \{ background: transparent !important; \}/);
+    expect(css).toMatch(/\.ag-art-thread \.run-failed > :first-child \{ background: transparent !important; \}/);
   });
 });
 
 describe("Bot Studio tone presets", () => {
   it("keeps the five tone segments inside their card (they ran 33px past it at 1440, over the next card)", () => {
-    expect(readFileSync("src/ui/BotStudio.tsx", "utf8")).toContain('<div class="ag-seg-fit"><Segmented label="Tone preset"');
+    expect(readFileSync("src/ui/BotStudio.tsx", "utf8")).toContain('<div class="ag-seg-fit"><Segmented kind="choice" label="Tone preset"');
     const studio = readFileSync("src/ui/bots/bot-studio.css", "utf8");
     expect(studio).toMatch(/\.ag-seg-fit \{[^}]*max-width: 100%;[^}]*overflow-x: auto/);
     expect(studio).toMatch(/\.ag-seg-fit \.mini-seg > button \{[^}]*padding: 0 var\(--sp-1\)/);

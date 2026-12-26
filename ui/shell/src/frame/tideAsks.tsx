@@ -13,6 +13,7 @@
 // opens the full card. Under "Requests wait for an answer" (labs.tidesnooze) it also offers Snooze, which only takes the
 // request's toast away for a while, as everywhere else; the row stays. While someone else may be looking (Glance-safe)
 // a row says only who is asking and offers Review. Nothing here answers, hides, snoozes or times a request by itself.
+import { agentAskerName } from "../state/requestLapsed";
 import type { ApprovalRequest } from "@mini/types";
 import { Button, Icon } from "@mini/kit";
 import { glanceRequest } from "../state/glanceSafe";
@@ -20,7 +21,8 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { labTide, labTideSnooze } from "../state/labSignals";
 import { expiryText, snoozeLabel, snoozeRequest, snoozeState, waitText } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
-import { appById, livePending, navigate, reviewRequestId } from "../state/store";
+import { appWords, askSentence, askingApp } from "../state/askWords";
+import { livePending, navigate, reviewRequestId } from "../state/store";
 import { TideCells } from "./tideCells";
 import { IslandAnswerButtons, islandAnswerOf } from "./tideIsland";
 import { askGoToFor, askGoToPress } from "./tideAskGoTo";
@@ -52,13 +54,12 @@ export function tideCountLabel(missed: number, waiting: number, needing = 0): st
 }
 
 const KIND_LABEL: Record<string, string> = { action: "Action", capability: "Permission", credential: "Credential", agent_connect: "Connect an agent", install: "Install", update: "Update", question: "Question" };
-const appName = (id: string) => appById.value.get(id)?.manifest.name ?? id;
 /** Who asks, as the request's toast names it. */
 export function askerName(a: ApprovalRequest["actor"]): string {
   switch (a.kind) {
     case "user": return "You";
-    case "app": return appName(a.appId);
-    case "agent": return `Agent (${appName(a.appId)})`;
+    case "app": return askingApp(a.appId);
+    case "agent": return agentAskerName(appWords(a.appId));
     case "external": return a.name;
     default: return "Mini";
   }
@@ -91,7 +92,7 @@ export function TideAsks({ asks, now, onLeave, headId }: { asks: readonly Approv
       <h2 id={headId} class="tide-title">Waiting for your answer</h2>
       <ul class="tide-list">
         {shown.map((r, place) => {
-          const seen = glanceRequest({ summary: r.summary, actor: askerName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+          const seen = glanceRequest({ summary: askSentence(r), actor: askerName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
           const quick = islandAnswerOf(r, true, seen.inPlace && !seen.reduced);
           const snoozeWords = snoozes ? snoozeLabel(now, r.expiresAt) : null;
           const away = snoozes && snoozeState(r.id, now) === "snoozed";

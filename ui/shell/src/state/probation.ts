@@ -1,7 +1,8 @@
 // Flow LIB-10, probation and rollback: a new version of an app runs on probation for 24 hours, with the version before it kept
 // ready on disk (host updates.rs). The shell reads which apps are on probation from GET /updates (state/updates.ts), tells the
 // host when an app's first view started after an update (`api.started`, ok), and says so in the Library. The host restores the
-// earlier version itself when a start fails (frame/AppFrame.tsx reports that one). Roll back by hand is behind labs.librollback.
+// earlier version itself when a start fails (frame/AppFrame.tsx reports that one), and when the person asks for it: Roll back, behind
+// labs.librollback, which is a request of its own (`api.rollBackApp`) and is recorded as the person's choice.
 import { signal } from "@preact/signals";
 import { api, type ShellApp, type UpdatesPayload } from "../api/client";
 
@@ -46,6 +47,18 @@ export function probationLine(name: string, row: ProbationRow, now: number): str
   return `${name} ${row.version} is new. Mini is trying it out ${time} and keeps the version before it ready, in case it fails to start.`;
 }
 
+/** How long the version before is still kept, for a list under a line that says it is kept for a day. Empty when nobody knows. */
+export function keptLine(row: ProbationRow, now: number): string {
+  const left = hoursLeft(row, now);
+  return left === undefined ? "" : left <= 1 ? "less than an hour left" : `${left} hours left`;
+}
+
+/** The one line for several apps on probation: "8 apps were updated today." */
+export function severalLine(rows: readonly ProbationRow[], now: number): string {
+  const today = new Date(now).toDateString();
+  return `${rows.length} apps were updated ${rows.every((r) => typeof r.at === "number" && new Date(r.at).toDateString() === today) ? "today" : "in the last day"}.`;
+}
+
 // The installs already reported in this session: one report for each installed copy, not one for each view or reload.
 const reported = new Set<string>();
 const installKey = (a: Pick<ShellApp, "id" | "sha256" | "installedAt">) => `${a.id}|${a.sha256}|${a.installedAt}`;
@@ -72,14 +85,21 @@ export function reportStarted(a: ShellApp, now = Date.now()): void {
 }
 
 /**
- * Roll back by hand (labs.librollback): the host has no request of its own for it, so this reports the new version as not
- * working, which puts the earlier version back with its grants while the probation lasts. Returns the version now installed.
+ * Roll back by hand (labs.librollback): the person asks the host for the version before, with the access it had. Returns the
+ * version now installed, or `needsNewerMini` when this Mini has no such request (then nothing was asked and nothing changed;
+ * the new version is never reported as failing instead). Any other refusal is thrown, with the host's own sentence.
  */
-export async function rollBack(a: ShellApp): Promise<string | undefined> {
-  const r = await api.started(a, false, "you chose Roll back in the Library");
-  if (!r?.rolledBack) return undefined;
+export async function rollBack(a: ShellApp): Promise<{ version: string } | { needsNewerMini: true }> {
+  let version: string;
+  try { ({ version } = await api.rollBackApp(a)); }
+  catch (e) {
+    const { status, detail } = (e ?? {}) as { status?: number; detail?: { reason?: string } };
+    // The host names its reason when the app is gone; a 404 without one is a Mini that does not know the request.
+    if ((status === 404 || status === 405) && detail?.reason !== "not_installed") return { needsNewerMini: true };
+    throw e;
+  }
   probation.value = probation.peek().filter((row) => !(row.appId === a.id && sameScope(row.scope, a.scope)));
-  return r.version;
+  return { version };
 }
 
 /** Test hook. */

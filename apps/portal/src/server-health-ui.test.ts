@@ -47,7 +47,7 @@ vi.mock("./session", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  getAccount: () => fixture.account, adminHealth: fixture.health, adminStats: fixture.stats, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
+  getAccount: () => fixture.account, adminSettings: async () => { throw new Error("not on this portal"); }, adminHealth: fixture.health, adminStats: fixture.stats, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
 }));
 vi.mock("./kitx", async (orig) => ({
   ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download,
@@ -183,10 +183,10 @@ it("polls after 30 seconds, expires an old healthy report during a held refresh,
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fixture.health).toHaveBeenCalledTimes(2);
   expect(health()?.textContent).toContain("Last report (not current)");
-  expect(health()?.textContent).toContain("stale report");
+  expect(health()?.textContent).toContain("Out of date");
   finish(sample("Fresh signal"));
   await settle();
-  expect(health()?.textContent).not.toContain("stale report");
+  expect(health()?.textContent).not.toContain("Out of date");
   expect(health()?.textContent).toContain("Fresh signal");
   expect(fixture.export).not.toHaveBeenCalled();
 });

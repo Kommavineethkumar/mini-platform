@@ -6,8 +6,8 @@
 //! has loaded. Every change emits `sidebar.changed {appId, workspace}` to the shell.
 //!
 //! Inputs are validated and normalised: unknown fields are dropped, text is trimmed and cut to a
-//! length, icons are a small `data:` image or a path inside the app's package, thumbnails a `data:`
-//! image of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
+//! length, icons are a small `data:` image or a path inside the app's package, moving icons a `data:`
+//! image of at most 48 KB, thumbnails one of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
 
 use crate::apps;
 use crate::state::{HostState, S};
@@ -22,6 +22,8 @@ const SEP: char = '\u{1f}';
 
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_ICON_BYTES: usize = 8 * 1024;
+/// `iconMotion`, the icon as it moves: with the still icon it stays within `MAX_DELTA_BYTES`, so a row that has one is sent as it is.
+pub const MAX_ICON_MOTION_BYTES: usize = 48 * 1024;
 pub const MAX_THUMBNAIL_BYTES: usize = 64 * 1024;
 /// All of one app's entries in one workspace, serialised.
 pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
@@ -29,6 +31,12 @@ const MAX_ID: usize = 200;
 const MAX_TITLE: usize = 300;
 const MAX_URL: usize = 4096;
 const MAX_ACTIONS: usize = 32;
+/// What an entry came to (`about`, § 3.4): its line and each of its points in characters, and how many points are kept.
+const MAX_ABOUT_LINE: usize = 120;
+const MAX_ABOUT_POINT: usize = 160;
+const MAX_ABOUT_POINTS: usize = 12;
+/// An action's `hint` (the key shown beside it), in characters, at most (`hint` in sdk/types/sidebar.ts).
+const MAX_ACTION_HINT: usize = 24;
 /// Points in an entry's `spark` line (a live mini-chart on a row, § 3.4).
 pub const MAX_SPARK_POINTS: usize = 60;
 pub const KINDS: &[&str] = &["tab", "task", "session", "chat", "run", "item"];
@@ -132,6 +140,13 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(s) = opt_text(o, "subtitle", MAX_TITLE)? {
         out.insert("subtitle".into(), json!(s));
     }
+    // `accent`: the site's colour for a pinned tile, exactly `#` and six hex digits (any case is folded to lower); anything else is dropped, not an error.
+    if let Some(Value::String(a)) = o.get("accent") {
+        let hex = a.strip_prefix('#').unwrap_or("");
+        if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            out.insert("accent".into(), json!(a.to_ascii_lowercase()));
+        }
+    }
     for (key, max) in [("badge", 32), ("ownerInstance", 128)] {
         match o.get(key) {
             None | Some(Value::Null) => {}
@@ -150,6 +165,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             return Err(bad(format!("entry {id}: icon must be a data: image of at most 8 KB or a path inside the app's package")));
         }
         out.insert("icon".into(), json!(icon));
+    }
+    if let Some(motion) = opt_text(o, "iconMotion", MAX_ICON_MOTION_BYTES + 1)? {
+        // The still formats an icon may have besides (JPEG, ICO) never move.
+        let moves = ["image/gif", "image/png", "image/webp", "image/svg+xml"].iter().any(|t| motion.strip_prefix("data:").is_some_and(|m| m.starts_with(t)));
+        if !(moves && data_image(&motion, MAX_ICON_MOTION_BYTES, true)) {
+            return Err(bad(format!("entry {id}: iconMotion must be a GIF, PNG, WebP or SVG data: URL of at most 48 KB")));
+        }
+        out.insert("iconMotion".into(), json!(motion));
     }
     if let Some(url) = opt_text(o, "url", MAX_URL + 1)? {
         let lower = url.to_ascii_lowercase();
@@ -208,11 +231,44 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             out.insert(k.into(), json!(t));
         }
     }
+    if let Some(r) = snooze_repeat(o.get("snoozeRepeat")).map_err(|m| bad(format!("entry {id}: {m}")))? {
+        out.insert("snoozeRepeat".into(), r);
+    }
+    // `snoozeChange` (additive): the snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest.
+    match o.get("snoozeChange") {
+        None | Some(Value::Null) => {}
+        Some(c) => {
+            let latest = c.get("latest").and_then(Value::as_bool).ok_or_else(|| bad(format!("entry {id}: snoozeChange.latest must be true or false")))?;
+            out.insert("snoozeChange".into(), json!({ "latest": latest }));
+        }
+    }
+    // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
+    match o.get("time") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(t)) => match (opt_time(t, "start")?, opt_time(t, "end")?) {
+            (Some(start), Some(end)) if end > start => {
+                out.insert("time".into(), json!({ "start": start, "end": end }));
+            }
+            (Some(_), Some(_)) => return Err(bad(format!("entry {id}: time must end after it starts"))),
+            _ => return Err(bad(format!("entry {id}: time needs a start and an end"))),
+        },
+        Some(_) => return Err(bad(format!("entry {id}: time must be an object with a start and an end"))),
+    }
+    // `about` (additive): what the thing came to, in the app's words. Not drawn on the row; the shell's search and home page say it.
+    match o.get("about") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(a)) => {
+            if let Some(a) = about(&id, a)? {
+                out.insert("about".into(), a);
+            }
+        }
+        Some(_) => return Err(bad(format!("entry {id}: about must be an object with a line and points"))),
+    }
     match o.get("state") {
         None | Some(Value::Null) => {}
         Some(Value::Object(s)) => {
             let mut sm = Map::new();
-            for k in ["active", "loading", "audible", "agent", "unread", "asks"] {
+            for k in ["active", "loading", "audible", "sharing", "agent", "unread", "asks"] {
                 if let Some(b) = opt_bool(s, k)? {
                     sm.insert(k.into(), json!(b));
                 }
@@ -272,6 +328,12 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
                 if opt_bool(a, "destructive")? == Some(true) {
                     am.insert("destructive".into(), json!(true));
                 }
+                if let Some(Value::String(h)) = a.get("hint") {
+                    let h = clip(h, MAX_ACTION_HINT);
+                    if !h.is_empty() {
+                        am.insert("hint".into(), json!(h));
+                    }
+                }
                 acts.push(Value::Object(am));
             }
             out.insert("actions".into(), Value::Array(acts));
@@ -279,6 +341,43 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
     }
     Ok(Value::Object(out))
+}
+
+/// `snoozeRepeat` (additive): the row comes back again and again at a time of the day, on some days of the week (0 is Sunday; none:
+/// every day) or once a month. Read as `readRepeat` in sdk/types/snoozeRepeat.ts reads it. Unknown fields are dropped.
+fn snooze_repeat(v: Option<&Value>) -> Result<Option<Value>, &'static str> {
+    let r = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(r)) => r,
+        Some(_) => return Err("snoozeRepeat must be an object"),
+    };
+    let time = |s: &str| -> bool {
+        let b = s.as_bytes();
+        b.len() == 5
+            && b[2] == b':'
+            && [0, 1, 3, 4].iter().all(|i| b[*i].is_ascii_digit())
+            && s[..2].parse::<u8>().is_ok_and(|h| h < 24)
+            && s[3..].parse::<u8>().is_ok_and(|m| m < 60)
+    };
+    let at = r.get("at").and_then(Value::as_str).filter(|s| time(s)).ok_or("snoozeRepeat.at must be a time such as 09:00")?;
+    let days = r.get("days").filter(|d| !d.is_null());
+    let month_day = r.get("monthDay").filter(|d| !d.is_null());
+    match (days, month_day) {
+        (Some(_), Some(_)) => Err("snoozeRepeat takes days or monthDay, not both"),
+        (None, None) => Ok(Some(json!({ "at": at }))),
+        (None, Some(d)) => match d.as_u64() {
+            Some(d @ 1..=31) => Ok(Some(json!({ "at": at, "monthDay": d }))),
+            _ => Err("snoozeRepeat.monthDay must be 1 to 31"),
+        },
+        (Some(list), None) => {
+            const WRONG: &str = "snoozeRepeat.days must be a list of days, 0 (Sunday) to 6";
+            let list = list.as_array().filter(|l| !l.is_empty()).ok_or(WRONG)?;
+            let mut days = list.iter().map(|d| d.as_u64().filter(|d| *d < 7).ok_or(WRONG)).collect::<Result<Vec<_>, _>>()?;
+            days.sort_unstable();
+            days.dedup();
+            Ok(Some(if days.len() == 7 { json!({ "at": at }) } else { json!({ "at": at, "days": days }) }))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8)
@@ -365,6 +464,41 @@ pub fn check_entry_kin(entry: &Value) -> Result<Option<Vec<Value>>, String> {
     }
     out.truncate(MAX_KIN_LINKS);
     Ok((!out.is_empty()).then_some(out))
+}
+
+/// `{line?: text, points?: text[]}`, each on one line and cut to a length. Empty ones go, points past the twelfth too, and None is an
+/// `about` with nothing left.
+fn about(id: &str, a: &Map<String, Value>) -> MiniResult<Option<Value>> {
+    let one = |s: &str, max: usize| clip(&s.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "), max);
+    let mut out = Map::new();
+    match a.get("line") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(s)) => {
+            let line = one(s, MAX_ABOUT_LINE);
+            if !line.is_empty() {
+                out.insert("line".into(), json!(line));
+            }
+        }
+        Some(_) => return Err(bad(format!("entry {id}: about.line must be a string"))),
+    }
+    match a.get("points") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(list)) => {
+            let mut points = Vec::new();
+            for p in list {
+                let p = p.as_str().ok_or_else(|| bad(format!("entry {id}: about.points must be a list of texts")))?;
+                let p = one(p, MAX_ABOUT_POINT);
+                if !p.is_empty() && points.len() < MAX_ABOUT_POINTS {
+                    points.push(p);
+                }
+            }
+            if !points.is_empty() {
+                out.insert("points".into(), json!(points));
+            }
+        }
+        Some(_) => return Err(bad(format!("entry {id}: about.points must be a list of texts"))),
+    }
+    Ok((!out.is_empty()).then_some(Value::Object(out)))
 }
 
 /// `{values: number[2..60] (finite, ≥ 0), max?: number > 0, tint?: accent|ok|warn|danger, label?: text}`: a tiny line chart the
@@ -844,6 +978,24 @@ mod kin_tests {
     use super::*;
 
     #[test]
+    fn a_moving_icon_is_a_bounded_picture_of_a_kind_that_can_move() {
+        let with = |motion: Value| normalize(&json!({"id":"web", "kind":"tab", "title":"Web", "iconMotion": motion}));
+        for mime in ["image/gif", "image/png", "image/webp", "image/svg+xml"] {
+            let motion = format!("data:{mime};base64,AAAA");
+            assert_eq!(with(json!(motion)).unwrap()["iconMotion"], motion);
+            let longest = format!("{motion}{}", "A".repeat(MAX_ICON_MOTION_BYTES - motion.len()));
+            assert_eq!(with(json!(longest)).unwrap()["iconMotion"], longest);
+            assert!(with(json!(format!("{longest}A"))).is_err());
+        }
+        for no in ["data:image/jpeg;base64,AAAA", "data:image/x-icon;base64,AAAA", "data:text/html,<b>", "icon.gif", "https://a.example/x.gif"] {
+            assert!(with(json!(no)).is_err(), "{no}");
+        }
+        assert!(with(Value::Null).unwrap().get("iconMotion").is_none());
+        // With its still icon, such a row still travels in the event itself.
+        assert!(MAX_ICON_MOTION_BYTES + MAX_ICON_BYTES < MAX_DELTA_BYTES);
+    }
+
+    #[test]
     fn ico_favicons_are_allowed_only_as_bounded_icons() {
         for mime in ["image/x-icon", "image/vnd.microsoft.icon"] {
             let icon = format!("data:{mime};base64,AAABAA==");
@@ -854,6 +1006,126 @@ mod kin_tests {
             tab["thumbnail"] = Value::Null;
             tab["icon"] = json!(format!("{icon}{}", "A".repeat(MAX_ICON_BYTES)));
             assert!(normalize(&tab).is_err());
+        }
+    }
+
+    #[test]
+    fn an_action_hint_is_kept_only_as_short_plain_text() {
+        let with = |h: Value| {
+            normalize(&json!({"id":"t", "kind":"tab", "title":"T", "actions":[{"id":"pin", "label":"Pin tab", "hint":h}]})).unwrap()["actions"][0].clone()
+        };
+        assert_eq!(with(json!("⌘D"))["hint"], "⌘D");
+        assert_eq!(with(json!("  Ctrl+Shift+T "))["hint"], "Ctrl+Shift+T");
+        assert_eq!(with(json!("x".repeat(40)))["hint"].as_str().unwrap().chars().count(), MAX_ACTION_HINT);
+        for bad in [json!(""), json!("   "), json!(7), json!(true), json!(null), json!({"a":1})] {
+            assert!(with(bad.clone()).get("hint").is_none(), "{bad}");
+        }
+        let none = normalize(&json!({"id":"t", "kind":"tab", "title":"T", "actions":[{"id":"pin", "label":"Pin tab"}]})).unwrap();
+        assert!(none["actions"][0].get("hint").is_none());
+    }
+
+    #[test]
+    fn a_time_is_kept_only_with_an_end_after_its_start() {
+        let with = |t: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Standup", "time":t}));
+        assert_eq!(with(json!({"start": 1_000, "end": 2_000.9, "zone": "x"})).unwrap()["time"], json!({"start": 1_000, "end": 2_000}));
+        assert!(with(json!(null)).unwrap().get("time").is_none());
+        assert!(normalize(&json!({"id":"s", "kind":"item", "title":"Standup"})).unwrap().get("time").is_none());
+        for (bad, says) in [
+            (json!(5), "must be an object"),
+            (json!([1, 2]), "must be an object"),
+            (json!({}), "needs a start and an end"),
+            (json!({"start": 1}), "needs a start and an end"),
+            (json!({"start": null, "end": 2}), "needs a start and an end"),
+            (json!({"start": 2, "end": 2}), "end after it starts"),
+            (json!({"start": 3, "end": 2}), "end after it starts"),
+            (json!({"start": -1, "end": 2}), "start must be a time"),
+            (json!({"start": 1, "end": "2"}), "end must be a time"),
+            (json!({"start": 1, "end": 1e15}), "end must be a time"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn a_snooze_until_the_page_changes_says_whether_it_has_a_latest_day() {
+        let with = |c: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"Tickets", "snoozedUntil":1, "snoozeChange":c}));
+        assert_eq!(with(json!({"latest": true, "since": 5})).unwrap().get("snoozeChange"), Some(&json!({"latest": true})));
+        assert_eq!(with(json!({"latest": false})).unwrap().get("snoozeChange"), Some(&json!({"latest": false})));
+        assert_eq!(with(json!(null)).unwrap().get("snoozeChange"), None);
+        for wrong in [json!(true), json!({}), json!({"latest": "yes"})] {
+            assert_eq!(with(wrong).unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        }
+    }
+
+    #[test]
+    fn a_repeating_snooze_is_a_time_on_some_days_or_once_a_month() {
+        let with = |r: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"News", "snoozeRepeat":r}));
+        let kept = |r: Value| with(r).unwrap().get("snoozeRepeat").cloned();
+        assert_eq!(kept(json!({"at": "09:00", "by": "Ben"})), Some(json!({"at": "09:00"})));
+        assert_eq!(kept(json!({"at": "23:59", "days": [5, 1, 1]})), Some(json!({"at": "23:59", "days": [1, 5]})));
+        assert_eq!(kept(json!({"at": "09:00", "days": [0, 1, 2, 3, 4, 5, 6]})), Some(json!({"at": "09:00"})), "all seven is every day");
+        assert_eq!(kept(json!({"at": "09:00", "days": null, "monthDay": 31})), Some(json!({"at": "09:00", "monthDay": 31})));
+        assert_eq!(kept(json!(null)), None);
+        for (bad, says) in [
+            (json!("09:00"), "must be an object"),
+            (json!({}), "at must be a time"),
+            (json!({"at": "9:00"}), "at must be a time"),
+            (json!({"at": "24:00"}), "at must be a time"),
+            (json!({"at": "09:60"}), "at must be a time"),
+            (json!({"at": "0é:0"}), "at must be a time"),
+            (json!({"at": "09:00", "days": []}), "days must be a list"),
+            (json!({"at": "09:00", "days": [7]}), "days must be a list"),
+            (json!({"at": "09:00", "days": 1}), "days must be a list"),
+            (json!({"at": "09:00", "monthDay": 0}), "monthDay must be 1 to 31"),
+            (json!({"at": "09:00", "days": [1], "monthDay": 1}), "not both"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn what_a_row_came_to_is_cut_to_short_lines() {
+        let with = |a: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Launch", "about":a}));
+        let kept = |a: Value| with(a).unwrap().get("about").cloned();
+        assert_eq!(
+            kept(json!({"line": " 3 decided,\n5 actions ", "points": ["Go with\tthe blue theme", "  ", "Ship on Friday"], "by": "Ben"})),
+            Some(json!({"line": "3 decided, 5 actions", "points": ["Go with the blue theme", "Ship on Friday"]}))
+        );
+        assert_eq!(kept(json!({"line": null, "points": ["One"]})), Some(json!({"points": ["One"]})));
+        assert_eq!(kept(json!({"line": "4 actions", "points": []})), Some(json!({"line": "4 actions"})));
+        for nothing in [json!(null), json!({}), json!({"line": " ", "points": ["", "\n"]}), json!({"points": null})] {
+            assert_eq!(kept(nothing.clone()), None, "{nothing}");
+        }
+        // Characters, not bytes; the most of each.
+        let long = kept(json!({"line": "é".repeat(121), "points": vec!["ü".repeat(161); 14]})).unwrap();
+        assert_eq!(long["line"], json!(format!("{}…", "é".repeat(119))));
+        assert_eq!(long["points"], json!(vec![format!("{}…", "ü".repeat(159)); 12]));
+        assert_eq!(kept(json!({"line": "é".repeat(120), "points": ["ü".repeat(160)]})), Some(json!({"line": "é".repeat(120), "points": ["ü".repeat(160)]})));
+        for (bad, says) in [
+            (json!("3 decided"), "about must be an object"),
+            (json!(["One"]), "about must be an object"),
+            (json!({"line": 3}), "about.line must be a string"),
+            (json!({"points": "One"}), "about.points must be a list"),
+            (json!({"points": ["One", 2]}), "about.points must be a list"),
+            (json!({"points": [null]}), "about.points must be a list"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn accent_is_kept_only_as_a_hex_colour() {
+        let with = |a: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"T", "pinned":true, "accent":a})).unwrap();
+        assert_eq!(with(json!("#1a2b3c"))["accent"], "#1a2b3c");
+        assert_eq!(with(json!("#1A2B3C"))["accent"], "#1a2b3c");
+        for bad in [json!("red"), json!("#abc"), json!("#12345g"), json!("#1234567"), json!("1a2b3c"), json!(7), json!(null)] {
+            assert!(with(bad.clone()).get("accent").is_none(), "{bad}");
         }
     }
 
@@ -968,7 +1240,7 @@ mod kin_tests {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
             dir: dir.path().to_path_buf(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

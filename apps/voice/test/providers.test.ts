@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseEngine, chooseSpeaker, speakers, speechProviders, type ModelEntry, type ProviderRow } from "../src/core/providers";
+import { chooseEngine, chooseSpeaker, recordingGoesTo, speakers, speechProviders, type ModelEntry, type ProviderRow } from "../src/core/providers";
 
 const own: ModelEntry = { provider: "oa", kind: "openai", id: "gpt-5" };
 const gateway: ModelEntry = { provider: "gateway-openai", kind: "openai", id: "gpt-5", gateway: true };
@@ -56,6 +56,15 @@ describe("declared speech models", () => {
   });
 });
 
+describe("who gets the recording", () => {
+  const list = speechProviders([own], [{ id: "oa", kind: "openai", name: "Work account" }, { id: "on-device", kind: "local_speech", speech: { transcribe: "parakeet" } }]);
+  const to = (provider: string, language = "", web = false, l = list) => recordingGoesTo({ provider, language }, l, web);
+  it("is the service that `chooseEngine` picks, and nobody when it stays on this computer or nothing listens", () => {
+    expect([to(""), to("on-device"), to("oa"), to("", "de")]).toEqual(["", "", "Work account", "Work account"]);
+    expect([to("browser", "", true), to("", "", true, []), to("", "", false, [])]).toEqual(["Your browser's speech service", "Your browser's speech service", ""]);
+  });
+});
+
 describe("speech on this device", () => {
   const rows: ProviderRow[] = [
     { id: "oa", kind: "openai", speech: { transcribe: "gpt-4o-transcribe" } },
@@ -109,5 +118,17 @@ describe("who speaks", () => {
     const list = speakers(rows);
     expect(chooseSpeaker({ speakProvider: "" }, list, false)).toMatchObject({ engine: "server", provider: "oa" });
     expect(chooseSpeaker({ speakProvider: "" }, [], false)).toEqual({ engine: "none", label: "No voice" });
+  });
+});
+
+describe("what a provider is called", () => {
+  it("is the name the person gave it, not its id", () => {
+    const rows = [{ id: "prov_9f2", name: "Local studio", kind: "openai_compatible", available: true, speech: { transcribe: "whisper-1", speak: "tts-1" } }];
+    expect(chooseEngine({ provider: "" }, speechProviders([], rows), false).label).toBe("Local studio · whisper-1");
+    expect(chooseSpeaker({ speakProvider: "" }, speakers(rows), false).label).toBe("Local studio · tts-1");
+  });
+  it("is the kind as Settings says it when it was never given a name", () => {
+    const rows = [{ id: "local", name: "openai_compatible", kind: "openai_compatible", speech: { transcribe: "whisper-1" } }, { id: "openai", kind: "openai", speech: { transcribe: "whisper-1" } }];
+    expect(speechProviders([], rows).map((p) => chooseEngine({ provider: p.id }, speechProviders([], rows), false).label)).toEqual(["OpenAI-compatible · whisper-1", "OpenAI · whisper-1"]);
   });
 });

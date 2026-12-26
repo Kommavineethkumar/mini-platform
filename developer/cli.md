@@ -4,18 +4,71 @@
 
 | Command | What it does |
 | --- | --- |
-| `mini app new <name> [--kind K] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]` | Scaffold a package from the template of its kind |
+| `mini app new <name> [--kind K] [--start list] [--for HOST] [--point ID] [--surfaces S] [--pack-type T] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]` | Scaffold a package from the template of its kind |
 | `mini app check [<folder>\|<file.minipkg>] [--json]` | Check a package the way an install would; exit status 1 on error |
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
-| `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
-| `mini app dev [<folder>] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. Every relink reloads the app's open views in the desktop shell. It stops when its output is closed |
+| `mini app install <file.minipkg> [--scope S] [--yes] [--sha256 HASH]` | Install into a running Mini |
+| `mini app dev [<folder>] [--git URL] [--ref NAME] [--patch FILE-OR-HASH] [--dev-key PEM] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. Every relink reloads the app's open views in the desktop shell. It stops when its output is closed |
 | `mini skill install [DIR] [--force]` | Write the agent skill for building apps to `DIR/.claude/skills/mini-app/SKILL.md` (default: this folder). Replaces a changed copy only with `--force` |
 | `mini app test [<folder>] [--run COMMAND]` | Run the same check as `mini app check`, then the app's own tests; exit status 1 when either fails |
 | `mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]` | Add your signature (`signature.json`) to a package |
 | `mini app publish <file.minipkg> --scope SCOPE [--required] [--account ID]` | Publish through the running Mini with the portal account you are signed in to |
 | `mini app publish <file.minipkg> --scope SCOPE --portal URL [--token-file FILE\|--token-stdin] [--list-only] [--json]` | Publish straight to a portal, for scripts |
 | `mini completions bash\|zsh\|fish` | Print a completion script for your shell |
+
+## Develop from Git
+
+Start Mini with `--dev`. Use a profile for development so builds run away from personal data.
+For a trusted repository with a watch script, run
+
+```sh
+mini app dev my-app --git https://example.org/team/app.git --ref main \
+  --build 'pnpm install --frozen-lockfile && pnpm run watch'
+```
+
+Git clones a branch or tag into a new folder. Omit `--ref` for the default branch.
+Mini runs only the build command you supply, with your computer account's permissions.
+Review unfamiliar code before running it. A new development folder gets all the capabilities
+it requests. For a project with `package.json`, have the watcher write `dist/manifest.json`
+and the built files. For a ready-to-run folder, edit files directly and omit `--build`.
+Resume with `mini app dev my-app --build 'pnpm run watch'`. This leaves Git and local edits alone.
+
+## Patch an installed app
+
+The publisher chooses who can patch a release by setting `devKeys` in its manifest before shipping.
+
+* Omit the field or use `[]` to lock it. Existing releases default to locked.
+* Use `["*"]` to allow everyone with local developer access.
+* For selected developers, list each developer's Ed25519 public key as 64 lowercase hex digits.
+  Each developer makes their own private key outside the project and shares only the public line.
+
+```sh
+openssl genpkey -algorithm ed25519 -out "$HOME/mini-dev.pem"
+openssl pkey -in "$HOME/mini-dev.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n'
+echo
+```
+
+Keep release signing keys separate. Install the publisher's release through a trusted catalog or
+check its SHA-256 from a trusted channel with `mini app install original.minipkg --sha256 HASH`.
+A local file without a trusted checksum does not establish publisher identity.
+
+```sh
+mini app dev my-app --patch original.minipkg --dev-key "$HOME/mini-dev.pem" \
+  --build 'pnpm run watch'
+```
+
+You can also pass the installed archive's SHA-256 as `--patch HASH`, combine this with
+`--git` on the first run, and omit `--dev-key` for an open release. The app must be enabled
+and installed in one scope. Mini's bundled apps are excluded. Keep the manifest unchanged.
+Each accepted build runs with the installed permissions and can change real app data.
+A rejected build leaves the last good snapshot active. Stopping the watcher stops updates.
+Restart the host to return to the installed files. A new release needs a fresh patch against
+its own hash and can revoke keys by removing them.
+
+Mini preserves the original archive during development. Pack into a new file each time.
+An existing signature is protected from in-place replacement. These checks protect Mini's
+workflows. Someone who controls the filesystem can still edit a local copy outside Mini.
 
 ## new
 
@@ -25,8 +78,10 @@
 | --- | --- | --- |
 | `--for <host app id>` | plugin, pack (required) | The app it extends, for example `--for dev.mini.editor`. Refused for other kinds |
 | `--point <id>` | plugin, pack | The host's extension point; default `<host name>.extension` |
+| `--start list` | app | A whole small app to change into yours: a list with typed storage, add, search, edit, delete with undo, an empty state, a widget, two launcher commands and tests. Without it: one field, one button and one action. `--surfaces widget` is already in it |
 | `--surfaces widget,status` | app, plugin, service | Adds a widget (an action that returns widget data, and a `widgets` entry) and/or a status item (an action that sets the top-bar status). `view` is implied for an app |
 | `--pack-type language\|theme\|skills` | pack | Default `language` |
+| `--sdk <folder>` | all but `--script` | A project outside the Mini repository: `<folder>` is what `node tools/pack-sdk.mjs --out <folder>` wrote. See [Build outside the repository](outside.md) |
 | `--script` | service | One plain `worker.js` plus `manifest.json`, `icon.svg` and a README: no `package.json`, no Vite, no `node_modules`. Check and pack the folder as it is. Not combined with `--surfaces` |
 
 A `--script` service has nothing to build: `mini app check <folder>` and `mini app pack <folder>` work on the folder you scaffolded, and the worker must stay one file with no `import` lines. Choose it for a small job on a timer; start a normal service when you want TypeScript, a test or more than one file.
@@ -41,7 +96,15 @@ Each other template builds without edits and passes `mini app check`. Inside a M
 * a built folder (a package root, or a project's `dist/`): all its files;
 * a project that is not built yet: the manifest, and that the sources behind `entry.ui`, `entry.worker` and the icon exist. It says so, and you check again after the build.
 
-Warnings (unknown top-level fields, no icon, no description) never change the exit status. Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
+Warnings never change the exit status. They name what installs and then fails or reads badly, and what to write instead:
+
+* unknown top-level fields, no icon, no description;
+* `worker.js` uses a capability, or another app's action, that the manifest does not allow (in a built folder or a package);
+* actions with no description of their own, which Mini's agent cannot choose;
+* an action whose name says that it changes something (`add`, `delete`, `send`…) with `sideEffect: "none"`;
+* a capability with no reason, and more than five launcher commands.
+
+ Not checked offline: action ids another installed app uses, and the permission review. `--json` prints `{ok, path, mode, id, version, kind, errors: [{code, message}], warnings, notes}`.
 
 ## test
 
@@ -49,7 +112,7 @@ Warnings (unknown top-level fields, no icon, no description) never change the ex
 
 ## sign
 
-`mini app sign` reads an Ed25519 private key in PEM form (the file `openssl genpkey -algorithm ed25519 -out key.pem` writes) and puts a `signature.json` into the package: a list of `{keyid, sig}` in the format of `tools/sign-catalog-metadata.mjs`, where `sig` signs the package's content digest (every file's name and bytes except `signature.json`). The package is checked the way an install checks it before it is signed, the file is replaced in place unless you pass `--out`, and signing again with the same key gives the same bytes. The command prints the key id, the public key and the content digest; it never prints the private key or the key file's text. `--key-id` names the key for a verifier (letters, digits, `-` and `_`); the default is the SHA-256 of the public key.
+`mini app sign` reads an Ed25519 private key in PEM form (the file `openssl genpkey -algorithm ed25519 -out key.pem` writes) and puts a `signature.json` into the package: a list of `{keyid, sig}` in the format of `tools/sign-catalog-metadata.mjs`, where `sig` signs the package's content digest (every file's name and bytes except `signature.json`). The package is checked the way an install checks it before it is signed, an unsigned writable file is signed in place by default. Use `--out` with a new filename to preserve the input or sign an already signed package. The command prints the key id, the public key and the content digest; it never prints the private key or the key file's text. `--key-id` names the key for a verifier (letters, digits, `-` and `_`); the default is the SHA-256 of the public key.
 
 What the signature does today: `mini-trust` verifies it against a publisher's public key and key id. Mini does not check it when a package is installed yet, and a listing does not show it.
 
@@ -82,7 +145,7 @@ The same file is committed as `sdk/types/manifest.schema.json`. In VS Code: `"js
 
 ## Building with an AI agent
 
-`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (`mini skill install` writes it to `.claude/skills/mini-app/` in the folder you name; the skill is built into the `mini` binary). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold, and another test runs its `new` and `check` examples through the binary. The skill says an app folder must be inside a Mini checkout (the SDK is not published); a `--script` service works anywhere. When the Mini Agent app is installed and on, the Library page has a "Build with the Agent" button, the palette has "Build an app with the Agent", and the Builder's stand-in dialog has the same button. Each opens the Agent on an unsent draft that tells it to run `mini skill install`, read the file, and follow it; nothing is sent until the person presses send.
+`developer/skills/mini-app/SKILL.md` is a short, ready-to-use skill for coding agents (`mini skill install` writes it to `.claude/skills/mini-app/` in the folder you name; the skill is built into the `mini` binary). It walks an agent through `mini app new`, `check`, build and `pack`, and tells it to leave the install review to the person: an agent never passes `--yes` on its own. A test in the `mini` crate fails if the skill names a command or flag that `mini --help` does not list, or skips one of the kinds `mini app new` can scaffold, and another test runs its `new` and `check` examples through the binary. The skill covers a folder of its own with `--sdk` and a folder inside a Mini checkout. When the Mini Agent app is installed and on, the Library page has a "Build with the Agent" button, the palette has "Build an app with the Agent", and the Builder's stand-in dialog has the same button. Each opens the Agent on an unsent draft that tells it to run `mini skill install`, read the file, and follow it; nothing is sent until the person presses send.
 
 ## Agent commands
 

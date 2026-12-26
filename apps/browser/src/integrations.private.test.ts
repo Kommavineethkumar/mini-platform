@@ -17,7 +17,7 @@ vi.mock("./live", () => ({ quietToast }));
 const { sharePageAction } = await import("./integrations");
 const { buildPacket, packetShare } = await import("./core/share");
 
-const ACTIONS = ["askPage", "askSelection", "notePage", "noteSelection", "editor", "recipe", "speak"] as const;
+const ACTIONS = ["askPage", "askSelection", "notePage", "noteSelection", "sendSelection", "editor", "recipe", "makeApp", "speak"] as const;
 const everythingSent = () => JSON.stringify([send.mock.calls, openView.mock.calls, call.mock.calls]);
 
 beforeEach(() => {
@@ -73,8 +73,18 @@ describe("a public tab's hand-off", () => {
   });
 });
 
-describe("a research packet", () => {
-  it("leaves a private page out of the packet and out of the message that carries it, with only a label in the left-out list", () => {
+describe("a public tab handed to Recipes", () => {
+  it("carries exactly its address and title: nothing is read from the page, and none of the tab's own state goes", async () => {
+    await sharePageAction("pub", "recipe", PRIVATE_TEXT);
+    expect(openView.mock.calls).toEqual([[{ app: "dev.mini.recipes", view: "main", slot: "pane", params: { forThing: { kind: "page", url: "https://public.example/post", title: "Public post" } } }]]);
+    expect(evalIn).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    for (const marker of [PRIVATE_TEXT, ...Object.values(OWN)]) expect(everythingSent()).not.toContain(String(marker));
+  });
+});
+
+describe("a pack of pages", () => {
+  it("leaves a private page out of the pack and out of the message that carries it, with only a label in the left-out list", () => {
     const candidates = [
       { url: "https://public.example/post", title: "Public post", private: false },
       { url: PRIVATE_URL, title: PRIVATE_TITLE, note: PRIVATE_TEXT, excerpt: PRIVATE_TEXT, private: true },

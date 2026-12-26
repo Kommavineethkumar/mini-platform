@@ -160,15 +160,19 @@ describe("Quick style on a new app", () => {
     const shown = sanitize(got.html).html;
     const [light] = fitAccent("#c42d72", "light");
     expect(shown).toContain(`--accent:${light}`);
-    expect(readLook(shown).accent).toBe(light);
+    // The Style panel marks the colour that was picked, not the shade that the page is written in.
+    expect(readLook(shown).accent).toBe("#c42d72");
   });
 
-  it("changes the typeface in the app's own styles only, and asks the model when they set none", () => {
+  it("writes a chosen typeface into the app's own styles, where it outranks the bridge that sets Mini's", () => {
     const own = sanitize(NEW_APP(`<style>body{font-family:system-ui, -apple-system, "Segoe UI", sans-serif}</style>`)).html;
     const font = 'ui-serif, Georgia, "Times New Roman", serif';
-    const got = applyLook(own, { font });
-    expect("html" in got && got.html.includes(`font-family:${font}`)).toBe(true);
-    expect(applyLook(sanitize(NEW_APP("")).html, { font })).toEqual({ miss: ["font"] });
+    for (const got of [applyLook(own, { font }), applyLook(sanitize(NEW_APP("")).html, { font })]) {
+      if (!("html" in got)) throw new Error("expected a page");
+      expect(got.html).toContain(`html body h3 { font-family: ${font} !important; }`);
+      expect(sanitize(got.html).html).toBe(got.html);
+      expect(readStyle(got.html)).toEqual(readStyle(own));
+    }
   });
 
   it("writes nothing the sanitizer would change, for a new app and one made before styles", () => {
@@ -190,15 +194,16 @@ describe("Quick style on a new app", () => {
 });
 
 describe("the page structures", () => {
-  it("give every action a keyboard path: list rows are buttons and a board card has a Move button beside its drag", () => {
+  it("give every action a keyboard path: list rows are buttons, and the board is Mini's own, whose cards move by keys too", () => {
     expect(frameFor({ ...DEFAULT_STYLE, layout: "list-detail" }).markup).toMatch(/<li class="item"[^>]*><button /);
     const board = frameFor({ ...DEFAULT_STYLE, layout: "board" }).markup;
-    expect(board).toContain('draggable="true"');
-    expect(board).toMatch(/<button class="button quiet" data-move="a1">Move to next column<\/button>/);
+    expect(board).not.toContain("draggable"); // drag by hand is what app-blocks.test.ts holds the supplied board to
+    expect(board).toContain("board(boardDiv, { ... })");
+    expect(HELPER_SIGNATURES).toContain("drag, keys and a Move menu");
   });
 
-  it("draws the dashboard chart in a viewBox, so the chart checks read it", () => {
-    expect(frameFor({ ...DEFAULT_STYLE, layout: "dashboard" }).markup).toMatch(/<svg id="chart" viewBox="0 0 \d+ \d+"/);
+  it("leaves the dashboard's chart to Mini's own", () => {
+    expect(frameFor({ ...DEFAULT_STYLE, layout: "dashboard" }).markup).toMatch(/<div id="per-day"><\/div><\/section><!-- chart\(perDay, /);
   });
 
   it("says save keeps the examples: only export and reminders take real(list)", () => {

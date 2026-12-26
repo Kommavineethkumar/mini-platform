@@ -9,9 +9,11 @@ import {
   applyFocusInput, categorizeActions, connExplain, disconnectedMessage, friendlyError, isUnreachable, pillState, coerceForm, deviceName, iconDataUrl, initialValues, layoutFor, liveStatus, needsConfirm, normalizePref,
   normalizeSnapshot, pairCodeFrom, resolveTarget, schemaFields, shortcutsWidget, statusLine, stripPairCode, summarize, togglePin,
   PINS_KEY, SUMMARY_KEY, STATUS_MAX_CHARS,
+  controllableApps,
 } from "../src/model";
 import { ICONS } from "@mini/kit";
-import { AGENT, NOTES, TERMINAL, snapshot } from "./fixtures";
+import { AGENT, NOTES, REMOTE, TERMINAL, snapshot } from "./fixtures";
+import { splitScrub } from "../src/ui/TouchBar";
 
 function ctx(store = new Map<string, unknown>()) {
   const c: WorkerCtx = {
@@ -31,16 +33,16 @@ describe("manifest", () => {
   it("is valid and declares the Remote contract", () => {
     expect(checkManifest(manifest)).toEqual([]);
     expect(validateSurfaces(manifest as never, manifest.capabilities.map((c) => c.id))).toBeNull();
-    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: "1.0.0", category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
+    expect(manifest).toMatchObject({ id: "dev.mini.remote", name: "Remote", version: expect.stringMatching(/^1\.\d+\.\d+$/), category: "productivity", entry: { ui: "ui/index.html", worker: "worker.js" }, roles: ["desktop", "server"] });
     expect(manifest.views[0]).toMatchObject({ id: "main", keepAlive: true, default: "dock", slots: ["dock", "pane", "full-page", "sidebar-panel", "window"] });
     expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "notify", "shell.views", "storage.kv"]);
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, [a.handler, a.sideEffect]]));
     expect(fx).toEqual({ "remote.focus.v1": ["ui", "local"], "remote.pin.v1": ["worker", "local"], "remote.status.v1": ["worker", "none"], "remote.widget.status.v1": ["worker", "none"] });
     expect(manifest.topbar.actions[0]).toMatchObject({ id: "follow", icon: "cursor", action: "remote.focus.v1", input: { followActive: true } });
     expect(manifest.surfaces[0]).toMatchObject({ type: "status", action: "remote.status.v1", placement: ["topbar", "sidebar-footer"], defaultOn: false, refreshSec: 10, needs: ["storage.kv"] });
-    expect(checkWidgetData(manifest.widgets[0]!.preview)).toBeNull();
+    expect(checkWidgetData(manifest.widgets[0].preview)).toBeNull();
     expect(manifest.settings.map((s) => [s.key, s.default])).toEqual([["followActiveByDefault", true], ["showTopbarActivities", true], ["hapticFeedback", true], ["requestDetails", true], ["labsPocket", false]]);
-    expect(ICONS[manifest.topbar.actions[0]!.icon as keyof typeof ICONS]).toBeTruthy();
+    expect(ICONS[manifest.topbar.actions[0].icon as keyof typeof ICONS]).toBeTruthy();
   });
 });
 
@@ -107,7 +109,7 @@ describe("action layout", () => {
   it("splits top-bar, pinned, one-tap and input actions and hides widget feeds", () => {
     const l = categorizeActions(NOTES, { "dev.mini.notes": ["notes.purge.v1"] });
     expect(l.topbar.map((t) => t.topbar.id)).toEqual(["new"]);
-    expect(l.topbar[0]!.action?.id).toBe("notes.create.v1");
+    expect(l.topbar[0].action?.id).toBe("notes.create.v1");
     expect(l.pinned.map((a) => a.id)).toEqual(["notes.purge.v1"]);
     expect(l.quick.map((a) => a.id)).toEqual(["notes.sync.v1"]);
     expect(l.inputs.map((a) => a.id)).toEqual(["notes.create.v1", "notes.search.v1"]);
@@ -119,6 +121,53 @@ describe("action layout", () => {
     const l = categorizeActions(TERMINAL, {});
     expect(l.topbar.map((t) => [t.topbar.id, !!t.topbar.hidden])).toEqual([["tab", false], ["clear", true]]);
     expect(l.quick).toEqual([]);
+  });
+
+  it("asks first for an action made for an agent, and runs one the app describes at once", () => {
+    const act = (id: string, previewed?: boolean) => ({ id, title: id, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { triggerId: { type: "string" } } }, ...(previewed === undefined ? {} : { previewed }) });
+    const l = categorizeActions({ ...NOTES, topbarActions: [], actions: [act("fire", false), act("stop", true), act("older.host")] }, {});
+    expect(l.inputs.map((a) => a.id)).toEqual(["fire"]);
+    expect(l.quick.map((a) => a.id)).toEqual(["stop", "older.host"]);
+  });
+
+  it("sets actions that only read apart, unless they are pinned", () => {
+    const read = (id: string, title: string, handler: "worker" | "ui") => ({ id, title, sideEffect: "none" as const, handler });
+    const app = { ...NOTES, actions: [...NOTES.actions, read("notes.list.v1", "List notes", "worker"), read("notes.open.v1", "Read the open note", "ui"), read("notes.search.open.v1", "Open search", "ui")] };
+    const l = categorizeActions(app, {});
+    expect(l.readers.map((a) => a.id)).toEqual(["notes.list.v1", "notes.open.v1"]);
+    expect(l.quick.map((a) => a.id)).toEqual(["notes.sync.v1", "notes.purge.v1", "notes.search.open.v1"]);
+    const { shown, more } = splitScrub(l);
+    expect(shown.some((x) => x.kind === "quick" && x.action.id === "notes.list.v1")).toBe(false);
+    expect(more.map((x) => x.kind !== "topbar" && x.action.id).slice(-2)).toEqual(["notes.list.v1", "notes.open.v1"]);
+    expect(categorizeActions(app, { [app.id]: ["notes.list.v1"] }).pinned.map((a) => a.id)).toEqual(["notes.list.v1"]);
+  });
+
+  it("keeps what was written for agents or for tidying up off the bar, and starts with the word people come with", () => {
+    const act = (id: string, title: string) => ({ id, title, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } });
+    const app = { ...NOTES, id: "x", topbarActions: [], actions: [act("bot", "Create an agent bot"), act("state", "Read or update bot state"), act("undo", "Take back an import of recipes"), act("ask", "Ask Mini's agent"), act("off", "Delete a dish")] } as unknown as typeof NOTES;
+    const l = categorizeActions(app);
+    expect(l.everyday.map((a) => a.id)).toEqual(["ask", "bot"]);
+    // Still there, in More and in the full list.
+    expect(l.all).toHaveLength(5);
+  });
+
+  it("leads with what a person would start with, and keeps the rest for More", () => {
+    const one = (id: string, title: string, o: object = {}) => ({ id, title, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: {} }, ...o });
+    const needs = (...keys: string[]) => ({ input: { type: "object", required: keys, properties: Object.fromEntries(keys.map((k) => [k, { type: "string" }])) } });
+    const actions = [
+      one("remind", "Send the morning reminder"), one("see", "See one bill", { sideEffect: "none", ...needs("name") }), one("change", "Change a bill", needs("id")),
+      one("paid", "Mark a bill as paid", needs("name")), one("empty", "Empty the bin", { sideEffect: "destructive" }), one("add", "Add a bill", needs("name", "amount")),
+      one("undo", "Undo a run", needs("runId")), one("many", "Add several bills", { input: { type: "object", required: ["bills"], properties: { bills: { type: "array" } } } }), one("tab", "Open a new tab", { handler: "ui" }),
+    ];
+    const app = { ...NOTES, id: "x", topbarActions: [], widgets: [], actions };
+    const { shown, more } = splitScrub(categorizeActions(app, {}));
+    const ids = (list: typeof shown) => list.map((x) => (x.kind === "topbar" ? x.entry.topbar.id : x.action.id));
+    expect(ids(shown)).toEqual(["add", "tab", "paid", "remind"]);
+    // Nothing is lost: the bar and More hold every one of them, and so does the deck's list, in the same order.
+    expect([...ids(shown), ...ids(more)].sort()).toEqual(actions.map((a) => a.id).sort());
+    expect(categorizeActions(app, {}).all.map((a) => a.id).slice(0, 4)).toEqual(["add", "tab", "paid", "remind"]);
+    // A pin goes before all of it, whatever it does.
+    expect(ids(splitScrub(categorizeActions(app, { x: ["empty"] })).shown)[0]).toBe("empty");
   });
 
   it("asks before destructive, external and confirm actions", () => {
@@ -313,5 +362,12 @@ describe("connection wording", () => {
   it("tells a host that could not be reached from a host that answered, even to refuse", () => {
     for (const e of [new TypeError("Failed to fetch"), new Error("Load failed"), new Error("")]) expect(isUnreachable(e)).toBe(true);
     for (const e of [Object.assign(new Error("That code is not valid."), { status: 400 }), Object.assign(new Error("Too many tries"), { status: 429 }), new Error("That code is not valid.")]) expect(isUnreachable(e)).toBe(false);
+  });
+});
+
+describe("apps to control", () => {
+  it("leaves out Remote and a theme, which has nothing to press", () => {
+    const theme = { ...NOTES, id: "dev.mini.theme-dusk", name: "Dusk", views: [], actions: [], topbarActions: [], widgets: [], settingsSchema: [] };
+    expect(controllableApps(snapshot({ apps: [NOTES, REMOTE, theme] })).map((a) => a.name)).toEqual(["Notes"]);
   });
 });

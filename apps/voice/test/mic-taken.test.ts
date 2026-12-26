@@ -173,6 +173,7 @@ describe("the session view hears access changes", () => {
     const r = rig();
     const heard: Record<string, (v: unknown) => void> = {};
     const fakeMini = {
+      kv: { get: async () => undefined },
       on: (ev: string, cb: (v: unknown) => void) => { heard[ev] = cb; return () => {}; },
       handle: () => {},
       link: { provide: () => ({ signal() {}, publish() {}, update() {}, state() {}, close() {} }) },

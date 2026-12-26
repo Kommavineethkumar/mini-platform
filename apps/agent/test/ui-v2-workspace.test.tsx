@@ -18,11 +18,11 @@ import { headerAction } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       must(listeners.get(ev), "the listener set").add(cb);
       return () => must(listeners.get(ev), "the listener set").delete(cb);
@@ -56,8 +56,8 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  cleanups.splice(0).forEach((f) => f());
-  controllers.splice(0).forEach((c) => c.dispose());
+  cleanups.splice(0).forEach((f) => { f(); });
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.restoreAllMocks();
 });
 
@@ -111,12 +111,16 @@ describe("1 · Composer: Act / Plan / Review", () => {
     const button = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
     const menu = () => root.querySelector('[role="menu"][aria-label="Mode"]');
     const radios = () => [...menu()!.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    const doing = () => radios().slice(0, 3);
-    expect(button().textContent?.trim()).toBe("Mode:Act");
+    const more = () => [...menu()!.querySelectorAll<HTMLButtonElement>(".mrow")].find((b) => b.textContent?.includes("More ways to work"));
+    const doing = () => radios().slice(3, 6);
+    expect(button().textContent?.trim()).toBe("Mode:Work");
     expect(root.querySelector(".ag-topbar-badges")).toBeNull();
     await click(button());
+    await click(more());
     expect([...menu()!.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["What it does", "How much it asks"]);
-    expect(doing().map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Act", "Plan", "Review"]);
+    expect(doing().map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Do it", "Plan", "Review"]);
+    // The preset above is the only row called Work.
+    expect(radios().filter((r) => r.querySelector(".l")?.textContent?.trim() === "Work")).toHaveLength(1);
     expect(doing().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     await click(doing()[1]);
     expect(c.state.interactionMode).toBe("plan");
@@ -139,15 +143,18 @@ describe("1 · Composer: Act / Plan / Review", () => {
     const { c } = await setup();
     await show(c);
     const button = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
-    expect(button().textContent?.trim()).toBe("Mode:Act");
-    expect(button().getAttribute("aria-label")).toBe("Mode: Act, Ask first");
+    expect(button().textContent?.trim()).toBe("Mode:Work");
+    expect(button().getAttribute("aria-label")).toBe("Mode: Work, Ask first");
     await click(button());
-    const asks = [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemradio"]')].slice(3);
+    await click([...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] .mrow')].find((b) => b.textContent?.includes("More ways to work")));
+    const asks = [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemradio"]')].slice(6);
     expect(asks.map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Ask first", "Make changes in Mini", "Look only"]);
     await click(asks[2]);
     expect(c.state.mode).toBe("read");
-    expect(button().textContent?.trim()).toBe("Mode:Act · Look only");
-    expect(button().getAttribute("aria-label")).toBe("Mode: Act, Look only");
+    // Act and Look only together are Chat; with Plan there is no such name, so the permission is said.
+    expect(button().getAttribute("aria-label")).toBe("Mode: Chat, Look only");
+    await act(() => c.setInteractionMode("plan"));
+    expect(button().textContent?.trim()).toBe("Mode:Plan · Look only");
   });
 
   it("keeps the composer's existing controls and names every button", async () => {
@@ -174,7 +181,7 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(options("Skills and commands").some((o) => o.startsWith("/review-changes"))).toBe(true);
     await type(input(), "/pl");
     expect(options("Skills and commands").map((o) => o.replace(/[[<].*$/, ""))).toEqual(["/plan", "/plan-feature"]);
-    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent!;
+    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent;
     expect(selected()).toContain("/plan");
     await key(input(), "ArrowDown");
     expect(selected()).toContain("/plan-feature");
@@ -229,7 +236,7 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(send).toHaveBeenCalledTimes(1);
-    const [text, opts] = send.mock.calls[0]!;
+    const [text, opts] = send.mock.calls[0];
     expect(text).toContain("Write a standup for Friday.");
     expect(text).toContain("shipped search");
     expect(opts).toEqual({ literal: true });
@@ -239,7 +246,27 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(c.state.interactionMode).toBe("plan");
-    expect(send.mock.calls[1]![0]).toContain("dark mode");
+    expect(send.mock.calls[1][0]).toContain("dark mode");
+  });
+
+  it("/fill typed in the box is sent as the full fill prompt with the typed details, in the current mode and not as a command", async () => {
+    const { c } = await setup();
+    await show(c);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    const modeBefore = c.state.interactionMode;
+    await type(input(), "/fill my company is Acme");
+    await key(input(), "Enter");
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    const [text, opts] = send.mock.calls[0] ?? [];
+    expect(opts).toEqual({ literal: true });
+    expect(text.startsWith("Fill in the empty boxes of the web page")).toBe(true);
+    expect(text).toContain("Also use the details I typed at the end");
+    expect(text.trimEnd().endsWith("my company is Acme")).toBe(true);
+    expect(text).toContain("Never press Submit");
+    expect(text).not.toMatch(/\$[@0-9{]|undefined/);
+    expect(c.state.interactionMode).toBe(modeBefore);
+    expect(input().value).toBe("");
   });
 
   it("/pin pins text to the chat and /export copies the chat as Markdown", async () => {
@@ -293,7 +320,7 @@ describe("3 · Composer: @ mentions", () => {
     expect(mentionItems(s, "@or", at("@or")).map((x) => `${x.kind}:${x.label}`)).toEqual(["bot:Orion", "skill:organize", "chat:Orchard"]);
     expect(mentionItems(s, "@memory:ork", at("@memory:ork")).map((x) => x.kind)).toEqual(["memory"]);
     expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"))).toEqual([]);
-    expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }]).map((x) => x.kind)).toEqual(["file"]);
+    expect(mentionItems(s, "@src/a.ts", at("@src/a.ts"), [{ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" }]).map((x) => x.kind)).toEqual(["file"]);
   });
 });
 
@@ -334,13 +361,13 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(c.session.resume).toHaveBeenCalled();
   });
 
-  it("Approve & Execute approves the plan of the chat's last run", async () => {
+  it("Start approves the plan of the chat's last run", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     await show(c);
     expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
-    await click(btn("Approve & Execute", root));
+    await click(btn("Start", root));
     expect(approve).toHaveBeenCalledWith("conv_1", plan, undefined);
   });
 
@@ -350,32 +377,33 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
     await show(c);
     await act(() => c.setInteractionMode("plan"));
-    await click(btn("Approve (Full auto)", root));
+    await click(byLabel("More for this plan", root));
+    await click([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("don’t ask at each step")));
     await settle(30);
     expect(c.state.conv?.activePlan?.status).toBe("approved");
     expect(c.state.interactionMode).toBe("act");
     expect(c.state.mode).toBe("full");
-    expect(send).toHaveBeenCalledWith("Execute the approved plan step by step.", { literal: true });
+    expect(send).toHaveBeenCalledWith("Start the plan.", { literal: true });
   });
 
-  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and keeps unfinished steps open", async () => {
+  it("approving a plan-mode chat's plan carries it out in Act, not Plan, and says which steps were not done", async () => {
     const { c } = await setup();
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan, interactionMode: "plan" })]);
     expect(c.state.interactionMode).toBe("plan");
     await act(async () => { await c.approvePlan("conv_1", plan); });
     expect(c.state.interactionMode).toBe("act");
-    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("executing"); }, { timeout: 2000 });
+    await vi.waitFor(() => { expect(c.state.conv?.activePlan?.status).toBe("completed"); }, { timeout: 2000 });
     await settle();
     const stored = (await c.store.getConversation("conv_1"))!;
     expect(stored.interactionMode).toBe("act");
-    expect(stored.activePlan?.status).toBe("executing");
+    expect(stored.activePlan?.check?.by).toBe("mini");
     expect(stored.lastRunId).not.toBe("r1");
     const turn = (await c.store.getRun(stored.lastRunId!))!;
-    expect(turn.prompt).toBe("Execute the approved plan step by step.");
+    expect(turn.prompt).toBe("Start the plan.");
     expect(turn.interactionMode).toBe("act");
     expect(turn.status).toBe("done");
-    expect(turn.plan?.status).toBe("executing");
-    expect(turn.plan?.steps.map((x) => x.status)).toEqual(["pending", "pending"]);
+    expect(turn.plan?.status).toBe("completed");
+    expect(turn.plan?.steps.map((x) => x.outcome)).toEqual(["not_done", "not_done"]);
   });
 
   it("does not approve a different draft that replaced the one shown in the chat", async () => {
@@ -386,7 +414,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const replacement = { ...plan, id: "plan_2", title: "Review the note titles" };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Start", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
@@ -401,21 +429,22 @@ describe("4 · Queue tray, and plan and review cards", () => {
     await seed(c, chat({ activePlan: plan, interactionMode: "plan" }), [run("r1", { plan })]);
     await act(() => c.toggleInspector(true, "plan"));
     await act(() => render(<Inspector c={c} s={c.state} />, root));
-    await click(btn("Revise…", root));
+    await click(byLabel("More for this plan", root));
+    await click([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Ask for a different plan")));
     const field = byLabel<HTMLInputElement>("What should change in the plan", root);
     assert(field);
     await type(field, "Keep only the first pass");
     const replacement = { ...plan, steps: plan.steps.slice(0, 1).map(step => ({ ...step, text: "Check titles instead" })) };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Send feedback", root));
+    await click(btn("Send", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
       expect(c.state.error).toMatch(/plan changed.*review/i);
       expect(field.isConnected).toBe(true);
       expect(field.value).toBe("Keep only the first pass");
-      expect(root.textContent).not.toContain("Sent back for changes.");
+      expect(root.textContent).not.toContain("A new plan is on its way");
     });
   });
 
@@ -436,7 +465,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
       return when === "before" ? modify(...args) : saved;
     });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Start", root));
     await started;
     try {
       await act(async () => { await c.open("conv_2"); });
@@ -526,11 +555,11 @@ describe("5 · Command palette and shortcuts", () => {
     expect(root.querySelector(".ag-palette")).toBeNull();
     await key(document, "k", { metaKey: true });
     expect(c.state.paletteOpen).toBe(true);
-    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]')!;
+    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command bar"]')!;
     const box = dlg.querySelector<HTMLInputElement>("input")!;
     expect(document.activeElement).toBe(box);
     const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);
-    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt"]));
+    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt", "Template: /fill"]));
     await type(box, "switch plan");
     expect(labels()).toEqual(["Switch to Plan"]);
     expect(box.getAttribute("aria-activedescendant")).toBe(dlg.querySelector('[role="option"]')!.id);
@@ -538,11 +567,13 @@ describe("5 · Command palette and shortcuts", () => {
     expect(labels()).toEqual([]);
     expect(dlg.textContent).toContain("Nothing matches “zzzz”.");
     await type(box, "switch");
-    expect(labels().slice(0, 3)).toEqual(["Switch to Act", "Switch to Plan", "Switch to Review"]);
+    expect(labels().slice(0, 5)).toEqual(["Switch to Chat", "Switch to Work", "Switch to Vibe", "Switch to Plan", "Switch to Review"]);
+    await type(box, "interaction");
+    expect(labels()).toEqual(["Switch to Plan", "Switch to Review"]);
     await key(box, "ArrowDown");
-    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Plan");
+    expect(dlg.querySelector('[aria-selected="true"] .t')!.textContent).toBe("Switch to Review");
     await key(box, "Enter");
-    expect(c.state.interactionMode).toBe("plan");
+    expect(c.state.interactionMode).toBe("review");
     expect(c.state.paletteOpen).toBe(false);
     expect(root.querySelector(".ag-palette")).toBeNull();
   });
@@ -565,10 +596,9 @@ describe("5 · Command palette and shortcuts", () => {
     });
     expect(chooseMode).not.toHaveBeenCalled();
     expect(c.state.paletteOpen).toBe(true);
-    await type(box, "switch");
+    await type(box, "interaction");
     const review = [...root.querySelectorAll<HTMLButtonElement>(".ag-palette-item")].find(b => b.textContent?.includes("Switch to Review")) as HTMLButtonElement;
     await act(() => {
-      fire("ArrowDown");
       fire("ArrowDown", true);
       fire("Enter", true);
       fire("Enter");
@@ -632,6 +662,11 @@ describe("5 · Command palette and shortcuts", () => {
     await click(root.querySelector(".ag-palette-item"));
     await settle();
     expect(input().value).toBe("/bug-hunt ");
+    await act(() => c.togglePalette(true));
+    await type(root.querySelector<HTMLInputElement>(".ag-palette-input") as HTMLInputElement, "/fill");
+    await click(root.querySelector(".ag-palette-item"));
+    await settle();
+    expect(input().value.trimEnd().endsWith("/fill")).toBe(true);
   });
 
   it("lists what applies now: Stop only while a run is going, chat commands only in a chat", async () => {
@@ -714,6 +749,10 @@ describe("6 · Inspector", () => {
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
+  /** Undo beside a change in "Changes you can undo". */
+  const undoOf = (el: ParentNode) => byLabel("Undo this reply's changes to 1 file: Before the edit", el as HTMLElement);
+  const undoes = (c: Controller) => vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (_id, o) => (o?.dryRun
+    ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" as const }] } : { restored: 1, errors: [] }));
   const tab = (name: string) => must([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name), `the ${name} tab`);
   // The sections that are not tabs are rows of the Inspector's "More sections" menu.
   const sectionRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More sections"] [role="menuitem"]')];
@@ -734,41 +773,50 @@ describe("6 · Inspector", () => {
     expect(body.getAttribute("aria-label")).toBe("Run");
     expect(body.textContent).toContain("Tidy my notes");
     expect(body.textContent).toContain("1 action of 25 allowed");
-    expect(body.textContent).toContain("Act · ask");
-    await click(btn("Open trace", body));
+    expect(body.textContent).toContain("Mode" + "Work");
+    await click(btn("See steps", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
-    expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    await click(byLabel("Restore files of checkpoint Before the edit", body));
+    expect(must(body.querySelector(".ag-checkpoint-list"), "the changes you can undo").textContent).toContain("Before the edit");
+    const restore = undoes(c);
+    // As under the reply: the press only checks, and asks once.
+    await click(undoOf(body));
     await settle();
-    expect(restore).toHaveBeenCalledWith("cp_1");
-    expect(body.textContent).toContain("Restored 1 file.");
+    expect(restore.mock.calls).toEqual([["cp_1", { dryRun: true }]]);
+    await click(btn("Yes, undo", body));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
+    expect(body.textContent).toContain("Put back 1 file.");
     await click(byLabel("Close inspector", pane()));
     expect(root.querySelector(".ag-inspector")).toBeNull();
   });
 
-  it("Run: claims one checkpoint restore before repaint", async () => {
+  it("Run: claims one undo before repaint", async () => {
     const { c } = await openOn();
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const button = byLabel("Restore files of checkpoint Before the edit", pane());
-    assert(button, "Missing checkpoint restore button");
-    await act(() => { button.click(); button.click(); });
+    const restore = undoes(c);
+    await click(undoOf(pane()));
     await settle();
-    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
-    expect(pane().textContent).toContain("Restored 1 file.");
+    const yes = must(btn("Yes, undo", pane()), "the confirmation");
+    await act(() => { yes.click(); yes.click(); });
+    await settle();
+    expect(restore.mock.calls.filter(([, o]) => !o?.dryRun)).toHaveLength(1);
+    expect(pane().textContent).toContain("Put back 1 file.");
   });
 
-  it("Run: a checkpoint button is retired as soon as Inspector closes", async () => {
+  it("Run: an undo waiting for its answer is retired as soon as Inspector closes", async () => {
     const { c } = await openOn();
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const close = byLabel("Close inspector", pane());
-    const stale = byLabel("Restore files of checkpoint Before the edit", pane());
-    assert(close && stale, "Missing inspector close or restore button");
-    await act(() => { close.click(); stale.click(); });
-    expect(restore).not.toHaveBeenCalled();
+    const restore = undoes(c);
+    const writes = () => restore.mock.calls.filter(([, o]) => !o?.dryRun);
+    await click(undoOf(pane()));
+    await settle();
+    const stale = must(btn("Yes, undo", pane()), "the confirmation");
+    await click(byLabel("Close inspector", pane()));
+    await act(() => { stale.click(); });
+    expect(writes()).toEqual([]);
     await click(await headerAction("Details"));
-    await click(byLabel("Restore files of checkpoint Before the edit", pane()));
-    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+    await click(undoOf(pane()));
+    await settle();
+    await click(btn("Yes, undo", pane()));
+    expect(writes()).toHaveLength(1);
   });
 
   it("Plan and Files: the chat's plan with its actions, and what the run changed", async () => {
@@ -779,7 +827,7 @@ describe("6 · Inspector", () => {
     expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
-    await click(btn("Approve & Execute", pane()));
+    await click(btn("Start", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
     expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");
@@ -896,9 +944,9 @@ describe("6 · Inspector", () => {
     const { c } = await openOn();
     await click(tab("Context"));
     const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
-    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1k of 10k tokens (10%)");
-    expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
-    expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
+    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("10% full. Plenty of room left.1k of 10k tokens");
+    expect(body.querySelector(".mem-bar")!.getAttribute("aria-label")).toBe("Your conversation 50%, What tools brought back 10%, Tools it can use 20%, Mini's instructions 10%, Saved notes 5%, Pinned 5%");
+    expect([...body.querySelectorAll(".mem-parts li")].map((li) => li.getAttribute("data-part"))).toEqual(["history", "toolResults", "tools", "system", "memory", "pinned"]);
     expect(body.querySelector(".ag-pin-list")!.textContent).toContain("Ship date");
     const pin = byLabel<HTMLInputElement>("Context to pin", body)!;
     expect(btn("Pin", body)!.disabled).toBe(true);
@@ -950,19 +998,19 @@ describe("6 · Inspector", () => {
     const { c } = await setup();
     await act(() => c.toggleInspector(true, "plan"));
     await act(() => render(<Inspector c={c} s={c.state} />, root));
-    expect(root.textContent).toContain("No plan in this chat.");
+    expect(root.textContent).toContain("No plan in this chat");
     await click(btn("Switch to Plan", root));
     expect(c.state.interactionMode).toBe("plan");
     await act(() => { c.toggleInspector(true, "files"); render(<Inspector c={c} s={c.state} />, root); });
     expect(root.textContent).toContain("This run changed no files.");
     await act(() => { c.toggleInspector(true, "context"); render(<Inspector c={c} s={c.state} />, root); });
-    expect(root.textContent).toContain("Nothing is in the context yet.");
+    expect(root.textContent).toContain("Nothing is in the memory yet.");
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
     expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Changes", "Files", "Context", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
-    await click(btn("Open Bot Studio", root));
+    await click(btn("Open bot settings", root));
     expect(c.state.studioOpen).toBe(true);
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     await act(() => { c.toggleInspector(false); render(<Inspector c={c} s={c.state} />, root); });
@@ -988,7 +1036,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await show(c);
     const list = byLabel("Chats", root)!;
     expect(list.textContent).toContain("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (value: typeof listed) => void;
@@ -1000,9 +1048,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await act(() => { retry.click(); retry.click(); });
     expect(read).toHaveBeenCalledTimes(count + 1);
     expect(list.textContent).toContain("Reading saved chats…");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet");
     expect(btn("Retry chat list", list)).toBeUndefined();
     expect(opened).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
@@ -1030,9 +1078,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
       mini.context = { workspace: "next-fixture-workspace" };
       for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
     });
-    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     await act(async () => { finish(older); await held; });
-    expect(list.textContent).toContain("No chats yet.");
+    expect(list.textContent).toContain("No chats yet");
     expect(list.textContent).not.toContain("Previous workspace fixture");
   });
 
@@ -1092,7 +1140,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const bar = byLabel("Filter chats", root)!;
     const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
     const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Needs you", "Unread"]);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running"]); // nothing needs you and nothing is unread
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
     await click(btn("Bots", bar));
@@ -1101,8 +1149,10 @@ describe("7 · Navigator: filters, branches and forks", () => {
     expect(titles()).toEqual(["Orion"]);
     await click(btn("Running", bar));
     expect(titles()).toEqual(["Long task"]);
-    expect(root.querySelector(".ag-list .row .ag-status-dot.running")).not.toBeNull();
-    await click(btn("Unread", bar));
+    expect(root.querySelector(".ag-list .row .conv-spin")).not.toBeNull();
+    // One chosen earlier stays while it is chosen, though nothing passes it any more.
+    await act(async () => { c.setChatFilter("unread"); });
+    expect(pressed()).toEqual(["Unread"]);
     expect(titles()).toEqual([]);
     expect(root.querySelector(".ag-list")!.textContent).toContain("Nothing unread.");
     await click(btn("Show all chats", root));
@@ -1197,7 +1247,7 @@ describe("8 · Tasks and the side panel", () => {
     await settle(20);
     expect(open).toHaveBeenCalledExactlyOnceWith(bot.id, expect.any(Function));
     expect(onOpenChat).toHaveBeenCalled();
-    expect(btn("Trace", row)).toBeTruthy();
+    expect(btn("See steps", row)).toBeTruthy();
   });
 
   it("the panel's switcher shows the mode, moves with Home and End, and opens the full view", async () => {
@@ -1213,7 +1263,7 @@ describe("8 · Tasks and the side panel", () => {
     const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
     await key(document, "End");
     expect(document.activeElement).toBe(items[items.length - 1]);
-    expect(items[items.length - 1]!.textContent).toContain("Open in full view");
+    expect(items[items.length - 1].textContent).toContain("Open in full view");
     await key(document, "Home");
     expect(document.activeElement).toBe(items[0]);
     await key(document, "Escape");
@@ -1254,7 +1304,8 @@ describe("persistent goal controls", () => {
     await draw();
     const card = byLabel("Goal", root)!;
     expect(card.textContent).toContain("Tests pass");
-    expect(card.querySelector('[title="18 tests passed"]')).toBeTruthy();
+    // On a press, and not only for a pointer that rests on the word.
+    expect([...card.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === "Evidence")?.textContent).toContain("18 tests passed");
     expect(card.textContent).toContain("2 / 20");
     await click(btn("Pause", card));
     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused"));

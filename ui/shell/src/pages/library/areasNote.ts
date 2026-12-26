@@ -48,12 +48,12 @@ export function undrawnText(ids: readonly string[], appName: string): string {
  * What the person can do about it, beside Open the Trust ledger. TRUST-HOST.md: a grant made on a request and struck there is kept
  * 30 days with Restore; not every way of taking access back leaves such a line, so it says "may".
  */
-export const UNDRAWN_LEDGER_TEXT = "If it was taken back in the last 30 days, you may be able to restore that access in the Trust ledger.";
+export const UNDRAWN_LEDGER_TEXT = "If it was taken back in the last 30 days, you may be able to restore that access in Settings › Agent.";
 
 /** Round one hundred and seventy-two: the ledger answered that every one of those areas has a line Restore can put back. */
-export const UNDRAWN_RESTORE_TEXT = "That access was taken back in the last 30 days, and you can restore it in the Trust ledger.";
+export const UNDRAWN_RESTORE_TEXT = "That access was taken back in the last 30 days, and you can restore it in Settings › Agent.";
 /** The ledger answered that some of those areas have such a line. */
-export const UNDRAWN_RESTORE_SOME_TEXT = "Some of that access was taken back in the last 30 days, and you can restore it in the Trust ledger.";
+export const UNDRAWN_RESTORE_SOME_TEXT = "Some of that access was taken back in the last 30 days, and you can restore it in Settings › Agent.";
 
 /**
  * The words beside Open the Trust ledger, from the ledger's own lines read as the Trust page reads them (read-only): plain only

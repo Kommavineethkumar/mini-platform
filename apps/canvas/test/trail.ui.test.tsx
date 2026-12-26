@@ -66,6 +66,7 @@ function fakeCollab(scope: CollabScope) {
   return { collab, kv, host };
 }
 const SCOPE = personalCollabScope("local:ws_1", { workspace: "My space" });
+const FROM = { app: "canvas", place: "My space" };
 
 const sending = (o: Record<string, unknown> = {}) => ({
   handoff: {
@@ -124,10 +125,11 @@ describe("Trail in Canvas (Labs)", () => {
     expect(button("Open in Creative", notice())).toBeUndefined();
     await act(async () => { must(button("Open in Builder: Launch tracker", trail), "chip").click(); });
     await tick(20);
-    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.builder", view: "main", params: { project: "p1" } });
+    // Leave as one motion: the way back also names the board it came from, as its title shows it.
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.builder", view: "main", params: { project: "p1", from: FROM } });
     await act(async () => { must(button("Open in Creative: Offsite ideas", trail), "chip").click(); });
     await tick(20);
-    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.creative", view: "main", params: { session: "s1", title: "Offsite ideas", kind: "brainstorm" } });
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.creative", view: "main", params: { session: "s1", title: "Offsite ideas", kind: "brainstorm", from: FROM } });
     const book = appKv.store.get(TRAIL_BOOK_KEY) as { key: string; trail: { from: string }[]; ids: string[] }[];
     expect(book).toHaveLength(1);
     expect(book[0]?.trail.map((s) => s.from)).toEqual(["builder", "creative"]);
@@ -248,7 +250,7 @@ describe("Trail in Canvas (Labs)", () => {
     expect(button("Open in Builder: Launch tracker", trail)).toBeTruthy();
     await act(async () => { chip.click(); });
     await tick(20);
-    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.creative", view: "main", params: { session: "s1", title: "Offsite ideas", kind: "brainstorm" } });
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.creative", view: "main", params: { session: "s1", title: "Offsite ideas", kind: "brainstorm", from: FROM } });
   });
 
   it("reads a missing provider as nobody, quietly", async () => {

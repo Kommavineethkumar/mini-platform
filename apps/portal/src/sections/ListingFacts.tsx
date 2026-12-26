@@ -2,19 +2,22 @@
 // asks for. Shared by Catalog's review sheet and the Approvals queue. The portal does not sign packages, so there is no
 // signature line here. With What it can touch on (Labs), the permissions card draws the access map instead (ListingTouch.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, Icon } from "@mini/kit";
+import { Button, Chip, Icon, VibeLines } from "@mini/kit";
+import { heldWords, lookedAt, mustPassFirst, readListingVibe } from "@mini/types/vibe";
 import * as api from "../portal";
 import { sizeWords, versionChanges, type ChangeKind, type ChangeRow, type VersionChanges } from "../listingChanges";
 import type { Listing, ScanFinding } from "../types";
 import { useTouch } from "../touch";
 import { ListingTouch } from "./ListingTouch";
+import { plainSize } from "../adminWords";
+import "./admin.css";
 
 function FindingRow({ f }: { f: ScanFinding }) {
   const tone = f.level === "block" ? "err" : f.level === "warn" ? "warn" : "ok";
   return (
     <div class="pt-finding">
-      <span class={`pt-finding-mark pt-finding-${tone}`}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span>
-      <span class="pt-finding-text">{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span>
+      <span class={`pt-finding-mark pt-finding-${tone}`}><Icon name={f.level === "info" ? "check" : "warn"} size={14} /></span>
+      <span class="pt-finding-text">{plainSize(f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, ""))}</span>
     </div>
   );
 }
@@ -26,7 +29,8 @@ export function ScanCard({ listing }: { listing: Pick<Listing, "scan" | "sha256"
       <div class="cap">Scan</div>
       {listing.scan ? (findings.length === 0 ? <FindingRow f={{ level: "info", code: "ok", message: "No findings" }} /> : findings.map((f, i) => <FindingRow key={i} f={f} />))
         : <div class="muted pt-facts-small">Scan details for this version are not available.</div>}
-      {listing.sha256 && <div class="muted mono pt-facts-hash">sha256 {listing.sha256.slice(0, 12)}…{listing.sha256.slice(-4)}{listing.size ? ` · ${(listing.size / 1024).toFixed(1)} KB` : ""}</div>}
+      {listing.size ? <div class="muted pt-facts-small">{(listing.size / 1024).toFixed(1)} KB to download</div> : null}
+      {listing.sha256 && <details class="adm-tech"><summary>Fingerprint</summary><div class="muted mono pt-facts-hash" title={listing.sha256}>sha256 {listing.sha256.slice(0, 12)}…{listing.sha256.slice(-4)}</div></details>}
     </div>
   );
 }
@@ -44,6 +48,23 @@ export function CapabilitiesCard({ listing }: { listing: Pick<Listing, "capabili
           {caps.map((c, i) => <Chip key={i} size="sm" class="mono" title={c.reason}>{c.id}{Array.isArray(c.hosts) && c.hosts.length ? `: ${c.hosts.join(", ")}` : ""}{c.mode ? ` (${c.mode})` : ""}</Chip>)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The vibe check, where the place asks for one. It is run in Mini's own review, which has the app; here the answer is read. */
+export function VibeCard({ listing }: { listing: Pick<Listing, "vibe" | "status"> }) {
+  const vibe = readListingVibe(listing.vibe), last = vibe?.checks[0];
+  if (!vibe?.check || (vibe.check.mode === "off" && !last)) return null;
+  const waits = listing.status === "pending";
+  return (
+    <div class="pt-facts-card">
+      <div class="cap">Vibe check</div>
+      {last ? <VibeLines result={last} by={[heldWords(waits || vibe.held === "failed" ? vibe.held : undefined, vibe.check.botName) ?? lookedAt(last), last.note ? `They say: “${last.note}”` : ""].filter(Boolean).join(" ")} />
+        : <div class="muted pt-facts-small">Nobody has checked it against {vibe.guide?.name || "the style there"} yet.</div>}
+      {waits && vibe.waitsFor === "bot" && <div class="muted pt-facts-small" role="status">{vibe.check.botName || "The bot"} has not looked at it yet.</div>}
+      {waits && mustPassFirst(vibe) && <div class="pt-facts-small" role="status">Only apps that pass can be shared there.</div>}
+      {waits && <div class="muted pt-facts-small">To run the check yourself, open this request from your inbox in Mini.</div>}
     </div>
   );
 }
@@ -108,7 +129,7 @@ function ListingVersionChanges({ listing, load = api.packageVersions }: ChangesC
               state.connections && <>
                 <div class="cap">Declared app connections</div>
                 <ChangesTable rows={state.connections} label="Declared app connections" />
-                <div class="muted pt-facts-small">These are manifest declarations, not a permission or a check that a connection works.</div>
+                <div class="muted pt-facts-small">This is what the app says it connects to. It gives no permission, and nobody has checked that a connection works.</div>
               </>
             }
             {state.sizeDelta !== null && <div class="muted pt-facts-small">Package {sizeWords(state.sizeDelta)} since {state.from}.</div>}

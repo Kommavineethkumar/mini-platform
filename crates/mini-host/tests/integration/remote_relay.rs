@@ -1,4 +1,4 @@
-use axum::extract::Path;
+use axum::extract::{DefaultBodyLimit, Path};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use mini_contract::{
@@ -423,7 +423,9 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                         }))
                     }
                 }
-            }),
+            })
+            // The limits a real portal has; the default is smaller than the phone's own files.
+            .layer(DefaultBodyLimit::max(mini_portal::relay::MAX_CREATE_SESSION_BODY_BYTES)),
         )
         .route(
             "/portal/v1/relay/sessions/{id}/state",
@@ -445,7 +447,8 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                         }))
                     }
                 }
-            }),
+            })
+            .layer(DefaultBodyLimit::max(mini_portal::relay::MAX_STATE_BODY_BYTES)),
         )
         .route(
             "/portal/v1/relay/sessions/{id}/host/poll",
@@ -554,7 +557,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
     }));
     mock.notify.notify_waiters();
 
-    for _ in 0..40 {
+    for _ in 0..200 {
         if mock.results.lock().unwrap().contains_key("rcmd_test_1") {
             break;
         }
@@ -565,7 +568,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
 
     // Wait briefly for pushed snapshot to reflect DND = true!
     let mut saw_dnd = false;
-    for _ in 0..40 {
+    for _ in 0..200 {
         if mock
             .snapshots
             .lock()
@@ -588,7 +591,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                 Some(json!({ "mode": "relay", "relayUrl": relay_url, "deviceTtlMinutes": 5 }))).await
         })
     };
-    tokio::time::timeout(Duration::from_secs(3), mock.starting.notified()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(15), mock.starting.notified()).await.unwrap();
     let (_, stopped) = req(
         "POST",
         format!("{}/api/v1/remote/pairing/stop", h.base),

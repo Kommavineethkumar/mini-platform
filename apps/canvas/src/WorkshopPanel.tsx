@@ -4,18 +4,23 @@
 // Whoever starts a workshop facilitates it: only their own writes move it on or publish it (workshop.ts ignores a
 // stage change anyone else writes, so hiding the controls here is a courtesy, not the guard). View-only members follow
 // along and are told why they cannot add or vote.
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { isCollabPermissionError, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
+import { isCollabPermissionError, mini, type Kv } from "@mini/sdk";
+import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, useKeepFocus, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
   type Decision, type FollowUp, type Person, type Session, type Stored, type WorkshopEntry,
 } from "./workshop";
 import { boardBase, changeDrafts, checkPublication, discardCurrentDrafts, discardEarlierDraft, draftKey, loadDrafts, loadEarlierDrafts, publishDecision, requireWorkshopPublication, revealDrafts, type Draft, type PortalRequest, type PublishResult } from "./workshopIo";
+import { useSettlePicked } from "./settlePicked";
 import { useWorkshopRoom, type WorkshopRoom } from "./panelHooks";
 import { readCountedBallot, workshopCloseSnapshot, workshopRoomPath, workshopSeal } from "./workshopClose";
 import { EarlierWorkshopOutcomes } from "./EarlierWorkshopOutcomes";
+import { openTask, standing, taskPlace, useBoardReads } from "./boardTasks";
+import { TaskStand } from "./TaskMark";
+import { usePanelLeaves } from "./panelLeaves";
 import type { CollabScope } from "@mini/types";
 export { useWorkshopRoom, type WorkshopRoom };
 
@@ -61,6 +66,13 @@ const matchesDecision = (form: DecisionFields, saved: Decision) =>
     const task = saved.followUps[i];
     return row.title.trim() === task.title && row.assignee === task.assignee.id && (row.due || null) === task.due;
   });
+
+/** Inside a part whose buttons come and go: when the one with the keyboard goes, the nearest one left takes it. */
+function KeepsKeys({ of }: { of: RefObject<HTMLElement> }) { useKeepFocus(of); return null; }
+/** Whether focus is on nothing a person can use: on the page itself, or on a control that is turned off. */
+const keysFree = () => document.hasFocus() && !frameHidden(document) &&
+  (!document.activeElement || document.activeElement === document.body || document.activeElement.matches(":disabled"));
+
 export function WorkshopPanel(p: WorkshopProps) {
   return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
 }
@@ -76,7 +88,7 @@ function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
   const accessEnded = state.status === "access-removed" || state.status === "closed";
   const workshopVisible = !!room && !p.error && room.capabilities.canRead && (state.status === "live" || state.status === "offline");
-  const visibleNow = useRef(false);
+  const visibleNow = useRef(false), leaves = usePanelLeaves<HTMLElement>();
   visibleNow.current = workshopVisible;
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
@@ -242,10 +254,23 @@ function WorkshopPane(p: WorkshopProps) {
     onStart: start,
   };
 
+  // The stage the person moves the workshop on to takes the panel; a teammate moving it on changes it in place.
+  const body = useRef<HTMLDivElement>(null);
+  useSettlePicked(body, session ? `${session.id} ${session.stage}` : "");
+  // Starting a workshop, moving it on and opening it again all take away the button that was pressed. The keyboard goes to
+  // the workshop's title, over its stages, or to the title still to be typed.
+  const movedFrom = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!movedFrom.current || movedFrom.current.isConnected) return;
+    const to = body.current?.querySelector<HTMLElement>(".wk-title") ?? (waitingForStart ? null : unfinishedTitle.current);
+    if (!keysFree()) movedFrom.current = null;
+    else if (to?.isConnected) { movedFrom.current = null; to.focus({ preventScroll: true }); }
+  });
   const closeLabel = closeReview?.kind === "decision" ? "decision draft" : closeReview?.kind === "title" ? "title" : "idea";
 
   return (
-    <aside class="chat workshop" aria-label="Workshop" data-mini-region="inspector" data-mini-region-label="Workshop">
+    <aside ref={leaves} class="chat workshop" aria-label="Workshop" onFocusIn={(e) => { movedFrom.current = e.target instanceof Element ? e.target.closest(".wk-facilitate button, .wk-form, .wk-retry") && e.target : null; }}
+      data-mini-region="inspector" data-mini-region-label="Workshop">
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
@@ -266,13 +291,14 @@ function WorkshopPane(p: WorkshopProps) {
         </Dialog>
       )}
       <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
-      {p.error && !accessEnded && p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => {
+      {p.error && !accessEnded && p.onRetryOpen && <Button size="sm" kind="ghost" class="wk-retry" onClick={() => {
         if (!closed.current) p.onRetryOpen?.();
       }}>Retry opening workshop</Button>}
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {workshopVisible && room && (
-        <div class="wk-body">
+        // Someone who can only look has no control in here, so the panel itself takes focus for the keyboard to scroll it.
+        <div ref={body} class="wk-body" {...(readOnly ? { role: "group" as const, "aria-label": "Workshop so far", tabIndex: 0 } : {})}>
           {waitingForStart && <p class="chat-note" role="status"><Spinner /> Starting the workshop…</p>}
           {!waitingForStart && (!starter || readOnly) && startDraft.trim() && <div class="chat-note">
             <label class="wk-field">Unsent workshop title
@@ -282,11 +308,11 @@ function WorkshopPane(p: WorkshopProps) {
           {!waitingForStart && !session && <Start {...startForm} />}
           {!waitingForStart && session && (
             <>
-              <h2 class="wk-title">{session.title}</h2>
+              <h2 class="wk-title" tabIndex={-1}>{session.title}</h2>
               <p class="chat-note wk-by">Facilitated by {session.facilitator.id === me.id ? "you" : session.facilitator.name}</p>
               <Steps stage={waitingForPublication ? "decide" : session.stage} />
               {readOnly && session.stage !== "published" && (
-                <p class="chat-note" role="note">You can follow this workshop but your role here is view-only, so you cannot add ideas or vote.</p>
+                <p class="chat-note" role="note">You can follow this workshop but your role here is view-only, so you cannot add ideas or vote. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
@@ -307,7 +333,7 @@ function WorkshopPane(p: WorkshopProps) {
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && (waitingForPublication
                 ? <p class="chat-note" role="status">Confirming this workshop’s publication…</p>
-                : <Published session={session} />)}
+                : <Published session={session} room={room} />)}
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
                 session={session} busy={busy} entries={state.entries} room={room} me={me}
@@ -449,6 +475,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const [readAttempt, setReadAttempt] = useState(0);
   // The collecting editor and the later copy-only field are mutually exclusive views of the same text.
   const ideaField = p.unfinishedIdea;
+  const draftList = useRef<HTMLUListElement>(null);
   const retryFocus = useRef<{ from: HTMLButtonElement; room: typeof p.room; kv: typeof kv }>();
   const [text, setText] = useState("");
   const textRevision = useRef(0);
@@ -468,6 +495,17 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   revealRoom.current = p.room;
   useLayoutEffect(() => () => { live.current = false; }, []);
   const [saving, setSaving] = useState(false);
+  // The box and every Remove are off while an idea is saved, and the browser drops the keyboard then. Afterwards it goes
+  // back to the box, or to the Remove that took the place of the one pressed.
+  const savedFrom = useRef<"idea" | number | null>(null);
+  useLayoutEffect(() => {
+    const from = savedFrom.current;
+    if (saving || from === null) return;
+    savedFrom.current = null;
+    const rows = draftList.current?.querySelectorAll<HTMLElement>("li:not([data-exit]) button:not(:disabled)") ?? [];
+    const field = ideaField.current?.disabled ? null : ideaField.current, near = rows[Math.min(from === "idea" ? rows.length : from, rows.length - 1)];
+    if (keysFree()) (from === "idea" ? field ?? near : near ?? field)?.focus({ preventScroll: true });
+  }, [saving]);
 
   useEffect(() => {
     setDrafts(null);
@@ -518,6 +556,8 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
 
   const save = async (change: (store: Kv) => Promise<Draft[]>, added?: Draft) => {
     if (!p.isOpen() || !live.current || p.readOnly || !kv || editing.current) return false;
+    const at = document.activeElement, row = at?.closest("li") ?? null;
+    savedFrom.current = !at?.closest(".wk-section") ? null : row && draftList.current?.contains(row) ? [...draftList.current.children].indexOf(row) : at.closest(".wk-form") ? "idea" : null;
     editing.current = true; setSaving(true); setProblem(null);
     const scope = storageScope.current;
     const current = () => live.current && p.isOpen() && storageScope.current === scope;
@@ -560,6 +600,7 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const remove = (reviewed: Draft) => {
     if (!reviewed.waiting && collectingNow()) void save(store => discardCurrentDrafts(store, storageKey, workspace, [reviewed]));
   };
+  useListMotion(draftList, (drafts ?? []).map((d) => d.id));
   if (readProblem) return <section class="wk-section" aria-label="Your workshop drafts">
     <ErrorNote error={readProblem} />
     <Button size="sm" kind="ghost" disabled={s.stage === "vote" && (p.readOnly || p.state.status !== "live")}
@@ -583,9 +624,9 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
         <p class="chat-note">Only you can see these until the facilitator opens the vote. Up to {LIMITS.ideasEach}.</p>
         <ErrorNote error={problem} />
         {!kv && <p class="chat-note" role="note">This Mini cannot keep drafts on the device, so ideas cannot be added here.</p>}
-        <ul class="wk-list" aria-label="Your draft ideas">
+        <ul ref={draftList} class="wk-list" aria-label="Your draft ideas">
           {mine.map((d) => (
-            <li key={d.id} class="wk-item" data-draft="">
+            <li key={d.id} data-flip-key={d.id} class="wk-item" data-draft="">
               <span class="chat-body">{d.text}</span>
               {d.waiting && <span class="chat-meta">Sharing not confirmed</span>}
               <IconButton icon="trash" label={`Remove draft: ${d.text}`} disabled={saving || !!d.waiting} onClick={() => remove(d)} />
@@ -679,6 +720,14 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
     }, () => { if (live) { setResult(null); setReadFailed(true); } });
     return () => { live = false; };
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
+  // View and Hide each go as they are pressed, and the other one or the list's heading takes the keyboard.
+  const list = useRef<HTMLElement>(null), turned = useRef(false);
+  useLayoutEffect(() => {
+    if (!turned.current) return;
+    turned.current = false;
+    if (keysFree()) (heading.current ?? document.querySelector<HTMLElement>(".workshop .wk-earlier"))?.focus({ preventScroll: true });
+  }, [page === null]);
+  const turn = (next: number | null, e: MouseEvent) => { turned.current = document.activeElement === e.currentTarget; changePage(next); };
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
     if (!p.isOpen() || !review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
@@ -696,9 +745,10 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
       setRefresh(v => v + 1);
     }
   };
-  if (page === null) return <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
+  if (page === null) return <Button size="sm" kind="ghost" class="flush wk-earlier" disabled={discarding} onClick={(e) => turn(0, e)}>View earlier drafts</Button>;
   const titles = p.entries.map(ownSession).filter((s): s is Session => s !== null);
-  return <section class="wk-section" aria-label="Earlier workshop drafts">
+  return <section ref={list} class="wk-section" aria-label="Earlier workshop drafts">
+    <KeepsKeys of={list} />
     <h3 ref={heading} tabIndex={-1}>Earlier workshop drafts</h3>
     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
     <ErrorNote error={problem} />
@@ -733,7 +783,7 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
     <div class="group">
       {page > 0 && <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(page - 1)}>Previous page</Button>}
       {result?.hasMore && <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(page + 1)}>Next page</Button>}
-      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(null)}>Hide earlier drafts</Button>
+      <Button size="sm" kind="ghost" disabled={discarding} onClick={(e) => turn(null, e)}>Hide earlier drafts</Button>
     </div>
   </section>;
 }
@@ -793,7 +843,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
                 <span class="chat-body">{i.text}</span>
                 <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
-              {!p.readOnly && <Button size="sm" kind="ghost" pressed={on} icon={on ? "check" : undefined} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
+              {!p.readOnly && <Button size="sm" class="wk-vote" pressed={on} icon={on ? "check" : undefined} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
                 onClick={() => void vote(i.id, !on)}>{on ? "Voted" : "Vote"}</Button>}
             </li>
           );
@@ -932,6 +982,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
   const [checkingReceipt, setCheckingReceipt] = useState(false);
   const receiptCheck = useRef<{ cancellable: boolean; controller: AbortController }>();
   const publishingPanel = useRef<HTMLElement>(null);
+  const followUps = useRef<HTMLFieldSetElement>(null);
   const restoreReceiptFocus = useRef(false);
   useLayoutEffect(() => {
     if (busy || !restoreReceiptFocus.current) return;
@@ -1003,7 +1054,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
       latest.session.publication.decisionTask?.id === out.decisionTask.id;
     if (acceptedAlready) return;
     if (!live() || !latest || latest.entry.seq !== seq) {
-      throw new Error("The decision is in Teamboard. Reopen the workshop to check its current status.");
+      throw new Error("The decision is on the Board. Reopen the workshop to check its current status.");
     }
     await p.room.update(mine, published(latest.session, me, Date.now(), out.decisionTask, out.tasks), { ifSeq: seq });
   };
@@ -1036,7 +1087,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
     if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
-    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, on an organisation workspace."); return; }
+    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, in a team workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
     const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);
@@ -1058,7 +1109,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
       } else {
         freezing.current = true; setFreezingDraft(true);
         const claimed = await p.room.update(mine, publishing(seen.session, d, me, Date.now()), { ifSeq: seen.entry.seq });
-        if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to Teamboard.");
+        if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to the Board.");
       }
       const started = current();
       if (!live() || !started || started.session.stage !== "decide" ||
@@ -1083,8 +1134,9 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
   if (pending && saved) {
     return (
       <section ref={publishingPanel} class="wk-section" aria-labelledby="wk-decide">
+        <KeepsKeys of={publishingPanel} />
         <h3 id="wk-decide">Publishing</h3>
-        <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to Teamboard.</p>
+        <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to the Board.</p>
         <Button class="wk-check-receipt" kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
         {checkingReceipt && <Button size="sm" onClick={stopChecking}>Stop checking</Button>}
         {retryReady !== undefined && retryReady === current()?.entry.seq && <>
@@ -1118,8 +1170,9 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
           <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ rationale: e.currentTarget.value }))} /></label>
           <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ review: e.currentTarget.value }))} /></label>
         </details>
-        <fieldset class="wk-field" disabled={freezingDraft}>
+        <fieldset ref={followUps} class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
+          <KeepsKeys of={followUps} />
           {rows.map((r, i) => (
             <section key={i} class="wk-row" aria-label={`Follow-up ${i + 1}`}>
               <input class="inp" aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
@@ -1140,18 +1193,24 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
   );
 }
 
-function Published({ session: s }: { session: Session }) {
+function Published({ session: s, room }: { session: Session; room: WorkshopRoom }) {
   const pub = s.publication, d = s.decision;
+  // Where each follow-up stands on the Board now (boardTasks.ts). Without that they are listed as they were published.
+  const place = useMemo(() => taskPlace(room.scope), [room]), reads = useBoardReads(place, (pub?.tasks ?? []).map((t) => t.id), true);
+  const [problem, setProblem] = useState<string | null>(null);
   if (!pub || !d) return null;
   return (
     <section class="wk-section" aria-labelledby="wk-published">
-      <h3 id="wk-published">Published to Teamboard</h3>
+      <h3 id="wk-published">Published to the Board</h3>
       <p class="chat-note" role="status" title={pub.decisionTask ? `Task ${pub.decisionTask.id}` : undefined}>Decision "{d.title}" published by {pub.by.name}.</p>
       <ul class="wk-list" aria-label="Follow-up tasks">
         {(pub.tasks ?? []).map((t) => (
-          <li key={t.id} class="wk-item" title={`Task ${t.id}`}><div class="wk-idea"><span class="chat-body">{t.title}</span><span class="chat-meta">{t.assignee?.name ?? "Unassigned"}</span></div></li>
+          <li key={t.id} class="wk-item" title={`Task ${t.id}`}><div class="wk-idea"><span class="chat-body">{t.title}</span><span class="chat-meta"><TaskStand standing={standing(reads.read, t.id)} was={t.assignee?.name ?? "Unassigned"} /></span></div>
+            {place && reads.installed && standing(reads.read, t.id).is !== "gone" && <Button size="sm" kind="ghost" label={`Open “${t.title}” on the Board`} onClick={() => setProblem(openTask(place, t.id))}>Open</Button>}
+          </li>
         ))}
       </ul>
+      <ErrorNote error={problem} />
     </section>
   );
 }
