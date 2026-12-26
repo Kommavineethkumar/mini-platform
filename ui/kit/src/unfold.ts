@@ -14,6 +14,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
+import { leaveRow } from "./exit";
 import { carry, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
@@ -144,6 +145,35 @@ export function useMakesRoom(ref: RefObject<HTMLElement | null>, shows: string, 
     for (const el of [...from.stood.keys()]) if (part.some((p) => p.contains(el))) from.stood.delete(el);
     afterUnfold({ ...from, open: !!shows }, part);
   }, [shows]);
+}
+
+/**
+ * For a part of the page that goes with a press on one of its own buttons (a note put away with its cross). Call what this returns at
+ * the press. If the part has left the page soon after, a copy of it fades where it stood and what was beside it slides into the room.
+ * One that goes later, or by itself, is simply gone.
+ */
+export function useClosesUp(ref: RefObject<HTMLElement | null>): () => void {
+  const was = useRef<{ from: Unfold; place: { x: number; y: number; w: number; h: number } } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      const last = was.current, parent = el?.parentElement ?? null;
+      was.current = null;
+      if (!el || !parent || !last || now() - last.from.at > FRESH_MS) return;
+      // The render that takes it away is still going: its place is empty once that ends, before a paint.
+      queueMicrotask(() => {
+        if (el.isConnected || !parent.isConnected) return;
+        leaveRow(el, parent, last.place);
+        afterUnfold({ ...last.from, fold: parent, open: false }, []);
+      });
+    };
+  }, []);
+  return () => {
+    const el = ref.current;
+    if (!el || typeof el.animate !== "function") return;
+    const from = beforeUnfold(el, true), r = el.getBoundingClientRect();
+    if (from && r.width > 0 && r.height > 0) { from.stood.delete(el.firstElementChild as HTMLElement); was.current = { from, place: { x: r.left, y: r.top, w: r.width, h: r.height } }; }
+  };
 }
 
 /** A native <details>: read at the press, and answered in the same frame, once the browser has opened or closed it. */
