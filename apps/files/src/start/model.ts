@@ -20,8 +20,10 @@ export const plural = (n: number, one: string, many = `${one}s`): string => `${n
 export const PARTS = [
   { id: "recent", label: "Carry on", sub: "The files you opened last" },
   { id: "bookmarks", label: "Bookmarks", sub: "Folders and files you keep at hand" },
+  { id: "collections", label: "Collections", sub: "Files kept together, from any folder" },
   { id: "changes", label: "Changed lately", sub: "The newest files, by day" },
   { id: "waiting", label: "Waiting for you", sub: "Edits not saved, and marked files" },
+  { id: "rules", label: "Sorted by rules", sub: "What the folder rules did lately" },
   { id: "searches", label: "Kept searches", sub: "From Find a file" },
   { id: "checkpoints", label: "Checkpoints", sub: "The last versions kept" },
   { id: "space", label: "What is in here", sub: "How much each kind of file takes" },

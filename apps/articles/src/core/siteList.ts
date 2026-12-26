@@ -13,6 +13,8 @@ export interface ListedSite {
   home?: string;
   /** The folder it was in, the innermost one. */
   folder?: string;
+  /** The other folders it is in, when the file has it more than once. */
+  also?: string[];
 }
 export interface SiteList {
   sites: ListedSite[];
@@ -79,7 +81,7 @@ export function readSiteList(text: string): ReadList {
         if (!feed) unusable++;
         else {
           const key = addressKey(withoutHash(feed)), home = absolute(attrs.htmlurl), known = sites.get(key);
-          if (known) { if (!known.title && title) known.title = title; }
+          if (known) { if (!known.title && title) known.title = title; if (folder && !known.folder) known.folder = folder; else if (folder && folder !== known.folder && !known.also?.includes(folder)) known.also = [...(known.also ?? []), folder]; }
           else if (sites.size >= LIST.sites) cut = true;
           else sites.set(key, { feed: withoutHash(feed), ...(title ? { title } : {}), ...(home ? { home } : {}), ...(folder ? { folder } : {}) });
         }
@@ -104,8 +106,14 @@ const attr = (s: string): string => escapeHtml(fold(s.replace(NOT_XML, " ")));
 
 /** The followed sites as the file other readers open. Names and addresses only: nothing of what was read or saved. A site that Mini
  *  follows by its page stands there as a plain link, which other readers pass over, with a mark so that Mini can take it back. */
-export function writeSiteList(sites: readonly { title: string; feed: string; home: string; via?: "page" }[], now = Date.now()): string {
-  const lines = [...sites].sort((a, b) => a.title.localeCompare(b.title)).map((s) => `    <outline type="${s.via ? "link" : "rss"}" text="${attr(s.title)}" title="${attr(s.title)}" ${s.via ? 'mini="page" url' : "xmlUrl"}="${attr(s.feed)}"${s.home ? ` htmlUrl="${attr(s.home)}"` : ""}/>`);
+export function writeSiteList(sites: readonly { title: string; feed: string; home: string; via?: "page"; /** The folders it goes into; without any it stands by itself. */ folders?: readonly string[] }[], now = Date.now()): string {
+  type S = (typeof sites)[number];
+  const line = (s: S, pad: string) => `${pad}<outline type="${s.via ? "link" : "rss"}" text="${attr(s.title)}" title="${attr(s.title)}" ${s.via ? 'mini="page" url' : "xmlUrl"}="${attr(s.feed)}"${s.home ? ` htmlUrl="${attr(s.home)}"` : ""}/>`;
+  const all = [...sites].sort((a, b) => a.title.localeCompare(b.title)), folders = [...new Set(all.flatMap((s) => s.folders ?? []))].sort((a, b) => a.localeCompare(b));
+  const lines = [
+    ...folders.flatMap((f) => [`    <outline text="${attr(f)}" title="${attr(f)}">`, ...all.filter((s) => s.folders?.includes(f)).map((s) => line(s, "      ")), "    </outline>"]),
+    ...all.filter((s) => !s.folders?.length).map((s) => line(s, "    ")),
+  ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <opml version="2.0">
   <head>

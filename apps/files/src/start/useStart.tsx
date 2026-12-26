@@ -9,6 +9,9 @@ import { formatShortcut, IconButton, isApplePlatform } from "@mini/kit";
 import { api } from "../api";
 import type { Asked } from "../finder/kept";
 import type { Kind } from "../finder/model";
+import type { Collections } from "../collections/useCollections";
+import type { Look } from "../look/useLook";
+import type { Rules } from "../rules/useRules";
 import { labSwitchOn, useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
@@ -63,6 +66,14 @@ export interface StartActs {
   checkpoint: (path: string) => void;
   /** How the space changed (Labs: overtime/). */
   overTime?: () => void;
+  /** In its folder, with it marked in the list. */
+  showIn: (path: string) => void;
+  /** "Add to a collection…" (collections/). */
+  more?: (path: string, kind: string) => MoreRow[];
+  /** The other parts of Files, while each is on in Labs (look/, collections/, rules/). */
+  look?: Pick<Look, "at">;
+  collections?: Collections["home"];
+  rules?: Rules["home"];
 }
 export interface Start {
   on: boolean;

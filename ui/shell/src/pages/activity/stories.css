@@ -19,6 +19,8 @@
 .act-job-apps { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 .act-job-when { font-size: var(--fs-sm); color: var(--muted); text-align: end; }
 .act-job-go { display: inline-flex; color: var(--faint); transition: rotate var(--dur-layout) var(--ease); }
+:root[data-motion="reduced"] .act-job-go { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .act-job-go { transition: none; } }
 .act-job-go:dir(rtl) { scale: -1 1; }
 .act-job-go[data-off] { visibility: hidden; }
 .act-job-h[aria-expanded="true"] .act-job-go { rotate: 90deg; }

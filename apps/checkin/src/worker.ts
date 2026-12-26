@@ -9,7 +9,8 @@ import { reminderWords } from "./dayStatus";
 import { dayString } from "./days";
 import { type Handover, type HandEntry, type HandValue, handProblem, handoversOf, ROOM as HAND_ROOM } from "./handover";
 import { handList, type HandList } from "./handList";
-import { highlightProblem, momentsOf, ROOM as GOOD_ROOM, type HighlightEntry, type HighlightValue } from "./highlights";
+import { goalsWidget, type GoalsWidget } from "./goalWidget";
+import { highlightProblem, momentsOf, readSeen, ROOM as GOOD_ROOM, type HighlightEntry, type HighlightValue } from "./highlights";
 import { goalsOf, goalsProblem, ROOM as GOALS_ROOM, type GoalEntry, type GoalsValue } from "./goals";
 import { listGoals, ownGoals, sayOwnGoal, type GoalsIn, type GoalsOut, type SayIn, type SayOut } from "./ownGoals";
 import { listHighlights, ownMoments, setOwnHighlight, type HighlightsIn, type HighlightsOut, type SetIn, type SetOut } from "./ownHighlights";
@@ -26,7 +27,7 @@ import type { SinceDraft } from "./sinceLast";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
 import { isTimeZone } from "./zone";
 import { type Ended, LOOKED, type Looked, readLooked, type Wait, waitsOf } from "./waits";
-import { type CheckinWidget, type Release, type Weekly, checkIsHere, checkinWidget } from "./widget";
+import { type CheckinWidget, type Release, type Thanked, type Weekly, checkIsHere, checkinWidget } from "./widget";
 
 /** Batch KV reads via `storage.kv/getMany` (chunked at 500 keys), falling back to `get` on test doubles without `getMany`. */
 async function readKvMany(ctx: WorkerCtx, keys: readonly string[]): Promise<Map<string, unknown>> {
@@ -199,6 +200,7 @@ type Actions = {
   "checkin.delete.v1": { input: { id: string; expectedMark?: string }; output: { deleted: true; id: string; undo: Undo } };
   "checkin.restore.v1": { input: { id: string }; output: { checkin: Update; undo: Undo } };
   "checkin.widget.latest.v1": { input: Record<string, never>; output: CheckinWidget };
+  "checkin.widget.goals.v1": { input: Record<string, never>; output: GoalsWidget };
 };
 const wayOrNot: Problem = (id, v) => wayProblem(id, v) && askProblem(id, v) && meetProblem(id, v);
 const afterKey = (id: string): string => id.slice(2).split("~")[0] ?? "";
@@ -229,6 +231,19 @@ async function waitsHere(ctx: WorkerCtx, client: Client, c: Context, feed: Updat
   const still: CheckinDay | undefined = shows && !said?.some(e => e.by === me) && !written(feed, on.opens).some(u => u.who === me && u.createdAt < on.to) ? on : undefined;
   const day = still && looked?.canWrite && !looked.uncounted && !await isAway(client, c, feed, me, still.day, now) ? still : undefined;
   return waitsOf({ me, now, today, zone, looked, needs: needsOf(list, b => askedOf(b, entries, me, nameOf)), ended, hands, ...(round ? { round } : {}), ...(day ? { day } : {}) });
+}
+/** Thanks this person has not seen yet, by this device's copy of the project's highlights and what the page showed them last. */
+async function thankedHere(ctx: WorkerCtx, client: Client, c: Context): Promise<Thanked | undefined> {
+  const copy = await openCopy(ctx, c, GOOD_ROOM);
+  // Without any thanks nobody is asked who the person is.
+  if (!copy?.ids.some(id => id.startsWith("t:"))) return undefined;
+  const me = bare((await client.request<{ user?: { id?: string } }>("GET", "me")).user?.id);
+  if (!me) return undefined;
+  const since = readSeen((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: keyOf(c, `highlights-seen:${encodeURIComponent(me)}`) }))?.value, Date.now());
+  const entries = (await copy.read<HighlightValue>(id => id.startsWith("t:") && !id.endsWith(`~${me}`), highlightProblem) ?? []).filter(e => e.at > since && e.id.endsWith(`~${e.by}`)).flatMap(e => e.value.kind === "thanks" && e.value.to === me ? [{ at: e.at, v: e.value }] : []).sort((a, b) => b.at - a.at);
+  const [first] = entries, names = [...new Set(entries.map(e => e.v.name.trim() || "A teammate"))];
+  if (!first) return undefined;
+  return { title: `${names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ")} thanked you`, words: first.v.text.trim() ? `“${first.v.text.trim()}”` : first.v.line ? `For ${first.v.line}` : "For a check-in", at: first.at };
 }
 /** Who has what of a teammate who is away, by this device's copy of what they handed over (handList.ts). */
 async function handedHere(ctx: WorkerCtx): Promise<HandList> {
@@ -325,7 +340,11 @@ export default defineWorker<Actions>({
     // Asked for directly: `guardedInvoke` first reads every action installed, which alone takes most of a widget run's 50 ms.
     const c = ctx.context as Context, client: Client = { ...clientFor(ctx), invoke: <T>(action: string, input: unknown) => ctx.invoke<T>(action, input) }, shared = !personal(c) && !!c.project;
     const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(ctx, client, c)]);
-    const now = Date.now(), waits = shared ? await waitsHere(ctx, client, c, feed, now).catch(() => []) : [];
-    return checkinWidget({ feed, shared, waits, weekly, release, now });
+    const now = Date.now(), [waits, thanked] = shared ? await Promise.all([waitsHere(ctx, client, c, feed, now).catch(() => []), thankedHere(ctx, client, c).catch(() => undefined)]) : [[], undefined];
+    return checkinWidget({ feed, shared, waits, ...(thanked ? { thanked } : {}), weekly, release, now });
+  },
+  async "checkin.widget.goals.v1"(_input, ctx) {
+    const c = ctx.context as Context, now = Date.now();
+    return goalsWidget(await goalsHere(ctx, undefined), { shared: !personal(c) && !!c.project, today: dayString(now), now });
   },
 });

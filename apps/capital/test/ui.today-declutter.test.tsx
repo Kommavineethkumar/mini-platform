@@ -120,7 +120,15 @@ describe("Capital Today, decluttered", () => {
     if (!disc) throw new Error("Expected the close-out More options fold");
     expect(disc.open).toBe(false);
     for (const name of ["Energy", "Interruptions", "Notes", "Follow-up"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(true);
-    for (const name of ["What happened", "Output", "Value (1–5)", "Focus (1–5)"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
+    for (const name of ["What happened", "Output"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
+    // Value and Focus are picked the way the value of an earlier day is, or typed.
+    const marks = [...close.querySelectorAll<HTMLElement>(".close-rate [role=radiogroup]")];
+    expect(marks.map(m => m.getAttribute("aria-label"))).toEqual(["Value, 1 low to 5 high", "Focus, 1 low to 5 high"]);
+    const picked = () => marks.map(m => m.querySelector("[aria-checked=true]")?.textContent);
+    expect(picked()).toEqual(["3", "3"]);
+    await act(async () => { marks[0]?.querySelectorAll("button")[4]?.click(); });
+    await act(async () => { marks[1]?.querySelector("button")?.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true, cancelable: true })); });
+    expect(picked()).toEqual(["5", "2"]);
   });
 
   it("opens the close-out fold by itself when Energy is not Medium", async () => {
