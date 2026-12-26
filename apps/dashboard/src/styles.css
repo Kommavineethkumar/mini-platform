@@ -1173,11 +1173,11 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .gl-bar > i { transition: none; } }
 @media (forced-colors: active) { .gl-bar { border: 1px solid CanvasText; } .gl-bar > i { background: Highlight; forced-color-adjust: none; } }
 
-/* ---- widget stacks (ui/Stack.tsx): several widgets in one spot. The card is a little shorter, the edge of the one behind shows
-   under it, and the strip there has a dot for each widget, the arrows and the pin. */
-.w[data-stack] > .wg { height: auto; flex: 1 1 0; }
-.w[data-stack]::before { content: ""; position: absolute; left: var(--sp-4); right: var(--sp-4); bottom: 11px; height: 24px; z-index: -1; border-radius: 0 0 16px 16px; background-color: var(--wg-fill, var(--raised)); box-shadow: var(--pill-shadow), inset 0 0 0 .5px var(--hair2); opacity: .8; pointer-events: none; } /* style-ok: the edge of the card behind, a step in from the 20px card */
-.stk { flex: none; height: 18px; display: flex; align-items: center; justify-content: center; gap: var(--sp-05); cursor: default; }
+/* ---- widget stacks (ui/Stack.tsx): several widgets in one spot. The card keeps its whole height; the edge of the one behind
+   shows under it, and the strip sits on the card's lower edge, half in the gap: a dot for each widget, the arrows and the pin. */
+.w[data-stack]::before { content: ""; position: absolute; left: var(--sp-4); right: var(--sp-4); bottom: -5px; height: 24px; z-index: -1; border-radius: 0 0 16px 16px; background-color: var(--wg-fill, var(--raised)); box-shadow: var(--pill-shadow), inset 0 0 0 .5px var(--hair2); opacity: .8; pointer-events: none; } /* style-ok: the edge of the card behind, a step in from the 20px card */
+.stk { position: absolute; left: 0; right: 0; bottom: -9px; z-index: 5; height: 18px; pointer-events: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-05); cursor: default; }
+.stk > * { pointer-events: auto; }
 .stk-dots { display: inline-flex; align-items: center; gap: 1px; padding: 0 var(--sp-1); height: 16px; border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); }
 .stk-dot { width: 14px; height: 16px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; border-radius: var(--r-pill); cursor: pointer; }
 .stk-dot > i { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--muted); opacity: .45; transition: width var(--dash-hover) ease, opacity var(--dash-hover) ease, background-color var(--dash-hover) ease; }
@@ -1185,13 +1185,13 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .stk-dot[aria-current="true"] > i { width: 12px; border-radius: var(--r-pill); background: var(--ink); opacity: 1; }
 .stk[data-pinned] .stk-dot[aria-current="true"] > i { background: var(--accent); }
 .stk-dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.stk .ib { width: 18px; height: 18px; border-radius: var(--r-round); opacity: 0; transition: opacity var(--dash-hover) ease; }
+.stk .ib { width: 18px; height: 18px; border-radius: var(--r-round); background: var(--pop); box-shadow: var(--pill-shadow); opacity: 0; transition: opacity var(--dash-hover) ease; }
 .w:hover .stk .ib, .w:focus-within .stk .ib, .stk .ib[aria-pressed="true"], .grid.editing .stk .ib { opacity: 1; }
 .stk .ib[aria-pressed="true"] { color: var(--accent-text, var(--accent)); }
 @media (hover: none) { .stk .ib { opacity: 1; } }
 /* A layout for each size: small is the dots alone, medium adds the arrows and the pin, large and extra large say why in words. */
-.stk { position: relative; }
-.stk-why { position: absolute; left: var(--sp-4); top: 0; height: 18px; display: inline-flex; align-items: center; max-width: calc(50% - 70px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); opacity: 0; transition: opacity var(--dash-hover) ease; pointer-events: none; }
+.stk-why { position: absolute; right: calc(50% + 68px); top: 1px; height: 16px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; max-width: calc(50% - 90px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); opacity: 0; transition: opacity var(--dash-hover) ease; }
+.stk > .stk-why { pointer-events: none; }
 .w:hover .stk-why, .w:focus-within .stk-why, .stk[data-pinned] .stk-why, .stk[data-why="now"] .stk-why, .stk[data-why="held"] .stk-why { opacity: 1; }
 .stk[data-size="s"] .stk-dot { width: 11px; }
 .stk[data-size="s"] .stk-dot > i { width: 5px; height: 5px; }
