@@ -108,6 +108,7 @@ export function QuickLook(p: QuickLookProps): JSX.Element {
       </header>
       <span class="sr-only" role="status">{`${name}, ${kindWords(item)}${many && !beside ? `, ${at + 1} of ${items.length}` : ""}`}</span>
       <div class="look-body">
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: it only gives the arrow keys back after a press with the pointer. */}
         <section ref={stage} class="look-stage" tabIndex={-1} aria-label={name} data-sort={sortOf(item)} onClick={player}>
           <Stage key={id} item={item} zoomer={zoomer} open={p.onShow} look={(next) => setBeside({ item: next, from: item })} />
         </section>
