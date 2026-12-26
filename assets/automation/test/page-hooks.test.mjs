@@ -280,6 +280,33 @@ test('a page that uses a key keeps it, save the ones no browser gives away', () 
   w.happyDOM.abort();
 });
 
+test('a page that listens on the window keeps its keys too, whenever it started to, and gives them back when it stops', () => {
+  const { w, posts } = page();
+  w.eval(peek([], true));
+  const kinds = () => posts.splice(0).map((p) => p.b[0].k);
+  const press = (key, code) => {
+    const e = new w.KeyboardEvent('keydown', { key, code, ctrlKey: key !== 'Escape', bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'isTrusted', { value: true });
+    e.getModifierState = () => false;
+    w.document.body.dispatchEvent(e);
+  };
+  const keys = [['f', 'KeyF'], ['k', 'KeyK'], ['`', 'Backquote'], ['Escape', 'Escape']], all = () => { for (const [k, c] of keys) press(k, c); return kinds(); };
+  assert.deepEqual(all(), ['browserKey', 'shellKey', 'shellRun', 'peekDismiss']);
+  const takes = (e) => e.preventDefault(), stops = (e) => e.stopPropagation();
+  w.addEventListener('keydown', takes);
+  assert.deepEqual(all(), []);
+  w.removeEventListener('keydown', takes);
+  // One that stops the press on its way, and another that starts to listen after that.
+  w.document.body.addEventListener('keydown', stops);
+  assert.deepEqual(all(), []);
+  w.document.body.removeEventListener('keydown', stops);
+  w.addEventListener('keydown', takes);
+  assert.deepEqual(all(), []);
+  w.removeEventListener('keydown', takes);
+  assert.deepEqual(all(), ['browserKey', 'shellKey', 'shellRun', 'peekDismiss'], 'each press once');
+  w.happyDOM.abort();
+});
+
 test('a held key acts once, save zoom and stepping through tabs, and Alt+Left moves the caret in a field', () => {
   const { w, press, named } = keyed();
   const held = { repeat: true };

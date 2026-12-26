@@ -1,3 +1,6 @@
 /* The buttons under one selected card of another app's thing (ThingWays.tsx), side by side in one line. */
 .canvas-app .thing-ways { display: flex; gap: var(--sp-1); }
 .canvas-app .thing-ways .made-mark { flex: none; }
+/* The panel to answer the Agent, or tell it something, from its card (useWorkCards.tsx). */
+.work-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.work-no { margin: var(--sp-2) 0 0; color: var(--danger-ink); }

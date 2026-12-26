@@ -52,6 +52,8 @@ export interface NoteListProps {
   /** The notes a teammate asked this person to read (labs), with the words that say so. */
   askedToRead?: ReadonlyMap<string, string>;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The keyboard goes on into the open note; false where there is none to go into. */
+  toNote: () => boolean;
   /** The empty library's ways to begin, for a narrow pane that shows the list alone. */
   firstNote?: ComponentChildren;
   /** The row the keyboard (or the open note) was last on, kept while a narrow pane shows the note in the list's place. */
@@ -218,7 +220,7 @@ function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind,
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, lastRow, sortBy, pick, moreNotes, through, backDays, ask }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, toNote, lastRow, sortBy, pick, moreNotes, through, backDays, ask }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
@@ -267,6 +269,9 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
           // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
           <div key={s.label || "all"} onKeyDown={(e) => {
             const list = e.currentTarget.closest(".list"), first = list?.querySelector(ROWS);
+            // On the open note's own row, Right goes on into its text, and so does a second Enter; with a search, that one goes back to its words.
+            const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && !inTrash;
+            if (plain && (e.key === "ArrowRight" || (e.key === "Enter" && !query.trim())) && openId && (e.target as HTMLElement).dataset.row === openId && toNote()) { e.preventDefault(); return; }
             walkRows(e, e.currentTarget.closest(".scroll"), "button.item:not([data-exit])");
             // Up from the first row is back in the search, as Down from there came in.
             if (e.key === "ArrowUp" && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && first && document.activeElement === first) {

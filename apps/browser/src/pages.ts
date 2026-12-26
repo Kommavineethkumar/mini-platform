@@ -31,6 +31,7 @@ import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
+import { followable, followIcons, iconMayChange, startTabIcons, tabIcons, type IconPage } from "./tabIcons";
 import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
@@ -816,7 +817,7 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
 /** Why a page did not open, for the record. The engine's words name the site, so a private tab's are left out. */
 const failedNote = (id: string) => pages.value[id]?.failed && (tabs.value.tabs.find((t) => t.id === id)?.private ? "The page could not load." : pages.value[id]?.failed);
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, failed: failedNote(id), audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, failed: failedNote(id), audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id], icon: tabIcons.value[id]?.icon });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -2140,6 +2141,16 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    // Icons that pages change while they are open, such as an unread count (tabIcons.ts).
+    startTabIcons(evalIn),
+    effect(() => {
+      const list = tabs.value.tabs, open: IconPage[] = [], front = visible.value ? activeTab.value?.id : undefined;
+      for (const [id, p] of Object.entries(pages.value)) {
+        const t = p.wvId ? findTab(list, id) : undefined;
+        if (t && p.wvId && followable(t) && answersScripts(id)) open.push({ id, wvId: p.wvId, url: t.url, front: id === front, loading: !!p.loading });
+      }
+      untracked(() => followIcons(open));
+    }),
     // Reuse the existing ownership beat to notice split panes. A renewed lease alone needs no budget work.
     effect(() => {
       const me = viewInstance();
@@ -2193,13 +2204,14 @@ export function startPageEffects() {
         const shares = sharing.value;
         const mutes = muteStatus.value;
         const asks = askingLines.value;
+        const icons = tabIcons.value;
         const dirty: string[] = [];
         const liveIds = new Set<string>();
         for (const [id, p] of Object.entries(ps)) {
           if (!p.wvId) continue;
           liveIds.add(id);
           const m = mutes[id];
-          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${p.failed ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${p.failed ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}\0${icons[id]?.icon ?? ""}`;
           if (lastPublished.get(id) !== sig) {
             lastPublished.set(id, sig);
             dirty.push(id);
@@ -3029,7 +3041,7 @@ function onEvent(e: WebviewEvent) {
       break;
     case "title":
       answered(tabId);
-      if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
+      if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); iconMayChange(tabId); }
       break;
     case "loading": {
       bumpLoad(e.id);

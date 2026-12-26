@@ -135,7 +135,7 @@ describe("in words", () => {
     expect(thingName(NOTE, { is: "known", title: "Plan", line: "", when: "Edited just now" })).toBe("Note: Plan, edited just now, in Notes");
     expect(thingName(NOTE, { is: "gone" })).toBe("Note: Plan, no longer in Notes");
     expect(thingName(NOTE, { is: "unread", why: "Notes can't be read now" })).toBe("Note: Plan, Notes can't be read now");
-    expect(THING_KINDS.map((k) => THINGS[k].gone)).toEqual(["No longer in Board", "No longer in Notes", "Not in Schedule near that day", "No longer in Files"]);
+    expect(THING_KINDS.map((k) => THINGS[k].gone)).toEqual(["No longer in Board", "No longer in Notes", "Not in Schedule near that day", "No longer in Files", "No longer in the Agent", "No longer in the Agent"]);
   });
   it("keeps the last title under why it cannot be read, without a state that may be old", () => {
     const now = nextState(known({ title: "New name" }), { is: "unread", why: "Board can't be read now" });
