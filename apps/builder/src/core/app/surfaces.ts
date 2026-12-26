@@ -34,6 +34,7 @@ import { SEND_USE } from "./sends";
 import { pagelessSource } from "./sources";
 import { SHOW_USE } from "./shows";
 import { WATCH_USE } from "./watch";
+import { pagelessSites } from "./siteCalls";
 import { pagelessWeb, WEB_USE } from "./webData";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
@@ -616,7 +617,7 @@ interface WorkerCtx {
 /** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
 export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  const calls = pagelessWeb(app.html, pagelessSource(app.html));
+  const calls = pagelessSites(app.html, pagelessWeb(app.html, pagelessSource(app.html)));
   const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
   const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
   const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html)].filter((s): s is string => s !== null);

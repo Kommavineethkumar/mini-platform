@@ -33,6 +33,7 @@ import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
 import { watchBootSource } from "./watch";
+import { siteBootSource } from "./siteCalls";
 import { webReaderSource } from "./webData";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
@@ -104,7 +105,7 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts) or `mini.web` (webData.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${agentWorkBootSource(html)}`;
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${siteBootSource(html)}${agentWorkBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -380,6 +381,11 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
           const sample = await sampleUse?.(String(args.source));
           if (sample === undefined) throw new Error("Website data shows once this app is installed in Mini.");
           return { ...(JSON.parse(sample) as object), at: Date.now(), changedAt: Date.now() };
+        }
+        if (capability === "web.api") {
+          const sample = await sampleUse?.(`${String(args.api)}/${String(args.call)}`);
+          if (sample === undefined) throw new Error("This shows once this app is installed in Mini.");
+          return { ...(JSON.parse(sample) as object), at: Date.now() };
         }
         if (capability !== "storage.kv" && Object.hasOwn(config.notes, capability)) throw new Error(config.notes[capability]);
         if (capability !== "storage.kv") return { ok: true };
