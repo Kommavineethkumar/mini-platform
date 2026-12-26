@@ -62,7 +62,7 @@ export function SpacesMenu({ at, onClose }: { at: At; onClose: () => void }) {
   const s = spacesNow(), here = activeSpace(s);
   const run = (f: () => void) => () => { onClose(); f(); };
   return (
-    <Popover x={at.x} y={at.y} width={272} onClose={onClose} label="Spaces">
+    <Popover x={at.x} y={at.y} width={296} onClose={onClose} label="Spaces">
       <div class="sb-mh">Spaces</div>
       {s.spaces.map((x, i) => (
         <MenuItem key={x.id} icon={x.icon} check={x.id === s.active} sub={x.id === s.active ? undefined : groupWords(waitsIn(appsOf(x.items))) || undefined} shortcut={i < SPACE_JUMPS ? chordLabel(spaceGoCommand(i + 1)) : undefined} onClick={run(() => goToSpace(x.id))}>{x.name}</MenuItem>
