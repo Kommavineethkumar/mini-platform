@@ -3,7 +3,7 @@
 // a palette command's `shortcut`), named by the registry's titles. Rows the registry has no command for (the palette's own
 // keys, Esc, the Ctrl+Alt pane keys, "type it in the palette") stay as the sheet's hand-written table lists them. The Find
 // field matches a row by its words or by its keys ("split", "⌘\", "ctrl shift ]"). No DOM here: frame/Overlays.tsx draws it.
-import { DEFAULT_KEYS, appEntries, bindingOf, canonical, chordKeys, formatChord, groupOf, parseChord, spokenChord, type Binding, type Os, type Overrides } from "./shortcutsModel";
+import { DEFAULT_KEYS, appEntries, bindingOf, canonical, chordKeys, formatChord, groupOf, parseChord, spokenChord, type Binding, type CatalogEntry, type Os, type Overrides } from "./shortcutsModel";
 
 /** A hand-written row's keys: a chord (`sc`, written the shell's way), separate key caps, or words. */
 export type Keys = { sc: string } | string[] | string;
@@ -107,17 +107,34 @@ export function appSheetGroup(app: { id: string; name: string } | undefined, ove
   return app && rows.length ? [[`In ${app.name}`, rows]] : [];
 }
 
+/** The person's own commands and the rows of the bar they gave a key (`row:<id>`): those with a key first. */
+export function ownSheetGroup(entries: readonly CatalogEntry[], overrides: Overrides, os: Os): SheetGroup[] {
+  const rows = entries.map((e): SheetRow => {
+    const chord = bindingOf(overrides, e.cmd, "key", { os, hyper: false });
+    return { name: e.title, cmd: e.cmd, chords: chord ? [chord] : [], ...(chord ? {} : { noKey: true }), words: e.keywords.filter((k) => !k.includes(":")) };
+  });
+  return rows.length ? [["Your commands", [...rows.filter((r) => r.chords.length), ...rows.filter((r) => !r.chords.length)]]] : [];
+}
+
+/** What the app in front does with each of Mini's own keys that it has too: there the press is the app's. */
+export function takenHere(app: { id: string } | undefined, overrides: Overrides, os: Os): ReadonlyMap<string, string> {
+  const rows = appEntries(app ? [{ id: app.id, name: "" }] : []), out = new Map<string, string>();
+  for (const e of rows) { const c = bindingOf(e.fixed ? {} : overrides, e.cmd, "key", { os, hyper: false }); if (c) out.set(c, e.title); }
+  return out;
+}
+
 /** Key text with spaces and plus signs gone, lower case: "Ctrl + Shift + ]" and "ctrl shift ]" both read "ctrlshift]". */
 const squash = (s: string) => s.toLowerCase().replace(/[\s+]+/g, "");
 const MOD_WORDS = /\b(cmd|command|ctrl|control|alt|option|opt|shift|mod|hyper|super|win|meta)\b/i;
 const KEY_SYMBOLS = /[⌘⌃⌥⇧↵⇥⌫⌦↑↓←→]/;
 
-/** Does the text look like keys rather than words: a modifier's symbol or name, a plus between keys, or one punctuation key? */
+/** Does the text look like keys rather than words: a modifier's symbol or name, a plus between keys, F1 to F12, or one punctuation key? */
 export function looksLikeKeys(q: string): boolean {
   const t = q.trim();
   if (!t) return false;
   if (KEY_SYMBOLS.test(t) || MOD_WORDS.test(t)) return true;
   if (/\S\s*\+\s*\S/.test(t)) return true;
+  if (/^f([1-9]|1[0-2])$/i.test(t)) return true;
   return t.length === 1 && !/[a-z0-9]/i.test(t);
 }
 
@@ -127,6 +144,9 @@ export function keyForms(chord: string, os: Os): string[] {
   if (/\bMod\b/.test(chord)) forms.push(chord.replace(/\bMod\b/g, os === "mac" ? "Cmd" : "Ctrl"), chord.replace(/\bMod\b/g, os === "mac" ? "Command" : "Control"));
   return forms.map(squash);
 }
+
+/** Is `query` this chord, typed out: "alt+b" is Alt+B, and not Ctrl+Alt+Backslash, which only reads like it. */
+export const isChordTyped = (chord: string, query: string, os: Os): boolean => !!query.trim() && keyForms(chord, os).includes(squash(query));
 
 /** The forms of a hand-written row's keys. */
 function handForms(k: Keys | undefined, os: Os): string[] {
@@ -143,8 +163,12 @@ export function filterSheet(groups: readonly SheetGroup[], query: string, os: Os
   if (!q) return groups.map(([g, rows]): SheetGroup => [g, [...rows]]);
   const words = q.split(/\s+/).filter(Boolean);
   const keyQ = looksLikeKeys(q) ? squash(q) : "";
+  const forms = (r: SheetRow) => [...r.chords.flatMap((c) => keyForms(c, os)), ...handForms(r.keys, os)];
+  // Keys typed to the end show what they do, and nothing that only reads like them.
+  const whole = !!keyQ && MOD_WORDS.test(q) && groups.some(([, rows]) => rows.some((r) => forms(r).includes(keyQ)));
   const hit = (g: string, r: SheetRow) => {
-    if (keyQ && [...r.chords.flatMap((c) => keyForms(c, os)), ...handForms(r.keys, os)].some((f) => f.includes(keyQ))) return true;
+    if (whole) return forms(r).includes(keyQ);
+    if (keyQ && forms(r).some((f) => f.includes(keyQ))) return true;
     const hay = [r.name, g, ...r.words, typeof r.keys === "string" ? r.keys : ""].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   };

@@ -57,7 +57,7 @@
 .ed .cm-editor .cm-bookmarks { width: 16px; cursor: pointer; }
 .ed .cm-bookmarks .cm-gutterElement { display: flex; justify-content: center; padding-left: var(--sp-05); }
 /* On the first row of a line that wraps. */
-.ed .cm-bookmarks :is(.cm-bm-flag, .cm-gutterElement::before) { position: relative; top: calc((1.7em - 11px) / 2); }
+.ed .cm-bookmarks :is(.cm-bm-flag, .cm-gutterElement::before) { position: relative; top: calc((var(--code-lines, 1.7) * 1em - 11px) / 2); }
 .ed .cm-bookmarks .cm-gutterElement:not(:has(.cm-bm-flag)):hover::before { content: ""; width: 8px; height: 11px; background: color-mix(in srgb, var(--way-mark) 42%, transparent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
 .ed .cm-bm-flag { animation: way-flag var(--dur-enter) var(--ease-pop); transform-origin: top; }
 .ed .cm-bookmarks .cm-gutterElement:hover .cm-bm-flag { opacity: .72; }
