@@ -32,6 +32,9 @@ pub struct MilestonePatch {
     #[serde(default, deserialize_with = "double_option")]
     pub due_date: Option<Option<String>>,
     pub status: Option<String>,
+    /// What the sender saw in the fields it changes ([`super::still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,6 +233,12 @@ pub fn patch_milestone(
         .ok_or_else(|| MiniError::not_found("Milestone not found."))?;
     let target = milestone_target(&milestone);
     perm::require(tx, user, milestone_manager_perm(&milestone), &target)?;
+    super::still_as_shown(patch.base.as_ref(), "this milestone", [
+        ("title", patch.title.as_ref().map(|v| json!(v.trim())), json!(milestone.title)),
+        ("description", patch.description.as_ref().map(|v| json!(v.trim())), json!(milestone.description)),
+        ("dueDate", patch.due_date.as_ref().map(|v| json!(v)), json!(milestone.due_date)),
+        ("status", patch.status.as_ref().map(|v| json!(v)), json!(milestone.status)),
+    ])?;
     if let Some(title) = patch.title {
         milestone.title = clean_name(&title, "Milestone title")?;
     }

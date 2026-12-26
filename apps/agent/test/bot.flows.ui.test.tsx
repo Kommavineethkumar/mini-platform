@@ -584,8 +584,16 @@ describe("Bot · studio-truth", () => {
       expect(text(held)).not.toContain("Nothing is stuck");
       broken.clear();
       await h.click(h.button("Retry", block as Element));
-      expect(failedBlock(held, "held trigger keys")).toBeUndefined();
-      expect(text(held)).toContain("Nothing is stuck");
+      // Nothing is held: the card is for a decision, so it is gone.
+      expect(h.section("runs", "Held trigger keys")).toBeNull();
+    });
+
+    it("a bot with nothing to decide shows no card about undelivered runs or held keys", async () => {
+      const { c, scout } = await h.setup();
+      await h.open(c, scout, "runs");
+      expect(h.section("runs", "Runs")).toBeTruthy();
+      expect(h.section("runs", "Undelivered runs")).toBeNull();
+      expect(h.section("runs", "Held trigger keys")).toBeNull();
     });
   });
 
