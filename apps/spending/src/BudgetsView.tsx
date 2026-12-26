@@ -60,8 +60,9 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
   const fill = () => setFilling(true), fillButton = !past && usual.length > 1 && <Button haspopup="dialog" onClick={fill}>Set budgets from what I spend</Button>;
 
   /** The whole month's budget, or all the categories' together. */
-  const whole = data.whole && read(data.whole), sum: Standing = whole ?? budgets.map(read).reduce<Standing>((a, b) => ({ ...a, limit: a.limit + b.limit, carried: a.carried + b.carried, spent: a.spent + b.spent }), { limit: 0, carried: 0, spent: 0, state: "within", projected: null });
-  const left = leftOf(sum), each = budgets.reduce((n, b) => n + minor(b.limit), 0), daysLeft = days - (day ?? days) + 1;
+  const total = (of: "limit" | "carried" | "spent"): number => budgets.reduce((n, b) => n + minor(b[of]), 0);
+  const whole = data.whole && read(data.whole), sum: Standing = whole ?? { limit: total("limit"), carried: total("carried"), spent: total("spent"), state: "within", projected: null };
+  const left = leftOf(sum), each = total("limit"), daysLeft = days - (day ?? days) + 1;
   const aDay = whole && now && left > 0 && daysLeft > 1 ? `, about ${money.say(roughly(Math.floor(left / daysLeft), money.cash))} a day` : "";
   const count = (state: string, words: string): string => { const n = budgets.filter((b) => b.state === state).length; return n ? `${n} ${words}` : ""; };
   const look = [count("over", past ? "went over" : "over"), count("used", "used up"), count("nearly", "nearly used"), count("ahead", "ahead of pace")].filter(Boolean).join(", ");
@@ -94,6 +95,26 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
     );
   };
   const shown = all ? without : without.slice(0, WITHOUT);
+  /** Under the budgets, in the same column. */
+  const unplanned = (without.length > 0 || (!past && some && free.length > 0)) && (
+      <section class="unplanned">
+        {without.length > 0 && <h3 class="mini-home-label">No budget</h3>}
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {without.length > 0 && <ul role="list">
+          {shown.map((c) => (
+            <li key={c.category}>
+              <span class="budget-name">{c.category}</span>
+              <span class="muted num">{c.count ? `${money.say(minor(c.spent))} spent` : `about ${money.say(minor(c.usual ?? 0))} in a usual month`}</span>
+              {!past && !hidden.has(c.category) && <Button size="sm" kind="ghost" label={`Add a budget for ${c.category}`} haspopup="dialog" onClick={() => setAsked({ category: c.category })}>Add a budget</Button>}
+            </li>
+          ))}
+        </ul>}
+        <p class="unplanned-more">
+          {without.length > WITHOUT && <LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Fewer categories" : `All ${without.length} categories`}</LinkButton>}
+          {!past && some && free.some((n) => !without.some((c) => c.category === n)) && <LinkButton tone="muted" haspopup="dialog" onClick={() => setAsked({ names: free })}>Budget for another category</LinkButton>}
+        </p>
+      </section>
+    );
   return (
     <>
       {!some ? (past
@@ -118,28 +139,11 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
             {budgets.length > 0 ? <ul ref={rows} role="list" class="budgets mini-home-list" aria-label="Budgets" onKeyDown={onKeyDown}>{budgets.map(row)}</ul>
               : <EmptyPanel size="compact" icon="chart" title="No category has a budget" body={past ? undefined : "Give one to what you want to keep an eye on."} />}
             {fillButton && <p class="budget-more">{fillButton}</p>}
+            {unplanned}
           </div>
         </div>
       )}
-      {(without.length > 0 || (!past && some && free.length > 0)) && (
-        <section class="unplanned" data-side={some || undefined}>
-          {without.length > 0 && <h3 class="mini-home-label">No budget</h3>}
-          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          {without.length > 0 && <ul role="list">
-            {shown.map((c) => (
-              <li key={c.category}>
-                <span class="budget-name">{c.category}</span>
-                <span class="muted num">{c.count ? `${money.say(minor(c.spent))} spent` : `about ${money.say(minor(c.usual ?? 0))} in a usual month`}</span>
-                {!past && !hidden.has(c.category) && <Button size="sm" kind="ghost" label={`Add a budget for ${c.category}`} haspopup="dialog" onClick={() => setAsked({ category: c.category })}>Add a budget</Button>}
-              </li>
-            ))}
-          </ul>}
-          <p class="unplanned-more">
-            {without.length > WITHOUT && <LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Fewer categories" : `All ${without.length} categories`}</LinkButton>}
-            {!past && some && free.some((n) => !without.some((c) => c.category === n)) && <LinkButton tone="muted" haspopup="dialog" onClick={() => setAsked({ names: free })}>Budget for another category</LinkButton>}
-          </p>
-        </section>
-      )}
+      {!some && unplanned}
       {asked && <BudgetDialog desk={desk} data={data} asked={asked} onClose={() => setAsked(null)} />}
       {filling && <FillDialog desk={desk} data={data} onClose={() => setFilling(false)} />}
     </>

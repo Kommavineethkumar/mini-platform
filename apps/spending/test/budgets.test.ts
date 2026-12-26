@@ -70,6 +70,12 @@ describe("how a budget stands", () => {
     // Rent and a few small things: the rent counts once.
     expect(stand([on("2026-12-01", 15000), on("2026-12-03", 200), on("2026-12-06", 200), on("2026-12-09", 200)], 20000, "2026-12-10")).toMatchObject({ state: "pace", projected: 1686000 });
   });
+  it("takes several large payments beside many small ones for what they are", () => {
+    const month = [on("2026-12-01", 15000), on("2026-12-02", 9000), ...daily(10, 200)];
+    expect(stand(month, 32000, "2026-12-10")).toMatchObject({ state: "pace", projected: 3020000 });
+    // Money back lowers the rate.
+    expect(stand([...daily(10, 200), on("2026-12-09", 1000, true)], 5000, "2026-12-10").projected).toBe(310000);
+  });
   it("says ahead only with enough to go by, and what it comes to", () => {
     expect(stand(daily(3, 500), 5000, "2026-12-03").state).toBe("within");
     const s = stand(daily(10, 300), 5000, "2026-12-10");

@@ -30,17 +30,17 @@ const NEARLY = 0.9;
 
 /**
  * What the month comes to if it goes on like this, or null when that would be a guess: early in the month, or with only a few payments.
- * One payment that is more than all the others together (rent, a yearly bill) counts once, and so does what is written down for a later day.
+ * A payment that is more than a third of what is left beside the larger ones (rent, a school fee) counts once and is no rate, and so does
+ * what is written down for a later day.
  */
 export function projection(entries: readonly Pick<Entry, "date" | "amount" | "back">[], month: string, today: string): number | null {
   const day = dayNumber(today);
   if (month !== monthOf(today) || day < DAYS_GONE) return null;
-  const gone = entries.filter((e) => e.date <= today), so = sum(gone), later = sum(entries) - so;
-  const big = gone.reduce<(typeof gone)[number] | null>((a, e) => (!e.back && e.amount * 2 > so && e.amount > (a?.amount ?? 0) ? e : a), null);
-  const usual = gone.filter((e) => e !== big && !e.back);
+  const gone = entries.filter((e) => e.date <= today), so = sum(gone), usual = gone.filter((e) => !e.back).sort((a, b) => b.amount - a.amount);
+  let once = 0, rest = sum(usual);
+  while (usual[0] && usual[0].amount * 3 > rest) { once += usual[0].amount; rest -= usual[0].amount; usual.shift(); }
   if (new Set(usual.map((e) => e.date)).size < DAYS_PAID) return null;
-  const once = big?.amount ?? 0;
-  return Math.round(once + (Math.max(0, so - once) / day) * daysInMonth(month)) + later;
+  return Math.round(once + (Math.max(0, so - once) / day) * daysInMonth(month)) + sum(entries) - so;
 }
 
 /** `entries` are those of the budget, in this month. */
@@ -125,7 +125,7 @@ export function about(minor: number, cash: Cash): number {
 export const USUAL_MONTHS = 3;
 /** The months before this one that a usual month is worked out from, oldest first: at most three, from the first one with entries. */
 export function usualMonths(all: readonly string[], today: string): string[] {
-  const first = all.reduce((a, m) => (m < a ? m : a), monthOf(today)), months: string[] = [];
+  const first = [monthOf(today), ...all].sort()[0] ?? "", months: string[] = [];
   for (let i = USUAL_MONTHS; i > 0; i--) { const m = addMonths(monthOf(today), -i); if (m >= first) months.push(m); }
   return months;
 }

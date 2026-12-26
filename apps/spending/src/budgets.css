@@ -7,7 +7,8 @@
 .budget-bar .track > span { min-width: 2px; }
 .budget-today { display: block; width: 2px; height: 12px; border-radius: var(--r-pill); background: var(--ink2); }
 .budget-bar > .budget-today { position: absolute; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px var(--raised); }
-.side[data-over] .track > span { background: var(--warn); }
+.budget-main .track > span { background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
+:is(.side, .budget)[data-over] .budget-bar .track > span { background: var(--warn); }
 .side[data-over] .budget-pace { color: var(--warn-ink); }
 .budget-key { display: flex; align-items: center; gap: var(--sp-2); }
 
@@ -20,8 +21,6 @@
 .budget-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-2); min-width: 0; }
 .budget-name { min-width: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .budget-line { font-size: var(--fs-sm); text-wrap: pretty; overflow-wrap: anywhere; }
-.budget-main .track > span { background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
-.budget[data-over] .track > span { background: var(--warn); }
 .budget[data-over] :is(.budget-left, .budget-pace) { color: var(--warn-ink); }
 .budget-more { padding-top: var(--sp-3); }
 .budget-amount { display: grid; gap: var(--sp-2); }
@@ -33,10 +32,6 @@
 .unplanned li .muted { font-size: var(--fs-sm); }
 .unplanned-more { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); padding-inline: var(--sp-3); }
 
-@container page (min-width: 640px) {
-  /* Under the list, not under the numbers beside it. */
-  .unplanned[data-side] { margin-inline-start: calc(clamp(220px, 32%, 280px) + var(--sp-6)); }
-}
 @media (forced-colors: active) {
   .budgets { border: 1px solid CanvasText; }
   .budget-today { background: Highlight; forced-color-adjust: none; }
