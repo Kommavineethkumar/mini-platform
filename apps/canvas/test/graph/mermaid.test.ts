@@ -62,8 +62,8 @@ describe("flowchart nodes", () => {
       m>Flag]
       n`);
     expect(Object.fromEntries(g.nodes.map((n) => [n.id, n.shape]))).toEqual({
-      a: "rect", b: "rect", c: "pill", d: "rect", e: "cylinder", f: "ellipse", g: "diamond", h: "hexagon",
-      i: "rect", j: "rect", k: "rect", l: "ellipse", m: "rect", n: "rect",
+      a: "rect", b: "rect", c: "pill", d: "subprocess", e: "cylinder", f: "ellipse", g: "diamond", h: "hexagon",
+      i: "parallelogram", j: "parallelogram", k: "trapezoid", l: "ellipse", m: "rect", n: "rect",
     });
     expect(g.nodes.map((n) => n.label)).toEqual(["Box", "Round", "Stadium", "Subroutine", "Database", "Circle", "Decision", "Hexagon", "Lean right", "Lean left", "Trapezoid", "Double", "Flag", "n"]);
     expect(g.warnings).toEqual([]);
@@ -364,7 +364,7 @@ describe("mind map text", () => {
     "Ship it"
 `);
     expect(outline(t)).toEqual(["Plan", [["Research", ["Interviews", ["Survey", ["deep one"]]]], ["Build", ["Prototype", "Launch", "Cloud"]], "Ship it"]]);
-    expect(walkTree(t).map((n) => n.shape)).toEqual(["ellipse", undefined, "rect", "pill", undefined, undefined, "hexagon", "sticky", "ellipse", undefined]);
+    expect(walkTree(t).map((n) => n.shape)).toEqual(["ellipse", undefined, "rect", "pill", undefined, undefined, "hexagon", "sticky", "cloud", undefined]);
     expect(walkTree(t).map((n) => n.id)).toEqual(["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10"]);
     expect(validTree(t)).toBeNull();
   });
@@ -388,7 +388,7 @@ describe("mind map text", () => {
   });
 
   it("reads back what it wrote", () => {
-    const strip = (t: TreeNode): unknown => ({ label: t.label, shape: t.shape === "diamond" || t.shape === "cylinder" ? "rect" : t.shape, children: t.children.map(strip) });
+    const strip = (t: TreeNode): unknown => ({ label: t.label, shape: t.shape && !["rect", "pill", "ellipse", "hexagon", "sticky", "cloud"].includes(t.shape) ? "rect" : t.shape, children: t.children.map(strip) });
     for (let seed = 1; seed <= 60; seed++) {
       const tree = randomTree(seed);
       const text = serializeMindmap(tree);

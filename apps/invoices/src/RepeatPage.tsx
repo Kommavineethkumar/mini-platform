@@ -3,6 +3,7 @@ import { Banner, Button, IconButton, ListRow, MenuItem, MenuSep, Popover, useKee
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf } from "./answers";
 import { dayOf, longDay, shortDay } from "./days";
+import { filled } from "./repeat";
 import type { MakeOut, RepeatDid, RepeatOut, Step } from "./repeatActions";
 import { amountText, nextText } from "./RepeatingView";
 import { api, w } from "./shared";
@@ -52,7 +53,7 @@ export function RepeatPage({ r, attempt, onBack, onEdit, onInvoice }: { r: Repea
           {says.map((l, i) => <li key={i}><span class="grow">{l.what}{l.more && <span class="muted"> {l.more}</span>}</span><span class="money">{l.amount}</span></li>)}
           <li><span class="grow muted">{extra.charAt(0).toUpperCase() + extra.slice(1)}</span><b class="money">{full(r.total)}</b></li>
         </ul>
-        {r.note && <p class="plain muted repeat-says-note">{r.note}</p>}
+        {r.note && <p class="plain muted repeat-says-note">{filled(r.note, r, r.next ?? r.first)}</p>}
       </section>
       {r.coming.length > 0 && r.state === "active" && !r.missed && (
         <section class="repeat-part">
@@ -67,7 +68,7 @@ export function RepeatPage({ r, attempt, onBack, onEdit, onInvoice }: { r: Repea
           <li key={m.id}><ListRow title={m.number} sub={`${shortDay(m.on, today)} · ${STATE_NAME[m.state]}`} onClick={() => onInvoice(m.id)} actions={<span class="money" aria-hidden="true">{full(m.total)}</span>} aria-label={`${m.number}, ${shortDay(m.on, today)}, ${STATE_NAME[m.state]}, ${full(m.total)}`} /></li>
         ))}</ul>}
         {!all && r.made.length > SHOWN && <Button kind="ghost" onClick={() => setAll(true)}>{`Show more (${r.made.length - SHOWN})`}</Button>}
-        {!r.count ? <p class="plain muted">{r.next && r.state === "active" ? `The first draft is made on ${longDay(r.next)}, once Invoices is open.` : "None yet."}</p> : gone > 0 && <p class="plain muted">{gone === 1 ? "One more was deleted or is older." : `${gone} more were deleted or are older.`}</p>}
+        {!r.count ? <p class="plain muted">{r.next && r.state === "active" && !r.missed ? `The first draft is made on ${longDay(r.next)}, once Invoices is open.` : "None yet."}</p> : gone > 0 && <p class="plain muted">{gone === 1 ? "One more was deleted or is older." : `${gone} more were deleted or are older.`}</p>}
       </section>
       {menu && (
         <Popover label={`More for ${r.client}`} x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
