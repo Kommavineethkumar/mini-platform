@@ -9,7 +9,7 @@ import { Avatar, Button, Checkbox, Dialog, Icon, IconButton, LinkButton, modPres
 import { CardWords } from "./CardWords";
 import { oneLine, type CardView, type Lane, type LaneView } from "./model";
 import {
-  pickText, SCALE_HINT, SCALE_NAME, SCALES, sizeSaid, sizeShort, SIZES, SIZING_MAX, sizeText, spreadText, stepFrom, totalOf, UNSURE, withoutText,
+  pickText, SCALE_HINT, SCALE_NAME, SCALES, sizeSaid, sizeShort, SIZES, SIZING_MAX, sizeText, spreadText, stepFrom, totalOf, totalText, UNSURE, withoutText,
   type Scale, type Seat, type Sizes,
 } from "./sizes";
 import { SizesContext, type SizingHere } from "./useSizes";
@@ -30,9 +30,9 @@ export function LaneTotal({ cards }: { cards: readonly { id: string }[] }) {
 }
 
 /** What the whole session comes to, after its count of cards. */
-export function BoardTotal({ lanes }: { lanes: readonly LaneView[] }) {
-  const b = useContext(SizesContext), total = b ? totalOf(lanes.flatMap((l) => l.cards), b.sizes) : null;
-  return total && <>{` · ${total.text}`}</>;
+export function BoardTotal() {
+  const b = useContext(SizesContext);
+  return b && b.sizes.size > 0 ? <span>{` · ${totalText([...b.sizes.values()])}`}</span> : null;
 }
 
 /** The card everyone is sizing now says so. */
@@ -157,7 +157,7 @@ export function SizeStage({ round, sizes, lanes, me, canChoose, canRun, names, o
 
   const x = t.spread, says = x ? spreadText(s.scale, x, me, names) : "", keep = keeping ?? x?.likely ?? null;
   const all = t.waiting === 0, more = t.seats.length - SEATS, last = stepFrom(s, 1, there) === "";
-  const endOf = (seat: Seat): "low" | "high" | null => (!x || x.how !== "far" || seat.pick === null ? null : seat.pick === x.low?.size ? "low" : seat.pick === x.high?.size ? "high" : null);
+  const endOf = (seat: Seat): "low" | "high" | null => (x?.how !== "far" || seat.pick === null ? null : seat.pick === x.low?.size ? "low" : seat.pick === x.high?.size ? "high" : null);
   const status = t.alone ? (open ? "" : canChoose ? "Only you are here, so your choice shows at once." : "Nobody is choosing yet.")
     : `${t.chosen === 0 ? "Nobody has chosen yet" : all ? "Everyone has chosen" : `${t.chosen} of ${t.seats.length} have chosen`}`;
   const deckFor = open ? (canRun ? "keep" : null) : canChoose ? "choose" : null;
