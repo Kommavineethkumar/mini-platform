@@ -288,7 +288,13 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
 | `mini.vault.health(): Promise<PasswordHealthResult>` | How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
-| `mini.vault.delete(id: string): Promise<{ ok: boolean; id: string; }>` |  |
+| `mini.vault.delete(id: string, opts?: { forever?: boolean; }): Promise<{ ok: boolean; id: string; }>` | To Recently deleted, where the person can bring it back; `forever` takes it away for good. |
+| `mini.vault.deleted(): Promise<{ locked: boolean; keepDays: number; items: DeletedVaultItem[]; }>` | What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). |
+| `mini.vault.restore(id: string): Promise<VaultItemMeta>` | Bring a deleted item back as it was. |
+| `mini.vault.purge(what: { id: string; } \| { all: true; }): Promise<{ ok: boolean; removed: number; }>` | Take one deleted item away for good, or all of them. |
+| `mini.vault.earlier(id: string): Promise<{ earlier: { since?: number; until: number; }[]; }>` | When a login's earlier passwords were used, the last one first. Never the passwords. |
+| `mini.vault.putBack(id: string, until: number): Promise<VaultItemMeta>` | Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. |
+| `mini.vault.forgetEarlier(id: string, which: { until: number; } \| { all: true; }): Promise<VaultItemMeta>` | Forget one earlier password, or all of them. |
 | `mini.vault.totpCode(id: string): Promise<TotpCodeResult>` |  |
 | `mini.vault.generatePassword(opts?: GeneratePasswordOptions): Promise<{ password: string; }>` |  |
 | `mini.vault.checkPassword(password: string): Promise<PasswordStrengthResult>` |  |
