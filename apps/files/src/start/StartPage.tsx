@@ -210,7 +210,7 @@ export function StartPage({ host }: { host: PageHost }) {
         </Part>}
         {shows("bookmarks") && <Bookmarks host={host} />}
         {(left.length > 0 || right.length > 0) && <div class={`start-two${left.length && right.length ? "" : " one"}`}>{left.length > 0 && <div>{left}</div>}{right.length > 0 && <div>{right}</div>}</div>}
-        {shows("space") && <Space state={state} clock={clock} onKind={host.show} onAgain={() => void count.run()} />}
+        {shows("space") && <Space state={state} clock={clock} onKind={host.show} onAgain={() => void count.run()} onOverTime={acts.overTime} />}
         {nothing && <div class="start-card start-quiet"><p>Every part of this page is hidden.</p><Button size="sm" onClick={openChoices}>Choose what shows</Button></div>}
       </>}
     </div>

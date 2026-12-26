@@ -129,6 +129,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   filemake: "Start a note, a task or an event from a file, with a link that finds the file again.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
+  fileovertime: "See how much room your files take over time, and what grew.",
   filepreviews: "Find a picture by how it looks, not by its name.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   filerules: "Files that come into a folder move, copy or rename themselves by rules you set.",
