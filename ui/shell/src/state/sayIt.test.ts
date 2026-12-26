@@ -146,7 +146,8 @@ describe("planFor: Mini's commands and the apps' actions", () => {
       expect(p.kind).toBe("action");
       expect(p.gate).toBe("review");
       expect(stepOf(p, c)?.kind).toBe("review");
-      expect(confirmLabel(p)).toBe("Review in the bar");
+      // These say what they need only in the bar's own form (no schema was read here).
+      expect(confirmLabel(p)).toBe(words === "empty the trash" ? "Check it first" : "Open the form");
       expect(gateLine(p)).toMatch(/never runs this/);
     }
   });
