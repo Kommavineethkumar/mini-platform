@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type Act, categories, categoryName, USUAL_CATEGORY } from "../core";
 import { focusSoon } from "../focusSoon";
 import { dayWords, HOURS_MOST, NAME_MAX, nextStart, OUTPUT_MAX, overlapping, sameName, type UsualDay, type UsualHour, usualHours, WORDS_MAX } from "./model";
+import { ProjectSelect } from "../projects/parts";
 import { DayShape } from "./parts";
 
 const MODES = [["human", "Me"], ["agent", "Agent"], ["oversight", "Agent, and I check it"]] as const;
 let made = 0;
 const line = (startTime: string): UsualHour => ({ id: `n${Date.now().toString(36)}${made++}`, startTime, intention: "", category: USUAL_CATEGORY, workMode: "human", expectedOutput: "" });
-const written = (name: string, rows: readonly UsualHour[]) => JSON.stringify([name.trim(), rows.filter((r) => r.intention.trim()).map((r) => [r.startTime, r.intention.trim(), r.category, r.workMode, r.expectedOutput.trim()])]);
+const written = (name: string, rows: readonly UsualHour[]) => JSON.stringify([name.trim(), rows.filter((r) => r.intention.trim()).map((r) => [r.startTime, r.intention.trim(), r.category, r.workMode, r.expectedOutput.trim(), r.projectId ?? ""])]);
 
 export function UsualDayEdit({ day, hours, name: given = "", days, act, onDone, onCancel }: { /** The one that is changed; none for a new one. */ day?: UsualDay; /** What a new one starts from. */ hours?: UsualHour[]; name?: string; days: readonly UsualDay[]; act: Act; onDone: () => void; onCancel: () => void }) {
   const free = (n: string) => (days.some((d) => sameName(d.name, n)) ? "" : n);
@@ -46,6 +47,7 @@ export function UsualDayEdit({ day, hours, name: given = "", days, act, onDone, 
       {opened === r.id && <div class="ud-line-more">
         <label>What will be done by the end?<input value={r.expectedOutput} maxLength={OUTPUT_MAX} onInput={(e) => change(r.id, { expectedOutput: e.currentTarget.value })}/></label>
         <label>Who does it?<select value={r.workMode} onChange={(e) => change(r.id, { workMode: e.currentTarget.value })}>{MODES.map(([v, w]) => <option key={v} value={v}>{w}</option>)}</select></label>
+        <ProjectSelect value={r.projectId ?? ""} onChange={(projectId) => change(r.id, { projectId })}/>
       </div>}
       {over.has(r.id) && <p class="ud-note">Another hour of this day is at the same time.</p>}
     </li>)}</ol>

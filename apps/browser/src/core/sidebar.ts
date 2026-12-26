@@ -623,7 +623,6 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   if (
     prev &&
     sameIcon &&
-    prev.index === index &&
     prev.active === active &&
     prev.isStateActive === isStateActive &&
     prev.loading === loading &&
@@ -659,6 +658,15 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.changed === changed
   ) {
     prev.iconsRef = h.icons;
+    // A tab opened, closed or moved above this one: only its place in the list is new, so the row is not made again.
+    if (prev.index !== index) {
+      const moved: SidebarEntry = { ...prev.entry, order: index };
+      const body = entryBodyJson.get(prev.entry);
+      if (body !== undefined) entryBodyJson.set(moved, body);
+      prev.index = index;
+      prev.entry = moved;
+      prev.thumb = prev.withThumb = undefined;
+    }
     return prev.entry;
   }
 
@@ -1171,20 +1179,25 @@ export function updatePublish(held: readonly SidebarEntry[], placed: PlacedUpdat
   };
 }
 
-/** Compare image strings separately so each refresh avoids copying them into every row's JSON. */
-export interface SentEntry { body: string; thumb?: string; icon?: string; motion?: string; badge?: string }
+/**
+ * Compare image strings separately so each refresh avoids copying them into every row's JSON. The place is apart too: one tab opened
+ * or closed near the top gives every row under it a new one, and nothing else about those rows is new.
+ */
+export interface SentEntry { body: string; order?: number; thumb?: string; icon?: string; motion?: string; badge?: string }
 export type SentEntries = ReadonlyMap<string, SentEntry>;
+/** A row whose place in the list is all that changed. The host keeps the rest of the row it holds (CONTRACT § 3.4). */
+export interface EntryPlace { id: string; order: number }
 
 function sentEntryOf(e: SidebarEntry): SentEntry {
   let sent = entrySentCache.get(e);
   if (sent === undefined || sent.thumb !== e.thumbnail || sent.icon !== e.icon || sent.motion !== e.iconMotion) {
     let body = entryBodyJson.get(e);
     if (body === undefined) {
-      const { thumbnail: _t, icon: _i, iconMotion: _m, ...rest } = e;
+      const { thumbnail: _t, icon: _i, iconMotion: _m, order: _o, ...rest } = e;
       body = JSON.stringify(rest);
       entryBodyJson.set(e, body);
     }
-    sent = { body, thumb: e.thumbnail, icon: e.icon, motion: e.iconMotion, badge: e.badge };
+    sent = { body, order: e.order, thumb: e.thumbnail, icon: e.icon, motion: e.iconMotion, badge: e.badge };
     entrySentCache.set(e, sent);
   }
   return sent;
@@ -1193,8 +1206,21 @@ function sentEntryOf(e: SidebarEntry): SentEntry {
 /** The host keeps a row's `badge` when an update leaves it out, so a tab back in the usual engine says an empty one. */
 const withoutOldBadge = (e: SidebarEntry, was: SentEntry | undefined): SidebarEntry => (was?.badge && !e.badge ? { ...e, badge: "" } : e);
 
+/** Adds to `out` what the host must be told of a row it was last sent as `was`; nothing when it holds the row as it is. */
+function noteChange(e: SidebarEntry, was: SentEntry | undefined, sent: SentEntry, out: Pick<EntryChanges, "upsert" | "places">): void {
+  if (was === sent) return;
+  if (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion) out.upsert.push(withoutOldBadge(e, was));
+  else if (was.order === sent.order) return;
+  else if (sent.order === undefined) out.upsert.push(e);
+  else out.places.push({ id: e.id, order: sent.order });
+}
+
+/** `upsert`: rows that are new or say something new. `places`: rows that only moved. `remove`: the ids that went. */
+export interface EntryChanges { upsert: SidebarEntry[]; places: EntryPlace[]; remove: string[]; json: Map<string, SentEntry> }
+
 /** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
-export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
+export function diffEntries(prev: SentEntries, next: SidebarEntry[]): EntryChanges {
+  const upsert: SidebarEntry[] = [], places: EntryPlace[] = [], out = { upsert, places };
   // Fast-path for <=4-entry updates/switches on 500-entry capped lists (skips ~496–499 WeakMap/Map lookups and key scans).
   const delta = lastSmallDelta && lastSmallDelta.next === next ? lastSmallDelta : null;
   if (delta && sentEntriesSource.get(prev) === delta.prev && prev.size === next.length) {
@@ -1204,36 +1230,28 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
       const rid = at(delta.removedIds, i);
       if (json.delete(rid)) remove.push(rid);
     }
-    const upsert: SidebarEntry[] = [];
     for (let i = 0; i < delta.changed.length; i++) {
       const e = at(delta.changed, i);
       const sent = sentEntryOf(e);
-      const was = prev.get(e.id);
       json.set(e.id, sent);
-      if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion)) {
-        upsert.push(withoutOldBadge(e, was));
-      }
+      noteChange(e, prev.get(e.id), sent, out);
     }
     sentEntriesSource.set(json, next);
-    return { upsert, remove, json };
+    return { upsert, places, remove, json };
   }
   const json = new Map<string, SentEntry>();
-  const upsert: SidebarEntry[] = [];
   for (let i = 0; i < next.length; i++) {
     const e = at(next, i);
     const sent = sentEntryOf(e);
     json.set(e.id, sent);
-    const was = prev.get(e.id);
-    if (was !== sent && (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion)) {
-      upsert.push(withoutOldBadge(e, was));
-    }
+    noteChange(e, prev.get(e.id), sent, out);
   }
   const remove: string[] = [];
   if (prev.size > json.size || upsert.length > 0 || prev.size !== json.size) {
     for (const id of prev.keys()) if (!json.has(id)) remove.push(id);
   }
   sentEntriesSource.set(json, next);
-  return { upsert, remove, json };
+  return { upsert, places, remove, json };
 }
 
 // ---------------------------------------------------------------- commands

@@ -22,8 +22,11 @@ import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from "./textLayout";
+import { familyOf, type inFace, laidHere, layWords, type Measure } from "./wordLayout";
+import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
+import { TABLE_ROUND, tableInk, tableParts } from "./tableDraw";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
 import { isTranslation } from "./transform";
 
@@ -157,11 +160,27 @@ function centred(lines: readonly string[], x: number, y: number, cx: SvgContext,
   return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="${anchor}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
 }
 
+/** The words of a shape as `drawWords` in render.ts draws them: a piece for each look on each line, cut off at the box. */
+function worded(s: BoxShape, box: Rect, cx: SvgContext, look: WordLook | null): string[] {
+  const px = textPx(s), pal = cx.palette, width: Measure = Object.assign((t: string) => cx.text.width(t, px), { as: (f: Parameters<typeof inFace>[1]): Measure => (t) => cx.text.width(t, px, f) });
+  const words = layWords(s.kind, s.text ?? "", s.w, s.h, look, width, px), ascent = (look?.font && cx.text.ascentIn?.(look.font)) || cx.text.ascent;
+  const base = s.kind === "text" ? ascent * px : words.step / 2 + (ascent - 0.5) * px, usual = isSourceLine(s) ? pal.muted : pal.ink;
+  const spans = words.lines.flatMap((line, i) => (line.sign ? [line.sign, ...line.segs] : line.segs).map((seg) => {
+    const l = readLook(seg.look), sign = seg === line.sign, ink = l.ink && shown(pal.inks?.[l.ink]), struck = sign ? "" : [l.u ? "underline" : "", l.s ? "line-through" : ""].filter(Boolean).join(" ");
+    return `<tspan x="${num(box.x + seg.x)}" y="${num(box.y + words.top + i * words.step + base)}"${l.b ? ' font-weight="700"' : ""}${l.i && !sign ? ' font-style="italic"' : ""}${struck ? ` text-decoration="${struck}"` : ""}${ink ? ` ${paint("fill", ink)}` : ""}>${xmlText(seg.text)}</tspan>`;
+  })).join("");
+  if (!spans) return [];
+  const clip = cx.uid("clip");
+  return [`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(familyOf(look?.font, pal.font)))}" font-size="${px}" ${paint("fill", usual)} xml:space="preserve">${spans}</text>`];
+}
+
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
 function labelled(body: ShapeWriter): ShapeWriter {
   return (s, box, cx, id) => {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
+    const look = wordLook(s);
+    if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
     const pad = labelPad(box.w), px = textPx(s), clip = cx.uid("clip");
     const list = checkText(s), width = (t: string) => cx.text.width(t, px), middle = box.x + box.w / 2;
     const lines = wrapLines(list ?? s.text, Math.max(1, box.w - pad * 2), width, box.w);
@@ -190,6 +209,8 @@ const outlined = (write: ShapeWriter): ShapeWriter => withPicture(labelled(write
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
   if (!s.text) return out;
+  const look = wordLook(s);
+  if (laidHere(s.kind, s.text, look)) return [...out, ...worded(s, box, cx, look)];
   const px = textPx(s), base = cx.text.ascent * px;
   const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, px), s.w)
     .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * px * LINE + base)}">${xmlText(line)}</tspan>` : ""))
@@ -233,9 +254,33 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * The writer of each shape kind. Typed by `ShapeKind`, so a kind added to the model without a writer here does not
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
+const BOLD = 1.05;
+/** A table (tableDraw.ts): its paper, the coloured cells and the lines cut to its rounded edge, and its words. One that does not read is a box with its name. */
+const table: ShapeWriter = (s, box, cx, id) => {
+  const parts = tableParts(s);
+  if (!parts) return labelled(rect)(s, box, cx, id);
+  const pal = cx.palette, { soft, edge } = tableInk(s, pal), clip = cx.uid("table"), round = `rx="${TABLE_ROUND}" ry="${TABLE_ROUND}"`, ground = shown(pal.ground);
+  const line = (strong: boolean) => parts.lines.filter((l) => l.strong === strong).map((l) => `M${num(box.x + l.x1)} ${num(box.y + l.y1)}L${num(box.x + l.x2)} ${num(box.y + l.y2)}`).join("");
+  const stroke = (strong: boolean) => { const d = line(strong), c = shown(strong ? edge ?? soft : soft); return d && c ? [`<path d="${d}" fill="none" ${paint("stroke", c)} stroke-width="1"/>`] : []; };
+  const words = parts.words.map((w) => {
+    const wide = (t: string) => cx.text.width(t, w.px) * (w.bold ? BOLD : 1), text = w.cut ? nameWithin(w.text, w.room, wide) : w.text;
+    const anchor = w.align === "right" ? "end" : w.align === "center" ? "middle" : "start";
+    return `<text x="${num(box.x + w.x)}" y="${num(box.y + w.y + (cx.text.ascent - 0.5) * w.px)}" text-anchor="${anchor}" font-size="${w.px}"${w.bold ? ' font-weight="600"' : ""}${wide(text) > w.room ? ` textLength="${num(w.room)}" lengthAdjust="spacingAndGlyphs"` : ""}>${xmlText(text)}</text>`;
+  });
+  return [
+    `<clipPath id="${clip}"><rect ${boxAttrs(box)} ${round}/></clipPath>`,
+    ...(ground ? [`<rect ${boxAttrs(box)} ${round} ${paint("fill", ground)}/>`] : []),
+    `<g clip-path="url(#${clip})">`,
+    ...parts.fills.flatMap((f) => { const c = shown(pal.fills[f.fill]?.fill); return c ? [`<rect ${boxAttrs({ x: box.x + f.rect.x, y: box.y + f.rect.y, w: f.rect.w, h: f.rect.h })} ${paint("fill", c)}/>`] : []; }),
+    ...stroke(false), ...stroke(true), "</g>",
+    ...(shown(edge ?? undefined) ? [`<rect ${boxAttrs(box)} ${round} fill="none" ${paint("stroke", edge as string)} stroke-width="1"/>`] : []),
+    `<g font-family="${xmlAttr(fontStack(pal.font))}" ${paint("fill", pal.ink)} xml:space="preserve">`, ...words, "</g>",
+  ];
+};
+
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect),
+  cylinder: outlined(cylinder), sticky: outlined(rect), table,
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);

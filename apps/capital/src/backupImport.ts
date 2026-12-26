@@ -3,10 +3,10 @@
 import { parseBackup, type Backup, type Row } from "./core";
 import type { CapitalUndo } from "./undo";
 
-export const LISTS = ["hours", "backlog", "tasks", "reviews", "usualdays", "repeats"] as const;
+export const LISTS = ["hours", "backlog", "tasks", "reviews", "usualdays", "repeats", "projects"] as const;
 export type List = (typeof LISTS)[number];
-/** A value for each list. Usual days and repeating hours came later, so a backup, or a note of one, may not have theirs. */
-export type ByList<T> = Record<"hours" | "backlog" | "tasks" | "reviews", T> & Partial<Record<"usualdays" | "repeats", T>>;
+/** A value for each list. Usual days, repeating hours and projects came later, so a backup, or a note of one, may not have theirs. */
+export type ByList<T> = Record<"hours" | "backlog" | "tasks" | "reviews", T> & Partial<Record<"usualdays" | "repeats" | "projects", T>>;
 export type Counts = ByList<number>;
 export const none = (): Counts => ({ hours: 0, backlog: 0, tasks: 0, reviews: 0 });
 /** One more of a list. */
@@ -29,7 +29,7 @@ export const refused = (row: Row): string => (row.id.length > 100 || /\s/.test(r
 
 export const countWords = (c: Counts): string => {
   const said = [c.hours ? `${c.hours.toLocaleString()} ${c.hours === 1 ? "hour" : "hours"}` : "", c.backlog ? `${c.backlog.toLocaleString()} backlog ${c.backlog === 1 ? "item" : "items"}` : "", c.tasks ? `${c.tasks.toLocaleString()} Agent ${c.tasks === 1 ? "task" : "tasks"}` : "", c.reviews ? `${c.reviews.toLocaleString()} week ${c.reviews === 1 ? "review" : "reviews"}` : "",
-    c.usualdays ? `${c.usualdays.toLocaleString()} usual ${c.usualdays === 1 ? "day" : "days"}` : "", c.repeats ? `${c.repeats.toLocaleString()} repeating ${c.repeats === 1 ? "hour" : "hours"}` : ""].filter(Boolean);
+    c.usualdays ? `${c.usualdays.toLocaleString()} usual ${c.usualdays === 1 ? "day" : "days"}` : "", c.repeats ? `${c.repeats.toLocaleString()} repeating ${c.repeats === 1 ? "hour" : "hours"}` : "", c.projects ? `${c.projects.toLocaleString()} ${c.projects === 1 ? "project" : "projects"}` : ""].filter(Boolean);
   return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : (said[0] ?? "nothing");
 };
 
@@ -67,7 +67,7 @@ export function planBackup(file: Backup, here: Partial<Record<List, readonly Row
 
 /** The records to add as backups small enough for one call each. What else the file holds goes with the first. */
 export function partsOf(file: Backup, adds: ByList<Row[]>): Backup[] {
-  const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, ...rest } = file;
+  const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, projects: _p, ...rest } = file;
   const parts: Backup[] = [{ ...rest, version: 1, ...noRows() }];
   let size = 0;
   for (const l of LISTS) for (const row of adds[l] ?? []) {
@@ -98,7 +98,7 @@ const stampOf = (row: Row): string => (typeof row.updatedAt === "string" ? row.u
 const sizes = (rows: ByList<readonly unknown[]>): Counts => { const n = none(); for (const l of LISTS) count(n, l, rows[l]?.length ?? 0); return n; };
 const lastOf = async (s: Store): Promise<Last | null> => {
   const v = obj(await s.read(LAST_KEY)), rows = obj(v?.rows);
-  // One from before there were reviews, usual days or repeating hours names none, and can still be taken back.
+  // One from before there were reviews, usual days, repeating hours or projects names none, and can still be taken back.
   return v && rows && typeof v.id === "string" && LISTS.every((l) => rows[l] === undefined || Array.isArray(rows[l])) ? ({ ...v, rows: { ...noRows(), ...rows } } as unknown as Last) : null;
 };
 
@@ -111,7 +111,7 @@ export interface Added { imported: Counts; skipped: Counts; undo?: CapitalUndo }
 
 /** One part of an import. The parts of one import share `batch`; only the first answers with the way back, which is for all of them. */
 export async function addPart(s: Store, part: Backup, o: { batch: string; name: string; now: number; workspace: unknown }): Promise<Added> {
-  const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, version: _v, exportedAt: _e, ...rest } = part;
+  const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, projects: _p, version: _v, exportedAt: _e, ...rest } = part;
   const held = await lastOf(s), before = await s.read(META_KEY), first = held?.id !== o.batch;
   const last: Last = first || !held ? { id: o.batch, at: o.now, name: o.name.replace(/\s+/g, " ").trim().slice(0, 120), rows: noRows(), before: before ?? null } : held;
   const fresh: [List, Row][] = [], skipped = none();

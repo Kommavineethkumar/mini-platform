@@ -4,6 +4,7 @@ import { reducedMotion, arrive } from "@mini/kit";
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
+import { bringForward } from "./Stack";
 
 export const GAP = 14;
 export const ROW_H = 150;
@@ -272,6 +273,15 @@ export class GridCtl {
     if (!el || !r0) return;
     const sx = e.clientX, sy = e.clientY, sTop = this.scroller?.scrollTop ?? 0;
     let order = this.items.map((i) => i.id), live = false;
+    // Widget stacks: with Shift held, the tile under the pointer stays where it is, and a drop on it makes the two share its spot.
+    let onto: string | null = null;
+    const aim = (next: string | null) => {
+      if (next === onto) return;
+      if (onto) this.els.get(onto)?.removeAttribute("data-stack-target");
+      onto = next;
+      if (onto) this.els.get(onto)?.setAttribute("data-stack-target", "");
+    };
+    const stackable = (x: Instance | undefined) => !!x && !(x.ref.t === "builtin" && x.ref.id === "greeting");
     const pid = e.pointerId;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
@@ -285,6 +295,15 @@ export class GridCtl {
       el.style.transform = `translate3d(${r0.x + dx}px, ${r0.y + dy}px, 0) rotate(1.2deg) scale(1.015)`;
       const br = this.box!.getBoundingClientRect();
       const px = ev.clientX - br.left, py = ev.clientY - br.top;
+      if (ev.shiftKey && stackable(this.items.find((i) => i.id === id))) {
+        const base = this.items.map((i) => i.id);
+        if (order.some((x, i) => x !== base[i])) { order = base; this.layout(order, id); }
+        const at = this.rectList(order).findIndex((r, i) => order[i] !== id && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
+        aim(at >= 0 && stackable(this.items[at]) ? order[at] : null);
+        this.autoScroll(ev.clientY);
+        return;
+      }
+      aim(null);
       const cur = order.indexOf(id);
       const rects = this.rectList(order);
       let hit = -1;
@@ -297,12 +316,21 @@ export class GridCtl {
       cleanup();
       if (live) {
         el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
+        const target = onto;
+        aim(null);
+        if (target) {
+          const named = (x: string) => { const i = this.items.find((it) => it.id === x); return i ? this.store.titleOf(i) : "Widget"; };
+          const mine = named(id), theirs = named(target);
+          this.layout();
+          if (this.store.stackWith(id, target)) { bringForward({ id }, this.store.doc.value?.items.find((i) => i.id === id)?.stack); this.store.did(`${mine} shares a spot with ${theirs}.`); }
+          return;
+        }
         const changed = order.some((x, i) => x !== this.items[i]?.id);
         if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order, id); this.store.did(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
         else this.layout();
       }
     };
-    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { order = this.items.map((i) => i.id); cleanup(); el.classList.remove("dragging"); this.box?.classList.remove("is-dragging"); this.layout(); } };
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { order = this.items.map((i) => i.id); aim(null); cleanup(); el.classList.remove("dragging"); this.box?.classList.remove("is-dragging"); this.layout(); } };
     const cleanup = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); window.addEventListener("keydown", key, true);
   }
