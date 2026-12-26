@@ -1,4 +1,5 @@
 import { checkWidgetData } from "@mini/sdk";
+import { OFFER_CALL } from "@mini/sdk/offerData";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherCommandsOf } from "@mini/types/launcher";
@@ -22,7 +23,7 @@ const undo = (u: { action: string; input: Record<string, unknown> } | null) => h
 const names = async () => (await run("countdowns.list.v1", {})).countdowns.map((c) => c.name);
 
 it("has a manifest that describes exactly its actions, with previews that hold", () => {
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).filter((id) => id !== OFFER_CALL).sort());
   for (const a of manifest.actions) if (a.sideEffect !== "none") expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
   expect(launcherCommandsOf(manifest).map((c) => c.id)).toEqual(["add", "find"]);
   for (const c of manifest.launcher.commands) expect(manifest.actions.map((a) => a.title)).not.toContain(c.title);
@@ -151,4 +152,11 @@ describe("one countdown, always in view", () => {
     await run("countdowns.add.v1", { text: "Exam 14 March" }); await run("countdowns.add.v1", { text: "Trip 3 May" });
     expect((await run("countdowns.widget.choices.v1", {})).choices.map((c) => [c.label, c.hint])).toEqual([["Exam", "80 days"], ["Trip", "130 days"]]); expect((await run("countdowns.widget.choices.v1", { find: "tri" })).choices).toHaveLength(1);
   });
+});
+
+it("offers the days to come to other apps with the fields it declares, and no note", async () => {
+  await run("countdowns.add.v1", { text: "Exam 14 March", note: "Room 4" });
+  const { rows } = await host.run<{ rows: Record<string, unknown>[] }>(worker, OFFER_CALL, { set: "coming" });
+  expect(rows).toEqual([{ name: "Exam", date: "2027-03-14", days: 80, left: expect.stringContaining("80") }]);
+  expect(Object.keys(rows[0]!)).toEqual(manifest.sharedData[0]!.fields.map((f) => f.id));
 });

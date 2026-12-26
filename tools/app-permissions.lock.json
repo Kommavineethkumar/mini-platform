@@ -87,6 +87,45 @@
           "browser.watch.remove.v1",
           "browser.prices.read.v1",
           "recipes.trigger.event.v1"
+        ],
+        "sharedData": [
+          {
+            "description": "The payments that wait and those of the next 30 days: name, day and amount.",
+            "fields": [
+              {
+                "id": "name",
+                "kind": "text",
+                "name": "Name"
+              },
+              {
+                "id": "date",
+                "kind": "date",
+                "name": "Day"
+              },
+              {
+                "id": "amount",
+                "kind": "number",
+                "name": "Amount"
+              },
+              {
+                "id": "currency",
+                "kind": "text",
+                "name": "Currency"
+              },
+              {
+                "id": "estimated",
+                "kind": "flag",
+                "name": "Whether the amount is a guess"
+              },
+              {
+                "id": "waiting",
+                "kind": "flag",
+                "name": "Whether it waits to be paid"
+              }
+            ],
+            "id": "upcoming",
+            "title": "Bills to come"
+          }
         ]
       },
       "notify": {},
@@ -668,6 +707,7 @@
           "sharedcosts.groups.list.v1"
         ]
       },
+      "shared.data": {},
       "storage.kv": {}
     }
   },

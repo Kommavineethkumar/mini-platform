@@ -18,6 +18,7 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 
 mod kinds;
 pub mod app_ids;
 pub mod schema;
+pub mod shared_data;
 pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
@@ -464,6 +465,9 @@ pub struct Manifest {
     /// Interfaces this app can use when another app offers them: `{id, range, optional?, features?}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumes: Vec<Consume>,
+    /// Sets of its own data the app offers to other apps, each with typed fields (CONTRACT § 3.20). Declaring one shares nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_data: Vec<shared_data::SharedSet>,
     /// How long the app's own stored data may be kept, per data class (CONTRACT § 2 "Retention"): `{prefix, class, days?}`.
     /// The host's retention sweep honours it within the person's and the organisation's limits.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1015,6 +1019,7 @@ pub const CAPABILITIES: &[&str] = &[
     "web.pdf",
     "net.listen",
     "web.data",
+    "shared.data",
 ];
 
 /// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
@@ -1057,6 +1062,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "web.pdf" => "save PDFs from the web",
         "net.listen" => "answer other programs on this computer",
         "web.data" => "read data from websites",
+        "shared.data" => "read data other apps share",
         topbar_activities::CONSENT_ID => "show top bar alerts",
         _ => return None,
     })
@@ -1118,6 +1124,7 @@ impl Manifest {
             return Err(MiniError::invalid("audience must be \"any\" or \"person\""));
         }
         self.validate_kind()?;
+        shared_data::validate(&self.shared_data, self.entry.worker.is_some())?;
         for v in &self.views {
             for s in &v.slots {
                 if !SLOTS.contains(&s.as_str()) && s != surfaces::SETTINGS_PAGE_SLOT {

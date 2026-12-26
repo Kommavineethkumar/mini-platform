@@ -44,6 +44,10 @@
         "sharedcosts.owed.v1",
         "sharedcosts.groups.list.v1"
       ]
+    },
+    {
+      "id": "shared.data",
+      "reason": "Show the bills to come beside the month, when you ask for it and say yes"
     }
   ],
   "provides": [

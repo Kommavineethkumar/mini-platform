@@ -4,6 +4,8 @@
 //! * **sending a saved key or password** (`attach`): once for each app, vault item and origin (scheme, host and port);
 //! * **one source of website data** (`web.data`, `webdata.rs`): once for each app, source and the sites its rows come from.
 //!
+//! * **one set of data another app shares** (`shared.data`, `shareddata.rs`): once for each app, set and the fields it has.
+//!
 //! A lasting yes is a grant of its own capability name ([`LOCAL`], [`SEND`], [`SOURCE`]) whose constraints name that one thing. The names
 //! are not in `CAPABILITIES`: no app can declare or call them, `grants_for(app, "vault")` and `grants_for(app, "net.fetch")`
 //! never return them, and they never return for each other. So a yes to list or fill saved items says nothing about sending
@@ -30,12 +32,14 @@ pub const SEND: &str = "vault.send";
 
 /// Read one source of website data.
 pub const SOURCE: &str = "web.data.source";
+/// Read one set of data another app shares (`shareddata.rs`).
+pub const SHARED: &str = "shared.data.set";
 
 const WAIT_MS: u64 = 120_000;
 
 /// Is this one of this module's grants or requests?
 pub fn is_ours(capability: &str) -> bool {
-    matches!(capability, LOCAL | SEND | SOURCE)
+    matches!(capability, LOCAL | SEND | SOURCE | SHARED)
 }
 pub fn asked_here(r: &ApprovalRequest) -> bool {
     r.capability.as_deref().is_some_and(is_ours)
@@ -47,7 +51,7 @@ pub fn kept_by_update(g: &Grant, next: &mini_contract::Manifest) -> bool {
     let asks_local = next.declares("net.fetch").is_some_and(|c| c.constraints.get("askLocal").and_then(Value::as_bool) == Some(true));
     let sends = next.declares("net.fetch").is_some() && next.declares("vault").is_some();
     // An old "always allow" for one kind of vault use (caps.rs `vault_yes_op`) is kept beside the install's answer, never as it.
-    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends) || (g.capability == SOURCE && next.declares("web.data").is_some()) || (g.capability == "vault" && next.declares("vault").is_some()))
+    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends) || (g.capability == SOURCE && next.declares("web.data").is_some()) || (g.capability == SHARED && next.declares("shared.data").is_some()) || (g.capability == "vault" && next.declares("vault").is_some()))
 }
 
 /// The place a grant is for, as a person reads it: `10.0.0.5:8080`, `api.stripe.com (“Stripe test”)`.
@@ -62,6 +66,7 @@ pub fn place_of(g: &Grant) -> Option<String> {
                 None => origin_words(origin),
             })
         }
+        SHARED => Some(format!("{} (“{}”)", text("appName")?, text("title")?)),
         SOURCE => {
             let site = text("site")?;
             Some(match text("name") {
@@ -232,7 +237,7 @@ fn shape(c: &mut ApprovalCard, q: &Question) {
         c.flags.push(CardFlag::MixedScript);
     }
     (c.undo.sub, c.undo.unknown) = (Some(q.undo_sub.into()), None);
-    if q.capability == SOURCE {
+    if matches!(q.capability, SOURCE | SHARED) {
         (c.undo.text, c.undo.state) = ("Read only".into(), mini_contract::card::UndoState::Readonly);
     }
     let offer = |id, decision, label: &str, primary: bool| Offer { id, decision, label: label.into(), bound: None, primary: primary.then_some(true), default_expiry_ms: None, max_expiry_ms: None };

@@ -283,7 +283,8 @@
               "shell.settings",
               "web.pdf",
               "net.listen",
-              "web.data"
+              "web.data",
+              "shared.data"
             ]
           },
           "reason": {
@@ -957,7 +958,8 @@
           "shell.settings",
           "web.pdf",
           "net.listen",
-          "web.data"
+          "web.data",
+          "shared.data"
         ]
       },
       "type": "array",
@@ -1050,6 +1052,70 @@
         ],
         "type": "object"
       },
+      "type": "array"
+    },
+    "sharedData": {
+      "description": "Sets of the app's own data that other apps can read once the person says yes to each of them. See developer/shared-data.md.",
+      "items": {
+        "properties": {
+          "description": {
+            "description": "One plain sentence that says what is in it.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "properties": {
+                "id": {
+                  "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "text",
+                    "number",
+                    "date",
+                    "time",
+                    "flag"
+                  ]
+                },
+                "name": {
+                  "maxLength": 60,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "maxItems": 24,
+            "minItems": 1,
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[a-z][a-zA-Z0-9-]{0,39}$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "maxItems": 12,
       "type": "array"
     },
     "skills": {

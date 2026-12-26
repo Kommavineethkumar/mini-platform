@@ -314,6 +314,14 @@ Save one PDF into the `PDFs` folder of the person's workspace, from a public web
 
 No sign-in or cookie is sent, private addresses are refused, a PDF is at most 200 MB, nothing is ever replaced, and an agent is refused. Every refusal carries `detail.reason` and a sentence you can show as written ([CONTRACT](../docs/CONTRACT.md) § 3.0.5).
 
+## shared.data
+
+Read sets of data that other apps offer, live. The person is asked once for each app and set. See [Data other apps can read](shared-data.md).
+
+```json
+{ "id": "shared.data", "reason": "Show the bills to come beside the month" }
+```
+
 ## web.data
 
 Rows from a website: a table of rates, a list of jobs, one price. The person saves it once in the Browser ("Use data from this page…") and your app reads it, always up to date, with no page open, no scraper of your own and no access to the site.

@@ -85,6 +85,12 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["browser.sitedata.list.v1", "browser.sitedata.look.v1", "browser.sitedata.save.v1", "browser.sitedata.read.v1"],
     build: '{"id":"web.data","reason":"…"}; mini.webData.read(source,{input?,maxAge?}) gives {rows,fields,at,stale?}; mini.webData.watch(source,(d)=>…) keeps it new while it is on screen; ctx.cap("web.data","read",{source}) in a worker.',
   },
+  "shared.data": {
+    id: "shared.data", title: "Data from other apps", does: "Rows another app offers, such as bills to come or the days being counted down to, live as they change.",
+    when: "Use it to show another app's data beside your own and keep it up to date. The person says yes once for each app and set, and can stop it at any time. To change something in another app, use its actions.",
+    tools: [],
+    build: '{"id":"shared.data","reason":"…"}; mini.sharedData.list(); mini.sharedData.read(sharedSet({app,set,fields})); mini.sharedData.watch(set,(d)=>…,{onProblem}). To offer data: "sharedData" in the manifest and offerData({<set>: (ctx)=>rows}) in the worker. See developer/shared-data.md.',
+  },
   "host.webview": {
     id: "host.webview", title: "Web pages", does: "Shows and drives real web pages inside Mini.",
     when: "Open, read, click and type in web pages. Agents do this through Browser.",

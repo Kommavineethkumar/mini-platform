@@ -1,6 +1,7 @@
 // The actions of Bills. The one place that writes: the view, the launcher, the widget and the Agent all come through here. The rules
 // are in core.ts, the words and sums in outlook.ts.
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
@@ -160,16 +161,21 @@ const followed = async (ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ spending
 const said = (message: string, { spending }: { spending?: string }): string => (spending ? `${message} ${spending}` : message);
 const taken = (b: Bill, name: string): Error => problem(`You already have a bill called “${b.name}”. Give this one another name, like “${name}, Sam”.`, "conflict");
 
-export default defineWorker<Actions>({
+/** Every payment that waits, and those up to `until`, the earliest first. */
+function paymentsToCome(bills: readonly Bill[], cash: Cash, day: string, until: string): UpcomingPayment[] {
+  return bills.flatMap((b) => {
+    const waiting = toPay(b, day), dates = new Set(waiting.map((p) => p.date));
+    return [...waiting, ...paymentsIn(b, day, until).filter((p) => !dates.has(p.date) && !b.log[p.date]?.paid)]
+      .map((p) => ({ id: b.id, name: b.name, date: p.date, when: p.date < day ? `was due ${dateText(p.date, day)}` : whenText(p.date, day), amount: toDecimal(p.amount, cash), estimated: p.estimated, waiting: dates.has(p.date) }));
+  }).sort((a, b) => compareDays(a.date, b.date) || a.name.localeCompare(b.name));
+}
+
+export default defineWorker<Actions & OffersData>({
   async "bills.upcoming.v1"(input, ctx) {
     const day = today(), days = input?.days ?? DAYS_USUAL;
     if (!Number.isInteger(days) || days < 1 || days > DAYS_MAX) throw problem(`“days” is a whole number from 1 to ${DAYS_MAX}.`);
     const { bills, cash, decided } = await readAll(ctx), all = overview(bills, cash, decided, day), until = addDays(day, days);
-    const payments = bills.flatMap((b) => {
-      const waiting = toPay(b, day), dates = new Set(waiting.map((p) => p.date));
-      return [...waiting, ...paymentsIn(b, day, until).filter((p) => !dates.has(p.date) && !b.log[p.date]?.paid)]
-        .map((p) => ({ id: b.id, name: b.name, date: p.date, when: p.date < day ? `was due ${dateText(p.date, day)}` : whenText(p.date, day), amount: toDecimal(p.amount, cash), estimated: p.estimated, waiting: dates.has(p.date) }));
-    }).sort((a, b) => compareDays(a.date, b.date) || a.name.localeCompare(b.name));
+    const payments = paymentsToCome(bills, cash, day, until);
     const total = add(payments.map((p) => p.amount), cash), { decisions } = all;
     return { today: day, until, summary: `${toComeText(all, sayIn(cash))}.`, currency: cash.code, total, estimated: payments.some((p) => p.estimated), payments, decisions, count: payments.length + decisions.length, text: paymentsText(payments, total, decisions, sayIn(cash)) };
   },
@@ -404,4 +410,12 @@ export default defineWorker<Actions>({
     const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
     return upcomingWidget(overview(bills, cash, decided, day), sayIn(cash), team);
   },
+
+  // What other apps may show once the person says yes (manifest `sharedData`): no notes, and not what a bill is paid with.
+  ...offerData({
+    async upcoming(ctx) {
+      const day = today(), { bills, cash } = await readAll(ctx);
+      return paymentsToCome(bills, cash, day, addDays(day, DAYS_USUAL)).map(({ name, date, amount, estimated, waiting }) => ({ name, date, amount, currency: cash.code, estimated, waiting }));
+    },
+  }),
 });

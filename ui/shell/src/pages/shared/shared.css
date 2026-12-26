@@ -1,0 +1,20 @@
+/* Shared between apps (index.tsx). */
+.shd-list, .shd-readers, .shd-offered ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.shd-list { gap: var(--sp-3); }
+.shd-card { border: 1px solid var(--line); border-radius: var(--r-lg, var(--r-md)); background: var(--raised, var(--surface)); overflow: clip; }
+.shd-what { display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
+.shd-what > div { min-width: 0; }
+.shd-what h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.shd-what p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); text-wrap: pretty; }
+.shd-card > .shd-what { padding: var(--sp-3) var(--sp-4); }
+.shd-readers { border-top: 1px solid var(--line); background: var(--fill, transparent); }
+.shd-readers li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-4); }
+.shd-readers li + li { border-top: 1px solid var(--line); }
+.shd-readers li > svg:first-child { color: var(--muted); flex: none; }
+.shd-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shd-when { margin-inline-start: auto; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.shd-when[data-live]::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: var(--sp-15); border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+.shd-offered { margin-top: var(--sp-6); }
+.shd-offered h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.shd-offered li { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
+.shd-fields { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-2) 0 0 calc(32px + var(--sp-3)); }
