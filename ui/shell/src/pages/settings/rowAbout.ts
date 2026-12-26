@@ -80,6 +80,7 @@ export const ROW_ABOUT: Readonly<Record<string, string>> = {
   "open-running": "See what runs in the background, and pause or stop it.",
   "palette-pins": "Results you keep at the top of the command bar.",
   "passphrase": "Words of your own that also open your data.",
+  "profile-new": "Named sets of settings, such as Work and Evening, to switch between in one press.",
   "protection": "What encrypts your data on this computer.",
   "providers": "The AI services Mini can use. Their keys stay in the vault.",
   "quicklinks": "Web addresses you open by typing a short name.",

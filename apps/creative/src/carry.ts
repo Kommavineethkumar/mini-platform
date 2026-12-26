@@ -11,7 +11,7 @@ import { cutWords, mini, type MiniPlaces } from "@mini/sdk";
 import type { CollabScope } from "@mini/types/collab";
 import { byWritten, handoffId, HANDOFF_MAX_AGE_MS } from "./handoff";
 import { isShape, shapeLanes, type ShapeLane } from "./laneShape";
-import { budgetText, defaultTitle, FREE_VOTES, isKind, isLabel, LANES, LIMITS, MAX_BUDGET, type Card, type CardView, type Kind, type Label, type Person, type VoteRules } from "./model";
+import { budgetText, defaultTitle, FREE_VOTES, isKind, isLabel, LANES, LIMITS, MAX_BUDGET, type Card, type CardView, type Kind, type Label, type Lane, type Person, type VoteRules } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). It gates what is offered here; what arrives is always taken in. */
 export const CARRY_SETTING = "labsCarry";
@@ -134,15 +134,14 @@ export function readCarry(params: unknown, now: number): Carry | null {
   return cards.length > 0 ? { ...head, cards } : null;
 }
 
-/** The lane a card goes to in a session of this kind: its own where there is one, else the first. */
-export function laneIn(kind: Kind, lane: unknown): string {
-  const all = LANES[kind];
+/** The lane a card goes to in a session of this kind, or one with these lanes: its own where there is one, else the first. */
+export function laneIn(kind: Kind, lane: unknown, all: readonly Lane[] = LANES[kind]): string {
   return (all.find((l) => l.id === lane) ?? all[0])?.id ?? "";
 }
 
 /** The ticked cards as they are written there: by the person who adds them. */
-export function carriedCards(cards: readonly CarryCard[], kind: Kind, by: Person, at: number, id: (c: CarryCard) => string = () => crypto.randomUUID()): { id: string; card: Card }[] {
-  return cards.map((c, i) => ({ id: id(c), card: { t: "card", text: c.text, lane: laneIn(kind, c.lane), by, at: at + i, ...(c.label ? { label: c.label } : {}) } }));
+export function carriedCards(cards: readonly CarryCard[], kind: Kind, by: Person, at: number, id: (c: CarryCard) => string = () => crypto.randomUUID(), lanes?: readonly Lane[]): { id: string; card: Card }[] {
+  return cards.map((c, i) => ({ id: id(c), card: { t: "card", text: c.text, lane: laneIn(kind, c.lane, lanes), by, at: at + i, ...(c.label ? { label: c.label } : {}) } }));
 }
 
 /** "Ideas, Shortlist and Decided". */

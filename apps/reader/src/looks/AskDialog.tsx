@@ -1,6 +1,6 @@
 // Asking teammates to look: who, by which day, and, before anything is sent, who will see it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, LinkButton } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, halfDate, LinkButton } from "@mini/kit";
 import { didReview } from "../live/useSharedReview";
 import type { ReviewClient, ReviewView } from "../review";
 import { askOp, type Choice, choicesOf, factsOf, LIMITS, type Members, type Round } from "./model";
@@ -32,7 +32,7 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
 
   // The people arrive after the dialog opened on the only field there was. Nothing was typed in it yet: start with them.
   useEffect(() => {
-    const at = box.current?.querySelector('input[type="date"]');
+    const at = box.current?.querySelector('.mini-datebox-in, input.inp[type="date"]');
     if (members !== "loading" && at && document.activeElement === at && !(at as HTMLInputElement).value) box.current?.querySelector<HTMLElement>(".look-who input")?.focus();
   }, [members]);
 
@@ -50,7 +50,7 @@ export function AskDialog(p: { room: LooksRoom; client: ReviewClient; view: Revi
   const send = async () => {
     if (busy || !n || past) return;
     // A day typed halfway reads as no day at all: ask, rather than send without it.
-    if (box.current?.querySelector<HTMLInputElement>('input[type="date"]')?.validity?.badInput) { setHalf(true); return; }
+    if (halfDate(box.current)) { setHalf(true); return; }
     setBusy(true);
     setError("");
     try {

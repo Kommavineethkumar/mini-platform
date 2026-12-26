@@ -32,19 +32,19 @@ const closed = vi.fn(), failed = vi.fn();
 beforeEach(() => { roots = []; said = []; closed.mockReset(); failed.mockReset(); });
 afterEach(async () => { for (const r of roots) await act(() => render(null, r)); document.body.innerHTML = ""; });
 
-function Screen({ room, me, narrow = false, tasks }: { room: Room<Item>; me: Person; narrow?: boolean; tasks: CardTasks }) {
+function Screen({ room, me, narrow = false, namesOff = false, tasks }: { room: Room<Item>; me: Person; narrow?: boolean; namesOff?: boolean; tasks: CardTasks }) {
   const rs = useCollabRoom<Item, unknown>(room), board = useMemo(() => boardOf(rs.entries, "meeting", me.id), [rs.entries]);
   const { offer, offerUndo, undo, drop } = useUndo<Item>(room);
   const [here] = useState<Person[]>([]);
-  const timeline = useTimeline({ room, entries: rs.entries, board, me, here, hues: new Map(), readonly: room.readOnly, tasks, track: (p) => p, failed: (w) => (e) => { failed(w, e); }, offerUndo, dropUndo: drop, said: (t) => { said.push(t); }, tell: (t) => { said.push(t); } });
+  const timeline = useTimeline({ room, entries: rs.entries, board, me, here, hues: new Map(), readonly: room.readOnly, namesOff, tasks, track: (p) => p, failed: (w) => (e) => { failed(w, e); }, offerUndo, dropUndo: drop, said: (t) => { said.push(t); }, tell: (t) => { said.push(t); } });
   return <div class="creative-app"><Timeline here={timeline} kind="meeting" narrow={narrow} only={null} onClose={closed} />{offer && <button type="button" onClick={() => { void undo(); }}>Undo</button>}</div>;
 }
 const flush = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-async function open(shared: ReturnType<typeof sharedRoom>, me: Person = MIA, { readOnly = false, narrow = false, tasks = tasksWith() } = {}) {
+async function open(shared: ReturnType<typeof sharedRoom>, me: Person = MIA, { readOnly = false, narrow = false, namesOff = false, tasks = tasksWith() } = {}) {
   const root = document.body.appendChild(document.createElement("div"));
   roots.push(root);
   const room = shared.as(me, readOnly) as unknown as Room<Item>;
-  await act(() => render(<Screen room={room} me={me} narrow={narrow} tasks={tasks} />, root));
+  await act(() => render(<Screen room={room} me={me} narrow={narrow} namesOff={namesOff} tasks={tasks} />, root));
   await flush();
   return root;
 }
@@ -183,4 +183,11 @@ it("moves and stretches with a mouse, opens nothing after a drag, and lets go wi
   await drag(bar(root, "Till"), 4, "Escape");
   await drag(bar(root, "Till"), 4, undefined, "touch");
   expect(s.value(whenId("Till"))).toMatchObject({ start: addDays(TODAY, 2), end: addDays(TODAY, 7) });
+});
+
+it("says who just moved a card, and does not while names are off", async () => {
+  const s = sharedRoom([card("Till"), when("Till", TODAY, addDays(TODAY, 2), BEN)]), mine = await open(s), quiet = await open(s, MIA, { namesOff: true });
+  await act(async () => { await s.as(BEN).update(whenId("Till"), { ...(s.value(whenId("Till")) as When), end: addDays(TODAY, 3), at: 9 }); });
+  await flush();
+  expect([bar(mine, "Till")?.classList.contains("moved"), bar(quiet, "Till")?.classList.contains("moved")]).toEqual([true, false]);
 });

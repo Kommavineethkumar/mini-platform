@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CAPABILITY_IDS } from "@mini/types/capabilities";
-import { eventLine } from "./logic";
+import { eventLine, finds } from "./logic";
 import { plainCall } from "./plainCalls";
 
 const line = (id: string, more: object = {}) => eventLine({ kind: "capability.call", actor: { kind: "external", name: "Tester" }, appId: "dev.mini.notes", action: `cap:${id}`, summary: `Tester used ${id}`, result: "ok", ...more } as never, { "dev.mini.notes": "Notes" });
@@ -33,6 +33,12 @@ describe("a call in plain words", () => {
   });
   it("says a background line of an app's log without the word for how it runs", () => {
     expect(line("x", { kind: "worker.log", summary: "Notes worker logged 2 lines" })).toBe("Notes wrote 2 lines to its log");
+  });
+  it("is found by its plain words and by the log's own", () => {
+    const e = { id: "1", at: 1, kind: "capability.call", actor: { kind: "external", name: "Tester" }, appId: "dev.mini.notes", action: "cap:storage.kv.getMany", summary: "Tester used storage.kv.getMany", result: "ok", detail: {} } as never;
+    expect(finds(e, "What Notes had saved ")).toBe(true);
+    expect(finds(e, "storage.kv")).toBe(true);
+    expect(finds(e, "a terminal")).toBe(false);
   });
   it("keeps an app's name as it is written", () => {
     expect(plainCall("cap:storage.kv.get", "Cash $& Co", true)).toBe("Read what Cash $& Co had saved");

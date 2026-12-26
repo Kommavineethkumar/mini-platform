@@ -1,7 +1,7 @@
 /* The charts of a table: cards on a page in one or two columns, and what is drawn in them. `--c` is the colour of a series. The five of
    a split come in an order in which neighbours can be told apart, also by people who see fewer colours, and each has a texture, a dash
    or a shape besides (draw.tsx). A chart of one series has the accent. */
-.ch-page { flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; container: ch-page / inline-size; padding: var(--sp-3) var(--sp-35) var(--sp-8); color: var(--ink); }
+.ch-page { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; container: ch-page / inline-size; padding: var(--sp-3) var(--sp-35) var(--sp-8); color: var(--ink); }
 .ch-from { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 .ch-link { min-height: var(--hit-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font: inherit; }
 .ch-link:hover { background: var(--hover); }

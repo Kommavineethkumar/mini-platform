@@ -27,6 +27,7 @@ import { activate, newTab, switchableTabs } from "./tabActions";
 import type { Tab } from "./core/types";
 import { isWebUrl } from "./core/url";
 import { canWatch, openWatched, watchTab } from "./watchPages";
+import { canMakeApi, openApis, startApi } from "./websiteApi";
 import { canUseData, dataAsk, openData } from "./websiteData";
 import { readingOfTab, takeNotesBeside } from "./readingNote";
 import { REFUSED, TEAM_CLOSED, askTeamPage, sendPage, teamPagesStatus, teamPlace } from "./teamPages";
@@ -44,7 +45,7 @@ export const PALETTE_ACTION_IDS = [
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
   "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1",
   "browser.page.sendTeammate.v1", "browser.page.teamAdd.v1", "browser.page.teamWatch.v1", "browser.page.teamLink.v1", "browser.page.outOfDate.v1", "browser.site.teamNote.v1",
-  "browser.page.watch.v1", "browser.watched.open.v1", "browser.page.data.v1", "browser.sitedata.open.v1",
+  "browser.page.watch.v1", "browser.watched.open.v1", "browser.page.data.v1", "browser.sitedata.open.v1", "browser.page.api.v1", "browser.siteapi.open.v1",
   "browser.video.notes.v1",
   "browser.readLater.ask.v1",
 ] as const;
@@ -133,6 +134,14 @@ async function run(id: PaletteActionId, ctx?: UiHandlerCtx): Promise<Done> {
       if (tab?.private) throw refuse("Private pages are never kept for later.");
       if (!tab || !canUseData(tab)) throw refuse("Open a web page first.");
       dataAsk.value = { tabId: tab.id, url: tab.url, title: tab.title };
+      return { ok: true };
+    case "browser.page.api.v1":
+      if (tab?.private) throw refuse("Private pages are never kept for later.");
+      if (!tab || !canMakeApi(tab)) throw refuse("Open a web page first.");
+      await startApi(tab);
+      return { ok: true };
+    case "browser.siteapi.open.v1":
+      await openApis();
       return { ok: true };
     case "browser.sitedata.open.v1":
       await openData();

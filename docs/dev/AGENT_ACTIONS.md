@@ -54,7 +54,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
-| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
+| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back; an icon and a cover; show a note as it is, as slides, in the writing mode or read aloud | Rename or remove a tag everywhere; "Bring back" on a day; own templates. Recording a voice starts only with the person's press | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List (with the person's own labels), create for one day with its reminders, list event templates and create from one, type a line, open times, put a label on an event | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; the reminders of an event that is there | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
@@ -86,7 +86,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Creative | Once the person allows it in Creative's settings (`Let Mini's Agent work with my sessions`, off by default), and only in a personal workspace: find and read sessions, list decisions and what is open, start a session, add cards, move or label a card | Change a card's words; everything in a shared session. The worker cannot reach a team's room, and what a shared one may tell the Agent is still to be decided | open |
 | Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
-| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
+| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again), website APIs (learn a page, save a call, read with it, do something with it) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
 | Remote | Status, and the button pages by name | Pairing stays with the person | stays |
 | Vault | Status only | Passwords stay with the person | stays |
@@ -99,6 +99,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | --- | --- | --- |
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "What is the euro today", with such data saved | `browser.sitedata.list.v1`, then `browser.sitedata.read.v1` | opening the page again, or `browser.watch` which waits for a change |
+| "Cancel order 1042 at that shop", with an API of it | `browser.siteapi.list.v1`, then `browser.siteapi.send.v1`, once | opening the site and clicking through it, or sending again after `done: unknown` |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
 | "What is due before payday", "can I cover the bills until I am paid" | `bills.payday.v1` | `bills.upcoming.v1`, which goes by a number of days |
 | "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
@@ -122,5 +123,6 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
 | "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |
 | "Plan my usual day tomorrow" | `capital.usualday.plan.v1` | an hour at a time |
+| "Read me my shopping note", "show that note as slides" | `notes.show.v1`, which puts it in front of the person | `notes.get.v1`, for the agent's own reading; `voice` for words that are no note |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
 | Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |
