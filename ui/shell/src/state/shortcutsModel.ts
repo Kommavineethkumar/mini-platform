@@ -11,6 +11,7 @@ import { APP_KEYS, APP_KEY_PREFIX, appKeyCommand, appKeyOf, type AppKey } from "
 import type { AppKeyMove } from "@mini/types/appKeyMoves";
 import { launcherRowOk } from "@mini/types/launcherSettings";
 import type { RunChord } from "@mini/types/shellKeys";
+import { SPACE_JUMPS } from "./spacesModel";
 
 export type Os = "mac" | "windows" | "linux";
 export type Slot = "key" | "hyper";
@@ -239,6 +240,11 @@ export const MENUBAR_COMMAND = "openMenubar";
  */
 export const WORKSPACE_JUMPS = 9;
 export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
+/** The sidebar's spaces (frame/spacesCommands.ts): to the one before or after, and to space N. Keys only while there is a second space (state/shortcuts.ts). */
+export const NEXT_SPACE = "spaces.next";
+export const PREV_SPACE = "spaces.previous";
+export const spaceGoCommand = (n: number): string => `spaces.go.${n}`;
+export const isSpaceKey = (cmd: string): boolean => cmd === NEXT_SPACE || cmd === PREV_SPACE || cmd.startsWith("spaces.go.");
 /** Moving between the open apps (frame/openAppsCommands.ts). */
 export const LAST_APP = "openapps.last";
 export const NEXT_APP = "openapps.next";
@@ -273,6 +279,10 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [TOAST_GO]: "Mod+Shift+,",
     [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
+    // The workspaces' keys with one more held: Alt on a Mac, Shift elsewhere.
+    [PREV_SPACE]: mac ? "Ctrl+Alt+," : "Alt+Shift+,",
+    [NEXT_SPACE]: mac ? "Ctrl+Alt+." : "Alt+Shift+.",
+    ...Object.fromEntries(Array.from({ length: SPACE_JUMPS }, (_, i) => [spaceGoCommand(i + 1), `${mac ? "Ctrl+Alt" : "Alt+Shift"}+${i + 1}`])),
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
@@ -630,7 +640,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and page selection", "More"];
 export function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|openAsApp$|reloadView$)/.test(name)) return "Panes";
-  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
+  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|spaces\.|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and page selection";
@@ -641,7 +651,7 @@ export function groupOf(name: string): string {
 function targetOf(name: string): MapTarget {
   const pane = /^pane\.focus\.(\d+)$/.exec(name);
   if (pane) return { kind: "pane", index: Number(pane[1]) };
-  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
+  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|spaces\.|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
   if (/^(togglePalette$|openPalette$|voice$|quickStyle\.|openInbox$|toggleAgent$|openShortcuts$|openSettings$)/.test(name)) return { kind: "band" };
   return { kind: "window" };
 }

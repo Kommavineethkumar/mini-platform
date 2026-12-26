@@ -17,7 +17,8 @@ import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullS
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { activeBindings, isReopenKey, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, REOPEN_PANE, SIDEBAR_GO, SWITCH_APPS, TOAST_GO, TRAIL_BACK, TRAIL_FORWARD, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, NEXT_APP, NEXT_SPACE, PREV_APP, PREV_SPACE, REOPEN_PANE, SIDEBAR_GO, SWITCH_APPS, TOAST_GO, TRAIL_BACK, TRAIL_FORWARD, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, spaceGoCommand, workspaceGoCommand } from "../state/shortcutsModel";
+import { SPACE_JUMPS } from "../state/spacesModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
@@ -67,7 +68,7 @@ export const runKeysOn = computed<RunKey[]>(() => {
  * Moving between the open apps and into the sidebar, to a notification, and Widgets at a glance: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, REOPEN_PANE];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, REOPEN_PANE, PREV_SPACE, NEXT_SPACE, ...Array.from({ length: SPACE_JUMPS }, (_, i) => spaceGoCommand(i + 1))];
 
 /** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar, a notification and Widgets at a glance (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);

@@ -81,6 +81,8 @@ import { carrySheet } from "../state/projectsStore";
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { setAsk } from "../state/mySetsStore"; // a set of sidebar widgets: its name and its times
+import { TileGhost } from "./sidebar/Spaces"; // an app, a folder or a space of the sidebar while it is carried
+import { spaceAsk } from "../state/spaces"; // a space or a folder of the sidebar: its name, look and apps
 import { choiceAsk } from "../state/widgetOptions"; // what a placed widget shows
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
 // Stain (labs): "What Stain kept" for a press on a mark in a Notes or Editor Preview (frame/stainNotes.ts checks the press).
@@ -95,6 +97,7 @@ import { StainKeptAskSheet } from "../pages/settings/StainKept";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
+const SpaceDialogs = lazyComponent(() => import("./sidebar/SpaceDialogs").then((m) => m.SpaceDialogs));
 const WidgetChoices = lazyComponent(() => import("./WidgetChoices").then((m) => m.WidgetChoices));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
@@ -261,6 +264,8 @@ export function Overlays() {
       {carrySheet.value && <CarryProjectMount />}
       <RenameTabMount />
       {setAsk.value && <WidgetSetDialogs />}
+      <TileGhost />
+      {spaceAsk.value && <SpaceDialogs />}
       {choiceAsk.value && <WidgetChoices />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}
