@@ -36,3 +36,11 @@
 /* A request that is turned down: why, and what happens to the task. */
 .ts-refuse { display: flex; flex-direction: column; gap: var(--sp-3); }
 .ts-refuse p { margin: 0; }
+
+/* The task before and after this one, at the end of the line under the title. */
+.sheet-subrow { display: flex; align-items: center; gap: var(--sp-2); }
+.sheet-subrow > .sheet-sub { flex: 1; min-width: 0; }
+.ts-beside { display: inline-flex; flex: none; margin-block: calc(-1 * var(--sp-1)); }
+/* One task after another is the same sheet with other words in it: it neither leaves nor comes in. */
+.tb-stepping .mini-sheet { --exit: off; animation: none; }
+.cm-gone { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); }

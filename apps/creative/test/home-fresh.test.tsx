@@ -40,3 +40,10 @@ it("says when a session was started in the plainest words that fit", async () =>
   expect(startedText(NOW - 86_400_000, NOW)).toBe("Started here yesterday");
   expect(startedText(NOW - 10 * 86_400_000, NOW)).toMatch(/^Started here \D+ \d+$/);
 });
+
+it("does not call a session new to the person who started it", async () => {
+  const own = { ...room, scope: { ...room.scope, self: amy } } as unknown as Room<SessionInfo>;
+  const state = { entries: [row("a", "Just now", NOW - 60_000), { id: "b", value: { title: "Theirs", kind: "meeting", by: { id: "bo", name: "Bo" }, at: NOW - 60_000 } }], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
+  await act(() => render(<Home room={own} state={state} error={null} now={NOW} onOpen={() => {}} />, root));
+  expect([...root.querySelectorAll(".session-row")].filter((r) => r.querySelector(".fresh-mark")).map((r) => r.querySelector(".session-title .t")?.textContent)).toEqual(["Theirs"]);
+});

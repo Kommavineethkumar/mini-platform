@@ -119,6 +119,8 @@ describe("the line", () => {
     expect(document.querySelector(".entry-panel")?.textContent).toBe("YesterdayBench press 60 kg × 8, 8, 8Cable crunch 30 kg × 12, 10New exercise, weight and reps");
     await add("bench 60 3x8, cable crunch 30 kg 12, 10 yesterday");
     expect(rows()).toEqual(["Bench press, Cable crunch"]);
+    // What was lifted goes on under itself instead of ending in "…".
+    expect(document.querySelector(".rows li .mini-lr")?.hasAttribute("data-wrap")).toBe(true);
     expect(page()).toContain("This week1 workout");
     expect(at()).toBe("What you did");
     await press("Undo");

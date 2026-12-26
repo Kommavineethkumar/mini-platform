@@ -19,6 +19,8 @@ const unlistedActionErrors = new WeakSet<Error>();
 export function isUnlistedAction(error: unknown): boolean {
   return error instanceof Error && unlistedActionErrors.has(error);
 }
+/** Whether a read of the Board failed because this Mini has no Board. */
+export const noBoardHere = (error: unknown): boolean => isUnlistedAction(error) || /^No installed app provides teamboard\./.test((error as { message?: string } | null)?.message ?? "");
 /**
  * Another app's action, called only when an installed app provides it. Calling one nobody provides is a failed request (a 404 the
  * host logs as an error), so the installed actions are asked first (kept for a few seconds) and a missing one is refused up front

@@ -504,6 +504,9 @@ function typeOf(p: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+/** What a program says of the state it saw, so that a write is refused when it changed since. A person has nothing to put there. */
+const FOR_PROGRAMS = /^expected(Workspace|Mark|Revision|Routine|State|Timer|TrashedAt|UpdatedAt|Digest|Presets)$/;
+
 /** The form for an action's input schema: strings, numbers, integers, booleans and enums; objects and arrays as JSON. */
 export function schemaFields(schema: unknown, depth = 0): FormField[] {
   if(depth>8)return [];
@@ -512,6 +515,7 @@ export function schemaFields(schema: unknown, depth = 0): FormField[] {
   const out: FormField[] = [];
   for (const [key, raw] of Object.entries(schema.properties)) {
     if (!isObj(raw) || ["__proto__","prototype","constructor"].includes(key)) continue;
+    if (FOR_PROGRAMS.test(key) && !req.has(key)) continue;
     const t = typeOf(raw);
     if(t === "object" && isObj(raw.properties)) {
       for(const child of schemaFields(raw,depth+1)) out.push({...child,key:`${key}.${child.key}`,path:[key,...(child.path??[child.key])],title:`${typeof raw.title==="string"?raw.title:prettyAction(key)} / ${child.title}`,required:req.has(key)&&child.required});

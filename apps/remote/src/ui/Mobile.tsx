@@ -98,8 +98,10 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const toggleDnd = () => {
     ctl.haptic();
     const enabled = !s.shell.dnd.enabled;
-    ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, dnd: { enabled } } }));
-    void ctl.send({ op: "set_dnd", enabled }, "set_dnd");
+    const show = (on: boolean) => ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, dnd: { enabled: on } } }));
+    show(enabled);
+    // A small bell with nothing beside it: say what it did, and put it back when it did not.
+    void ctl.send({ op: "set_dnd", enabled }, "set_dnd").then((r) => { if (r.ok) ctl.say(`Do Not Disturb is ${enabled ? "on" : "off"}`, "ok"); else show(!enabled); });
   };
   // Kept here, not on the first tab, so a timer that ends while another tab is open is still said and kept.
   const went = useWentOff(ctl, phone);

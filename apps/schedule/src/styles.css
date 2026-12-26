@@ -898,6 +898,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known-fold :is(.talk, .who:not(:has(.who-answers))) > .who-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .event-form .when-lines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); margin-top: calc(-1 * var(--sp-1)); }
 .event-form .when-lines .when-said { margin: 0; }
+/* How long it is, one press each: quiet words, with the one it has now marked. */
+.event-form .lengths { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: var(--sp-05); margin-left: calc(-1 * var(--sp-15)); }
+.event-form .lengths > button { border: 0; border-radius: var(--r-sm); padding: var(--sp-05) var(--sp-15); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.event-form .lengths > button:hover { background: var(--hover); color: var(--ink); }
+.event-form .lengths > button[aria-pressed="true"] { background: var(--fill2); color: var(--ink); }
+.event-form .lengths > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .known .mn-bring { color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .known .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* "Open with Asha": the last folded line. */

@@ -10,6 +10,7 @@ import { AddView, EMPTY_DRAFT } from "./AddView";
 import { DraftBox, halfWritten } from "./keepDraft";
 import { call, takeBack, words } from "./api";
 import { counted } from "./days";
+import { deleteDeck } from "./deckRow";
 import { DECK_GONE, type DeckRow, perDay } from "./decks";
 import { DecksView } from "./DecksView";
 import { DeckView } from "./DeckView";
@@ -282,7 +283,8 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id, card) => go({ at: "deck", id, card })} finding={finding.current} onFinding={(q) => { finding.current = q; }}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onTried={tried} onRemoveExample={(d) => void removeExample(d)} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}
+          onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onTried={tried} onRemoveExample={(d) => void removeExample(d)} onAddTo={(deck) => add(deck)} onAll={(deck) => review(deck, undefined, true)} onExportOne={(deck) => setFiles({ way: "export", deck })} refresh={refresh}
+          onLearn={(deck) => void call("flashcards.review.more.v1", { deck }).then(() => review(deck), async (e) => { tell(words(e)); await refresh(); })} onDelete={(d) => void deleteDeck(d, tell).catch((e) => tell(words(e))).then(refresh)} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}
           waiting={waiting} onCheck={(id) => go({ at: "check", id })} onTime={near.plan && library?.decks.length ? () => setSettingTime(true) : undefined}>{shared}</DecksView>
       )}
       {page.at === "deck" && (

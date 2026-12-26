@@ -83,12 +83,11 @@ body { overflow: hidden; }
 .days .mini-lr-main { padding-inline-start: var(--sp-3); }
 /* What can be done with an entry stays in sight, so no gap at the end asks what it is for. */
 .days .mini-lr-actions { opacity: 1; }
-/* On one line: a long name ends in an ellipsis before its category does, and a note gives way first. */
-.row-line { display: flex; align-items: baseline; min-width: 0; }
-.row-line > * { white-space: pre; }
-.row-name, .row-rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-about { flex: none; color: var(--muted); font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
-.row-line > .row-rest { flex: 0 9999 auto; margin-inline-start: 0; }
+/* A name too long for the line goes on under itself, up to three lines, and its category stands under it; a note is the first to be cut. */
+.row-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); min-width: 0; }
+.row-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-wrap: anywhere; }
+.row-about { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.row-rest { flex: 1 1 calc(80px * var(--text-scale)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* style-ok: the least of a note worth reading */
 .row-amount { color: var(--ink); font-variant-numeric: tabular-nums; }
 .days li[data-new] .mini-lr { background: var(--info-wash); }
 
