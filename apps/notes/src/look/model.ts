@@ -75,6 +75,7 @@ export function lookPatch(raw: unknown): LookPatch | undefined {
     out.icon = (icon || null) as string | null;
   }
   if (cover !== undefined) {
+    // style-ok: names of covers, no colours
     if (cover !== null && cover !== "" && !coverOf(cover)) throw no('"look.cover" must be like color:blue, gradient:dawn or pattern:waves, the path of a picture in this workspace, or empty for none');
     out.cover = (cover || null) as string | null;
   }

@@ -9,14 +9,14 @@
 .look-picture img { display: block; width: 100%; height: 100%; object-fit: cover; animation: mini-fade var(--dur-enter) var(--ease); }
 
 /* A colour: the kit's eight, held to its ground, so each is itself in light and in dark. */
-.look-cover[data-cover="color:orange"] { --look: var(--peer-0); }
-.look-cover[data-cover="color:blue"] { --look: var(--peer-1); }
-.look-cover[data-cover="color:green"] { --look: var(--peer-2); }
-.look-cover[data-cover="color:pink"] { --look: var(--peer-3); }
-.look-cover[data-cover="color:amber"] { --look: var(--peer-4); }
-.look-cover[data-cover="color:teal"] { --look: var(--peer-5); }
-.look-cover[data-cover="color:violet"] { --look: var(--peer-6); }
-.look-cover[data-cover="color:red"] { --look: var(--peer-7); }
+.look-cover[data-cover="color:orange"] { --look: var(--peer-0); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:blue"] { --look: var(--peer-1); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:green"] { --look: var(--peer-2); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:pink"] { --look: var(--peer-3); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:amber"] { --look: var(--peer-4); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:teal"] { --look: var(--peer-5); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:violet"] { --look: var(--peer-6); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:red"] { --look: var(--peer-7); } /* style-ok: the name of a cover, not a colour */
 .look-cover[data-cover^="color:"] { background: linear-gradient(100deg, color-mix(in oklab, var(--look) 62%, var(--sheet)), color-mix(in oklab, var(--look) 42%, var(--sheet))); }
 
 /* A gradient: soft lights on a ground. */
@@ -63,11 +63,11 @@
 .notes .note-top-icon:focus-visible { outline: 2px solid var(--focus-ring); }
 /* On a cover the icon stands half over its edge, and the words begin a little nearer. */
 .notes .note-top[data-cover] .note-top-icon { margin-top: -34px; margin-bottom: -14px; z-index: 1; /* style-ok: over the cover's lower edge */ }
-.notes .note-top:not([data-cover]) .note-top-icon { margin-top: var(--sp-4); margin-bottom: -20px; }
+.notes .note-top:not([data-cover]) .note-top-icon { margin-top: var(--sp-4); margin-bottom: -20px; } /* style-ok: into the blank space over the text, so that the title follows its icon */
 .notes .note-top[data-cover] .note-top-icon:hover { background: none; }
 .notes .note-top[data-cover] .note-top-icon .look-icon { filter: drop-shadow(0 1px 1px rgba(0,0,0,.18)); /* style-ok: lifts an emoji off any cover */ }
 
-.notes .note-top-tools { position: absolute; top: var(--sp-25); right: var(--sp-3); display: flex; gap: var(--sp-1); padding: 2px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.notes .note-top-tools { position: absolute; top: var(--sp-25); right: var(--sp-3); display: flex; gap: var(--sp-1); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .notes .note-top:is(:hover, :focus-within) .note-top-tools, .notes .note-top[data-moving] .note-top-tools { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .notes .note-top-tools { opacity: 1; } }
 /* Under other windows' glass the panels are see-through; words on a picture need their ground. */
@@ -101,7 +101,7 @@
 .look-covers[data-kind="color"] > button > .look-cover { height: auto; aspect-ratio: 1; }
 .look-covers > button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
 .look-covers > button:hover::after { box-shadow: inset 0 0 0 1px var(--hair3); }
-.look-covers > button[aria-pressed="true"]::after { inset: -3px; border-radius: calc(var(--r-md) + 3px); box-shadow: inset 0 0 0 2px var(--ink); }
+.look-covers > button[aria-pressed="true"]::after { inset: -3px; border-radius: calc(var(--r-md) + 3px); box-shadow: inset 0 0 0 2px var(--ink); } /* style-ok: a ring about the chosen one, clear of its picture */
 .look-covers[data-kind="color"] > button[aria-pressed="true"]::after { border-radius: var(--r-pill); }
 .look-covers > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .look-none { margin: var(--sp-6) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
@@ -111,7 +111,7 @@
 
 /* ---------------------------------------------------------------- in the list */
 .notes .item .top > .look-icon { width: 1.25em; font-size: var(--fs-body); }
-.notes .item[data-cover] { padding-inline-end: calc(var(--sp-25) + 46px); }
+.notes .item[data-cover] { padding-inline-end: calc(var(--sp-25) + 46px); } /* style-ok: the room its cover stands in */
 .notes .row-cover { position: absolute; inset-inline-end: var(--sp-25); top: 50%; width: 38px; height: 34px; border-radius: var(--r-sm); transform: translateY(-50%); transition: opacity var(--dur-fast) var(--ease); }
 /* A pattern drawn half as large, so that a row shows what it is. */
 .notes .row-cover:is([data-cover="pattern:waves"], [data-cover="pattern:hills"], [data-cover="pattern:rings"], [data-cover="pattern:leaves"], [data-cover="pattern:confetti"]) { zoom: .5; width: 76px; height: 68px; inset-inline-end: calc(2 * var(--sp-25)); border-radius: 12px; /* style-ok: twice the sizes above, as it is drawn at half */ }

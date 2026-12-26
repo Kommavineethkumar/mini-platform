@@ -30,7 +30,7 @@ export function findEmoji(query: string, most = 120): Emoji[] {
   for (const g of emojiGroups()) for (const e of g.list) {
     let score = 0;
     for (const a of asked) {
-      const at = e.words.findIndex((w) => w === a), start = at >= 0 ? at : e.words.findIndex((w) => w.startsWith(a));
+      const at = e.words.indexOf(a), start = at >= 0 ? at : e.words.findIndex((w) => w.startsWith(a));
       if (start < 0) { score = -1; break; }
       score += (at >= 0 ? 20 : 10) - Math.min(8, start);
     }

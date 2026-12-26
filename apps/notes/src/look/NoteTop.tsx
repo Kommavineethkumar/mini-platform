@@ -1,7 +1,7 @@
 // The top of a note: its cover from edge to edge and its icon, half on it, where the words begin. A press on the icon opens the
 // panel; the cover's own buttons show with the pointer or the keyboard. A picture is moved in its frame by dragging it or with
 // the arrow keys, and nothing is saved before Done.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton } from "@mini/kit";
 import type { NoteView } from "../core";
 import { usePicture } from "../pictures/shown";
@@ -62,7 +62,7 @@ function TopPicture({ path, at }: { path: string; at: number }) {
 function Mover({ box, at, set, done }: { box: { current: HTMLDivElement | null }; at: number; set: (at: number) => void; done: (keep: boolean) => void }) {
   const own = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; at: number; room: number } | null>(null);
-  useEffect(() => { own.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => { own.current?.focus({ preventScroll: true }); }, []);
   return (
     <div ref={own} class="note-top-move" role="slider" tabIndex={0} aria-orientation="vertical" aria-label="Which part of the picture shows" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(at)} aria-valuetext={`${Math.round(at)}% from the top`}
       onPointerDown={(e) => {
