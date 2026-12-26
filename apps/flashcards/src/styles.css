@@ -209,6 +209,7 @@ body { margin: 0; color: var(--ink); }
   .round-stage { min-height: 120px; }
   .due-now:not(.live) .btn { flex: 1 1 100%; }
   .list-head > div { flex: 1 1 100%; max-width: none; }
+  .several > p { flex: 1 1 100%; }
   /* In a hand, the answers keep one place at the bottom: the card takes the rest. */
   .stage { flex: 1 0 auto; padding: var(--sp-6) var(--sp-4); min-height: 200px; }
   .side { font-size: calc(var(--fs-head) * 1.4); }
