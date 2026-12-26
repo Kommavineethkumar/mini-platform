@@ -10,7 +10,7 @@ const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => { render(null, root); vi.restoreAllMocks(); });
 
-const row = (o: Partial<WorkRow> = {}): WorkRow => ({ chat: "c1", title: "Faster start", at: Date.now(), run: "r1", stands: "working", fill: [], targets: [], signs: [], ways: [], guesses: [], found: [], ...o });
+const row = (o: Partial<WorkRow> = {}): WorkRow => ({ chat: "c1", title: "Faster start", at: Date.now(), run: "r1", stands: "working", fill: [], targets: [], signs: [], track: [], ways: [], guesses: [], found: [], ...o });
 const button = (words: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === words);
 const press = async (words: string) => { const b = button(words); if (!b) throw new Error(`Not there: ${words}. There is: ${[...document.querySelectorAll("button")].map((x) => x.getAttribute("aria-label") ?? x.textContent).join(" | ")}`); await act(async () => { b.click(); }); };
 const type = async (el: HTMLInputElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -18,14 +18,16 @@ const type = async (el: HTMLInputElement, v: string) => act(() => { el.value = v
 function show(w: WorkRow) {
   const onChat = vi.fn(), onChange = vi.fn(), call = vi.fn(async () => ({ steered: true }));
   const c = { requestPause: vi.fn(async () => {}), requestResume: vi.fn(async () => {}), requestStop: vi.fn(async () => {}), mini: { call }, store: {}, state: { tasks: { pausing: [] as string[] } } };
-  act(() => { render(<WorkCard c={c as never} w={w} onChat={onChat} onChange={onChange} />, root); });
+  act(() => { render(<WorkCard c={c as never} w={w} onChat={onChat} onCanvas={vi.fn()} onChange={onChange} />, root); });
   return { c, call, onChat, onChange };
 }
 
 describe("a card", () => {
   it("shows how it stands, its targets and signs", () => {
-    show(row({ doing: "Read the profile", targets: [{ text: "Start under 200 ms", word: "Closer", tone: "ok", way: 0.5, line: "before 400 ms, now 300 ms" }], signs: [{ label: "Measured", value: "Steady", tone: "ok" }] }));
-    for (const t of ["Faster start", "Working", "Read the profile", "Start under 200 ms", "Closer", "before 400 ms, now 300 ms", "Steady"]) expect(root.textContent).toContain(t);
+    show(row({ doing: "Read the profile", targets: [{ text: "Start under 200 ms", word: "Closer", tone: "ok", way: 0.5, line: "before 400 ms, now 300 ms", reads: "300 ms", from: "400 ms" }], signs: [{ label: "Measured", value: "Varies", tone: "warn" }, { label: "Security", value: "Nothing found", tone: "ok" }], track: [{ label: "Measure", state: "done" }, { label: "Change one thing", state: "now" }] }));
+    // A sign that is fine takes no place on the card.
+    expect(root.textContent).not.toContain("Nothing found");
+    for (const t of ["Faster start", "Working", "Read the profile", "Start under 200 ms", "Closer", "300 ms", "was 400 ms", "Varies", "Change one thing", "2 of 2"]) expect(root.textContent).toContain(t);
     expect(root.querySelector<HTMLElement>(".wp-way > i")!.style.width).toBe("50%");
   });
   it("is paused, stopped and told something from here", async () => {

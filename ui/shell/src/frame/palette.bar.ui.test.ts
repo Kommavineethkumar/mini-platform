@@ -157,6 +157,16 @@ describe("Palette · bar", () => {
   describe("the bar knows the pane: switch on", () => {
     beforeEach(() => { labBar.value = true; });
 
+    it("is over its pane from the first render, so it never opens mid-window and slides there", async () => {
+      openPanes();
+      paneBox("n1", { left: 700, top: 50, width: 600, height: 800, head: 30 });
+      render(h(Palette, {}), env.root); // no act: what is on screen before any effect has drawn again
+      expect(palette().classList.contains("anchored")).toBe(true);
+      expect(palette().style.left).toBe("1000px");
+      await flush();
+      expect(palette().style.left).toBe("1000px");
+    });
+
     it("opens over the focused pane: centred on it, under its header, and names it", async () => {
       openPanes();
       paneBox("f1", { left: 100, top: 50, width: 600, height: 800 });

@@ -209,6 +209,7 @@ export type LabId =
   | "coverpdf"
   | "coversecrets"
   | "creativecommands"
+  | "creativefind"
   | "creativeprofile"
   | "creativesound"
   | "crew"
@@ -469,6 +470,7 @@ export type LabId =
   | "projectdesk"
   | "projectevents"
   | "projects"
+  | "pulledaway"
   | "quickinsert"
   | "quiet"
   | "quietcards"
@@ -617,6 +619,7 @@ export type LabId =
   | "warmups"
   | "watchwork"
   | "weekahead"
+  | "weekboard"
   | "weekreview"
   | "weekwent"
   | "welcome"
@@ -2253,6 +2256,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a session (press K, or More › Commands)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCommands" },
   },
+  // Creative: Find on the board (find.ts, SessionFind.tsx in the Creative app). A session's cards found by their words, writer,
+  // label or lane, lit where they are, walked in reading order, and live as new cards land.
+  {
+    id: "creativefind",
+    name: "Find in a session",
+    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
+    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
+  },
   {
     id: "pourbuilder",
     name: "Quick Add in Builder",
@@ -2555,6 +2567,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
   },
   {
+    id: "weekboard",
+    name: "The week on the board",
+    sentence: "See the board's tasks by the day they are due, and drag a card to a day to give it that date. Tasks that slipped can be spread over the week: you see where each would go before anything changes, and one undo takes it back.",
+    where: "Board, the view named Week",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWeekBoard" },
+  },
+  {
     id: "taskseverywhere",
     name: "My tasks everywhere",
     sentence: "My tasks shows your open tasks from every workspace you have in one list, by day: each organisation's on every account, and your personal boards'. Press one to open it on its own board.",
@@ -2661,6 +2680,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Set how many hours you want to focus this week, and hours for up to three things. One quiet line under the timer says how much is done and what it takes from here, and pressing it opens the week by day.",
     where: "Focus, one line under the Start button",
     switch: { kind: "app", app: FOCUS_APP, key: "labsFocusGoal" },
+  },
+  {
+    id: "pulledaway",
+    name: "What pulled you away",
+    sentence: "When you pause a focus block, a row of small buttons asks what it was. One press keeps it with the block, and Where your time went says what pulled you away most in the week.",
+    where: "Focus, under the timer while a block is paused",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsPulledAway" },
   },
   {
     id: "findtime",
@@ -2886,8 +2912,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "todaynote",
     name: "A note for today",
-    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. For notes on this device.",
-    where: "Notes list: \"Today\"",
+    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. Journal shows your days on a calendar, with moods, questions to start from and a look back. For notes on this device.",
+    where: "Notes list: \"Today\" and \"Journal\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsToday" },
   },
   {

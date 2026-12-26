@@ -34,7 +34,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Choosing together", ["coins", "agree", "decide"]],
     ["Catching up", ["catchmeup", "catchup", "trailcreative", "activity", "rewind", "wrapupcreative", "hostnotes", "livewindow"]],
     ["From cards to an app", ["together", "fanoutcreative", "buildalong", "launchcard", "remix"]],
-    ["Finding your way", ["creativecommands", "tipscreative"]],
+    ["Finding your way", ["creativecommands", "creativefind", "tipscreative"]],
     ["Small and touch screens", ["holdmove", "thumbreach", "lanelife"]],
     ["A livelier board", ["play", "occasions", "doorwaycreative", "faces", "creativeprofile", "sessionlooks", "stickers", "kudos", "warmups", "games", "creativesound", "crmotion"]],
   ],
