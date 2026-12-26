@@ -14,7 +14,7 @@ import { AppIcon } from "../../common/ui";
 import { InstallFlow, NeedsNote, type InstallTarget } from "../InstallFlow";
 import { TurnOnBackground } from "../TurnOnBackground";
 import { acceptedIds, installSource, programsOf, sourceText, takenBy } from "../logic";
-import { asListed, askGroups, eachOf, planFromListing, planFromReview, sameAsk, type AskGroup, type Plan } from "./addTogether";
+import { asListed, askGroups, eachOf, planFromListing, planFromReview, sameAsk, type AskGroup, type Plan } from "./togetherPlan";
 import { appsWord, type Entry } from "./members";
 
 type Run = { at: "waiting" | "adding" | "in" | "stopped" } | { at: "failed" | "ask"; why: string };
