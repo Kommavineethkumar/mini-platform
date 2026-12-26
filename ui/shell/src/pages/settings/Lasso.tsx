@@ -111,8 +111,12 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
   const setRun = (r: LassoRun) => setD({ ...d, run: r });
   const setScope = (m: ScopeMode, appIds = d.scope?.apps ?? [], text = sites) => setD(m === "all" ? withScope(d, [], []) : withScope(d, m === "urls" ? [] : appIds, m === "apps" ? [] : parsePatterns(text)));
 
-  // Which field a message belongs to: ask the model again without that field and see whether the message goes.
+  // The name it starts with is only a stand-in, so it is selected: typing puts the person's own there.
+  const nameBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (isNew) nameBox.current?.querySelector("input")?.select(); }, []);
+
   const err = validateAction(d);
+  // Which field a message belongs to: ask the model again without that field and see whether the message goes.
   const labelErr = err && validateAction({ ...d, label: "Shortcut" }) !== err ? err : null;
   const scopeErr = err && !labelErr && validateAction({ ...d, scope: undefined }) !== err ? err : null;
   const runErr = err && !labelErr && !scopeErr ? err : null;
@@ -120,9 +124,9 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
   const pick = (t: string) => setRun(run.kind === "prompt" || run.kind === "url" ? { ...run, template: run.template + t } : run);
 
   return (
-    <Dialog title={isNew ? "Add shortcut" : `Edit ${start.label}`} width={600} onClose={onClose}
+    <Dialog title={isNew ? "Add shortcut" : `Edit ${start.label}`} width={600} onClose={onClose} typed={[d, sites]}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!!err} onClick={() => onSave({ ...d, label: d.label.trim() })}>Save</Button></>}>
-      <Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarise" />
+      <div ref={nameBox} style={{ display: "contents" }}><Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarise" /></div>
 
       <fieldset style={{ ...block, margin: 0, border: 0, padding: 0, minWidth: 0 }}>
         <legend class="lbl" style={{ padding: 0 }}>Icon</legend>
