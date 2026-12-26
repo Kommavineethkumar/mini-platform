@@ -497,8 +497,6 @@ export function TopBand() {
     const of = solo && !bv && e.target.closest(".tb-crumb") ? "view" : windowChromePlatform() !== "windows" && onBareBand(e.target) ? "bar" : null;
     if (!of) return;
     e.preventDefault();
-    // The ▾ opens the same menu: it shows as open, and the keyboard comes back to it.
-    if (of === "view") headerRef.current?.querySelector<HTMLElement>('.tb-view [aria-label="View options"]')?.focus({ preventScroll: true });
     setMenu({ x: e.clientX, y: e.clientY, of });
   };
   // The view it was opened for has gone, or Mini was locked: the menu goes too.
@@ -583,7 +581,8 @@ export function TopBand() {
       <IslandCard />
       <WindowCaption />
     </header>
-    {menu && viewMenu && <PaneMenu key={viewMenu.id} item={viewMenu} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+    {/* The ▾ opens the same menu: it shows as open, and the keyboard comes back to it. */}
+    {menu && viewMenu && <PaneMenu key={viewMenu.id} item={viewMenu} x={menu.x} y={menu.y} from={headerRef.current?.querySelector<HTMLElement>('.tb-view [aria-label="View options"]')} onClose={() => setMenu(null)} />}
     {menu?.of === "bar" && <TopbarMenu x={menu.x} y={menu.y} relay={relayLive || !relayChip} from={headerRef.current} onClose={() => setMenu(null)} />}
     <IslandHost />
     </>

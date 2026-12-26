@@ -129,11 +129,14 @@ describe("popup manager: every way a menu ends", () => {
     expect(a.reasons).toEqual(["outside"]);
   });
 
-  it("a press on another menu button of the bar closes the menu and opens that one's, with the keyboard on it", () => {
-    const { open, fire, doc: d } = setup();
+  it("a press on another menu button of the bar closes the menu and opens that one's, which is then its opener", () => {
+    const { m, open, fire, doc: d, trigger } = setup();
+    trigger.focus();
+    Object.assign(trigger, { blur: () => { d.activeElement = d.body; } });
     const a = open("menu", true);
-    const pressed = vi.fn(), focused = vi.fn();
-    const next = { contains: () => false, isConnected: true, focus: focused, click: pressed, closest: (sel: string) => (sel === NEXT_MENU ? next : null) };
+    const openers: unknown[] = [];
+    const pressed = vi.fn(() => { m.onOpen((o) => openers.push(o.trigger)); open("next", true).release(); });
+    const next = { contains: () => false, isConnected: true, focus: vi.fn(), click: pressed, closest: (sel: string) => (sel === NEXT_MENU ? next : null) };
     const plain = { contains: () => false, click: vi.fn(), closest: () => null };
     const backdrop = Object.assign(new Node_("backdrop"), { closest: (sel?: string) => (sel === ".mini-menu-backdrop" ? backdrop : null) }) as Node_;
     Object.assign(d, { elementsFromPoint: (x: number) => [backdrop, x < 50 ? next : plain] });
@@ -142,15 +145,21 @@ describe("popup manager: every way a menu ends", () => {
     expect(a.reasons).toEqual(["outside"]);
     expect(pressed).not.toHaveBeenCalled();
     a.release();
-    fire("click", at, backdrop);
-    expect(focused).toHaveBeenCalledTimes(1);
+    fire("pointerup", at, backdrop);
+    expect(openers).toEqual([next]);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    fire("click", at, backdrop); // the press's own click, where the engine makes one: once is enough
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // Let go beside it: nothing opens.
+    const slip = open("menu", true);
+    fire("pointerdown", at, backdrop); slip.release(); fire("pointerup", { clientX: 60, clientY: 5 }, backdrop);
     expect(pressed).toHaveBeenCalledTimes(1);
     // Any other control is only shielded, as before; and a right click opens nothing.
     const b = open("menu", true);
-    fire("pointerdown", { clientX: 60, clientY: 5 }, backdrop); b.release(); fire("click", { clientX: 60, clientY: 5 }, backdrop);
+    fire("pointerdown", { clientX: 60, clientY: 5 }, backdrop); b.release(); fire("pointerup", { clientX: 60, clientY: 5 }, backdrop);
     expect(plain.click).not.toHaveBeenCalled();
     const c = open("menu", true);
-    fire("pointerdown", { ...at, button: 2 }, backdrop); c.release(); fire("click", at, backdrop);
+    fire("pointerdown", { ...at, button: 2 }, backdrop); c.release(); fire("pointerup", at, backdrop);
     expect(pressed).toHaveBeenCalledTimes(1);
   });
 

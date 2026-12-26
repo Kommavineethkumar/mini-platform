@@ -88,7 +88,6 @@ export function createPopupManager(env: PopupEnv) {
   let swallowUntil = 0;
   let swallowAt = { x: 0, y: 0 };
   let pressedNotice: Pressable | null = null;
-  let pressedNext: Pressable | null = null;
   let tabAt = -Infinity;
   /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
   let lastFocus: FocusableLike | null = null;
@@ -155,11 +154,34 @@ export function createPopupManager(env: PopupEnv) {
   const noticeButton = (ev: Event): Pressable | null => underBackdrop(ev, NOTICE_BUTTON);
   /** The bar's button for another pop-up. A press beside a menu on top of another closes only that menu. */
   const nextMenu = (ev: Event): Pressable | null => (overlaid() ? null : underBackdrop(ev, NEXT_MENU));
+  /** Let go on it, it is pressed. On the release and not on the click: the backdrop the press landed on is gone by then, and WebKit
+   *  makes no click of a press whose element left. */
+  let pressedNext: Pressable | null = null;
+  const pressNext = (button: Pressable) => {
+    pressedNext = button;
+    const end = (ev: Event) => {
+      const next = pressedNext;
+      pressedNext = null;
+      env.win.removeEventListener("pointerup", end, true);
+      env.win.removeEventListener("pointercancel", end, true);
+      if (!next || ev.type !== "pointerup" || next.isConnected === false) return;
+      const t = ev.target as FocusableLike | null;
+      if ((underBackdrop(ev, NEXT_MENU) ?? (t && typeof t.closest === "function" ? t.closest(NEXT_MENU) : null)) !== next) return;
+      // As a press with nothing open leaves it: this button is the opener, and no other has the keyboard (or closing this one in
+      // turn would give it back there). Not by focusing it: the menu would open as from the keyboard, its first row lit.
+      (env.doc.activeElement as { blur?(): void } | null)?.blur?.();
+      lastPress = next;
+      next.click?.();
+    };
+    env.win.addEventListener("pointerup", end, true);
+    env.win.addEventListener("pointercancel", end, true);
+  };
   const onDown = (ev: Event) => {
     if (!entries.length || !besides(asNode(ev.target))) return;
     pressedNotice = noticeButton(ev);
     if (pressedNotice) { swallowNext(ev); return; }
-    pressedNext = (ev as MouseEvent).button ? null : nextMenu(ev);
+    const next = (ev as MouseEvent).button ? null : nextMenu(ev);
+    if (next) pressNext(next);
     swallowNext(ev);
     closeTop("outside");
   };
@@ -173,10 +195,6 @@ export function createPopupManager(env: PopupEnv) {
     const b = pressedNotice;
     pressedNotice = null;
     if (b && noticeButton(ev) === b) b.click?.();
-    const next = pressedNext;
-    pressedNext = null;
-    // The keyboard goes along, so that closing this one in turn gives it back to its own button.
-    if (next && next.isConnected !== false) { next.focus?.({ preventScroll: true }); next.click?.(); }
   };
   const onContext = (ev: Event) => {
     if (!entries.length || !besides(asNode(ev.target))) return;

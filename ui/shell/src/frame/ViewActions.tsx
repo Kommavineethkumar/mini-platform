@@ -41,7 +41,7 @@ export { MENU_BUDGET as VIEW_MENU_BUDGET, MORE_LABEL as VIEW_MENU_MORE, folds as
 const workspaceCount = (t: ContextsTree): number => t.local.length + t.accounts.reduce((n, a) => n + a.orgs.reduce((m, o) => m + o.workspaces.length, 0), 0);
 
 
-export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y: number; onClose: () => void }) {
+export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: number; y: number; /** The button that stands for this menu, when a right click elsewhere opened it. */ from?: HTMLElement | null; onClose: () => void }) {
   const slots = slotsOf(item);
   const run = (f: () => void) => () => { onClose(); f(); };
   const isApp = item.appId !== CORE;
@@ -109,7 +109,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
     }
   }, [more]);
   return (
-    <Popover x={x} y={y} width={MENU_W} onClose={onClose} label="View options">
+    <Popover x={x} y={y} width={MENU_W} from={from} onClose={onClose} label="View options">
       {talkShown > 0 && <>{talkRows.slice(0, talkShown)}<MenuSep /></>}
       {slots.includes("full-page") && <MenuItem icon="window" onClick={run(() => openView({ appId: item.appId, viewId: item.viewId, slot: "full-page", params: item.params }))}>Open as full page</MenuItem>}
       <MenuItem icon="beside" onClick={run(() => openBeside(item.id))}>Open beside</MenuItem>
