@@ -104,8 +104,12 @@ export interface Source {
 export type Value = string | number | boolean | null;
 export type Row = Record<string, Value>;
 
-/** `site_changed`: the site answers, but not with this data any more. `money`: the prices are in another currency than before. */
-export type DataProblem = ProblemCode | "site_changed" | "other_money" | "only_you" | "held";
+/**
+ * `site_changed`: the site answers, but not with this data any more. `other_money`: the prices are in another currency than before.
+ * `only_you`: the site's rules ask programs to stay away. `held`: Mini has to wait, for its own limits. `no_window`: the page has to be
+ * opened, and this Mini has no window to do it in. `too_many`: more different inputs in an hour than a visitor would ask.
+ */
+export type DataProblem = ProblemCode | "site_changed" | "other_money" | "only_you" | "held" | "no_window" | "too_many";
 
 /** What was read last and was right, for one set of inputs. */
 export interface Kept {

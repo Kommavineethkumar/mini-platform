@@ -20,8 +20,10 @@ export function mayAsk(url: unknown, inputs: readonly Input[] = []): url is stri
   const host = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1] ?? "{";
   if (/[{}@]/.test(host)) return false;
   const whole = filled(url, Object.fromEntries(inputs.map((i) => [i.id, i.example || "x"])));
-  return watchUrl(whole) !== null && !carriesSignIn(whole);
+  return watchUrl(whole) !== null && !carriesSignIn(whole) && !KEYED.test(whole);
 }
+/** A key a site gave to somebody, by the names `carriesSignIn` leaves alone. Whose it is nobody can tell, so an address with one is not kept. */
+const KEYED = /[?&](?:api-?key|app-?id|app-?key|client-?key|subscription-?key|x-?api\w*)=/i;
 export const hostOf = (url: string): string => { try { return new URL(filled(url, {})).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
 /** What was given for the inputs, checked: a text for each, the example where nothing was given. Throws the sentence to say. */
