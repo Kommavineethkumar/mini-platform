@@ -153,6 +153,11 @@ describe("the person's own", () => {
     await press("Add to a collection");
     await press("Add to “Work”");
     expect(mine()[0]?.apps.slice().sort()).toEqual(["dev.mini.focus", "dev.mini.notes", "dev.mini.reader"]);
+    await press("Done");
+    const pick = env.root.querySelector<HTMLSelectElement>('select[aria-label="Show a collection"]') as HTMLSelectElement;
+    await act(async () => { pick.value = "c-aaaa"; pick.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+    expect([...env.root.querySelectorAll("tbody tr b")].map((b) => b.textContent).sort()).toEqual(["Focus", "Notes"]);
+    expect(env.root.querySelector("[data-testid=installed-count]")?.textContent).toContain("2 of 3");
   });
 
   it("reads a pasted one, names what is not here, and leaves a newer Mini's list alone", async () => {
