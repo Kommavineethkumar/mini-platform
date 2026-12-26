@@ -1,10 +1,12 @@
 // Copy to another session: the cards selected here (picked.ts), written into another session of this workspace, each with its label
-// and the name of who wrote it, and with its notes, checklist, cover and size. Votes, answers and their order by votes stay behind. The other session is opened for a moment with
+// and the name of who wrote it, and with its notes, checklist and cover, which say nobody, its size, and the days people gave it on the timeline. Votes, answers and their order by votes stay behind. The other session is opened for a moment with
 // presence off, so nobody is shown in it, and once more to take them back.
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import { copiedDetails, NO_DETAILS, type Details, type DetailItem } from "./cardDetailRules";
 import { copiedSize, NO_SIZES, type SizeItem, type Sizes } from "./sizes";
-import { LANES, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type CardView, type Item, type Kind, type Person, type SessionInfo } from "./model";
+import { layoutOf, shownLane } from "./laneItems";
+import { roomOf, SESSION_ID, sessionProblem, validItem, type Card, type CardView, type Entry, type Item, type Kind, type Person, type SessionInfo } from "./model";
+import { whenId, type When } from "./timelineItems";
 import { roomSettled } from "./trail";
 
 /** How many sessions the list to copy to shows. */
@@ -20,13 +22,18 @@ export function copyTargets(sessions: Iterable<{ id: string; value: SessionInfo 
     .sort((a, b) => far(a) - far(b) || (a.session < b.session ? -1 : 1)).slice(0, COPY_TO_MAX);
 }
 
-/** The cards as the other session gets them: in the lane they are in where it has that lane, else in its first. */
-export function copiesOf(cards: readonly CardView[], kind: Kind, me: Person, at: number, id: () => string = () => crypto.randomUUID(), details: Details = NO_DETAILS, sizes: Sizes = NO_SIZES): { id: string; card: Card; more?: { op: "set"; id: string; value: DetailItem | SizeItem }[] }[] {
-  const lanes = LANES[kind];
+const NO_DAYS: ReadonlyMap<string, When> = new Map();
+/** A card on its way to the other session, with what goes along beside it. */
+export interface Copied { id: string; card: Card; more?: { op: "set"; id: string; value: DetailItem | SizeItem | When }[] }
+/** The cards as the other session gets them: in the lane they are in where it has that lane, else in its first. `there`: what that
+ *  session holds, for the lanes people made in it. `whens`: the cards' own days here; a day that a task or an action item keeps stays with it. */
+export function copiesOf(cards: readonly CardView[], kind: Kind, me: Person, at: number, id: () => string = () => crypto.randomUUID(), details: Details = NO_DETAILS, sizes: Sizes = NO_SIZES, there: Iterable<Entry<Item>> = [], whens: ReadonlyMap<string, When> = NO_DAYS): Copied[] {
+  const layout = layoutOf(there, kind);
   return cards.map(({ id: was, card: c }, i) => {
     const to = id();
-    const more = [...copiedDetails(details.get(was), to, at + i), ...copiedSize(sizes.get(was), to, at + i)];
-    return { id: to, ...(more.length ? { more } : {}), card: { t: "card", text: c.text, lane: (lanes.find((l) => l.id === c.lane) ?? lanes[0])?.id ?? c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about && c.by ? { about: c.about } : {}) } };
+    const days = whens.get(was);
+    const more = [...copiedDetails(details.get(was), to, at + i), ...copiedSize(sizes.get(was), to, at + i), ...(days && !days.off ? [{ op: "set" as const, id: whenId(to), value: { ...days, card: to, by: me, at: at + i } }] : [])];
+    return { id: to, ...(more.length ? { more } : {}), card: { t: "card", text: c.text, lane: shownLane(layout, c.lane), by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about && c.by ? { about: c.about } : {}) } };
   });
 }
 
