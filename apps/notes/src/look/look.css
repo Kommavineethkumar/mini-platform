@@ -57,13 +57,17 @@
 .notes.compact .note-top { --col: var(--sp-4); }
 .notes .note-top-cover { height: clamp(76px, 20vh, 168px); }
 .notes .note-top-cover > .look-cover { height: 100%; }
-.notes .note-top-icon { position: relative; display: grid; place-items: center; width: 60px; height: 60px; margin: 0 0 0 calc(var(--col) - 8px); padding: 0; border: 0; border-radius: var(--r-xl); background: none; font-size: 44px; /* style-ok: an emoji drawn as a picture */ cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.notes .note-top-icon { position: relative; display: grid; place-items: center; width: 60px; height: 60px; margin: 0 0 0 calc(var(--col) - 8px); padding: 0; border: 0; border-radius: var(--r-xl); background: none; font-size: 44px; /* style-ok: an emoji drawn as a picture */ cursor: pointer; transition: background-color var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease); }
 .notes .note-top-icon:is(span) { cursor: default; }
 .notes button.note-top-icon:hover { background: var(--hover); }
 .notes .note-top-icon:focus-visible { outline: 2px solid var(--focus-ring); }
 /* On a cover the icon stands half over its edge, and the words begin a little nearer. */
 .notes .note-top[data-cover] .note-top-icon { margin-top: -34px; margin-bottom: -14px; z-index: 1; /* style-ok: over the cover's lower edge */ }
 .notes .note-top:not([data-cover]) .note-top-icon { margin-top: var(--sp-4); margin-bottom: -20px; } /* style-ok: into the blank space over the text, so that the title follows its icon */
+/* The words are scrolled up to it: it goes onto the cover, or up to the edge. Moved and not laid out anew, so nothing jumps. */
+.notes .note-top[data-under][data-cover] .note-top-icon { transform: translateY(-28px); }
+.notes .note-top[data-under]:not([data-cover]) .note-top-icon { transform: translateY(calc(-1 * var(--sp-4))) scale(.8); }
+@media (prefers-reduced-motion: reduce) { .notes .note-top-icon { transition: none; } }
 .notes .note-top[data-cover] .note-top-icon:hover { background: none; }
 .notes .note-top[data-cover] .note-top-icon .look-icon { filter: drop-shadow(0 1px 1px rgba(0,0,0,.18)); /* style-ok: lifts an emoji off any cover */ }
 
