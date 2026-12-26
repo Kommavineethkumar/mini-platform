@@ -16,10 +16,14 @@ import { InvoiceList } from "./InvoiceList";
 import { InvoicePage } from "./InvoicePage";
 import { useScreen } from "./motion";
 import { paperHtml, paperName, paperPage } from "./paper";
+import { isPlace, type Place, Places } from "./Places";
 import { clearPrint, pagesFor, printPaper } from "./print";
+import { RepeatDialog } from "./RepeatDialog";
+import { Repeating, RepeatNews, type RepeatWhere, sayDone } from "./RepeatingView";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
 import { toSchedule } from "./toSchedule";
 import { STEP, useInvoices } from "./useInvoices";
+import { useRepeats } from "./useRepeats";
 import { invoicesWord, invoiceText, joined, reminderText, overdueSum, waitingText } from "./words";
 import type { Changed, Did, ListOut } from "./worker";
 
@@ -32,8 +36,8 @@ const TOAST_MS = 8000;
 const FIND_FROM = 6;
 const FIND_MS = 160;
 
-type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number };
-type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut };
+type Where = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number };
+type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut } | { kind: "repeat"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
 
 /** "3 invoices, €1,200 and $80 to be paid": what a search found. With more than the list holds, only how many. */
@@ -44,7 +48,11 @@ function foundText(list: ListOut): string {
 }
 
 export function App() {
-  const [place, setPlace] = useState<Place>({ at: "list" }), [dialog, setDialog] = useState<Open | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [where, setWhere] = useState<Where>({ at: "list" }), [dialog, setDialog] = useState<Open | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** What is looked at: `where` is a screen of the invoices, `repeat` one of those that repeat. */
+  const [place, setPlace] = useState<Place>("invoices"), [repeat, setRepeat] = useState<RepeatWhere>({ at: "list" }), writing = useRef(false);
+  // An open form can hold words that are nowhere else.
+  writing.current = place === "repeating" ? repeat.at === "form" : where.at === "form";
   const [typed, setTyped] = useState(""), [query, setQuery] = useState(""), [limit, setLimit] = useState(STEP), [toasts, setToasts] = useState<StackToast[]>([]);
   const { shown, error, reload } = useInvoices(query, limit), toastId = useRef(0), page = useRef<HTMLElement>(null), wantFirst = useRef(false), cameFrom = useRef<string | null>(null), retried = useRef(false);
   // Try again goes with the error it stood beside: the keyboard stays in the page.
@@ -56,9 +64,12 @@ export function App() {
   useEffect(() => mini.onViewParams((p) => {
     if (asksFirstStep(p)) wantFirst.current = true;
     if (sentLines(p, "EUR")) { setSent(p); return; }
-    setPlace((now) => (now.at === "form" ? now : typeof p.invoice === "string" ? { at: "one", id: p.invoice } : p.new === true ? { at: "form" } : now));
+    if (writing.current) return;
+    if (isPlace(p.place) || typeof p.invoice === "string" || p.new === true) setPlace(isPlace(p.place) && typeof p.invoice !== "string" ? p.place : "invoices");
+    if (p.place === "repeating") { setRepeat((now) => (p.new === true ? { at: "form" } : typeof p.repeat === "string" ? { at: "one", id: p.repeat } : now)); return; }
+    setWhere((now) => (typeof p.invoice === "string" ? { at: "one", id: p.invoice } : p.new === true ? { at: "form" } : now));
   }), []);
-  useEffect(() => { if (wantFirst.current && shown) { wantFirst.current = false; if (!shown.setup.invoices) setPlace({ at: "form" }); } }, [shown]);
+  useEffect(() => { if (wantFirst.current && shown) { wantFirst.current = false; if (!shown.setup.invoices) setWhere({ at: "form" }); } }, [shown]);
   // Counts only: the title may show on a shared screen.
   useEffect(() => {
     if (!shown) return;
@@ -91,17 +102,17 @@ export function App() {
   // ---------------------------------------------------------------- where the person is
   function toList(id?: string): void {
     cameFrom.current = id ?? "";
-    setPlace({ at: "list" });
+    setWhere({ at: "list" });
     page.current?.scrollTo?.(0, 0);
   }
   // Back in the list the keyboard is on the row of the invoice that was open, or on the button for a new one.
   // After “Try again” too: that button is gone once the list is read.
   useEffect(() => {
     const id = cameFrom.current;
-    if (place.at !== "list" || id === null || !shown) return;
+    if (where.at !== "list" || id === null || !shown) return;
     cameFrom.current = null;
     ((id && page.current?.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)) || page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus();
-  }, [place, !shown]);
+  }, [where, !shown]);
   // The button goes away with what it says, so the keyboard goes back to the search.
   const showAll = (): void => { setTyped(""); (page.current?.querySelector<HTMLElement>("input[type=search]") ?? page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus(); };
   /** Down goes from the box to the first invoice that was found. */
@@ -109,8 +120,14 @@ export function App() {
     const first = e.key === "ArrowDown" && !e.isComposing && page.current?.querySelector<HTMLElement>(".groups li button");
     if (first) { e.preventDefault(); first.focus(BY_KEY); }
   }
-  const toOne = (id: string): void => { setPlace({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
-  const toForm = (of?: InvoiceOut): void => { setPlace(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
+  const toOne = (id: string): void => { setPlace("invoices"); setWhere({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
+  const toForm = (of?: InvoiceOut): void => { setWhere(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
+
+  const toRepeat = (to: RepeatWhere): void => { setPlace("repeating"); setRepeat(to); page.current?.scrollTo?.(0, 0); };
+  const { got: repeats, error: unread } = useRepeats(shown?.version, { made: (m) => { sayDone(desk, m); void reload(); }, fail: desk.fail });
+  const isRepeating = (id: string): boolean => !!repeats?.repeats.some((r) => r.id === id);
+  /** The ones that follow start with what stands on this one. */
+  const forNext = (o: InvoiceOut): void => { api.call("invoices.repeat.save.v1", { id: o.repeat?.id, invoice: o.id }).then(async (d) => { sayDone(desk, d); await reload(); }).catch(desk.fail); };
 
   // One that is linked to something in another app, once the list is here.
   const [linked, setLinked] = useState<string | null>(null);
@@ -119,7 +136,7 @@ export function App() {
     if (linked === null || !shown) return;
     const id = mineId(linked), missing = new Error("That invoice is not there any more.");
     setLinked(null);
-    if (place.at === "form" || dialog) desk.fail(new Error("Finish or close what is open in Invoices first."));
+    if (writing.current || dialog) desk.fail(new Error("Finish or close what is open in Invoices first."));
     else if (!id) desk.fail(missing);
     else api.call("invoices.get.v1", { id }).then(() => toOne(id), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? missing : e));
   }, [linked, shown]);
@@ -129,8 +146,9 @@ export function App() {
   useEffect(() => {
     if (!handOver || !shown) return;
     setSent(null);
-    if (place.at === "form" || dialog) { desk.fail(new Error("Finish or close what is open in Invoices first, then send it again.")); return; }
-    setPlace({ at: "form", sent: sentLines(handOver, shown.setup.currency.code) ?? [], turn: ++toastId.current });
+    if (writing.current || dialog) { desk.fail(new Error("Finish or close what is open in Invoices first, then send it again.")); return; }
+    setPlace("invoices");
+    setWhere({ at: "form", sent: sentLines(handOver, shown.setup.currency.code) ?? [], turn: ++toastId.current });
     page.current?.scrollTo?.(0, 0);
   }, [handOver, shown]);
 
@@ -163,20 +181,22 @@ export function App() {
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={openMenu} />;
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
-  const inTeam = isTeamWorkspace(mini.context);
-  useScreen(page, !shown ? "" : place.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${place.at} ${place.at === "form" ? place.of?.id ?? place.turn ?? "" : ""}`, place.at === "one");
+  const inTeam = isTeamWorkspace(mini.context), places = <Places place={place} setPlace={setPlace} repeating={!!repeats && repeats.repeats.length > 0} />;
+  useScreen(page, !shown ? "" : place === "repeating" ? `repeating ${repeat.at} ${repeat.at === "one" ? repeat.id : ""}` : where.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${where.at} ${where.at === "form" ? where.of?.id ?? where.turn ?? "" : ""}`, place === "invoices" && where.at === "one");
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
-        : place.at === "form" ? <Editor key={place.of?.id ?? `new ${place.turn ?? ""}`} setup={setup} of={place.of} sent={place.sent} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
-            onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
-        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
+        : place === "repeating" ? <Repeating got={repeats} error={unread} setup={setup} desk={desk} where={repeat} onWhere={toRepeat} places={places} onInvoice={toOne} />
+        : where.at === "form" ? <Editor key={where.of?.id ?? `new ${where.turn ?? ""}`} setup={setup} of={where.of} sent={where.sent} onDetails={() => setDialog({ kind: "details" })} onClose={() => (where.of ? toOne(where.of.id) : toList())}
+            onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }, where.of && r.invoice.repeat && isRepeating(r.invoice.repeat.id) ? { label: "Use these for the ones that follow", run: () => forNext(r.invoice) } : undefined); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
+        : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} repeats={repeats?.repeats.map((r) => r.id) ?? []} onRepeat={(of) => setDialog({ kind: "repeat", of })} onRepeating={(id) => toRepeat({ at: "one", id })} onForNext={forNext} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} />
         : (
           <div class="column">
             {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void reload(); }}>Try again</Button>}>{error}</Banner>}
+            {places}
             {!setup.invoices ? (
               <EmptyPanel fill level={2} icon="doc" title="Write an invoice in a minute" body="Say who it is for and what it costs, then print it or save it as a PDF. Invoices never sends anything itself." action={{ label: "New invoice", icon: "plus", onClick: () => toForm() }}>
                 <p class="muted plain">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" haspopup="dialog" onClick={() => setDialog({ kind: "details" })}>Your details and currency</LinkButton></p>
@@ -188,6 +208,7 @@ export function App() {
                 <Button kind="primary" icon="plus" onClick={() => toForm()}>New invoice</Button>
                 {more}
               </header>
+              {repeats && !typed && !error && <RepeatNews got={repeats} onInvoice={toOne} onRepeat={(id) => toRepeat({ at: "one", id })} />}
               {(setup.invoices >= FIND_FROM || typed) && (
                 // biome-ignore lint/a11y/noStaticElementInteractions: the arrow key only leaves the box for the list under it
                 <div onKeyDown={toRows}><SearchField label="Find by client or number" value={typed} onInput={setTyped} /></div>
@@ -205,6 +226,7 @@ export function App() {
         <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           <MenuItem icon="user" onClick={pick("details")}>Your details</MenuItem>
           {setup.clients.length > 0 && <MenuItem icon="users" onClick={pick("clients")}>Clients</MenuItem>}
+          {repeats && !repeats.repeats.length && <MenuItem icon="refresh" onClick={() => { setMenu(null); toRepeat({ at: "list" }); }}>Repeating invoices</MenuItem>}
           <MenuItem icon="chart" onClick={pick("year")}>Total for a year</MenuItem>
         </Popover>
       )}
@@ -213,6 +235,7 @@ export function App() {
       {dialog?.kind === "year" && <YearDialog desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "pay" && <PaymentDialog of={dialog.of} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "sent" && <SentDialog of={dialog.of} onClose={() => setDialog(null)} onAnyway={() => { setDialog(null); toForm(dialog.of); }} onCorrect={() => { setDialog(null); void again(dialog.of, true); }} />}
+      {dialog?.kind === "repeat" && <RepeatDialog of={dialog.of} onClose={() => setDialog(null)} onSaved={(r) => { setDialog(null); sayDone(desk, r, { label: "Show it", run: () => toRepeat({ at: "one", id: r.repeat.id }) }); void reload(); }} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={gone} />
     </main>
   );

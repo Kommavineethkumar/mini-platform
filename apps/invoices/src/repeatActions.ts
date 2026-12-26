@@ -21,7 +21,7 @@ export interface RepeatOut extends Pick<InvoiceOut, "client" | "clientAddress" |
   state: RepeatState;
   /** "Monthly on the 1st" */
   when: string;
-  every: number; unit: Unit; first: string; lastDay: boolean;
+  every: number; unit: Unit; first: string; /** Of the month, that the dates fall on: the last day where a month is shorter. */ day: number;
   next: string | null;
   /** The next few dates, the first of them included. */
   coming: string[];
@@ -86,7 +86,7 @@ function repeatOut(r: Repeat, d: Pick<Draft, "rows" | "book">, today: string): R
   const next = nextOf(r), out = invoiceOut(asInvoice(r.template, r.first, 0), d.book.details, today), rows = new Map(d.rows().map((x) => [x.id, x])), due = dueNow(r, today).length;
   const { client, clientAddress, clientTaxNumber, currency, lines, discount, discountPercent, taxes, pricesIncludeTax, note, total } = out;
   return {
-    id: r.id, client, state: stateOfRepeat(r), when: rhythmText(r), next, total, currency, every: r.every, unit: r.unit, first: r.first, lastDay: r.day > dayIn(r.first), coming: coming(r, COMING), missed: due > CATCH_UP ? due : 0,
+    id: r.id, client, state: stateOfRepeat(r), when: rhythmText(r), next, total, currency, every: r.every, unit: r.unit, first: r.first, day: r.day, coming: coming(r, COMING), missed: due > CATCH_UP ? due : 0,
     endOn: r.endOn ?? null, endAfter: r.endAfter ?? null, ends: endText(r, today), dueDays: r.dueDays, period: r.period,
     clientAddress, clientTaxNumber, lines, discount, discountPercent, taxes, pricesIncludeTax, note, says: r.template.lines.map((l) => filled(l.what, r, next ?? r.first)),
     count: r.made.length,

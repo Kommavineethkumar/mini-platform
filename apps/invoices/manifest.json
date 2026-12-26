@@ -2850,10 +2850,7 @@
          "type": "string",
          "description": "The date the others are counted from"
         },
-        "lastDay": {
-         "type": "boolean",
-         "description": "On the last day of the month, not on the day of the first date"
-        },
+        "day": {"type": "integer", "description": "The day of the month its dates fall on. 31 is the last day of each"},
         "missed": {
          "type": "integer",
          "description": "Dates that went by and wait for the person to say what to do. 0 when none do"
@@ -3308,10 +3305,7 @@
         "type": "string",
         "description": "The date the others are counted from"
        },
-       "lastDay": {
-        "type": "boolean",
-        "description": "On the last day of the month, not on the day of the first date"
-       },
+       "day": {"type": "integer", "description": "The day of the month its dates fall on. 31 is the last day of each"},
        "missed": {
         "type": "integer",
         "description": "Dates that went by and wait for the person to say what to do. 0 when none do"
@@ -3798,10 +3792,7 @@
         "type": "string",
         "description": "The date the others are counted from"
        },
-       "lastDay": {
-        "type": "boolean",
-        "description": "On the last day of the month, not on the day of the first date"
-       },
+       "day": {"type": "integer", "description": "The day of the month its dates fall on. 31 is the last day of each"},
        "missed": {
         "type": "integer",
         "description": "Dates that went by and wait for the person to say what to do. 0 when none do"
