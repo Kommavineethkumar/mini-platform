@@ -2,7 +2,7 @@
 // writing one's own in three short steps, and what everybody wrote side by side, with the tasks that came of it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, ListRow, MenuItem, Popover, Select, Skeleton, StepsBar, TextArea, agoInline, markWords } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, ListRow, MenuItem, Popover, Select, Skeleton, StepsBar, TextArea, Waiting, agoInline, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { ABOUT_MAX, LOOKS_MAX, LOOK_OPEN_MS, NOTES_MAX, NOTE_MAX, PARTS, lineTooLong, linesOf, type Looked, type Note, type Part } from "@mini/types/lookBacks";
 import { announce } from "../state/announce";
@@ -98,7 +98,7 @@ function Sheet({ scope, how }: { scope: CollabScope; how: LookAt }) {
     </>}>
       {!all ? (failed
         ? <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => void loadAsked(scope)}>Try again</Button>} />
-        : <div class="look-form" role="status" aria-label={`Reading the look backs in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : <Waiting class="look-form" role="status" aria-label={`Reading the look backs in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : (
         <div ref={box} class="look-lists" tabIndex={-1}>
           {old}
