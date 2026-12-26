@@ -8,6 +8,9 @@
 //   * `builder.app.take.v1` and `builder.app.copies.v1`: an app of the person's other workspace, kept here as a copy or as the next
 //     version of the app that it belongs with (core/carry.ts), and `builder.app.parcel.v1`: one of the apps here, to be copied so. For Mini's own window only: any caller but the person is refused.
 //   * `builder.launcher.make.v1`: the ready-made apps as a screen of Mini's launcher (core/ready/launcher.ts). Reads nothing.
+//   * `builder.vibe.check.v1`: whether an app keeps to a style and its rules (core/vibe/action.ts). Asks the person's model; keeps nothing.
+//   * `builder.app.check.v1`, `builder.app.fix.v1`: the vibe check of an app made here, and putting right what it finds (core/vibe/made.ts).
+//     A fix is a new version in Builder. It installs, shares and publishes nothing.
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
@@ -17,6 +20,12 @@ import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from 
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
 import { makeScreen, type MakeInput, readyFound } from "./core/ready/launcher";
+import { type VibeCheckInput, checkFromRequest } from "./core/vibe/action";
+import type { Ask, VibeResult } from "./core/vibe/check";
+import { type Change, checkMade, fixMade, type MadeFix, type MadeVibe } from "./core/vibe/made";
+import type { PlaceHost } from "./core/vibe/place";
+import { runTurn } from "./core/app/engine";
+import { type HostModel, hostModel, type SdkModel } from "./core/app/model";
 import { uniqueId } from "./core/visual";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
@@ -32,6 +41,9 @@ export type BuilderActions = {
   "builder.app.take.v1": { input: TakeInput; output: TakeOutput };
   "builder.app.copies.v1": { input: CopiesInput; output: { copies: CopyRow[] } };
   "builder.app.parcel.v1": { input: { app: string }; output: CarryParcel };
+  "builder.vibe.check.v1": { input: VibeCheckInput; output: VibeResult };
+  "builder.app.check.v1": { input: { app: string }; output: MadeVibe };
+  "builder.app.fix.v1": { input: { app: string }; output: MadeFix };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -46,6 +58,53 @@ const kvOf = (ctx: WorkerCtx): KvLike => ({
 
 /** The same, and several values at once: all of them are kept, or none. */
 const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
+
+/** The person's AI model as the reader of a vibe check, or null when there is none to ask. It gets no tools and nothing of theirs. */
+async function modelOf(ctx: WorkerCtx): Promise<Ask | null> {
+  const ready = await ctx.cap<{ models?: unknown[] }>("model", "models", {}).then((r) => (r?.models?.length ?? 0) > 0, () => false);
+  if (!ready) return null;
+  return async (system, user, maxTokens) => {
+    const got = await ctx.cap<{ text?: string }>("model", "complete", { task: "vibe-check", system, messages: [{ role: "user", content: user }], maxTokens, temperature: 0, stream: false });
+    return got?.text ?? "";
+  };
+}
+
+/** The person's model as Builder's own window reaches it, one whole answer at a time. */
+const modelHere = (ctx: WorkerCtx): HostModel => hostModel({
+  async *complete(req) {
+    const got = await ctx.cap<{ text?: string; stopReason?: string }>("model", "complete", { task: "vibe-check", ...req, stream: false });
+    yield { type: "text", text: got?.text ?? "" };
+    yield { type: "done", ...(got?.stopReason ? { stopReason: got.stopReason } : {}) };
+  },
+  catalog: async () => ({ models: (await ctx.cap<{ models?: { id: string }[] }>("model", "models", {}))?.models ?? [] }),
+} satisfies SdkModel);
+
+/** Where the call was made, and the settings of that place. */
+const placeHere = (ctx: WorkerCtx): PlaceHost => {
+  const { account, org, workspace, project } = ctx.context, bare = (id: string) => id.split("/").pop() ?? id;
+  return {
+    where: () => (account && org ? { account, org: bare(org), workspace: bare(workspace), ...(project ? { project: bare(project) } : {}) } : null),
+    request: async (method, address) => {
+      const [, path, query] = /^\/api\/v1\/portal\/[^/]+\/([^?]+)\??(.*)$/.exec(address) ?? [];
+      if (method !== "GET" || !path) throw new Error("Only the settings of this place are read here.");
+      const r = await ctx.cap<{ status: number; body: unknown }>("portal.api", "request", { account, method, path, ...(query ? { query } : {}) });
+      if (!(r?.status >= 200 && r.status < 300)) throw new Error("The Portal did not answer.");
+      return r.body;
+    },
+    kv: { get: (key) => get(ctx, key), set: async () => { throw new Error("Nothing is set here."); } },
+  };
+};
+
+/** One change by Builder's own engine. What the app may reach stays as it is: a change that asks for more is dropped. */
+const changeHere = (ctx: WorkerCtx, model: HostModel): Change => async (draft, ask, style) => {
+  const window = (await model.catalog()).contextWindow, no = async () => false;
+  const r = await runTurn({
+    draft, ask, model: model.complete, signal: new AbortController().signal, emit: () => {}, approve: no, approveUses: no,
+    appNotes: { ...(draft.notes?.length ? { notes: draft.notes } : {}), style: { name: style.name, rules: style.rules } }, ...(window ? { contextWindow: window } : {}),
+  });
+  if (r.status === "failed") ctx.log("vibe fix did not come out", r.problems[0]?.code ?? "");
+  return { draft: r.draft, kept: r.committed && r.status === "done" };
+};
 
 export default defineWorker<BuilderActions>({
   async "builder.widget.drafts.v1"(_input, ctx) {
@@ -88,5 +147,15 @@ export default defineWorker<BuilderActions>({
   async "builder.app.parcel.v1"(input, ctx) {
     personOnly(ctx.actor);
     return parcelHere(kvOf(ctx), input);
+  },
+  async "builder.vibe.check.v1"(input, ctx) {
+    return checkFromRequest(input, await modelOf(ctx));
+  },
+  async "builder.app.check.v1"(input, ctx) {
+    return checkMade(kvAll(ctx), placeHere(ctx), modelHere(ctx), input);
+  },
+  async "builder.app.fix.v1"(input, ctx) {
+    const model = modelHere(ctx);
+    return fixMade(kvAll(ctx), placeHere(ctx), model, changeHere(ctx, model), input);
   },
 });

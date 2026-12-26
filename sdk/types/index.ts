@@ -858,6 +858,8 @@ export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
   policy: Record<string, Record<string, unknown>>;
   enforcement: Record<string, "host" | "app" | "portal" | "warn" | "none">;
+  /** Entries that are not understood and so do nothing, by key (today `agent.domains`). An older host leaves it out. */
+  unread?: Record<string, string[]>;
   warnings: { key: string; message: string }[];
 }
 /** What a `question` request stores under `detail` (CONTRACT § 4 "Question details"). */

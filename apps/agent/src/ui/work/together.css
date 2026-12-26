@@ -1,0 +1,17 @@
+/* Tasks, by setup (Together.tsx): cards in as many columns as the pane is wide. */
+.tg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)); gap: var(--sp-3); align-items: start; }
+.tg-card { box-sizing: border-box; min-width: 0; padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); }
+.tg-card p { margin: 0; overflow-wrap: anywhere; }
+/* What waits is marked by an edge as well as by its words. */
+.tg-card[data-stands="asks"] { box-shadow: var(--canvas-shadow), inset 3px 0 0 var(--warn); }
+.tg-top { flex-wrap: nowrap; }
+.tg-top > b { font-weight: var(--fw-semibold); }
+.tg-foot { align-items: center; margin-top: auto; }
+.tg-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.tg-ask > form { align-self: stretch; }
+.tg-choices { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.tg-line { display: flex; align-items: center; gap: var(--sp-15); }
+.tg-line > :first-child { flex: 1 1 auto; min-width: 0; }
+.tg-no { color: var(--danger-ink); font-size: var(--fs-sm); }
+.tg-sign { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .tg-card { border: 1px solid CanvasText; } }

@@ -54,6 +54,13 @@ describe("the words", () => {
     expect(c.details).toContain("agent.domains");
   });
 
+  it("says that the list has the site only over https, and names the entries Mini can't read behind Details", () => {
+    const c = policyBlockCard(must(blockFor("http://shop.example/", { agent: true }, { ...P, httpsOnly: false, agentDomains: ["https://shop.example"], agentUnread: ["docs.example:8443"] })), { agent: true });
+    expect(c.happened).toContain("its list has shop.example only as https://shop.example. ");
+    expect(c.happened).not.toContain("8443");
+    expect(c.details).toContain("Entries Mini can't read, so they allow nothing: docs.example:8443");
+  });
+
   it("an agent tab stopped by a blocked site says the agent was told", () => {
     expect(policyBlockCard(must(blockFor("https://social.example/", { agent: true }, P)), { agent: true }).todo).toMatch(/^The agent was told\. /);
   });

@@ -36,6 +36,8 @@ export interface ContextRow {
   sub?: string;
   /** It may wait behind "Less used…" when there are too many: it has a key, or is on the toolbar too. The lowest number goes first. */
   seldom?: number;
+  /** Under a card: left out of a menu while the button with this key stands beside it (ThingWays.tsx). */
+  unless?: string;
   /** The row opens these in place of the menu's own, rather than doing anything itself. */
   choices?: readonly ContextRow[];
 }

@@ -14,6 +14,8 @@ One optional field, `thing`, on an ordinary rectangle (`apps/canvas/src/things.t
 | `note` | `id` | Notes, `{ noteId }` |
 | `event` | `id`, `day` (`YYYY-MM-DD`) | Schedule, `{ eventId, day }`, on the day it is on now |
 | `file` | `path` (in the workspace) | Files, `{ path }`; Tables for .csv, .tsv and .xlsx, and Reader for .pdf, where that app is installed |
+| `work` | `id` (a chat of the Agent's), maybe `part` | the Agent, `{ conversationId }` |
+| `setup` | `id`, maybe `part: "learned"` | the Agent |
 | `item` | `app` (its id), `id` (its row's id there), maybe `shared: true` | that app, by what is in the table under "From a row to a card"; with `shared`, `id` is the key of a team's shared item and `mini.shared.openItem` opens it |
 
 Every kind has `title`, the title as it was when it was put there (one line, 200 characters), and may have
@@ -35,6 +37,8 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
   sent with "Ask the Agent about this" are made from the board alone. Pass `ThingsNow` only to what the person sees or saves
   themselves: the board on screen and their own export.
 * **An item goes by the rule for a note**: never on a board other people can open, whatever app it is from.
+* **The Agent's work and its setups** (`work`, `setup`) go by the same rule. A chat put on a board before these kinds came is an `item`, and is
+  read as `work`; one that belongs to a team stays an item. What a private task found is not in the Agent's answer at all.
 * **What is inside a thing** (below) is read for the person's own screen, with their own access to the app, and kept nowhere else.
 * **Off, no other app is asked anything.** Cards already on a board still show their title and still open.
 
@@ -51,7 +55,8 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
   never called gone.
 * When: the board opens, a card is added, the person comes back to the view (not twice in 3 seconds), and once a minute while it is
   in sight. Nothing while it is hidden or there is no card. One look asks the Board once, Schedule once for days near each other,
-  Files once a folder and Notes once a note, four at a time.
+  Files once a folder and Notes once a note, four at a time. All cards of the Agent's work take one call together, and while one of them is
+  working or waits for the person that call is made again every 4 seconds, for those cards alone.
 
 ## What a large card shows
 
@@ -89,6 +94,18 @@ It is no part of the board's Undo, since nothing on the board changed: the notic
 * Nothing is offered where the list says `readOnly`. Where it says `finishOnBoard`, the last column opens the task on the Board.
 * The row under a card is where the task stands, "Open in Board" and "Show more". It is never wider than its card; "Show more" goes first
   and the state next, and the right-click menu has them all.
+
+## The Agent's work on its cards
+
+`workCards.ts` says what stands on a card and what an arrow brings, with no DOM; `useWorkCards.tsx` has the buttons, and `useWorkBoard.tsx` the
+board "Agent work". The design is in [agent-harnesses.md](agent-harnesses.md), "On a board".
+
+* **An answer goes through Mini's window** (`askShell`), which has the question and refuses an answer that does not fit it. It takes one from
+  Canvas while the Agent's `labsLiveBoard` or Canvas's `labsThings` is on.
+* Pause, stop, telling it something and the time for questions are the Agent's own actions, called as the person.
+* `Needs you` is in the warning colour, on the task's card and on the card of its question, and on no other part.
+* These cards say their state from afar too (`far`): the word while it fits, else a bar in its colour.
+* What was sent by an arrow is remembered by a hash of the words, so a note that is changed can be sent again.
 
 ## How it looks
 
