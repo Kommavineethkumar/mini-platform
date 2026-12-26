@@ -36,6 +36,8 @@ export interface Title {
   out?: string;
   /** The last day the person has it: a library book goes back, a film leaves the service. */
   until?: string;
+  /** Its place in "Up next": the lowest first. It is the moment it was put there, so a new one stands last. */
+  next?: number;
   /** Where the person is: a season and episode, a chapter, or a page. */
   season?: number; episode?: number; chapter?: number; page?: number;
   /** How many there are in all: episodes in this season or podcast, chapters, pages. */
@@ -78,7 +80,7 @@ function tidy(t: Title): Title {
   const next = { ...t };
   for (const [k] of COUNTS) if (!COUNTED[t.kind].includes(k)) delete next[k];
   if (next.page && next.chapter) delete next.chapter;
-  if (next.state === "waiting") delete next.began;
+  if (next.state === "waiting") delete next.began; else delete next.next;
   if (next.state !== "finished") { delete next.ended; delete next.stopped; delete next.verdict; }
   if (next.before && !next.before.length) delete next.before;
   return next;
@@ -92,6 +94,7 @@ export function readTitle(v: unknown, state: State): Title | null {
   for (const k of ["began", "ended", "out", "until"] as const) { const d = v[k]; if (isDay(d)) t[k] = d; }
   for (const [k, max] of COUNTS) { const n = v[k]; if (upTo(n, max)) t[k] = n; }
   if (upTo(v.year, 9999)) t.year = v.year;
+  if (upTo(v.next, Number.MAX_SAFE_INTEGER)) t.next = v.next;
   if (Array.isArray(v.lists)) { const all = listNames(v.lists); if (all.length) t.lists = all; }
   if (oneOf(LENGTHS, v.length)) t.length = v.length;
   if (oneOf(VERDICTS, v.verdict)) t.verdict = v.verdict;
@@ -105,7 +108,7 @@ export function readTitle(v: unknown, state: State): Title | null {
 export interface TitleFields {
   name?: unknown; kind?: unknown; by?: unknown; from?: unknown; where?: unknown; notes?: unknown;
   /** 0 takes a number away, and an empty text a text. */
-  year?: unknown; length?: unknown; out?: unknown; until?: unknown; lists?: unknown;
+  year?: unknown; length?: unknown; out?: unknown; until?: unknown; next?: unknown; lists?: unknown;
   season?: unknown; episode?: unknown; episodes?: unknown; chapter?: unknown; chapters?: unknown; page?: unknown; pages?: unknown;
   state?: unknown; added?: unknown; began?: unknown; ended?: unknown; stopped?: unknown; verdict?: unknown; before?: unknown;
 }
@@ -158,6 +161,10 @@ export function withFields(base: Title, f: TitleFields, today: string): Title {
     if (given(f.until) && (!isDay(f.until) || yearOf(f.until) > yearOf(today) + YEARS_AHEAD)) throw problem("Give the last day you have it as a date, like 2027-03-14.");
     set("until", given(f.until) ? f.until as string : undefined);
   }
+  if (f.next !== undefined) {
+    if (given(f.next) && !upTo(f.next, Number.MAX_SAFE_INTEGER)) throw problem("The place in “Up next” must be a whole number.");
+    set("next", given(f.next) ? f.next as number : undefined);
+  }
   if (f.lists !== undefined) {
     const all = Array.isArray(f.lists) ? f.lists : [], long = all.find((x) => typeof x === "string" && x.trim().length > LIST_MAX);
     if (long) throw problem(`The name of a list can be at most ${LIST_MAX} characters. This is ${String(long).trim().length}.`);
@@ -203,7 +210,7 @@ export function fieldsBack(from: Title, to: Title): TitleFields {
 }
 /** These fields as a change would give them: an empty one is what takes it away. */
 export function asGiven(t: Title, keys: readonly string[]): Record<string, unknown> {
-  const empty: Record<string, unknown> = { stopped: false, before: [], lists: [], year: 0, ...Object.fromEntries(COUNTS.map(([k]) => [k, 0])) };
+  const empty: Record<string, unknown> = { stopped: false, before: [], lists: [], year: 0, next: 0, ...Object.fromEntries(COUNTS.map(([k]) => [k, 0])) };
   return Object.fromEntries(keys.map((k) => [k, t[k as keyof Title] ?? empty[k] ?? ""]));
 }
 
@@ -251,6 +258,15 @@ export function nextOne(t: Title, season: boolean, today: string): Title {
 const BY_ITSELF = /^(?:kindle|audible|kobo|libby|apple books|google play books|spotify|steam|game pass|xbox game pass|ps plus|playstation plus)$/, BORROWED = /^(?:library|dvd|blu-ray)$/;
 /** Whether its last day is one to give it back on: a thing in the hand, not a film that leaves a service. */
 export const goesBack = (t: Pick<Title, "kind" | "where">): boolean => { const at = fold(t.where ?? ""); return BORROWED.test(at) || ((t.kind === "book" || t.kind === "game") && !BY_ITSELF.test(at)); };
+/** Puts it first or last in "Up next", or takes it out. `all`: what stands there now. */
+export function upNext(t: Title, to: unknown, all: readonly Title[], now: number): Title {
+  if (to !== "first" && to !== "last" && to !== "off") throw problem("Say where it goes: first, last or off.");
+  const { next: _next, ...rest } = t;
+  if (to === "off") return t.next ? rest : t;
+  if (t.state !== "waiting") throw problem(`${quoted(t.name)} is not waiting to be started, so it cannot be up next.`, "conflict");
+  const places = all.filter((x) => x.id !== t.id && x.state === "waiting").flatMap((x) => x.next ?? []);
+  return { ...rest, next: to === "first" ? Math.max(1, Math.min(now, ...places) - 1) : Math.max(now, ...places.map((p) => p + 1)) };
+}
 /** It waits, and has not come out. */
 export const notOut = (t: Pick<Title, "state" | "out">, today: string): boolean => t.state === "waiting" && !!t.out && t.out > today;
 
