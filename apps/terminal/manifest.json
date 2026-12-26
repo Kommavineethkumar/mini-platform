@@ -369,6 +369,13 @@
         "expanded": { "body": "A command that ran for a while ended with an error while you were elsewhere.", "rows": [{ "label": "Exit code", "value": "{exit}" }, { "label": "Took", "value": "{took}" }] },
         "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{session}" } }],
         "triggers": [{ "id": "failed", "on": "app:command.finished", "when": "exit!=0", "minIntervalSec": 30 }]
+      },
+      {
+        "id": "highlight-matched", "kind": "generic", "title": "{rule}", "subtitle": "Matched in {session}", "priority": "normal", "tint": "accent", "icon": "term",
+        "privacy": "private", "expiresSec": 900, "compact": { "icon": "term", "text": "{rule}", "tint": "accent" },
+        "expanded": { "body": "{line}", "rows": [{ "label": "Session", "value": "{session}" }] },
+        "actions": [{ "id": "show", "label": "Show", "action": "terminal.show.v1", "input": { "sessionId": "{sessionId}" } }],
+        "triggers": [{ "id": "matched", "on": "app:highlight.matched", "minIntervalSec": 5 }]
       }
     ]
   },
