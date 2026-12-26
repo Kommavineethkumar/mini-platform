@@ -24,7 +24,7 @@
 .cal-scroll { overflow: auto hidden; overscroll-behavior-x: contain; scroll-padding-inline: calc(132px * var(--text-scale)) var(--sp-2); }
 .cal-grid { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .cal-team { --who: 168px; min-width: calc((var(--who) + var(--days) * 57px + 8px) * var(--text-scale)); }
-.cal[data-beside] .cal-team { --who: 144px; }
+.cal[data-beside] .cal-team { --who: 160px; }
 .cal-grid th { padding: 0; font-weight: var(--fw-regular); text-align: center; }
 .cal-grid td { padding: var(--sp-05); vertical-align: top; height: 1px; }
 .cal-team th[scope="col"] { box-sizing: border-box; padding: var(--sp-2) var(--sp-05) var(--sp-15); border-block-end: 1px solid var(--hair-0); vertical-align: bottom; }

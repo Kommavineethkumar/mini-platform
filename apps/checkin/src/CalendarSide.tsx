@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Button, Icon, IconButton, LinkButton, Pill, useTeamWords } from "@mini/kit";
-import { cellSays, dateOf, dayIn, fullDay, type Cell, type Row } from "./calendar";
+import { dateOf, dayIn, fullDay, type Cell, type Row } from "./calendar";
 import { stoodWords, storyOf, type Stood } from "./calendarStory";
 import { healthLabel, type Update } from "./core";
 import { dayString, plusDays } from "./days";

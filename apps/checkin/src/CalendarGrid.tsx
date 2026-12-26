@@ -63,7 +63,7 @@ export function TeamGrid({ rows, days, title, page, today, picked, agreed, peek,
   /** A new week begins: a line stands before it. */
   const starts = (c: number): boolean => c > 0 && mondayOf(days[c] ?? "") !== mondayOf(days[c - 1] ?? "");
   const now = days.indexOf(today), back = (at: At): Picked | null => { const row = shown[at.r]; return row ? { who: row.id, day: days[at.c] ?? null } : null; };
-  const keys = useGridKeys(shown.length, days.length, -1, { r: 0, c: now < 0 ? 0 : now }, page, onPage, at => { const p = back(at); if (p) onMove(p); }, rest ? () => setAll(true) : undefined);
+  const keys = useGridKeys(shown.length, days.length, -1, { r: 0, c: Math.max(now , 0) }, page, onPage, at => { const p = back(at); if (p) onMove(p); }, rest ? () => setAll(true) : undefined);
   const scroll = useRef<HTMLDivElement>(null);
   // In a narrow pane the grid is wider than its box: today, the last of what there is to read, is in sight first.
   useLayoutEffect(() => {
@@ -74,6 +74,7 @@ export function TeamGrid({ rows, days, title, page, today, picked, agreed, peek,
   }, [page]);
   return <>
     <div class="cal-scroll" ref={scroll}>
+      {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the ARIA grid pattern on a real table, so it keeps its headers */}
       <table ref={keys.box} role="grid" class="cal-grid cal-team" aria-label={title} aria-rowcount={rows.length + 1} data-peek={peek ? "" : undefined} style={{ "--days": days.length }}>
         <thead><tr><th scope="col" class="cal-corner"><span class="sr-only">Person</span></th>
           {days.map((d, c) => <th key={d} scope="col" aria-current={d === today ? "date" : undefined} data-off={agreed && !agreed.has(d) ? "" : undefined} data-week={starts(c) ? "" : undefined} aria-label={fullDay(d, today)}><span class="cal-dow">{shortWeekday(d)}</span><span class="cal-num">{dayNumber(d)}</span></th>)}</tr></thead>
@@ -93,6 +94,7 @@ export function MonthGrid({ cells, month, title, page, today, picked, peek, onPa
   const weeks = Array.from({ length: Math.ceil(cells.length / 7) }, (_, i) => cells.slice(i * 7, i * 7 + 7)), who = "only-me";
   const index = Math.max(0, cells.findIndex(c => c.day === today && c.day.startsWith(month)) < 0 ? cells.findIndex(c => c.day.startsWith(month)) : cells.findIndex(c => c.day === today));
   const keys = useGridKeys(weeks.length, 7, 0, { r: Math.floor(index / 7), c: index % 7 }, page, onPage, at => { const c = weeks[at.r]?.[at.c]; if (c) onMove({ who, day: c.day }); });
+  // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the ARIA grid pattern on a real table, so it keeps its headers
   return <table ref={keys.box} role="grid" class="cal-grid cal-month" aria-label={title} data-peek={peek ? "" : undefined}>
     <thead><tr>{(weeks[0] ?? []).map(c => <th key={c.day} scope="col"><span class="cal-dow">{shortWeekday(c.day)}</span></th>)}</tr></thead>
     <tbody>{weeks.map((week, r) => <tr key={week[0]?.day}>{week.map((cell, c) => <td key={cell.day} aria-current={cell.day === today ? "date" : undefined}>
