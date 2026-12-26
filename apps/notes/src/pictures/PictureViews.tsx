@@ -54,7 +54,7 @@ function SmallPicture({ picture, open, class: extra, lit }: { picture: NotePictu
   if (!open) return <span ref={box} class={`${extra} ${shown.kind}`}>{shown.kind === "ready" ? <img src={src || undefined} alt={name} draggable={false} decoding="async" /> : <><Icon name="image" size={14} /><span class="sr-only">{name}</span></>}</span>;
   // One that is not here has nothing larger to show: a press looks again, and its tip says what is wrong.
   return (
-    <button ref={box} type="button" class={`${extra} ${shown.kind}${lit ? " lit" : ""}`} title={gone ? `${name}. ${shown.words}` : name} aria-label={gone ? `${name}. ${shown.words}` : shown.kind === "ready" && shown.drawing ? `Open the drawing ${name}` : `Show ${name} large`}
+    <button ref={box} type="button" class={`${extra} ${shown.kind}${shown.kind === "ready" && shown.drawing ? " drawn" : ""}${lit ? " lit" : ""}`} title={gone ? `${name}. ${shown.words}` : name} aria-label={gone ? `${name}. ${shown.words}` : shown.kind === "ready" && shown.drawing ? `Open the drawing ${name}` : `Show ${name} large`}
       onClick={(e) => { e.preventDefault(); if (gone) again(); else open(picture); }}>
       {shown.kind === "ready" ? <img src={src || undefined} alt="" draggable={false} decoding="async" /> : <Icon name="image" size={14} />}
     </button>

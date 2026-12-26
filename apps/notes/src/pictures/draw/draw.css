@@ -44,13 +44,29 @@
   .draw-bar { flex-wrap: wrap; justify-content: space-between; padding-left: var(--sp-2); padding-right: var(--sp-2); }
   .draw-look { order: 3; flex: 1 0 100%; padding: 0; border: 0; min-height: 34px; justify-content: space-between; }
   .draw-look:empty { display: none; }
+  .draw-tools, .draw-steps { gap: 0; }
 }
 @media (pointer: coarse) {
-  .draw-colour { width: 32px; height: 32px; }
-  .draw-tool.ib, .draw-width.ib { min-width: 36px; min-height: 36px; }
+  .draw-colour { width: 32px; height: 36px; }
+  .draw-colour::before { inset: 7px 5px; }
+  .draw-colour[aria-pressed="true"]::after { inset: 3px 1px; }
+}
+/* Everything stays on two rows in the narrowest pane: what is pressed gets a little narrower, never lower. */
+@container draw (max-width: 440px) {
+  .draw-bar { column-gap: 0; }
+  .draw-bar :is(.ib.mini-ib, .draw-width.ib) { min-width: 0; width: 34px; }
+  .draw-bar .draw-more.ib.mini-ib { width: 16px; }
+  .draw-look { gap: var(--sp-05); }
+  .draw-look > .mini-ib { flex: none; }
+  .draw-colours { flex: 1; gap: 0; }
+  .draw-colour { flex: 1 1 0; width: auto; max-width: 32px; min-width: 20px; }
+  .draw-colour::before { inset: auto; left: calc(50% - 8px); top: calc(50% - 8px); width: 16px; height: 16px; }
+  .draw-colour[aria-pressed="true"]::after { inset: auto; left: calc(50% - 12px); top: calc(50% - 12px); width: 24px; height: 24px; }
+  .draw-widths .ib.mini-ib { width: 28px; }
 }
 @media (max-width: 560px) {
-  .mini-dialog.draw-page { --dlg-top: 0px; width: 100% !important; max-width: 100vw; height: var(--vvh); border-radius: 0; }
+  .mini-dialog.draw-page { --dlg-top: 0px; left: 0; right: 0; height: var(--vvh); border-radius: 0; }
+  .draw-page > .df { padding-inline: var(--sp-3); }
   .draw-name > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }
 @media (forced-colors: active) {

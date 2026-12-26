@@ -151,7 +151,10 @@ const MOCK = `
   await page.evaluate(() => { const ta = document.querySelector('textarea.body'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
   await page.keyboard.type('\n/dra'); await page.getByRole('option', { name: 'Drawing' }).waitFor(); await page.keyboard.press('Enter'); await stage.waitFor();
   await page.keyboard.press('o'); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight');
-  assert.match(await says(), /1 ellipse/); await shot('12-narrow');
+  assert.match(await says(), /1 ellipse/);
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+  const wide = await page.evaluate(() => { const d = document.querySelector('.draw-page').getBoundingClientRect(); return { left: d.left, right: d.right, out: [...document.querySelectorAll('.draw-page button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map((b) => b.ariaLabel || b.textContent) }; });
+  assert.deepEqual(wide, { left: 0, right: 390, out: [] }, 'all of it is in sight in a narrow pane'); await shot('12-narrow');
   await page.getByRole('button', { name: 'Add to note' }).click(); await stage.waitFor({ state: 'detached' });
   await page.waitForFunction(() => window.mock.notes()[0].text.includes('![Drawing](Pictures/Drawing.png)'));
   assert.ok(!(await text()).includes('/dra'));

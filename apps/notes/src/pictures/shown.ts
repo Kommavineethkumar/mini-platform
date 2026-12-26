@@ -5,9 +5,9 @@ import type { RefObject } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { drawingIn } from "./draw/png";
 import { useDark } from "./draw/theme";
-import { PictureProblem, readPicture } from "./host";
+import { PictureProblem, base64Of, readPicture } from "./host";
 
-export type Shown = { kind: "waiting" } | { kind: "ready"; url: string; w: number; h: number; /** What was drawn, when the picture is a drawing (draw/png.ts). */ drawing?: string } | { kind: "gone"; words: string; retry: boolean };
+export type Shown = { kind: "waiting" } | { kind: "ready"; url: string; w: number; h: number; /** What was drawn, when the picture is a drawing (draw/png.ts). */ drawing?: string; /** The bytes of a drawing, for copying the note at once. */ data?: string } | { kind: "gone"; words: string; retry: boolean };
 const WAITING: Shown = { kind: "waiting" };
 
 interface Entry { key: string; path: string; now: Shown; seen: Set<(s: Shown) => void>; loading: boolean }
@@ -85,7 +85,12 @@ async function measure(url: string): Promise<{ w: number; h: number }> {
 }
 
 /** A drawing has more dots than it is large, so that it is sharp: its own size is what counts. */
-const sized = (size: { w: number; h: number }, bytes: Uint8Array): { w: number; h: number; drawing?: string } => drawingIn(bytes) ?? size;
+const sized = (size: { w: number; h: number }, bytes: Uint8Array, data: string): { w: number; h: number; drawing?: string; data?: string } => { const held = drawingIn(bytes); return held ? { ...held, data } : size; };
+/** The drawings that are here now, as `data:` addresses by path: the clipboard takes only what is ready as the person presses. */
+export function drawingsHere(): Map<string, string> {
+  const at = `${mini.context?.workspace ?? ""}\n`;
+  return new Map([...entries.values()].flatMap((e) => (e.key.startsWith(at) && e.now.kind === "ready" && e.now.data ? [[e.path, `data:image/png;base64,${e.now.data}`] as const] : [])));
+}
 
 function load(e: Entry) {
   e.loading = true;
@@ -97,7 +102,7 @@ function load(e: Entry) {
       const { data, mediaType } = await readPicture(e.path);
       const bytes = bytesOf(data);
       url = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
-      const size = sized(await measure(url), bytes);
+      const size = sized(await measure(url), bytes, data);
       if (entries.get(e.key) !== e) { URL.revokeObjectURL(url); return; }
       tell(e, { kind: "ready", url, ...size });
     } catch (err) {
@@ -115,7 +120,8 @@ export async function seedPicture(workspace: string, path: string, blob: Blob): 
   if (entries.has(key)) return;
   const url = URL.createObjectURL(blob);
   try {
-    const size = sized(await measure(url), new Uint8Array(await blob.arrayBuffer()));
+    const bytes = new Uint8Array(await blob.arrayBuffer()), size = sized(await measure(url), bytes, "");
+    if (size.drawing) size.data = await base64Of(blob);
     if (!entries.has(key)) { entries.set(key, { key, path, now: { kind: "ready", url, ...size }, seen: new Set(), loading: false }); return; }
   } catch { /* read like any other then */ }
   URL.revokeObjectURL(url);

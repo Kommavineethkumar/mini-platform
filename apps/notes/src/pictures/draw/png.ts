@@ -31,7 +31,7 @@ export function withDrawing(png: Uint8Array, held: Held): Uint8Array<ArrayBuffer
   const [head] = partsOf(png);
   if (!head) throw new Error("not a PNG");
   // The keyword, then: not packed, no language, no other keyword.
-  const text = new TextEncoder().encode(`${KEYWORD}\0\0\0\0\0${JSON.stringify(held)}`);
+  const text = new TextEncoder().encode(`${KEYWORD}\0\0\0\0\0${JSON.stringify({ w: held.w, h: held.h, drawing: held.drawing })}`);
   const part = new Uint8Array(text.length + 12), view = new DataView(part.buffer);
   view.setUint32(0, text.length);
   part.set([0x69, 0x54, 0x58, 0x74], 4); // iTXt
@@ -40,6 +40,17 @@ export function withDrawing(png: Uint8Array, held: Held): Uint8Array<ArrayBuffer
   const at = head.to + 4, out = new Uint8Array(png.length + part.length);
   out.set(png.subarray(0, at)); out.set(part, at); out.set(png.subarray(at), at + part.length);
   return out;
+}
+
+/** How wide a drawing is on its page, from its picture as a `data:` address; null for any other. A picture has more dots than that. */
+export function drawnWidth(data: string): number | null {
+  const at = data.indexOf(",") + 1;
+  if (!data.startsWith("data:image/png;base64,") || typeof atob !== "function") return null;
+  // Its size stands first, right after the picture's head (`withDrawing`).
+  let head: string;
+  try { head = atob(data.slice(at, at + 160)); } catch { return null; }
+  const w = /^[\s\S]{37}iTXtMini drawing\0{5}\{"w":(\d{1,5}),/.exec(head)?.[1];
+  return w ? Number(w) : null;
 }
 
 /** The drawing a picture holds, or null: it is a picture like any other then. */

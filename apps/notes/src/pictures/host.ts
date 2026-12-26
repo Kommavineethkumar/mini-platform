@@ -46,7 +46,7 @@ async function files(action: string, input: unknown): Promise<unknown> {
   }
 }
 
-const base64Of = (blob: Blob): Promise<string> => new Promise((ok, no) => {
+export const base64Of = (blob: Blob): Promise<string> => new Promise((ok, no) => {
   const reader = new FileReader();
   reader.onload = () => { const url = String(reader.result); ok(url.slice(url.indexOf(",") + 1)); };
   reader.onerror = () => no(new PictureProblem("Mini could not read this picture."));
