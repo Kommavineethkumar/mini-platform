@@ -84,7 +84,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
 | Canvas | Draws on its own live board; asks the person to lay out a site, their open tabs, a project or pages it found (Labs, `canvas.pages.lay.v1`: it hears only that they were asked) | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
 | Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
-| Builder | Make an app, ask for a change | Rename; publishing stays with the person | open |
+| Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
 | Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
@@ -113,6 +113,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
+| "Make me an app for my stock" | `builder.starters.find.v1`, then `builder.starter.use.v1` when one fits | `builder.draft.create.v1`, which waits for a press and an AI model |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
 | "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |

@@ -1,4 +1,5 @@
-// Which PDFs keep their page however many others are opened (Labs: Projects): the ones of the projects the person has been in. The
+// Which PDFs keep their page however many others are opened: the ones of the library, which are all that were opened (library/useLibrary.ts),
+// and (Labs: Projects) the ones of the projects the person has been in. The
 // library lets go of its oldest records (core.ts MAX_RECENT); the worker's trimming leaves these alone. The Reader hears only the ids of
 // the project in front, so the set is noted here: when its shelf shows, and when a PDF is read inside it. Newest first and only paths,
 // in the Reader's own storage. Past MAX_KEPT the worker lets the oldest go with its next save, in the same step as their records,

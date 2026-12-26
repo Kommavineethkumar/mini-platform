@@ -85,6 +85,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Show me how you would tidy my folder ", apps: app("files") },
   { id: "draft-plan", title: "Make a plan", sub: "The steps, one after the other, for anything you name.", icon: "list", group: "tidy",
     prompt: "Draft a step-by-step plan for ", apps: [] },
+  { id: "make-app", title: "Make an app of my own", sub: "A stock list, a rota or a tracker, yours to try and change in Builder.", icon: "plus", group: "tidy",
+    prompt: "Make me an app for ", apps: app("builder") },
   { id: "house-rule", title: "Say how I like things done", sub: "A rule it keeps to from then on, like no meetings before ten.", icon: "flag", group: "tidy",
     prompt: "From now on, ", apps: [] },
 ];

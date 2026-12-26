@@ -12,6 +12,12 @@ const ASK = 200;
 /** How often a run that still goes on is asked about. The question is itself a line in the log, so it never follows the log's own news. */
 const GOING_MS = 20_000;
 
+/** What the Agent calls its runs now; nothing when it is off or does not answer. */
+export async function askRunMarks(): Promise<ReadonlyMap<string, RunMark>> {
+  if (!appById.peek().get(AGENT_APP)?.enabled) return NONE;
+  try { const r = await api.invoke({ action: "agent.runs.list.v1", input: { limit: ASK } }); return r.status === "ok" ? runMarks(r.output) : NONE; } catch { return NONE; }
+}
+
 /** `tasks`: the runs on the page. Asked when one is there that the last question did not know of, and now and then while one goes on. */
 export function useRunMarks(on: boolean, tasks: readonly string[]): ReadonlyMap<string, RunMark> {
   const [marks, setMarks] = useState<ReadonlyMap<string, RunMark>>(NONE);
@@ -21,9 +27,8 @@ export function useRunMarks(on: boolean, tasks: readonly string[]): ReadonlyMap<
   const news = on && tasks.some((t) => !asked.current.has(t));
   const going = on && tasks.some((t) => { const s = marks.get(t)?.state; return s === "going" || s === "waits"; });
   const ask = () => {
-    if (!appById.peek().get(AGENT_APP)?.enabled) return;
-    // Without an answer the jobs keep their plain names; nothing on the page waits for it.
-    void api.invoke({ action: "agent.runs.list.v1", input: { limit: ASK } }).then((r) => { if (live.current && r.status === "ok") setMarks(runMarks(r.output)); }).catch(() => {});
+    // Without an answer the jobs keep the names they have; nothing on the page waits for it.
+    void askRunMarks().then((m) => { if (live.current && m.size) setMarks(m); });
   };
   useEffect(() => {
     if (!news) return;
