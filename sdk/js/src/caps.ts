@@ -457,6 +457,8 @@ export const makeModel = (c: CapCaller) => ({
 });
 
 // ------------------------------------------------------------------ vault
+/** One of `totpCodes`. `error` in place of a code when the saved key cannot be read. */
+export interface VaultTotpCode { id: string; code?: string; next?: string; digits?: number; period?: number; secondsRemaining?: number; error?: "unreadable" }
 export interface VaultItemMeta {
   id: string; kind?: string; title?: string; name?: string; site?: string; username?: string;
   hasTotp?: boolean; createdAt?: number; updatedAt?: number;
@@ -497,6 +499,10 @@ export const makeVault = (c: CapCaller) => ({
   /** Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text).
    *  Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). */
   update: (id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string }, opts: { ifUpdatedAt?: number } = {}) => c.cap<VaultItemMeta>("vault", "update", { id, ...change, ...opts }),
+  /** The current 2FA code of every login that has one, with the one after it: one question covers them all (host 2026-12-26 or later). */
+  totpCodes: () => c.cap<{ codes: VaultTotpCode[] }>("vault", "totpCodes", {}),
+  /** Put a 2FA setup key or `otpauth://totp` link on a login that is there. A login that has one needs `replace`. The key is never read back. */
+  setTotp: (id: string, secret: string, opts: { replace?: boolean } = {}) => c.cap<VaultItemMeta>("vault", "setTotp", { id, secret, ...opts }),
   /** Several at once to Recently deleted: all of them or none. */
   deleteMany: (ids: string[]) => c.cap<{ ok: boolean }>("vault", "delete", { ids }),
   /** Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). */

@@ -124,6 +124,7 @@ import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { PROMPT_LIMITS } from "../core/promptLibrary";
 import { PromptActions } from "./controllerPrompts";
+import { SaidActions } from "./controllerSaid";
 import { SetupActions } from "./controllerSetups";
 import { appSetupId } from "../core/harness/app";
 import { setupForTask } from "../core/harness/board";
@@ -131,6 +132,7 @@ import type { TaskWords } from "../core/harness/pick";
 import { PanelActions } from "./work/panelActions";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
+import type { AnswerCompareActions } from "./controllerAnswerCompare";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -547,6 +549,8 @@ export class Controller {
   private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** "Move to another model" (controllerModelCheck.ts), once loaded. */
   private modelCheckLoaded: ModelCheckActions | undefined;
+  /** "Compare answers" (controllerAnswerCompare.ts), once loaded. */
+  private answersLoaded: AnswerCompareActions | undefined;
   /** "What went wrong?" about a finished run (controllerDiagnose.ts), once loaded. */
   private diagnoseLoaded: DiagnoseActions | undefined;
   private teamBotsLoaded: TeamBotActions | undefined;
@@ -587,6 +591,8 @@ export class Controller {
   readonly marks: MarkActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Search over everything said in the chats (controllerSaid.ts). */
+  readonly saidSearch: SaidActions;
   /** The prompt library (controllerPrompts.ts). */
   readonly prompts: PromptActions;
   /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
@@ -880,6 +886,7 @@ export class Controller {
       newId: () => partId("su"),
       view: (target) => { try { this.mini.ui.openView(target as never); } catch { this.mini.ui.toast?.("Builder is not available here."); } },
     });
+    this.saidSearch = new SaidActions({ store: this.store, kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), open: (id) => this.open(id) });
     this.prompts = new PromptActions({
       kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("tpl"), now: () => Date.now(),
       change: (edit) => this.changePrompts(edit, true), reload: () => this.loadTemplates(), toChat: () => this.leavePage?.(),
@@ -1306,6 +1313,7 @@ export class Controller {
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
+    this.answersLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
@@ -3257,6 +3265,27 @@ export class Controller {
   }
   modelCheckAct(act: (a: ModelCheckActions) => void | Promise<void>): void { if (this.modelCheckLoaded) void act(this.modelCheckLoaded); }
   closeModelCheck(): void { this.modelCheckLoaded?.close(); }
+  /** Do something with this chat's compared answers (controllerAnswerCompare.ts). */
+  async answers<T>(act: (a: AnswerCompareActions) => T | Promise<T>): Promise<T | undefined> {
+    try {
+      const { AnswerCompareActions } = await import("./controllerAnswerCompare");
+      if (this.disposed) return undefined;
+      this.answersLoaded ??= new AnswerCompareActions({
+        platform: this.platform, mini: this.mini,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+        blocked: (chat) => this.turnBlocked(chat), getConversation: (id) => this.store.getConversation(id), saveConversation: (conv) => this.store.saveConversation(conv),
+        editConv: (fn, id) => this.editConv(fn, id), getRun: (id) => this.store.getRun(id), saveRun: (run) => this.store.saveRun(run),
+        runOptions: (chat) => this.runOptions(chat), draft: (chat) => this.draftOf(chat),
+        clearBox: (chat, text) => { this.saveDraft(chat, ""); this.set({ attachments: [], takeBack: { text, n: (this.state.takeBack?.n ?? 0) + 1 } }); },
+        refreshChats: async () => { this.set({ convs: await this.store.listConversations() }); }, open: (id) => this.open(id, undefined, { fresh: true }),
+        switchBranch: (id) => this.switchChatBranch(id), setModel: (model) => this.setModel(model), send: (text) => this.send(text, { literal: true, attachments: [], asked: true }),
+      });
+      return await act(this.answersLoaded);
+    } catch (e) {
+      this.set({ error: `Could not compare answers: ${errMessage(e)}` });
+      return undefined;
+    }
+  }
   /** Open "What went wrong?" on a finished run. It reads and shows; a model is asked only on its own press. */
   async openDiagnose(runId: string): Promise<void> {
     try {

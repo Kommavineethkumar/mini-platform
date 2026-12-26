@@ -5,10 +5,9 @@
 // A key of its own, and no action: no agent, app, recipe, team or background run gets at any of it. The yes for a site is that a watch
 // of it is in the list, so taking the last one off takes the yes back and leaves nothing behind.
 import { effect, signal } from "@preact/signals";
-import { NEVER_KV_KEY, readNeverList } from "./core/lookAgain";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
-import { blockFor } from "./orgPolicy";
+import { blockedByOrg, neverKept } from "./neverKept";
 import { answersScripts, pages } from "./pages";
 import { tabs } from "./state";
 import { cut, watchUrl } from "./watch/core/page";
@@ -27,10 +26,6 @@ const here = () => mini.context?.workspace;
 const get = async <T>(key: string): Promise<T | undefined> => (await mini.cap<{ value?: T }>("storage.kv", "get", { key }))?.value ?? undefined;
 const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 export const readMarksOf = (id: string): Promise<unknown> => get(SIGNED_KV.marks(id));
-
-/** The hosts the person told Mini never to keep. Unreadable: nothing is read then. */
-export const neverKept = async (): Promise<string[]> => readNeverList(await get(NEVER_KV_KEY));
-export const blockedByOrg = (url: string): boolean => !!blockFor(url);
 
 const TRIES = 8;
 /**

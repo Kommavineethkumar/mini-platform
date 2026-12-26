@@ -1,4 +1,4 @@
-// `mini.access` (docs/CONTRACT.md § 3.20, developer/asking-for-access.md): how an access of this app stands, asking the person for it
+// `mini.access` (docs/CONTRACT.md § 3.21, developer/asking-for-access.md): how an access of this app stands, asking the person for it
 // with a reason, and going on calmly after a no.
 //
 //   const r = await mini.access.use("host.fs", "To save the report beside your other files", () => mini.fs.writeText(path, text));

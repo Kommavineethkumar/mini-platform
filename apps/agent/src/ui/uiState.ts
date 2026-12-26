@@ -751,7 +751,9 @@ export interface UiState {
   /** The answers the person kept, newest first (core/kept-answers.ts). Absent until read. */
   keptAnswers?: KeptAnswer[];
   /** A kept answer the thread is to scroll to once its chat is on screen. */
-  keptOpen?: { chat: string; item: string };
+  keptOpen?: { chat: string; item: string; /** What the find bar opens with there. */ find?: string };
+  /** The search over everything said was asked for (controllerSaid.ts), counted so that asking again is heard. */
+  saidSearch?: { n: number; query: string };
   /** Highlights in answers and pinned messages (controllerMarks.ts). Absent until they are read. */
   marks?: MarksState;
   /** Another page of the view was asked for from outside it: the palette, a highlight's menu, the chat list. */
@@ -782,6 +784,9 @@ export interface UiState {
   botLooks?: BotLooksView;
   /** The "Move to another model" sheet, while it is open. */
   modelCheck?: ModelCheckState;
+  /** "Compare answers": the sheet while it is open, and each chat's comparisons once read (controllerAnswerCompare.ts). */
+  answerPick?: import("./controllerAnswerCompare").AnswerPick;
+  answerCompares?: import("./controllerAnswerCompare").AnswerCompareView;
   /** The "What went wrong?" sheet, while it is open. */
   diagnose?: DiagnoseState;
   /** A suggested change to a bot's instructions on its way into Bot Studio's unsaved draft (bots/SuggestedFix.tsx takes it). */

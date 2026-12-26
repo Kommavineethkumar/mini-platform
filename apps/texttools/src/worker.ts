@@ -5,13 +5,19 @@ import type { LauncherAnswer } from "@mini/types";
 import { compare, comparedLine, type Kind } from "./compare";
 import { change, type Step, STEP_NAMES, stepProblem, STEPS_MAX, stepTitle, TEXT_MAX } from "./core";
 import { count, countLine, type Counts, num, readingTime } from "./count";
+import { cleanName, findSet, nameProblem, newestFirst, readSet, searchSets, SETS_MAX, type StepSet, stepsLine } from "./sets";
 
-const APP = "dev.mini.texttools", KEPT = "kept", CHANGES_MAX = 200;
+const APP = "dev.mini.texttools", KEPT = "kept", SET = "set:", CHANGES_MAX = 200, SCREEN_ROWS = 60;
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Kept { keep: boolean; text: string; steps: Step[] }
 export type Actions = {
-  "texttools.change.v1": { input: { text: string; steps: Step[] }; output: { text: string; changed: boolean; steps: string[] } };
+  "texttools.change.v1": { input: { text: string; steps?: Step[]; /** The name or id of saved steps, in place of `steps`. */ saved?: string }; output: { text: string; changed: boolean; steps: string[] } };
   "texttools.count.v1": { input: { text: string }; output: Counts & { summary: string } };
   "texttools.compare.v1": { input: { before: string; after: string }; output: { summary: string; same: boolean; added: number; removed: number; changes: { kind: Kind; text: string }[]; more: number } };
+  "texttools.sets.list.v1": { input: { query?: string }; output: { summary: string; sets: StepSet[] } };
+  "texttools.sets.save.v1": { input: { name?: string; steps?: Step[]; id?: string }; output: { set: StepSet; undo: Undo } };
+  "texttools.sets.delete.v1": { input: { id?: string; name?: string }; output: { name: string; undo: Undo } };
+  "texttools.launcher.sets.v1": { input: { query?: string }; output: LauncherAnswer };
   "texttools.kept.get.v1": { input: Record<string, never>; output: Kept };
   "texttools.kept.set.v1": { input: { keep: boolean; text?: string; steps?: Step[] }; output: { keep: boolean } };
   "texttools.launcher.count.v1": { input: { text?: string; query?: string }; output: LauncherAnswer };
@@ -44,9 +50,17 @@ function onlyHere(ctx: WorkerCtx): void {
 }
 const isStep = (v: unknown): v is Step => typeof v === "object" && v !== null && STEP_NAMES.includes((v as Step).do) && !stepProblem(v as Step);
 
+const setsOf = async (ctx: WorkerCtx): Promise<StepSet[]> => ((await ctx.cap("storage.kv", "getPrefix", { prefix: SET, limit: 500 })) as { entries: { value: unknown }[] }).entries.flatMap((e) => readSet(e.value) ?? []).sort(newestFirst);
+async function setNamed(ctx: WorkerCtx, which: unknown): Promise<StepSet> {
+  const found = findSet(await setsOf(ctx), which);
+  if (typeof found === "string") throw new Refusal(found, "not_found");
+  return found;
+}
+const newId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
 export default defineWorker<Actions>({
-  async "texttools.change.v1"(input) {
-    const text = textIn(input?.text), steps = stepsIn(input?.steps);
+  async "texttools.change.v1"(input, ctx) {
+    const text = textIn(input?.text), steps = input?.saved ? (await setNamed(ctx, input.saved)).steps : stepsIn(input?.steps);
     if (!steps.length) throw new Refusal(`Give at least one step. The steps are: ${STEP_NAMES.join(", ")}.`);
     const out = change(text, steps);
     return { text: out, changed: out !== text, steps: steps.map(stepTitle) };
@@ -61,6 +75,42 @@ export default defineWorker<Actions>({
     const c = compare(textIn(input?.before, "the text before"), textIn(input?.after, "the text after"));
     const changes = c.parts.filter((p) => p.kind !== "same");
     return { summary: comparedLine(c), same: !changes.length, added: c.added, removed: c.removed, changes: changes.slice(0, CHANGES_MAX), more: Math.max(0, changes.length - CHANGES_MAX) };
+  },
+
+  async "texttools.sets.list.v1"(input, ctx) {
+    const all = await setsOf(ctx);
+    return { summary: all.length ? `${num(all.length)} saved ${all.length === 1 ? "set" : "sets"} of steps` : "No saved steps yet", sets: searchSets(all, typeof input?.query === "string" ? input.query : "") };
+  },
+
+  /** With an id it changes that one, and only what is given; one that was deleted comes back whole, which is how a delete is undone. */
+  async "texttools.sets.save.v1"(input, ctx) {
+    const all = await setsOf(ctx), id = typeof input?.id === "string" && /^[a-z\d]{4,40}$/.test(input.id) ? input.id : "", old = id ? all.find((s) => s.id === id) : undefined;
+    if (input?.id && !id) throw new Refusal("These steps are not saved any more.", "not_found");
+    const name = input?.name === undefined && old ? old.name : cleanName(input?.name), steps = input?.steps === undefined && old ? old.steps : stepsIn(input?.steps);
+    if (!steps.length) throw new Refusal("Give at least one step to save.");
+    const wrong = nameProblem(name, all.filter((s) => s.id !== id));
+    if (wrong) throw new Refusal(wrong);
+    if (!old && all.length >= SETS_MAX) throw new Refusal(`There is room for ${SETS_MAX} saved sets of steps. Delete one you no longer need.`, "limit");
+    const set: StepSet = { id: id || newId(), name, steps, at: old?.at ?? Date.now() };
+    await ctx.cap("storage.kv", "set", { key: SET + set.id, value: { v: 1, ...set } });
+    return { set, undo: old ? { action: "texttools.sets.save.v1", input: { id: old.id, name: old.name, steps: old.steps }, title: `Put “${old.name}” back as it was` } : { action: "texttools.sets.delete.v1", input: { id: set.id }, title: `Delete “${name}”` } };
+  },
+
+  async "texttools.sets.delete.v1"(input, ctx) {
+    const set = await setNamed(ctx, input?.id ?? input?.name);
+    await ctx.cap("storage.kv", "delete", { key: SET + set.id });
+    return { name: set.name, undo: { action: "texttools.sets.save.v1", input: { id: set.id, name: set.name, steps: set.steps }, title: `Bring back “${set.name}”` } };
+  },
+
+  async "texttools.launcher.sets.v1"(input, ctx) {
+    const all = await setsOf(ctx);
+    return {
+      screen: "list", search: "app", placeholder: "Name of saved steps",
+      items: searchSets(all, typeof input?.query === "string" ? input.query : "").slice(0, SCREEN_ROWS).map((s) => ({
+        id: s.id, title: s.name, subtitle: stepsLine(s.steps), icon: "edit", actions: [{ title: "Use these steps", icon: "edit", do: "open", view: "main", params: { set: s.id } }],
+      })),
+      empty: all.length ? { title: "Nothing fits", text: "Try part of the name." } : { title: "No saved steps yet", text: "In Text tools, put some steps together and press Save these steps." },
+    };
   },
 
   async "texttools.kept.get.v1"(_input, ctx) {

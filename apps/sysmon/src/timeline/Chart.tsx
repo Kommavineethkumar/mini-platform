@@ -36,12 +36,14 @@ export function Hatch({ id }: { id: string }) {
 }
 
 interface Props {
-  slots: readonly Slot[]; gaps: readonly Gap[]; shown: Stretch; metric: Metric; usual: Usual | null; unusual: readonly Unusual[];
+  slots: readonly Slot[]; /** `why`: written over it instead of "Nothing recorded" (part/model.ts). */ gaps: readonly (Gap & { why?: string })[]; shown: Stretch; metric: Metric; usual: Usual | null; unusual: readonly Unusual[];
   /** The moment being read, and the one it is compared with. */
   at: Slot | null; pin: Slot | null;
   /** The person's limit for this figure, and the times it was passed (alerts/). */
   limit?: number | null; over?: readonly { from: number; to: number | null }[];
   label: string; words: string;
+  /** What the keys do, for somebody who hears it. */
+  hint?: string;
   /** The moment is the latest one, which moves on by itself. */
   latest: boolean;
   onPoint(t: number | null): void;
@@ -50,7 +52,7 @@ interface Props {
   onKey(key: string): boolean;
 }
 
-export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, limit = null, over = [], label, words, latest, onPoint, onStay, onKey }: Props) {
+export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, limit = null, over = [], label, hint = "Use the arrow keys to go from moment to moment, and Enter to compare.", words, latest, onPoint, onStay, onKey }: Props) {
   const { box, w } = useWidth(260);
   const [left, setLeft] = useState(MIN_LEFT);
   const b: Box = { w, h: HEIGHT, left, right: 10, top: 24, bottom: 24 };
@@ -83,7 +85,7 @@ export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, lim
   if (!focused || !latest) told.current = words;
   const px = peak ? x(midOf(peak)) : 0, i = at ? here.indexOf(at) : -1;
   return (
-    <div class="lc tl-chart" ref={box} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to go from moment to moment, and Enter to compare.`}
+    <div class="lc tl-chart" ref={box} role="slider" tabIndex={0} aria-label={`${label}. ${hint}`}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={i < 0 ? 100 : Math.round((i / Math.max(1, here.length - 1)) * 100)} aria-valuetext={told.current} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onPointerMove={(e) => { if (e.pointerType !== "touch") onPoint(timeOf(e.clientX)); }} onPointerLeave={() => onPoint(null)}
       onClick={(e) => { const t = timeOf(e.clientX); if (t !== null) onStay(t); }}
@@ -99,7 +101,7 @@ export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, lim
         ))}
         {holes.map((g) => {
           const x0 = x(g.from), wide = Math.max(1.5, x(g.to) - x0);
-          return <g key={g.from}><rect class="tl-gap" x={x0} width={wide} y={b.top} height={innerH(b)} fill="url(#tl-gap)" />{wide > 112 * letters && <text class="axis tl-gap-t" x={x0 + wide / 2} y={b.top + innerH(b) / 2 + 3} text-anchor="middle">Nothing recorded</text>}</g>;
+          return <g key={g.from}><rect class={g.why ? "tl-away" : "tl-gap"} x={x0} width={wide} y={b.top} height={innerH(b)} fill={g.why ? undefined : "url(#tl-gap)"} />{wide > (g.why ? 140 : 112) * letters && <text class="axis tl-gap-t" x={x0 + wide / 2} y={b.top + innerH(b) / 2 + 3} text-anchor="middle">{g.why ?? "Nothing recorded"}</text>}</g>;
         })}
         {timeTicks(shown, innerW(b) / (78 * letters), innerW(b) / (42 * letters)).map((k) => {
           const tx = x(k.t), side = tx < b.left + 22 ? "start" : tx > w - b.right - 22 ? "end" : "middle";

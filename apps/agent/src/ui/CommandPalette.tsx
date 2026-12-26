@@ -221,6 +221,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
   }
   if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
+  if (!conv?.bot && !s.session.running && s.models.length > 1 && typeof c.answers === "function") {
+    out.push({ id: "answers.compare", label: "Compare answers…", group: "Models", icon: "columns", sub: "Ask two or three models at once", words: "side by side models compare same question versus", run: () => c.answers((a) => a.openPick()) });
+    const last = conv?.lastRunId;
+    if (last) out.push({ id: "answers.another", label: "Try the last answer with another model…", group: "Models", icon: "columns", words: "compare different model side by side again", run: () => c.answers((a) => a.openPick({ runId: last })) });
+  }
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   let kept = 0;
@@ -267,7 +272,7 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
   return [...hits.filter((x) => x.label.toLowerCase().startsWith(first)), ...hits.filter((x) => !x.label.toLowerCase().startsWith(first))];
 }
 
-function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+function PaletteDialog({ c, s, onTasks, onSearch }: { c: Controller; s: UiState; onTasks?: () => void; onSearch?: ((query: string) => void) | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -283,7 +288,9 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
-  const list = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
+  const commands = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
+  // Whatever the words find here, they may have been said in a chat: the last row looks there.
+  const list = onSearch && q.trim() ? [...commands, { id: "said.search", label: `Search all chats for “${q.trim()}”`, group: "Everything said", icon: "search", run: () => onSearch(q.trim()) }] : commands;
   const indexOf = (id?: string) => id === undefined ? 0 : list.findIndex((cmd) => cmd.id === id);
   const active = indexOf(sel);
   const currentQuery = () => input.current?.value === q;
@@ -315,7 +322,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
             else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(list[index]); }
           }} />
         <div id="ag-palette-list" class="ag-palette-list" role="listbox" aria-label="Commands">
-          {list.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
+          {commands.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
           {list.map((cmd, i) => {
             const head = cmd.group !== group ? (group = cmd.group) : "";
             return (
@@ -370,10 +377,10 @@ function ShortcutsDialog({ c }: { c: Controller }) {
 }
 
 /** The palette and the shortcuts sheet, each shown while its flag is on. */
-export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+export function CommandPalette({ c, s, onTasks, onSearch }: { c: Controller; s: UiState; onTasks?: () => void; onSearch?: (query: string) => void }) {
   return (
     <>
-      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} />}
+      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} onSearch={onSearch} />}
       {s.shortcutsOpen && !s.paletteOpen && <ShortcutsDialog c={c} />}
     </>
   );

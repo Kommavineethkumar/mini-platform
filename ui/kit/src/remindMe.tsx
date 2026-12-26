@@ -7,6 +7,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { pickedAt, remindMe, remindTimes, type RemindWhat } from "@mini/types/remindMe";
 import { Checkbox, Dialog, ErrorNote, Button } from "./components";
+import { DateInput } from "./dateBox";
 import { BusyButton } from "./pending";
 import "./remindMe.css";
 
@@ -70,7 +71,7 @@ export function RemindMeDialog({ what, invoke, onClose, onSet, evening, morning 
           {row("own", "Another time", chosen === "own" ? "" : "Pick a day and time")}
         </div>
         {chosen === "own" && <div class="mini-remind-own">
-          <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />
+          <DateInput class="inp" aria-label="Day" value={day} onInput={setDay} />
           <input class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
         </div>}
         <Checkbox checked={keep} onChange={setKeep} label="Keep reminding until done" sub="Said again after 10 minutes, then less often, four times at most." />

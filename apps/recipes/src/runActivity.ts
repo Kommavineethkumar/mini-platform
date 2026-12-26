@@ -8,6 +8,8 @@ import type { RunOutput } from "./core";
 export const SHOW_AFTER_MS = 5_000;
 /** An activity id is at most 64 characters: "run." and the run's key. */
 const PREFIX = "run.", KEY_MAX = 60;
+/** Mini draws a row of steps for at most this many; a longer run has its bar alone. */
+const STEPS_MAX = 12;
 export const STOP = "stop";
 /** What Stop runs. Mini runs it as the person without opening Recipes; an older Mini opens Recipes, which runs the same (ui/runStop.ts). */
 const STOP_ACTION = "recipes.run.stop.v1";
@@ -49,7 +51,7 @@ export function showRun(ctx: WorkerCtx, r: ShownRun): { at(part: number): void; 
   let part = 0, shown = false, over = false;
   let last: Promise<unknown> = Promise.resolve();
   const send = (args: Record<string, unknown>) => { last = last.then(() => ctx.cap("notify", "activity", { id, ...args })).catch(() => {}); return last; };
-  const where = () => (r.parts > 1 ? { subtitle: `Step ${Math.min(part + 1, r.parts)} of ${r.parts}`, progress: Math.min(1, part / r.parts) } : {});
+  const where = () => (r.parts > 1 ? { subtitle: `Step ${Math.min(part + 1, r.parts)} of ${r.parts}`, progress: Math.min(1, part / r.parts), ...(r.parts <= STEPS_MAX ? { steps: { total: r.parts, done: Math.min(part, r.parts) } } : {}) } : {});
   const start = () => {
     if (over || shown || r.key.length > KEY_MAX) return;
     shown = true;

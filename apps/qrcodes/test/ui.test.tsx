@@ -15,6 +15,9 @@ vi.mock("@mini/sdk", () => {
   return { mini: { app: { id: "dev.mini.qrcodes" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, onActive: () => () => {}, typed: () => ({ call }), call,
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); } } };
 });
+const seen = vi.hoisted(() => ({ codes: [] as string[] }));
+vi.mock("../src/reader", () => ({ readPicture: async () => seen.codes }));
+vi.mock("../src/api", async (real) => ({ ...(await real<typeof import("../src/api")>()), openPicture: async (f: File) => { if (f.name.startsWith("broken")) throw new Error("That file is not a picture this window can open."); return new Image(); } }));
 import { App } from "../src/App";
 
 let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
@@ -272,5 +275,39 @@ describe("the look of a code", () => {
   it("says so when there is no room for a picture in the middle", async () => {
     await mount(); await type("Link or text", "a".repeat(200)); await press("Colours and shape"); await press("Star");
     expect(text()).toContain("There is too much in this code for a picture in the middle."); await press("Nothing"); expect(code()).toBeTruthy();
+  });
+});
+
+describe("reading a code from a picture", () => {
+  const give = async (codes: string[], name = "a.png") => {
+    seen.codes = codes;
+    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="file"]')].find((i) => i.getAttribute("aria-label") === "Picture with a code") as HTMLInputElement;
+    Object.defineProperty(box, "files", { configurable: true, value: [new File(["x"], name, { type: "image/png" })] });
+    await act(async () => { box.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(20);
+  };
+  it("says what it holds before anything opens, and makes the link a press of its own", async () => {
+    await mount(); await press("Read a code…"); expect(text()).toContain("nothing opens by itself");
+    await give(["https://bank.example@evil.example/login"]);
+    expect(text()).toContain("A link to evil.example"); expect(text()).toContain("The words before the @ are not the site.");
+    const open = top()?.querySelector("a"); expect([open?.textContent, open?.target, open?.rel]).toEqual(["Open the link", "_blank", "noopener noreferrer"]); expect(open?.className).toBe("btn");
+    expect((document.activeElement as HTMLElement).className).toBe("found");
+  });
+  it("hides a password until it is asked for, and puts the code in the form with a way back", async () => {
+    await mount(); await type("Link or text", "my draft"); await press("Read a code…"); await give(["WIFI:T:WPA;S:Home;P:hush hush;;"]);
+    expect(text()).not.toContain("hush hush"); await press("Show", top() ?? document); expect(text()).toContain("hush hush");
+    await press("Make this code again"); await settle(30); expect(top()).toBeNull();
+    expect([field("What it is for").value, field("Network name").value, field("Password").value]).toEqual(["wifi", "Home", "hush hush"]); expect(code()).toBeTruthy(); expect(host.kv.size).toBe(0);
+    await press("Undo"); expect(field("Link or text").value).toBe("my draft");
+  });
+  it("shows every code of one picture, and says when there is none or it is no picture", async () => {
+    await mount(); await press("Read a code…"); await give([]); expect(text()).toContain("No code was found in this picture.");
+    await give(["x"], "broken.png"); expect(text()).toContain("That file is not a picture this window can open.");
+    await give(["https://example.com", "tel:+15550100"]); expect(text()).toContain("2 codes in this picture"); expect(document.querySelectorAll(".found")).toHaveLength(2);
+  });
+  it("takes a picture that is pasted on the page, and leaves pasted words to the field", async () => {
+    await mount(); seen.codes = ["Hello"];
+    const paste = async (files: File[]) => { const e = new Event("paste", { bubbles: true, cancelable: true }); Object.assign(e, { clipboardData: { files } }); await act(async () => { document.body.dispatchEvent(e); }); await settle(20); return e.defaultPrevented; };
+    expect(await paste([])).toBe(false); expect(top()).toBeNull();
+    expect(await paste([new File(["x"], "s.png", { type: "image/png" })])).toBe(true); expect(text()).toContain("Some text"); expect(text()).toContain("Hello");
   });
 });

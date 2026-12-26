@@ -34,7 +34,7 @@ const FOUND_MAX = 2_000, SNAP = 4, THUMB_MIN = 20, COMPARE_MAX = 20_000;
 
 type Token = "word" | "keyword" | "name" | "string" | "value" | "note" | "type" | "head";
 const TOKENS: readonly Token[] = ["word", "keyword", "name", "string", "value", "note", "type", "head"];
-const VARS: Record<Token, string> = { word: "--ink2", keyword: "--agent-ink", name: "--link", string: "--ok-ink", value: "--private", note: "--faint", type: "--progress-ink", head: "--ink" };
+const VARS: Record<Token, string> = { word: "--code-ink, var(--ink2)", keyword: "--code-word, var(--agent-ink)", name: "--code-name, var(--link)", string: "--code-text, var(--ok-ink)", value: "--code-value, var(--private)", note: "--code-note, var(--faint)", type: "--code-type, var(--progress-ink)", head: "--code-ink, var(--ink)" };
 const kinds = tagHighlighter([
   { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], class: "note" },
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.tagName], class: "keyword" },
@@ -114,6 +114,9 @@ export class Strip implements PluginValue {
     if (typeof MutationObserver !== "undefined") {
       this.looks = new MutationObserver(() => { this.inks.clear(); this.later(0); this.spotsLater(0); });
       this.looks.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-look", "data-contrast"] });
+      // The colours the person chose for code (codelook/) are worn by the Editor itself.
+      const editor = document.querySelector(".ed");
+      if (editor) this.looks.observe(editor, { attributes: true, attributeFilter: ["style"] });
     }
     this.scrolled();
     this.spotsLater(0);

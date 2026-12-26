@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Icon, SETTLE_SM, personActed, settle, useListMotion } from "@mini/kit";
-import { ISLAND_TIMER, type PresentedActivity } from "@mini/sdk/island";
+import { ISLAND_PLACE, ISLAND_TIMER, type PresentedActivity } from "@mini/sdk/island";
 import { DOCK, cardRows, describe, dockSize, iconFor, needsTick, percentOnly, pill, rowEnd, split } from "../model/present";
 import { PillHold, pillPress } from "../model/hold";
 
@@ -23,6 +23,8 @@ export interface DockProps {
   hold?: boolean;
   /** The shell can start a timer (`island.state` `timers`): with nothing running, a press on the pill offers one. */
   timers?: boolean;
+  /** The shell has a page with everything in progress (`island.state` `place`): the card leads to it. */
+  place?: boolean;
 }
 
 /** The pill's visible-in-the-tooltip and spoken hint while a hold opens the shell's controls (the shell's own island says the same). */
@@ -225,6 +227,7 @@ export function Dock(p: DockProps) {
               );
             })}
             {card.hidden > 0 && <button type="button" class="row-rest" data-flip-key="rest" onClick={reveal}>Show {card.hidden} more</button>}
+            {p.place && <button type="button" class="row-rest" onClick={() => { setOpen(false); mini.island.act("open", ISLAND_PLACE); }}>See everything in progress</button>}
           </div>
         )}
       </div>

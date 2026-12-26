@@ -301,3 +301,24 @@ describe("thoughts and lines", () => {
     const { id } = await add("Dune book"), t = await run("watchread.thoughts.add.v1", { id, text: "अ".repeat(2000) }), gone = await run("watchread.thoughts.delete.v1", { id, thought: t.thought.id }); expect(new TextEncoder().encode(JSON.stringify(gone.undo.input)).length).toBeLessThan(8192);
   });
 });
+
+describe("the last day somebody has it", () => {
+  it("comes back out of a file, is said in the widget, and can be taken away and put back", async () => {
+    const t = await add("Dune book, library, due 3 Jan 2027"); expect(t).toMatchObject({ until: "2027-01-03", where: "Library", hurry: true });
+    await run("watchread.move.v1", { id: t.id, to: "underway" }); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ items: [{ subtitle: expect.stringContaining("due back 3 Jan") }] });
+    const back = readList(listCsv(await all()), "Watch and read.csv", {}, TODAY); expect("items" in back && back.items[0]).toMatchObject({ name: "Dune", until: "2027-01-03" });
+    const r = await run("watchread.update.v1", { id: t.id, until: "" }); expect(r.title).not.toHaveProperty("until"); await undo(r.undo); expect((await all())[0]?.until).toBe("2027-01-03");
+  });
+});
+
+describe("up next", () => {
+  const order = async () => (await all()).filter((t) => t.next).sort((a, b) => (a.next ?? 0) - (b.next ?? 0)).map((t) => t.name), put = (name: string, to: "first" | "last" | "off") => run("watchread.upnext.v1", { name, to });
+  it("keeps the person's own order, is the idea of the widget, and is left when a title is started", async () => {
+    for (const t of ["Dune book", "Heat film", "Alien film"]) await add(t);
+    await put("Heat", "last"); await put("Dune", "last"); expect(await order()).toEqual(["Heat", "Dune"]); await put("Alien", "first"); expect(await order()).toEqual(["Alien", "Heat", "Dune"]);
+    const r = await put("Dune", "first"); expect(await order()).toEqual(["Dune", "Alien", "Heat"]); await undo(r.undo); expect(await order()).toEqual(["Alien", "Heat", "Dune"]);
+    expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ subtitle: "Up next", items: [{ title: "Alien" }] });
+    const started = await run("watchread.move.v1", { name: "Alien", to: "underway" }); expect(await order()).toEqual(["Heat", "Dune"]); await expect(put("Alien", "last")).rejects.toThrow("cannot be up next"); await undo(started.undo); expect(await order()).toEqual(["Alien", "Heat", "Dune"]);
+    const off = await put("Heat", "off"); expect(await order()).toEqual(["Alien", "Dune"]); expect((await put("Heat", "off")).undo).toBeNull(); await undo(off.undo); expect(await order()).toEqual(["Alien", "Heat", "Dune"]); await expect(run("watchread.upnext.v1", { name: "Heat", to: "top" as never })).rejects.toThrow("first, last or off");
+  });
+});

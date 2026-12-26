@@ -2,6 +2,7 @@ import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilitie
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { nameShiftTab } from "@mini/types/shiftTab";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
+import { makeWebApi } from "./webApi";
 import { makeWebData } from "./webData";
 import { makeAccess } from "./access";
 import { libraryTargetFor } from "./accessTaken";
@@ -1423,10 +1424,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. */
     db: makeDb({ ...callerBase }),
     net: makeNet({ ...callerBase }),
-    /** How an access of this app stands, asking the person for it with a reason, and going on after a no: `mini.access.use(capability, reason, run)`. CONTRACT § 3.20. */
+    /** How an access of this app stands, asking the person for it with a reason, and going on after a no: `mini.access.use(capability, reason, run)`. CONTRACT § 3.21. */
     access: makeAccess({ ...callerBase }, { host: (cb) => on("app.event", cb), shell: (cb) => on("access", cb) }, () => { uiProxy.openView(libraryTargetFor(need().app.id)); }),
     /** Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. */
     webData: makeWebData({ ...callerBase }, (type, cb) => on(type, cb)),
+    /** Websites the person turned into APIs: `mini.webApi.call(api, call, input)`, with their sign-in there. Needs `web.api`; they are asked once to read with one, and each time before something is changed. CONTRACT § 3.20. */
+    webApi: makeWebApi({ ...callerBase }),
     model: makeModel({ ...callerBase }),
     /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */
     condense: makeCondense({ ...callerBase }),

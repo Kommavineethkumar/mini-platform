@@ -9,10 +9,14 @@ import { formatShortcut, IconButton, isApplePlatform } from "@mini/kit";
 import { api } from "../api";
 import type { Asked } from "../finder/kept";
 import type { Kind } from "../finder/model";
+import type { Collections } from "../collections/useCollections";
+import type { Look } from "../look/useLook";
+import type { Rules } from "../rules/useRules";
 import { labSwitchOn, useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
 import { stillThere } from "../openPlaces";
+import { noteDay } from "../overtime/keep";
 import { parentPath } from "../policy";
 import { Count, COUNT_KEY } from "./count";
 import { GoTo } from "./GoTo";
@@ -60,6 +64,16 @@ export interface StartActs {
   fresh?: () => void;
   search?: (asked: Asked & { root: string }) => void;
   checkpoint: (path: string) => void;
+  /** How the space changed (Labs: overtime/). */
+  overTime?: () => void;
+  /** In its folder, with it marked in the list. */
+  showIn: (path: string) => void;
+  /** "Add to a collection…" (collections/). */
+  more?: (path: string, kind: string) => MoreRow[];
+  /** The other parts of Files, while each is on in Labs (look/, collections/, rules/). */
+  look?: Pick<Look, "at">;
+  collections?: Collections["home"];
+  rules?: Rules["home"];
 }
 export interface Start {
   on: boolean;
@@ -86,13 +100,14 @@ const quietly = async <T,>(run: () => Promise<T> | undefined): Promise<T | undef
 /** One count for each workspace, for as long as this view lives. */
 const counts = new Map<string, Count>();
 const outOfSight = () => document.visibilityState === "hidden" || mini.visible === false;
-function countFor(workspace: string | undefined): Count {
+export function countFor(workspace: string | undefined): Count {
   const key = workspace ?? "", had = counts.get(key);
   if (had) return had;
   const made = new Count({
     list: (folder) => { if (workspace !== mini.context?.workspace) throw new Error("The workspace changed."); return api.list(folder); },
     rest: async () => { do await new Promise<void>((done) => setTimeout(done, outOfSight() ? 1500 : 12)); while (outOfSight() && workspace === mini.context?.workspace); },
     load: () => mini.kv.get(COUNT_KEY, workspace), save: async (value) => { await mini.kv.set(COUNT_KEY, value, workspace); },
+    ended: (files, at, partly) => void noteDay(workspace, files, at, partly),
   });
   counts.set(key, made);
   return made;

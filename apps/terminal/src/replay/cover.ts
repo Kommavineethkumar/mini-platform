@@ -4,10 +4,12 @@
 //   1. in the lines as they were printed, with the pieces put together and the colours left out;
 //   2. on the screen as it stood after every piece (Screen below, which knows for each character where in the recording it was printed,
 //      and the ones it was drawn over), which finds what the cursor put together;
-//   3. every value found that way, wherever else it was printed bare.
+//   3. every value found that way, wherever else it was printed bare, whole or in part.
+// A key that was broken over several lines is put together first (broken.ts).
 // It is a help, never a guarantee: a value that nothing marks as one stays. The view says so.
-import { coverLines, goingOn, insideKey, keyRow, secretRanges, startsInKey, maskedText, type Range } from "../secretCover";
+import { coverLines, goingOn, insideKey, keyRow, secretRanges, startsInKey, masked, maskedText, type Range } from "../secretCover";
 import { isSecretLine } from "../history";
+import { goesOn, partsOf } from "./broken";
 import { type Event, Reader, sizeOf } from "./stream";
 
 const BLOCK = "█";
@@ -190,7 +192,8 @@ export async function covered(events: readonly Event[], cols: number, rows: numb
       for (let x = Math.max(from, p.from); x < Math.min(to, end); x++) hide[p.src + x - p.from] ||= 1;
     }
   };
-  let inside = startsInKey(lines.slice(0, rows).map((l) => l.text));
+  const printed = lines.map((l) => l.text);
+  let inside = startsInKey(printed.slice(0, rows));
   if (inside) keys++;
   for (let i = 0; i < lines.length; i += 200) {
     const some = lines.slice(i, i + 200), texts = some.map((l) => l.text);
@@ -205,6 +208,11 @@ export async function covered(events: readonly Event[], cols: number, rows: numb
       const own = was || key ? [] : ranges;
       for (const r of ranges) hidePart(l, r);
       for (const [a, b] of own) values.add(l.text.slice(a, b));
+      if (was || key) return;
+      const on = goesOn(printed, i + k, own);
+      if (!on) return;
+      for (const p of on.pieces) { const at = lines[p.line]; if (at) hidePart(at, p.range); }
+      values.add(on.value);
     });
     inside = key;
     await breathe();
@@ -259,13 +267,15 @@ export async function covered(events: readonly Event[], cols: number, rows: numb
   for (const v of [...values].sort((a, b) => b.length - a.length).slice(0, 2000)) if (!different.some((d) => d.includes(v))) different.push(v);
   const again = different.filter((v) => v.length >= AGAIN_MIN && !/\s/.test(v)).slice(0, AGAIN_MAX);
   if (again.length) {
+    const long = again.filter((v) => v.length >= 16);
     const re = new RegExp(again.map((v) => v.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("|"), "g");
-    for (const [i, l] of lines.entries()) { for (const m of l.text.matchAll(re)) hidePart(l, [m.index, m.index + m[0].length]); if (i % 200 === 0) await breathe(); }
+    for (const [i, l] of lines.entries()) { for (const m of l.text.matchAll(re)) hidePart(l, [m.index, m.index + m[0].length]); if (long.length) for (const r of partsOf(l.text, long)) hidePart(l, r); if (i % 200 === 0) await breathe(); }
   }
 
   const label = (s: string): string => {
     let out = maskedText(s);
     for (const v of again) out = out.split(v).join(BLOCK.repeat(v.length));
+    out = masked(out, partsOf(out, again.filter((v) => v.length >= 16)));
     return out === s && isSecretLine(s) ? "" : out;
   };
   const out = events.map((e, i): Event => {

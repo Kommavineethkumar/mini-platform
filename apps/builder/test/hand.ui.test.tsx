@@ -64,6 +64,37 @@ describe("the panel beside a picked part", () => {
     expect(say).toContain("words and weight");
   });
 
+  it("arranges parts, undoes one at a time, and keeps them with the other changes as one version", async () => {
+    onKeep.mockClear();
+    show();
+    await says(heading);
+    expect(button("Move up").disabled).toBe(true);
+    const load = () => act(async () => { frame().dispatchEvent(new Event("load")); });
+    const box = panel()?.querySelector(".bd-hand-words input") as HTMLInputElement;
+    await act(async () => { box.value = "Good habits"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Make a copy");
+    await load();
+    const two = PAGE.replace("<h1>Habits</h1>", "<h1>Good habits</h1><h1>Good habits</h1>"), copy = two.lastIndexOf("<h1");
+    await says({ ...heading, path: "body > h1:nth-of-type(2)", at: { src: copy, rel: "" }, texts: [{ src: copy, n: 0, text: "Good habits" }], prev: H1 });
+    expect(button("Move up").disabled).toBe(false);
+    await press("Remove");
+    await load();
+    // The part that comes after it is in hand next.
+    const next = two.replace("<h1>Good habits</h1>", "").indexOf("<button");
+    await says({ ...heading, kind: "button", name: "Add", path: "#add", at: { src: next, rel: "" }, texts: [{ src: next, n: 0, text: "Add" }] });
+    await press("Undo");
+    await load();
+    await says({ ...heading, path: "body > h1:nth-of-type(2)", at: { src: copy, rel: "" }, texts: [{ src: copy, n: 0, text: "Good habits" }], prev: H1 });
+    await press("Done");
+    expect(onKeep).toHaveBeenCalledTimes(1);
+    const [from, html, ask, say] = onKeep.mock.calls[0] as unknown as string[];
+    expect(from).toBe(PAGE);
+    expect(html).toBe(two);
+    expect(ask).toBe("Arrange parts by hand");
+    expect(say).toContain("Made a copy of the heading");
+    expect(say).toContain("words");
+  });
+
   it("a message that is not a part is never taken for one, and a part in the middle of a change waits", async () => {
     show(true);
     await says({ ...heading, at: { src: H1, rel: "} body { display:none" } });

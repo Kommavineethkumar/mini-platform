@@ -54,16 +54,16 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
-| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
+| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back; an icon and a cover; show a note as it is, as slides, in the writing mode or read aloud | Rename or remove a tag everywhere; "Bring back" on a day; own templates. Recording a voice starts only with the person's press | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List (with the person's own labels), create for one day with its reminders, list event templates and create from one, type a line, open times, put a label on an event | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; the reminders of an event that is there | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
 | Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
 | Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
-| Bills | All of a person's bills, the morning reminder | The team's list (keep, cancel, look after) | open |
+| Bills | All of a person's bills, when they are paid and what is due before then, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
-| Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
+| Shared costs | Groups on this computer with their budget (in all, for each month or for each person), and where the money of any group went by time, kind and person, with how its budget stands; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete, its budget | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
 | Chores | A person's own chores and how often each was done in a year, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
@@ -72,8 +72,8 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; sum up a month or a year; make, change, finish and read projects, and put hours in them; put backlog items on the days of a week and move or swap hours; write the steps and notes of an hour (Focus has its timer) | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
-| Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
-| Files | Find, read, write, move, tidy, Trash, kept versions, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
+| Dashboard | See which widgets there are; add, take off, put back, resize and move them, on any of the person's dashboards; apply a layout | A widget's own settings, like the links in Quick links; make a dashboard | open |
+| Files | Find, read, write, move, tidy, Trash, kept versions, compare two folders, copy a file to an exact place, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
 | Editor | Open, read, guarded write | Nothing people need daily | stays |
@@ -83,10 +83,10 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Mini's settings | Theme, accent, density, motion, contrast, transparency, start page, reopening, Do Not Disturb with an end | Text size, which each device keeps: the agent opens its row in the launcher. Security, privacy, spending and what an agent may do stay with the person | stays |
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
 | Canvas | Draws on its own live board; asks the person to lay out a site, their open tabs, a project or pages it found (Labs, `canvas.pages.lay.v1`: it hears only that they were asked) | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
-| Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
+| Creative | Once the person allows it in Creative's settings (`Let Mini's Agent work with my sessions`, off by default), and only in a personal workspace: find and read sessions, list decisions and what is open, start a session, add cards, move or label a card | Change a card's words; everything in a shared session. The worker cannot reach a team's room, and what a shared one may tell the Agent is still to be decided | open |
 | Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
-| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
+| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again), website APIs (learn a page, save a call, read with it, do something with it) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
 | Remote | Status, and the button pages by name | Pairing stays with the person | stays |
 | Vault | Status only | Passwords stay with the person | stays |
@@ -99,7 +99,9 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | --- | --- | --- |
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "What is the euro today", with such data saved | `browser.sitedata.list.v1`, then `browser.sitedata.read.v1` | opening the page again, or `browser.watch` which waits for a change |
+| "Cancel order 1042 at that shop", with an API of it | `browser.siteapi.list.v1`, then `browser.siteapi.send.v1`, once | opening the site and clicking through it, or sending again after `done: unknown` |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
+| "What is due before payday", "can I cover the bills until I am paid" | `bills.payday.v1` | `bills.upcoming.v1`, which goes by a number of days |
 | "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
 | "Put my notes on the Dashboard" | `dashboard.tile.add.v1`, for a widget an app has | `dashboard.widget.add.v1`, which makes a new one |
 | "Make that widget bigger" | `dashboard.tile.update.v1` | `dashboard.layout.apply.v1`, which replaces the whole Dashboard |
@@ -111,12 +113,16 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Dark mode, please", "quiet for an hour" | `platform.settings.set.v1` | `platform.launcher.open.v1`, only for a setting that is not in it |
 | "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
+| "How much does Acorn owe me", "a statement for Acorn" | `invoices.client.get.v1`, with a period for the statement | `invoices.list.v1`, for a list across clients |
+| "Acorn moved" | `invoices.client.save.v1`, for what comes next | `invoices.update.v1`, which changes one invoice |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
+| "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | "Make me an app for my stock" | `builder.starters.find.v1`, then `builder.starter.use.v1` when one fits | `builder.draft.create.v1`, which waits for a press and an AI model |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
 | "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |
 | "Plan my usual day tomorrow" | `capital.usualday.plan.v1` | an hour at a time |
+| "Read me my shopping note", "show that note as slides" | `notes.show.v1`, which puts it in front of the person | `notes.get.v1`, for the agent's own reading; `voice` for words that are no note |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
 | Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

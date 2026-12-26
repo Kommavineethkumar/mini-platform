@@ -1,0 +1,22 @@
+/* Settings › General › Changes (Changes.tsx). Tokens only. */
+.chs-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) 0 var(--sp-1); }
+.chs-find { flex: 1 1 200px; min-width: 0; }
+.chs-day { padding: var(--sp-2) 0; }
+.chs-day h4 { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.chs-day ul { list-style: none; margin: 0; padding: 0; }
+.chs-row { position: relative; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-25) 0; }
+/* The line that joins the changes of a day runs behind their icons. */
+.chs-row + .chs-row::before { content: ""; position: absolute; inset-inline-start: var(--sp-3); top: calc(-1 * var(--sp-15)); height: var(--sp-3); border-inline-start: 1px solid var(--hair2); }
+.chs-row > .btn, .chs-row > .chs-s { align-self: center; flex: none; }
+.chs-i { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); }
+.chs-tx { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.chs-t { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.chs-v { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.chs-v > s { color: var(--muted); text-decoration-color: var(--hair3); }
+.chs-v > svg { flex: none; color: var(--muted); }
+.chs-v > b { font-weight: var(--fw-medium); padding: 0 var(--sp-15); border-radius: var(--r-xs); background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
+.chs-s { font-size: var(--fs-sm); color: var(--muted); }
+.chs-at { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 2px; }
+.chs-at:hover { color: var(--ink); }
+.chs-more { padding: 0 0 var(--sp-3); }
+.chs-said:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-sm); }

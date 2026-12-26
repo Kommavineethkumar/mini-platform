@@ -58,6 +58,7 @@ import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from 
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesLine } from "../core/app/crossApp";
+import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
 import { readWebSources, webIdOk, type WebSource } from "../core/app/webData";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
@@ -162,6 +163,7 @@ import type { AppHeader } from "../core/app/format";
 import type { OwnApp } from "../core/ready/own";
 import type { SheetPlan, SheetRows } from "../core/fromSheet";
 import type { HeldRows } from "../core/keptRows";
+import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 
@@ -335,6 +337,7 @@ export interface Host extends TeamHost {
   /** Reads one action of another app for the person (Labs, core/app/realPreview.ts). Absent outside Mini. */
   readApp?: RealRead;
   /** Website data the person saved in the Browser (core/app/webData.ts): the list, and one's own description. No rows. Absent outside Mini. */
+  webApi?: { list(): Promise<unknown> };
   webData?: { list(): Promise<unknown>; describe(id: string): Promise<Record<string, unknown>> };
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
@@ -475,7 +478,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   // What Start just deleted or cleared, kept in memory for a few seconds so its toast's Undo can put it back.
-  const [deleted, setDeleted] = useState<{ drafts: Draft[]; rows?: { id: string; held: HeldRows }; text: string } | null>(null);
+  const [deleted, setDeleted] = useState<{ drafts: Draft[]; rows?: { id: string; held: HeldRows }; trial?: { id: string; had: [string, Record<string, unknown>][] }; text: string } | null>(null);
   // The copy Start's Duplicate just made, for its toast's Open.
   // A teammate's app that is looked at (ui/TeamAppView.tsx), and the project whose "With the team" dialog is open.
   const [teamKey, setTeamKey] = useState<string | null>(null);
@@ -530,6 +533,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const webSaved = useCallback(async (): Promise<WebSource[]> => {
     const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
     return host.webData ? readWebSources(await Promise.race([host.webData.list(), late]).catch(() => null)) : [];
+  }, [host]);
+  /** The calls of the website APIs the person made, the same way. */
+  const siteCalls = useCallback(async (): Promise<SiteCall[]> => {
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
+    return host.webApi ? readSiteCalls(await Promise.race([host.webApi.list(), late]).catch(() => null)) : [];
   }, [host]);
   const [webAtStart, setWebAtStart] = useState<WebSource[]>([]);
   const [firstLook, setFirstLook] = useState(() => { try { return labs()?.labsFirstLook === true; } catch { return false; } });
@@ -1080,7 +1088,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const [engine, web] = await Promise.all([loadEngine(), webSaved()]);
+    const [engine, web, calls] = await Promise.all([loadEngine(), webSaved(), siteCalls()]);
     const catalog = readCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
@@ -1194,6 +1202,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(catalog.length ? { actions: catalog } : {}),
         // Website data the person saved, asked about the same way.
         ...(web.length ? { web } : {}),
+        ...(calls.length ? { calls } : {}),
         ...(host.webData ? { webRecipe: host.webData.describe } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
@@ -2386,8 +2395,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       await host.store.remove(id);
       deletedOrigin.current = origins.drop(id);
       const rows = await keptRows.drop(id);
+      const trial = host.rows ? await trialStore(host.rows.kv).remove(id) : [];
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
-      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
+      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), trial: { id, had: trial }, text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
     refreshApps();
   };
@@ -2416,7 +2426,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     deletedOrigin.current = null;
     setDeleted(null);
     if (!back) return;
-    try { if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
+    try { if (back.trial && host.rows) await trialStore(host.rows.kv).putBack(back.trial.id, back.trial.had); if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
   /** Mini's own "Connect a model" sheet over Builder; an older Mini opens Settings › Models. */
@@ -2847,6 +2857,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
                       onKeep: keepFields, onAsk: (ask: string) => { setSide("chat"); fillBox(ask); }, busy: Boolean(running),
                     } } : {})}
+                    {...(host.rows ? { keptTrial: trialStore(host.rows.kv) } : {})}
                     {...(host.installed && host.rows ? { saved: {
                       id: draft.id, live: livePage(draft), installed: host.installed, call: host.rows.call,
                       ...(host.openView ? { onOpen: () => host.openView?.({ app: draft.id, view: "main" }) } : {}),

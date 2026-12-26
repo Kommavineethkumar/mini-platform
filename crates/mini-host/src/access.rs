@@ -1,4 +1,4 @@
-//! What an app may do, for how long, and what it really used (CONTRACT § 3.20; developer/asking-for-access.md).
+//! What an app may do, for how long, and what it really used (CONTRACT § 3.21; developer/asking-for-access.md).
 //!
 //! * **For a while.** The person can allow a capability until a time (`apps::allow_capability`, `until`). It is an ordinary grant with
 //!   an end, on top of a no: `grant_constraints` never returns a grant that ended, so the end holds on every call. [`spawn`] only

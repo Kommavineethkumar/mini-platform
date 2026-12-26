@@ -2848,6 +2848,8 @@ fn activity_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value
     let before_row = before.zip(before_id);
     let query = mini_store::ActivityQuery {
         actor_kind: q.get("actor").cloned().filter(|v| !v.is_empty()),
+        result: q.get("result").cloned().filter(|v| !v.is_empty()),
+        kind: q.get("kind").cloned().filter(|v| !v.is_empty()),
         app_id: q.get("app").cloned().filter(|v| !v.is_empty()),
         q: q.get("q").cloned(),
         since: q.get("since").and_then(|v| v.parse().ok()),
@@ -2862,16 +2864,79 @@ use mini_contract::civil_from_days as civil;
 async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let weeks: i64 = q.get("weeks").and_then(|w| w.parse().ok()).unwrap_or(20).clamp(1, 104);
+    let clock = match q.get("tz") {
+        Some(tz) => Some(mini_store::LocalClock::parse(tz).ok_or_else(|| MiniError::invalid("tz must be minutes east of UTC, then each change of the clock as <unix ms>:<minutes>."))?),
+        None => None,
+    };
+    let windows = q.get("windows").map(|w| activity_windows(w)).transpose()?;
+    let by_hour = q.get("by").is_some_and(|b| b == "hour");
     // Two SQLite aggregates over the activity table and a fold of up to 728 days: off the worker.
-    ok(off_worker(move || activity_stats_blocking(&s, weeks, now_ms())).await?)
+    ok(off_worker(move || {
+        let mut out = activity_stats_blocking(&s, weeks, now_ms(), clock.as_ref())?;
+        if let Some(windows) = windows {
+            out["windows"] = activity_windows_json(&s, &windows, by_hour.then(|| clock.unwrap_or_default()).as_ref())?;
+            out["oldest"] = json!(s.store.activity_oldest()?);
+        }
+        Ok(out)
+    })
+    .await?)
 }
 
-/// `GET /activity/stats`: the last `weeks` weeks up to the day of `now` (ms), per day and in total. Blocking: run off the worker.
-fn activity_stats_blocking(s: &S, weeks: i64, now: i64) -> Result<Value, ApiError> {
+/// The most stretches one ask names, and the longest: a page compares two, and Mini keeps 90 days.
+const ACTIVITY_WINDOWS_MAX: usize = 4;
+const ACTIVITY_WINDOW_DAYS: i64 = 100;
+
+/// `windows=<since>:<until>[,<since>:<until>…]`, unix ms, `until` left out of the stretch.
+fn activity_windows(text: &str) -> Result<Vec<(i64, i64)>, MiniError> {
+    let wrong = || MiniError::invalid(format!("windows must be up to {ACTIVITY_WINDOWS_MAX} of <since>:<until> in unix ms, each at most {ACTIVITY_WINDOW_DAYS} days long."));
+    let read = |one: &str| {
+        let (since, until) = one.split_once(':')?;
+        let (since, until): (i64, i64) = (since.parse().ok()?, until.parse().ok()?);
+        (since >= 0 && until > since && until - since <= ACTIVITY_WINDOW_DAYS * 86_400_000).then_some((since, until))
+    };
+    let all: Vec<(i64, i64)> = text.split(',').map(read).collect::<Option<_>>().ok_or_else(wrong)?;
+    if all.len() > ACTIVITY_WINDOWS_MAX { Err(wrong()) } else { Ok(all) }
+}
+
+/// Who did what in each stretch, counted: never a summary, an action's name or anything else an event says.
+fn activity_windows_json(s: &S, windows: &[(i64, i64)], by_hour: Option<&mini_store::LocalClock>) -> Result<Value, ApiError> {
+    let mut out = Vec::with_capacity(windows.len());
+    for &(since, until) in windows {
+        let rows: Vec<Value> = s
+            .store
+            .activity_tallies(since, until, by_hour)?
+            .into_iter()
+            .map(|t| {
+                let mut row = json!({
+                    "actor": t.actor_kind, "count": t.count, "lookUps": t.look_ups, "changes": t.changes, "denied": t.denied,
+                    "failed": t.failed, "decided": t.decided, "refused": t.refused, "first": t.first, "last": t.last,
+                });
+                if let Some(app) = t.app_id {
+                    row["appId"] = json!(app);
+                }
+                if let Some(hour) = t.hour {
+                    row["hour"] = json!(hour);
+                }
+                row
+            })
+            .collect();
+        out.push(json!({ "since": since, "until": until, "rows": rows }));
+    }
+    Ok(Value::Array(out))
+}
+
+/// `GET /activity/stats`: the last `weeks` weeks up to the day of `now` (ms), per day and in total. The days are the person's own
+/// with a `clock`, and UTC days without. Blocking: run off the worker.
+fn activity_stats_blocking(s: &S, weeks: i64, now: i64, clock: Option<&mini_store::LocalClock>) -> Result<Value, ApiError> {
     let day_ms = 86_400_000i64;
-    let today = now.div_euclid(day_ms);
+    let today = clock.map_or(now.div_euclid(day_ms), |c| c.day(now));
     let first = today - weeks * 7 + 1;
-    let rows = s.store.activity_day_counts(first * day_ms)?;
+    let start = |d: i64| clock.map_or(d * day_ms, |c| c.day_start(d));
+    let since = start(first);
+    let rows = match clock {
+        Some(c) => s.store.activity_local_day_counts(since, c)?.into_iter().map(|(d, kind, n)| (d * day_ms, kind, n)).collect(),
+        None => s.store.activity_day_counts(since)?,
+    };
     // Each day's rows in row order, in one pass (each day used to filter every row).
     let mut by_day: Vec<Vec<(&String, i64)>> = vec![Vec::new(); (today - first + 1) as usize];
     for (day, kind, n) in &rows {
@@ -2894,15 +2959,19 @@ fn activity_stats_blocking(s: &S, weeks: i64, now: i64) -> Result<Value, ApiErro
             totals.insert(kind.clone(), json!(t + n));
         }
         all += count;
-        days.push(json!({ "day": d * day_ms, "date": format!("{y:04}-{m:02}-{dd:02}"), "count": count, "byActor": by }));
+        days.push(json!({ "day": start(d), "date": format!("{y:04}-{m:02}-{dd:02}"), "count": count, "byActor": by }));
     }
-    let (actions, allowed, denied, runs) = s.store.activity_totals(first * day_ms)?;
-    Ok(json!({
+    let (actions, allowed, denied, runs) = s.store.activity_totals(since)?;
+    let mut out = json!({
         "weeks": weeks,
         "days": days,
         "totals": { "actions": actions, "allowed": allowed, "denied": denied, "runs": runs, "all": all },
         "byActor": totals,
-    }))
+    });
+    if clock.is_some() {
+        out["local"] = json!(true);
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- capabilities
@@ -4526,16 +4595,31 @@ mod tests {
         let s = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
         let now = 20_000 * DAY + 12 * 3_600_000;
         for weeks in [1, 2, 20, 104] {
-            assert_eq!(activity_stats_blocking(&s, weeks, now).unwrap(), activity_stats_per_day_filter(&s, weeks, now), "empty, {weeks} weeks");
+            assert_eq!(activity_stats_blocking(&s, weeks, now, None).unwrap(), activity_stats_per_day_filter(&s, weeks, now), "empty, {weeks} weeks");
         }
         // today (several), the days of the first week and the one before it, long ago, and tomorrow (clock skew)
         seed_activity(&s, now, &[0, 0, 0, 1, 2, 3, 6, 6, 7, 13, 140, 727, 728, 800, -1]);
         for weeks in [1, 2, 20, 104] {
-            assert_eq!(activity_stats_blocking(&s, weeks, now).unwrap(), activity_stats_per_day_filter(&s, weeks, now), "{weeks} weeks");
+            assert_eq!(activity_stats_blocking(&s, weeks, now, None).unwrap(), activity_stats_per_day_filter(&s, weeks, now), "{weeks} weeks");
         }
-        let v = activity_stats_blocking(&s, 1, now).unwrap();
+        let v = activity_stats_blocking(&s, 1, now, None).unwrap();
         assert_eq!((v["days"].as_array().unwrap().len(), v["totals"]["all"].as_i64()), (7, Some(8)), "{v}");
         assert_eq!(v["days"][6]["count"], 3, "{v}");
+        assert!(v.get("local").is_none(), "{v}");
+
+        // On a clock 13 hours ahead it is already tomorrow, 01:00: that day holds the three of an hour ago and before, and starts at its own midnight.
+        let ahead = activity_stats_blocking(&s, 1, now, Some(&mini_store::LocalClock::parse("780").unwrap())).unwrap();
+        assert_eq!(ahead["local"], true, "{ahead}");
+        assert_eq!((&ahead["days"][6]["date"], ahead["days"][6]["day"].as_i64()), (&json!("2024-10-05"), Some(now - 3_600_000)), "{ahead}");
+        assert_eq!(ahead["days"][6]["count"], 3, "{ahead}");
+    }
+
+    #[test]
+    fn activity_windows_take_whole_stretches_and_refuse_the_rest() {
+        assert_eq!(activity_windows("5:9,1:2").unwrap(), vec![(5, 9), (1, 2)]);
+        for bad in ["", "5", "9:5", "5:5", "-1:5", "a:b", "1:2,", "0:8640000001", "1:2,1:2,1:2,1:2,1:2"] {
+            assert!(activity_windows(bad).is_err(), "{bad}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4582,6 +4666,25 @@ mod tests {
         assert_eq!(status, 200, "{stats}");
         assert!(stats == before || stats == after, "{stats}");
         assert_eq!(get("/activity/stats?weeks=999", &shell).await.1["days"].as_array().map(Vec::len), Some(104 * 7));
+
+        // Two stretches on the person's clock, by the hour, with no word of any event in them.
+        let now = now_ms();
+        let path = format!("/activity/stats?weeks=1&tz=60&by=hour&windows={}:{},{}:{}", now - DAY / 2, now + 1, now - 100 * DAY, now - 99 * DAY);
+        let (status, split) = get(&path, &shell).await;
+        assert_eq!(status, 200, "{split}");
+        let first = split["windows"][0]["rows"].as_array().unwrap();
+        // The very events the log lists for that stretch: the two put in, and what the host noted as it started.
+        let listed = get(&format!("/activity?since={}&before={}&limit=1000", now - DAY / 2, now + 1), &shell).await.1.as_array().map(Vec::len).unwrap();
+        assert!(listed >= 2, "{split}");
+        assert_eq!(first.iter().map(|r| r["count"].as_u64().unwrap() as usize).sum::<usize>(), listed, "{split}");
+        assert!(first.iter().all(|r| (0..24).contains(&r["hour"].as_i64().unwrap())), "{split}");
+        assert_eq!((&split["windows"][1]["rows"], split["oldest"].is_i64(), &split["local"]), (&json!([]), true, &json!(true)), "{split}");
+        assert!(!split.to_string().contains("row "), "{split}");
+        for bad in ["/activity/stats?tz=soon", "/activity/stats?windows=2:1"] {
+            assert_eq!(get(bad, &shell).await.0, 400, "{bad}");
+        }
+        assert_eq!(get("/activity?result=denied", &shell).await.1.as_array().map(Vec::len), Some(1));
+        assert_eq!(get("/activity?kind=decision&actor=user,system", &shell).await.1.as_array().map(Vec::len), Some(2));
 
         // still the shell's only: refused before any work is queued
         let (app, _) = s.mint_token(TokenKind::App, Some("dev.acme.board"), None, json!({}), None).unwrap();

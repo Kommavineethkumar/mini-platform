@@ -3,14 +3,14 @@
 // one when it is absent) is only told what to show and reports what the person did; the shell routes that to the owning app.
 import { batch, computed, effect, signal } from "@preact/signals";
 import {
-  activityKey, applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
+  activityKey, applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, isUnsure, legacyActivity, lostAt, orderActivities, sweepActivities,
   type ActivityAction, type ActivityEventBody, type ActivityState, type LiveActivity,
 } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { topbarActivities as ta, type AudienceContext } from "@mini/types";
 import { runEnding } from "./agentAttentionLogic";
 import type { IslandEntry } from "./island";
-import { applyKept, forgetClosed, parseClosed, parseKept, rememberClosed, wasClosed } from "./islandKept";
+import { applyKept, forgetClosed, parseClosed, parseKept, rememberClosed, wasClosed, type EndedEntry } from "./islandKept";
 
 export const activityState = signal<ActivityState>(emptyActivities());
 /**
@@ -32,12 +32,16 @@ export function parseActivityEvent(ev: Record<string, unknown>): { appId: string
 
 /** The start of each entry that came from the host, by its event's time. Entries Mini made itself have none. */
 let known = new Map<string, number>();
+/** When an entry that came from the host started, by the host's clock: the same in every window, and after a restart. */
+export const startOf = (key: string): number | undefined => known.get(key);
 /** What was heard since a read of the host's list began, or null while none is out. */
 let heard: { appId: string; body: ActivityEventBody }[] | null = null;
 /** The host process whose list was read last. */
 let lastSince = 0;
 /** Entries the host gave back to this window: they were announced when they came up, so nothing says them again until they change. */
 export const givenBack = signal<ReadonlySet<string>>(new Set());
+/** What ended lately, the last one first, as the host has it. */
+export const endedLately = signal<readonly EndedEntry[]>([]);
 const letGo = (key: string) => { if (givenBack.peek().has(key)) givenBack.value = new Set([...givenBack.peek()].filter((k) => k !== key)); };
 
 /** What an event from the host says about the life of its entry. */
@@ -82,6 +86,7 @@ export async function catchUp(read: () => Promise<unknown>, clock: () => number 
       if (r.added.length) givenBack.value = new Set([...givenBack.peek(), ...r.added]);
       activityState.value = state;
       activityNow.value = now;
+      if (JSON.stringify(kept.ended) !== JSON.stringify(endedLately.peek())) endedLately.value = kept.ended;
     });
     return true;
   } catch { return false; } finally { if (heard === mine) heard = null; }
@@ -95,6 +100,15 @@ export function closedElsewhere(raw: string | null): void {
   const st = activityState.peek();
   const next = Object.entries(parseClosed(raw)).reduce((s, [key, at]) => (s.items[key] && known.get(key) === at ? dismissActivity(s, key) : s), st);
   if (next !== st) activityState.value = next;
+}
+
+/** Shows again what the person put away, or one of them: the host still has it, as it stands now. Its app was told, and is not told again. */
+export async function showClosed(read: () => Promise<unknown>, key?: string): Promise<void> {
+  const st = activityState.peek(), back = key === undefined ? Object.keys(st.dismissed) : st.dismissed[key] ? [key] : [];
+  if (!back.length) return;
+  for (const k of back) forgetClosed(k);
+  activityState.value = { ...st, dismissed: Object.fromEntries(Object.entries(st.dismissed).filter(([k]) => !back.includes(k))) };
+  await catchUp(read);
 }
 
 /** Who is looking when nothing says otherwise (tests, and a presenter that was not told). */
@@ -113,6 +127,8 @@ const mayRun = (ctx: AudienceContext): boolean => !ctx.locked && !ctx.presenting
  */
 export function forAudience(a: LiveActivity, ctx: AudienceContext): LiveActivity | null {
   if (!a.proactive) {
+    // Nobody may be at it any more, so nothing on it could be stopped or paused.
+    if (isUnsure(a) && a.actions) a = { ...a, actions: undefined };
     if (!a.actions?.some((x) => x.action !== undefined)) return a;
     const off = !mayRun(ctx);
     return { ...a, actions: a.actions.map(({ id, label, action }) => ({ id, label, ...(off && action !== undefined ? { disabled: true } : {}) })) };
@@ -127,6 +143,9 @@ function endMark(e: IslandEntry): { icon: string; tint: "danger" | "accent" } | 
   return how === "done" ? null : how === "failed" ? { icon: "warn", tint: "danger" } : { icon: "stop", tint: "accent" };
 }
 
+/** One as it is shown, with what the registry knows of it: when it was first seen here and last heard of. */
+export type ShownEntry = PresentedActivity & Pick<LiveActivity, "seq" | "startedSeenAt" | "updatedAt" | "resumedAt">;
+
 /** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
 export function buildPresented(
   st: ActivityState,
@@ -134,10 +153,10 @@ export function buildPresented(
   nameOf: (appId: string) => string,
   now: number,
   ctx: AudienceContext = CALM,
-): PresentedActivity[] {
+): ShownEntry[] {
   const live: LiveActivity[] = Object.values(st.items).flatMap((a) => { const p = forAudience(a, ctx); return p ? [p] : []; });
   const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => ({ ...legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)), ...endMark(e) }));
-  return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
+  return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as ShownEntry[];
 }
 
 // ------------------------------------------------------------ routing what the person does
@@ -196,7 +215,7 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
   }
   if (op === "action") {
     const def = action ? a.actions?.find((x) => x.id === action) : undefined;
-    if (!def || a.endedAt) return "ignored";
+    if (!def || a.endedAt || isUnsure(a)) return "ignored";
     if (a.proactive) {
       // A redacted card, or any card while Mini is locked, has inactive buttons (the same function that drew them says so).
       const shown = forAudience(a, ctx) as (LiveActivity & { interactive?: boolean }) | null;
@@ -230,15 +249,15 @@ const showsTime = (a: LiveActivity, now: number) => `${isStale(a, now)}|${compac
 /** Housekeeping: drop ended entries once their time is up, and everything of an app that went away. Returns whether anything changed. */
 export function sweepNow(now = Date.now()): boolean {
   let next = sweepActivities(activityState.value, now);
-  // One that was given back and then went out of date has nobody behind it any more (the page that made it went with the reload). One
-  // the host ends by itself (`expiresAt`) waits for that.
-  const over = [...givenBack.peek()].filter((k) => { const a = next.items[k]; return !a || (a.expiresAt === undefined && isStale(a, now)); });
-  if (over.length) {
+  // One nobody speaks of any more is over; the host says the same, and lists it with what ended lately. Mini's own end by themselves.
+  const lost = Object.values(next.items).filter((a) => !shellActivities.has(a.appId) && now >= (lostAt(a) ?? Number.POSITIVE_INFINITY));
+  if (lost.length) {
     const items = { ...next.items };
-    for (const k of over) delete items[k];
-    if (Object.keys(items).length !== Object.keys(next.items).length) next = { ...next, items };
-    givenBack.value = new Set([...givenBack.peek()].filter((k) => !over.includes(k)));
+    for (const a of lost) delete items[a.key];
+    next = { ...next, items };
   }
+  const over = [...givenBack.peek()].filter((k) => !next.items[k]);
+  if (over.length) givenBack.value = new Set([...givenBack.peek()].filter((k) => !over.includes(k)));
   const changed = next !== activityState.value;
   const before = activityNow.peek();
   batch(() => {
@@ -255,7 +274,7 @@ export function sweepEnded(): () => void {
   let t: ReturnType<typeof setTimeout> | undefined;
   const stop = effect(() => {
     clearTimeout(t);
-    const due = Object.values(activityState.value.items).flatMap((a) => a.dismissAt ?? (a.endedAt ? [] : a.expiresAt ?? []));
+    const due = Object.values(activityState.value.items).flatMap((a) => a.dismissAt ?? (a.endedAt ? [] : a.expiresAt ?? lostAt(a) ?? []));
     if (due.length) t = setTimeout(() => sweepNow(), Math.max(0, Math.min(...due) - Date.now()) + 20);
   });
   return () => { stop(); clearTimeout(t); };
