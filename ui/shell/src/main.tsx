@@ -8,7 +8,7 @@ import { receiveWindowKey } from "./state/windowKey";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
 installAssetRecovery(); // before any lazy import can fail: a gone chunk or a missing main stylesheet reloads onto the current build
-import "@mini/kit";
+import { markActed } from "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
 import "./frame/quiet.css";
@@ -110,7 +110,8 @@ function bootShell() {
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
-    command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
+    // Before the command list has loaded: taken (true), and run once it has. The menu bar and its keys are a press in this window.
+    command: (name) => { markActed(); return runCommandSoon(name); },
     nativePageFocus: (instance) => handleNativePageFocus(focusView, instance),
     // Windows and Linux have no native menu: a shell shortcut pressed while a native page has the keyboard comes here by name
     // (mini-desktop's page script, the same table as @mini/types/shellKeys). Only the window's code shows native pages, so

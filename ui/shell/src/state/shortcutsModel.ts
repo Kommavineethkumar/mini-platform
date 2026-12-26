@@ -247,6 +247,8 @@ export const SIDEBAR_GO = "sidebar.go";
 export const TOAST_GO = "toasts.go";
 /** Every widget as a sheet of cards (labs.widgetglance; frame/widgetGlanceCommands.ts). Bound only while the lab is on (state/shortcuts.ts). No app or system uses its key. */
 export const WIDGET_GLANCE = "widgetglance.toggle";
+/** Back comes the pane closed last. The Browser, the Editor and the Terminal have the same key for a tab, and keep it (frame/runKeys.ts). */
+export const REOPEN_PANE = "reopenPane";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
   const mac = os === "mac";
   return {
@@ -257,6 +259,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [SIDEBAR_GO]: "Ctrl+Shift+`",
     // Not F6, which brings back a hidden top bar (frame/ChromeSeam.tsx). No app, browser or system uses this one.
     [TOAST_GO]: "Mod+Shift+,",
+    [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
@@ -486,7 +489,8 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   if (parsed.key === "Escape" && !mods.has("Hyper")) return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
   if (bindingOf(overrides, cmd, slot, o) === c) return { kind: "same", chord: c };
   const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: o.os === "windows" ? "The system keeps the Windows and Super key chords." : "The desktop keeps the Super key for its own shortcuts." } : undefined);
-  if (res) return { kind: "reserved", ...res };
+  // The key an action comes with can always be given back to it (Reopen closed pane shares the Browser's own).
+  if (res && c !== canonical(defaultKeyOf(cmd, slot, o.os) ?? "", o.os)) return { kind: "reserved", ...res };
   const other = bindings(overrides, o).find((b) => b.chord === c && !(b.cmd === cmd && b.slot === slot));
   if (other) return { kind: "taken", chord: c, by: { cmd: other.cmd, slot: other.slot } };
   return { kind: "ok", chord: c };
