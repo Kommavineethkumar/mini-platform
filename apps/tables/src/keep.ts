@@ -5,6 +5,7 @@ import type { RowSort } from "@mini/tables";
 import type { Named, Shape, Typed } from "./edits";
 import { type Made, readMade } from "./made";
 import { readWork } from "@mini/tables/work";
+import { type Look, readLook } from "./views/look";
 
 export const FILE_PREFIX = "tables:file:";
 export const DRAFT_PREFIX = { now: "tables:draft:", aside: "tables:aside:" } as const;
@@ -30,6 +31,8 @@ export interface SheetPlace {
   sort: RowSort | null; words: string; top: number; left: number;
   /** The question, the conditions and the chosen group. Only the sheet itself can say whether they still fit it (asking.ts, unpackAsk). */
   ask?: unknown;
+  /** Which view it is seen in, and what was chosen there (views/look.ts). Left out: the table. */
+  look?: Look;
 }
 export interface Recent {
   path: string;
@@ -70,7 +73,7 @@ export function readPlace(raw: unknown): SheetPlace | null {
   const p = rec(raw);
   if (!p) return null;
   const s = rec(p.sort);
-  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}) };
+  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}), ...(readLook(p.look) ? { look: readLook(p.look) } : {}) };
 }
 export function readRecent(raw: unknown): Recent | null {
   const r = rec(raw);

@@ -58,7 +58,7 @@ export const nameOf = (d: Pick<FoundDoc, "path" | "title">): string => d.title |
 
 const list = (folder: string) => mini.fs.list(folder ? hostPath(folder) : WORKSPACE) as Promise<Entry[]>;
 /** Every PDF of the folder. The top is asked for by itself, so a folder that can't be read is not taken for an empty one. */
-async function listPdfs(live: () => boolean) {
+export async function listPdfs(live: () => boolean) {
   const top = await list("");
   return pdfsUnder((f) => (f ? list(f) : Promise.resolve(top)), live);
 }

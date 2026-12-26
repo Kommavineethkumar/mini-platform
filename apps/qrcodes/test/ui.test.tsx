@@ -116,6 +116,8 @@ describe("saved codes", () => {
     expect(top()?.textContent).toContain("The Wi-Fi password is kept on this computer with the code");
     await enter(await type("Name", "Guest Wi-Fi"));
     expect(rows()).toEqual([expect.stringContaining("Guest Wi-Fi")]);
+    // A long name goes on under itself.
+    expect(root.querySelector("li .mini-lr")?.hasAttribute("data-wrap")).toBe(true);
     expect(field("Network name").value).toBe(""); expect(document.activeElement).toBe(field("Network name"));
     expect(shell.setTitle).toHaveBeenLastCalledWith("QR codes", "1 saved code");
     await press("Undo"); expect(rows()).toEqual([]);
