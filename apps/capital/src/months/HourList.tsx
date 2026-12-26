@@ -9,6 +9,7 @@ import { clockWord } from "../planTimes";
 import { ProjectTag } from "../projects/parts";
 import { isPast } from "../review/reviewModel";
 import { colourOf } from "../usual/model";
+import { shortTime, stepsWords } from "../work/workModel";
 import { isClosed, nameOf, scoreOf } from "./monthsModel";
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -48,6 +49,7 @@ function factsOf(h: Row): [string, string][] {
   const did = text(h.actualActivity), cut = typeof h.interruptions === "number" && h.interruptions > 0 ? h.interruptions : 0;
   return ([
     ["What happened", did === text(h.intention) ? "" : did], [isClosed(h) ? "Output" : "To have at the end", text(isClosed(h) ? h.output : h.expectedOutput)],
+    ["Time spent", typeof h.spentMinutes === "number" && h.spentMinutes > 0 ? shortTime(h.spentMinutes) : ""], ["Steps", stepsWords(h.steps)],
     ["Focus", typeof h.focus === "number" ? `${h.focus} of 5` : ""], ["Interruptions", cut ? String(cut) : ""], ["Notes", text(h.notes)], ["Follow-up", text(h.followUp)],
   ] as [string, string][]).filter(([, v]) => v);
 }
