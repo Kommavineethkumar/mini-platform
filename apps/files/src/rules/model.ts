@@ -22,7 +22,7 @@ export type Then =
   | { do: "move" | "copy"; to: string; /** Into a folder of its own inside that one. */ into?: Into }
   | { do: "rename"; pattern: string }
   | { do: "mark"; mark: MarkId };
-export interface Rule { id: string; folder: string; on: boolean; /** When it was last turned on or changed. */ at: number; when: When; then: Then }
+export interface Rule { id: string; folder: string; on: boolean; /** When it was last turned on or changed. */ at: number; when: When; act: Then }
 export interface RuleState { fails: number; pausedAt?: number; why?: string; did?: number; last?: number }
 export type States = Record<string, RuleState>;
 export interface Seen {
@@ -64,8 +64,8 @@ function cleanThen(raw: unknown): Then | undefined {
 export function readRules(raw: unknown): Rule[] {
   const list = (raw as { rules?: unknown } | null)?.rules;
   return (Array.isArray(list) ? list : []).flatMap((r): Rule[] => {
-    const then = cleanThen(r?.then);
-    return isText(r?.id) && isText(r.folder) && then ? [{ id: r.id, folder: r.folder, on: r.on === true, at: typeof r.at === "number" ? r.at : 0, when: cleanWhen(r.when), then }] : [];
+    const act = cleanThen(r?.act);
+    return isText(r?.id) && isText(r.folder) && act ? [{ id: r.id, folder: r.folder, on: r.on === true, at: typeof r.at === "number" ? r.at : 0, when: cleanWhen(r.when), act }] : [];
   });
 }
 /** What to store for these rules in place of `raw`: a rule that could not be read stays, at the end. */
@@ -111,10 +111,10 @@ export function newName(pattern: string, file: FileNow, now: number): string {
   return next ? next + ending : file.name;
 }
 /** Where a file goes: the folder of the rule, or one inside it by its month, year or kind. Nothing when the file has no date or kind to go by. */
-export function placeFor(then: Extract<Then, { to: string }>, file: FileNow): string | undefined {
-  if (!then.into) return then.to;
-  const month = monthOf(file.mtime), sub = then.into === "kind" ? kindOf(file.name) : then.into === "month" ? month : month.slice(0, 4);
-  return sub ? joinPath(then.to, sub) : undefined;
+export function placeFor(act: Extract<Then, { to: string }>, file: FileNow): string | undefined {
+  if (!act.into) return act.to;
+  const month = monthOf(file.mtime), sub = act.into === "kind" ? kindOf(file.name) : act.into === "month" ? month : month.slice(0, 4);
+  return sub ? joinPath(act.to, sub) : undefined;
 }
 
 // ---- what would happen
@@ -130,13 +130,13 @@ export function planFor(rules: readonly Rule[], file: FileNow, folder: string, n
     if (!fit.yes) { stay ||= !!fit.later; continue; }
     // What comes after a rule that rests waits with it, so the order holds.
     if (isPaused(rule, states)) return { steps, stay: true };
-    const { then } = rule;
-    if (then.do === "rename") { const next = newName(then.pattern, at, now); if (next !== name) { steps.push({ rule, why: fit.why, name: next }); name = next; } continue; }
-    if (then.do === "mark") { steps.push({ rule, why: fit.why }); continue; }
-    const to = placeFor(then, at);
+    const { act } = rule;
+    if (act.do === "rename") { const next = newName(act.pattern, at, now); if (next !== name) { steps.push({ rule, why: fit.why, name: next }); name = next; } continue; }
+    if (act.do === "mark") { steps.push({ rule, why: fit.why }); continue; }
+    const to = placeFor(act, at);
     if (to === undefined || fold(to) === fold(folder)) continue;
     steps.push({ rule, why: fit.why, to });
-    if (then.do === "move") return { steps, stay: false };
+    if (act.do === "move") return { steps, stay: false };
   }
   return { steps, stay };
 }
@@ -147,18 +147,18 @@ export const mayAct = (e: { name: string; kind: string; hidden?: boolean; blocke
 export const arriving = (name: string, beside: ReadonlySet<string>): boolean => [".crdownload", ".part", ".partial", ".download", ".tmp"].some((end) => beside.has(name + end));
 
 // ---- a rule that can't be right
-export function problemOf(rule: Pick<Rule, "folder" | "then">): string {
-  const { then, folder } = rule;
-  if (then.do === "rename") {
-    if (!then.pattern.trim()) return "Write the new name.";
-    if (then.pattern.trim() === "{name}") return "This keeps the name as it is.";
-    try { requireLeafName(newName(then.pattern, { name: "Name.txt", size: 1, mtime: 1 }, 1)); } catch { return "A name can't have / or \\ in it, or begin with a dot."; }
-    return newName(then.pattern, { name: "Name.txt", size: 1, mtime: 1 }, 1).startsWith(".") ? "A name that begins with a dot is hidden." : "";
+export function problemOf(rule: Pick<Rule, "folder" | "act">): string {
+  const { act, folder } = rule;
+  if (act.do === "rename") {
+    if (!act.pattern.trim()) return "Write the new name.";
+    if (act.pattern.trim() === "{name}") return "This keeps the name as it is.";
+    try { requireLeafName(newName(act.pattern, { name: "Name.txt", size: 1, mtime: 1 }, 1)); } catch { return "A name can't have / or \\ in it, or begin with a dot."; }
+    return newName(act.pattern, { name: "Name.txt", size: 1, mtime: 1 }, 1).startsWith(".") ? "A name that begins with a dot is hidden." : "";
   }
-  if (then.do === "mark") return "";
-  if (inTrash(then.to) || isKeptDir(then.to)) return "That folder is Files' own. Choose another one.";
-  if (pathSafety(then.to).blocked) return "Files keeps that folder closed. Choose another one.";
-  if (fold(then.to) === fold(folder) && !then.into) return "The files are in this folder already. Choose another one.";
+  if (act.do === "mark") return "";
+  if (inTrash(act.to) || isKeptDir(act.to)) return "That folder is Files' own. Choose another one.";
+  if (pathSafety(act.to).blocked) return "Files keeps that folder closed. Choose another one.";
+  if (fold(act.to) === fold(folder) && !act.into) return "The files are in this folder already. Choose another one.";
   return "";
 }
 
@@ -173,12 +173,13 @@ export function whenWords(when: When): string {
   const more = [when.words && `has ${listed(when.words.map((w) => `“${w}”`), "or")} in its name`, when.mb && `is larger than ${sizeWords(when.mb)}`, when.days && `has not changed for ${plural(when.days, "day")}`].filter((x): x is string => !!x);
   return `${what}${more.length ? ` that ${listed(more, "and")}` : ""}`;
 }
-export function thenWords(then: Then, names: Names = {}): string {
-  if (then.do === "rename") return `rename it to “${patternWords(then.pattern)}”`;
-  if (then.do === "mark") return `mark it “${markName(then.mark, names)}”`;
-  return `${then.do} it to ${placeWords(then.to)}${then.into ? `, ${INTO_WORDS[then.into]}` : ""}`;
+export function thenWords(act: Then, names: Names = {}, folder?: string): string {
+  if (act.do === "rename") return `rename it to “${patternWords(act.pattern)}”`;
+  if (act.do === "mark") return `mark it “${markName(act.mark, names)}”`;
+  if (act.into && act.to === folder) return `${act.do} it into a folder here, ${INTO_WORDS[act.into]}`;
+  return `${act.do} it to ${placeWords(act.to)}${act.into ? `, ${INTO_WORDS[act.into]}` : ""}`;
 }
-export const ruleWords = (rule: Pick<Rule, "when" | "then">, names?: Names): string => `When ${whenWords(rule.when)} arrives, ${thenWords(rule.then, names)}`;
+export const ruleWords = (rule: Pick<Rule, "when" | "act"> & { folder?: string }, names?: Names): string => `When ${whenWords(rule.when)} arrives, ${thenWords(rule.act, names, rule.folder)}`;
 /** A place as seen from the folder the rule is for: "Pictures/2026-12 December", or the whole path when it is elsewhere. */
 const under = (place: string, folder: string): string => !place ? "Workspace" : folder && place.startsWith(`${folder}/`) ? place.slice(folder.length + 1) : place;
 export const didWords = (e: Entry): string => {
@@ -195,12 +196,12 @@ export function runWords(run: Pick<Run, "entries">): string {
 }
 
 // ---- ready-made
-export interface Ready { key: string; icon: string; title: string; sub: string; make: (folder: string) => Pick<Rule, "when" | "then"> }
+export interface Ready { key: string; icon: string; title: string; sub: string; make: (folder: string) => Pick<Rule, "when" | "act"> }
 export const READY: readonly Ready[] = [
-  { key: "kind", icon: "layers", title: "Sort by kind", sub: "Pictures, documents, music and the rest each go in a folder", make: (folder) => ({ when: {}, then: { do: "move", to: folder, into: "kind" } }) },
-  { key: "pictures", icon: "image", title: "Pictures by month", sub: "New pictures go in Pictures, a folder for each month", make: (folder) => ({ when: { kinds: ["pictures"] }, then: { do: "move", to: joinPath(folder, "Pictures"), into: "month" } }) },
-  { key: "invoices", icon: "doc", title: "Invoices and receipts", sub: "By the words in their names", make: (folder) => ({ when: { words: ["invoice", "receipt"] }, then: { do: "move", to: joinPath(folder, "Invoices") } }) },
-  { key: "large", icon: "download", title: "Very large files", sub: "Larger than 500 MB go in a folder of their own", make: (folder) => ({ when: { mb: 500 }, then: { do: "move", to: joinPath(folder, "Large files") } }) },
-  { key: "old", icon: "clock", title: "Files left for a month", sub: "What nobody changed for 30 days goes in Older", make: (folder) => ({ when: { days: 30 }, then: { do: "move", to: joinPath(folder, "Older") } }) },
-  { key: "date", icon: "edit", title: "The date first", sub: "Puts the day in front of each name", make: () => ({ when: {}, then: { do: "rename", pattern: "{date} {name}" } }) },
+  { key: "kind", icon: "layers", title: "Sort by kind", sub: "Pictures, documents, music and the rest each go in a folder", make: (folder) => ({ when: {}, act: { do: "move", to: folder, into: "kind" } }) },
+  { key: "pictures", icon: "image", title: "Pictures by month", sub: "New pictures go in Pictures, a folder for each month", make: (folder) => ({ when: { kinds: ["pictures"] }, act: { do: "move", to: joinPath(folder, "Pictures"), into: "month" } }) },
+  { key: "invoices", icon: "doc", title: "Invoices and receipts", sub: "By the words in their names", make: (folder) => ({ when: { words: ["invoice", "receipt"] }, act: { do: "move", to: joinPath(folder, "Invoices") } }) },
+  { key: "large", icon: "download", title: "Very large files", sub: "Larger than 500 MB go in a folder of their own", make: (folder) => ({ when: { mb: 500 }, act: { do: "move", to: joinPath(folder, "Large files") } }) },
+  { key: "old", icon: "clock", title: "Files left for a month", sub: "What nobody changed for 30 days goes in Older", make: (folder) => ({ when: { days: 30 }, act: { do: "move", to: joinPath(folder, "Older") } }) },
+  { key: "date", icon: "edit", title: "The date first", sub: "Puts the day in front of each name", make: () => ({ when: {}, act: { do: "rename", pattern: "{date} {name}" } }) },
 ];

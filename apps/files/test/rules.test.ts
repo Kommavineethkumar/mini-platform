@@ -10,7 +10,7 @@ const NOW = new Date(2026, 11, 26, 12).getTime(), DAY = 86_400_000;
 beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ["Date"] }); });
 afterEach(() => { vi.useRealTimers(); });
 let n = 0;
-const rule = (then: Rule["then"], when: Rule["when"] = {}, more: Partial<Rule> = {}): Rule => ({ id: `r${++n}`, folder: "In", on: true, at: NOW - 1, when, then, ...more });
+const rule = (act: Rule["act"], when: Rule["when"] = {}, more: Partial<Rule> = {}): Rule => ({ id: `r${++n}`, folder: "In", on: true, at: NOW - 1, when, act, ...more });
 const start = (files: Record<string, string>, rules: Rule[], settings: Record<string, unknown> = { labsRules: true, labsFlags: true }) => {
   const f = fakeCtx(files);
   f.ctx.settings = settings;
@@ -27,6 +27,7 @@ const move = (to: string, into?: "month" | "year" | "kind") => ({ do: "move" as 
 
 it("says a rule in plain words, and what does not fit", () => {
   expect(ruleWords(rule(move("Trips/Photos", "month"), { kinds: ["pictures", "video"], words: ["lisbon"], mb: 10, days: 2 }))).toBe("When a picture or a video that has “lisbon” in its name, is larger than 10 MB and has not changed for 2 days arrives, move it to Photos, by month");
+  expect(ruleWords(rule(move("In", "kind")))).toBe("When a file arrives, move it into a folder here, by kind");
   expect(ruleWords(rule({ do: "rename", pattern: "{date} {name}" }))).toBe("When a file arrives, rename it to “(date) (its name)”");
   expect(fits({ words: ["Résumé"] }, { name: "my re\u0301sume\u0301.pdf", size: 1 }, NOW).yes).toBe(true);
   expect(fits({ days: 3 }, { name: "a.txt", size: 1, mtime: NOW - DAY }, NOW)).toMatchObject({ yes: false, later: true });
@@ -52,7 +53,7 @@ it("goes through the rules in their order: each once, and a move is the last", (
 });
 
 it("a rule this Files can't read stays where it is stored", () => {
-  const odd = { id: "x", folder: "In", then: { do: "burn" } }, mine = rule(move("Out")), raw = { v: 1, rules: [odd, mine] };
+  const odd = { id: "x", folder: "In", act: { do: "burn" } }, mine = rule(move("Out")), raw = { v: 1, rules: [odd, mine] };
   expect(readRules(raw).map((r) => r.id)).toEqual([mine.id]);
   expect(storedRules(raw, []).rules).toEqual([odd]);
 });
@@ -183,7 +184,7 @@ it("the rules go along when their folder, or the one they fill, gets another nam
   const f = start({ "In/k": "k", "Out/o": "o" }, [rule(move("Out"))]);
   await f.run();
   await worker["files.rename.v1"]({ path: "In", name: "Inbox" }, f.ctx); await worker["files.rename.v1"]({ path: "Out", name: "Done" }, f.ctx);
-  expect(readRules(f.store.get(RULES_KEY))[0]).toMatchObject({ folder: "Inbox", then: { to: "Done" } });
+  expect(readRules(f.store.get(RULES_KEY))[0]).toMatchObject({ folder: "Inbox", act: { to: "Done" } });
   f.put("Inbox/a.txt"); await f.settle();
   expect(f.paths()).toEqual(["Done/a.txt", "Done/o", "Inbox/k"]);
 });

@@ -35,7 +35,7 @@ export function RulesSheet(p: RulesSheetProps): JSX.Element {
     setBusy(true); setFailed("");
     try { await p.change(next); after?.(); } catch (e) { setFailed(explain(e)); } finally { setBusy(false); }
   };
-  const begin = (make?: (folder: string) => Pick<Rule, "when" | "then">) => setView({ at: "form", isNew: true, rule: { id: newId(), folder, on: true, at: 0, ...(make?.(folder) ?? { when: {}, then: { do: "move", to: folder ? `${folder}/Sorted` : "Sorted" } }) } });
+  const begin = (make?: (folder: string) => Pick<Rule, "when" | "act">) => setView({ at: "form", isNew: true, rule: { id: newId(), folder, on: true, at: 0, ...(make?.(folder) ?? { when: {}, act: { do: "move", to: folder ? `${folder}/Sorted` : "Sorted" } }) } });
   /** Up or down among the rules of its own folder. */
   const shift = (rule: Rule, by: -1 | 1) => void save((all) => {
     const own = all.filter((r) => r.folder === rule.folder), i = own.findIndex((r) => r.id === rule.id), other = own[i + by];
@@ -94,7 +94,7 @@ export function RulesSheet(p: RulesSheetProps): JSX.Element {
 
 /** The sentence, with what was chosen in it standing out. */
 function RuleSaid({ rule, words }: { rule: Rule; words: string }): JSX.Element {
-  const [when = words, then = ""] = words.split(/ arrives, /), icon = rule.then.do === "copy" ? "copy" : rule.then.do === "rename" ? "edit" : rule.then.do === "mark" ? "flag" : "folder";
+  const [when = words, then = ""] = words.split(/ arrives, /), icon = rule.act.do === "copy" ? "copy" : rule.act.do === "rename" ? "edit" : rule.act.do === "mark" ? "flag" : "folder";
   return <><span class="rules-when">{when} arrives,</span> <strong><Icon name={icon} size={13} />{then}</strong></>;
 }
 

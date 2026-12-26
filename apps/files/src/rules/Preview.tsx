@@ -27,11 +27,11 @@ export const fitsIn = (rules: readonly Rule[], entries: readonly FileEntry[], fo
   entries.flatMap((file) => { if (!mayAct(file, folder)) return []; const { steps } = planFor(rules, file, folder, now); return steps.length ? [{ file, steps }] : []; });
 
 const stepWords = (step: Step, folder: string, names: Names): JSX.Element => {
-  const { then } = step.rule;
-  if (then.do === "rename") return <><Icon name="edit" size={12} /><bdi>{step.name}</bdi></>;
-  if (then.do === "mark") return <><Icon name="flag" size={12} /><bdi>{markName(then.mark, names)}</bdi></>;
-  const to = step.to ?? then.to;
-  return <><Icon name={then.do === "copy" ? "copy" : "folder"} size={12} /><bdi title={to}>{to.startsWith(folder ? `${folder}/` : "") ? to.slice(folder ? folder.length + 1 : 0) : to || placeWords(to)}</bdi></>;
+  const { act } = step.rule;
+  if (act.do === "rename") return <><Icon name="edit" size={12} /><bdi>{step.name}</bdi></>;
+  if (act.do === "mark") return <><Icon name="flag" size={12} /><bdi>{markName(act.mark, names)}</bdi></>;
+  const to = step.to ?? act.to;
+  return <><Icon name={act.do === "copy" ? "copy" : "folder"} size={12} /><bdi title={to}>{to.startsWith(folder ? `${folder}/` : "") ? to.slice(folder ? folder.length + 1 : 0) : to || placeWords(to)}</bdi></>;
 };
 export function FitList({ fits, folder, names, out, onOut, most = 6 }: { fits: readonly Fit[]; folder: string; names: Names; /** Left out, by name. */ out?: ReadonlySet<string>; onOut?: (name: string, leave: boolean) => void; most?: number }): JSX.Element {
   const [all, setAll] = useState(false), shown = all || fits.length <= most + 1 ? fits : fits.slice(0, most);

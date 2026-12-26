@@ -80,21 +80,21 @@
 .rules-to bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* What they did. */
-.rules-day { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-day { --at: 56px; /* style-ok: the width of the longest time, so every run lines up under it */ display: flex; flex-direction: column; gap: var(--sp-2); }
 .rules-day > article { padding: var(--sp-3); border-radius: var(--r-xl); background: var(--card, var(--ground)); box-shadow: var(--card-shadow); }
 .rules-day article > header { display: flex; align-items: flex-start; gap: var(--sp-3); }
-.rules-day time { flex: none; min-width: 56px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: calc(20px * var(--text-scale)); }
+.rules-day time { flex: none; min-width: var(--at); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: calc(20px * var(--text-scale)); }
 .rules-day header > span { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
 .rules-day header strong { font-weight: var(--fw-semibold); }
 .rules-day header small { color: var(--muted); font-size: var(--fs-sm); }
 .rules-place-link { padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .rules-place-link:hover { text-decoration: underline; }
-.rules-day article > ul { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-2) 0 0; padding-inline-start: calc(56px + var(--sp-3)); list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
+.rules-day article > ul { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-2) 0 0; padding-inline-start: calc(var(--at) + var(--sp-3)); list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
 .rules-day li { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .rules-day li > small { color: var(--muted); font-size: var(--fs-meta); }
 .rules-day li.stayed > span { color: var(--warn-ink); }
 .rules-day :is(li.undone > span, .undone header strong) { color: var(--muted); }
-.rules-day .rules-more { margin-inline-start: calc(56px + var(--sp-3)); }
+.rules-day .rules-more { margin-inline-start: calc(var(--at) + var(--sp-3)); }
 
 @container rules (max-width: 419px) {
   .rules-ready > ul, .rules-two { grid-template-columns: 1fr; }

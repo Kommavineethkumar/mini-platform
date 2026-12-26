@@ -83,21 +83,21 @@ export function rulesActions(host: RulesHost) {
 
   /** The last step a run was at may have been made, though it could not say so. */
   async function act(ctx: WorkerCtx, folder: string, name: string, step: Step, entry: Entry, open: Map<string, Seen>): Promise<{ name: string; left?: string }> {
-    const { then } = step.rule, from = joinPath(folder, name);
-    if (then.do === "mark") {
+    const { act } = step.rule, from = joinPath(folder, name);
+    if (act.do === "mark") {
       if (ctx.settings?.[FLAGS_KEY] !== true) throw new Error("Marks are off in Labs.");
       const key = markKey(from), at = Date.now(), now = await host.stat(ctx, from);
       if (!now.exists) throw new Error("It is no longer there.");
       // A mark the person gave stays.
-      if (await swap(ctx, key, null, { path: from, kind: "file", mark: then.mark, at, size: now.size ?? 0 })) { entry.did = "marked"; entry.mark = then.mark; entry.markAt = at; }
+      if (await swap(ctx, key, null, { path: from, kind: "file", mark: act.mark, at, size: now.size ?? 0 })) { entry.did = "marked"; entry.mark = act.mark; entry.markAt = at; }
       return { name };
     }
-    if (then.do === "rename") {
+    if (act.do === "rename") {
       const out = await host.move(ctx, { path: from, to: folder, name: step.name ?? name });
       entry.did = "renamed"; entry.to = out.path;
       return { name: out.path.slice(out.path.lastIndexOf("/") + 1) };
     }
-    const to = step.to ?? then.to;
+    const to = step.to ?? act.to;
     if (inTrash(to)) throw new Error("The folder it goes to is in Trash.");
     if (pathSafety(to).blocked) throw new Error("Files keeps the folder it goes to closed.");
     // The folders that are not there yet, so an Undo can take the empty ones away again.
@@ -110,7 +110,7 @@ export function rulesActions(host: RulesHost) {
     const free = missing.length ? name : nextFreeName(name, (await host.list(ctx, to)).map((e) => e.name));
     await knownIn(ctx, to, free, open);
     if (missing.length) entry.made = missing;
-    if (then.do === "move") {
+    if (act.do === "move") {
       const out = await host.move(ctx, { path: from, to, makeFolder: true });
       entry.did = "moved"; entry.to = out.path;
       await knownIn(ctx, parentPath(out.path), out.path.slice(out.path.lastIndexOf("/") + 1), open);
@@ -171,7 +171,7 @@ export function rulesActions(host: RulesHost) {
         if (need > 0) { again(need); continue; }
         if ((waiting.next ?? 0) > now) { again((waiting.next ?? 0) - now); continue; }
       }
-      if (acted >= MOST || Date.now() > until) { if (here) (out.more ??= []).push(name); else again(500); continue; }
+      if (acted >= MOST || Date.now() > until) { if (here) out.more = [...out.more ?? [], name]; else again(500); continue; }
       const done = [...(here ? [] : waiting?.done ?? [])], ids = here ? {} : states;
       const plan = planFor(rules, file, folder, now, { states: ids, done });
       let at = name, failed = false, gone = false;
@@ -180,9 +180,9 @@ export function rulesActions(host: RulesHost) {
         run ??= { id: input.run && RUN_ID.test(input.run) ? input.run : `rules_${crypto.randomUUID()}`, at: now, folder, ...(here ? { asked: true as const } : {}), entries: [] };
         run.entries.push(entry);
         acted++;
-        if (rule.then.do === "move") mine.went = [...mine.went.filter(([n]) => n !== at), [at, file.size, sec] as [string, number, number]].slice(-300);
+        if (rule.act.do === "move") mine.went = [...mine.went.filter(([n]) => n !== at), [at, file.size, sec] as [string, number, number]].slice(-300);
         // A new name is known before it is there, so a stop in between leaves nothing to do twice.
-        if (rule.then.do === "rename" && step.name) mine.wait[step.name] = { size: file.size, sec, since: now, done: [...done, rule.id] };
+        if (rule.act.do === "rename" && step.name) mine.wait[step.name] = { size: file.size, sec, since: now, done: [...done, rule.id] };
         await Promise.all([record(), save()]);
         const state = states[rule.id] ?? { fails: 0 };
         try {
@@ -199,7 +199,7 @@ export function rulesActions(host: RulesHost) {
           entry.error = text(error);
           out.stayed++;
           failed = true;
-          if (rule.then.do === "move") mine.went = mine.went.filter(([n]) => n !== at);
+          if (rule.act.do === "move") mine.went = mine.went.filter(([n]) => n !== at);
           if (step.name) delete mine.wait[step.name];
           const fails = state.fails + 1;
           states[rule.id] = { ...state, fails, last: now, ...(fails >= MAX_FAILS && !isPaused(rule, states) ? { pausedAt: Date.now(), why: entry.error } : {}) };
@@ -302,8 +302,8 @@ export function rulesActions(host: RulesHost) {
       for (let turn = 0; turn < 4; turn++) {
         const raw = await kv.get(ctx, RULES_KEY), rules = readRules(raw);
         const next = rules.map((r): Rule => {
-          const folder = r.folder ? moved(r.folder) : "", to = "to" in r.then && r.then.to ? moved(r.then.to) : undefined;
-          return folder === r.folder && (to === undefined || !("to" in r.then) || to === r.then.to) ? r : { ...r, folder, then: "to" in r.then && to !== undefined ? { ...r.then, to } : r.then };
+          const folder = r.folder ? moved(r.folder) : "", to = "to" in r.act && r.act.to ? moved(r.act.to) : undefined;
+          return folder === r.folder && (to === undefined || !("to" in r.act) || to === r.act.to) ? r : { ...r, folder, act: "to" in r.act && to !== undefined ? { ...r.act, to } : r.act };
         });
         if (next.every((r, i) => r === rules[i])) return true;
         if (!await swap(ctx, RULES_KEY, raw, storedRules(raw, next))) continue;
