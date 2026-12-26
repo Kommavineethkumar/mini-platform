@@ -583,6 +583,12 @@ function clearPaneDrag() {
 let paneDragActive = false;
 
 /**
+ * Arranging the tiles while an app is carried inside the sidebar (frame/sidebar/spacesDrag.ts sets it): over other tiles, folders and spaces.
+ * `over` is false while the drag means something else there (a pair, or a slot of the workspace); `end` drops it where it was over.
+ */
+export const tileCarry: { over?: (src: { appId: string; title: string }, ev: PointerEvent, here: boolean) => void; end?: (release: PointerEvent | undefined) => void } = {};
+
+/**
  * A press on an app icon: once the pointer has moved `PANE_DRAG_THRESHOLD` px and left the sidebar it is a pane drag;
  * releasing on a slot places the app there. A plain click is left alone (the button's own `onClick` opens the app).
  */
@@ -596,7 +602,8 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < PANE_DRAG_THRESHOLD) return;
     moved = true;
     // Still inside the sidebar: nothing to show yet, unless the Pair lab finds another app's icon under the pointer.
-    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); hoverPair(src.appId, ev.clientX, ev.clientY); return; }
+    if (ev.clientX <= sidebarRight() - 12) { if (externalPaneDrag.value) clearPaneDrag(); hoverPair(src.appId, ev.clientX, ev.clientY); tileCarry.over?.(src, ev, !pairTarget.value); return; }
+    tileCarry.over?.(src, ev, false);
     if (pairTarget.value) pairTarget.value = null;
     if (!externalPaneDrag.value) { dragging.value = `${APP_DRAG}${src.appId}`; say(`Picked up ${src.title}. Drop it on a slot of the workspace.`); }
     externalPaneDrag.value = { ...src, x: ev.clientX, y: ev.clientY };
@@ -615,6 +622,7 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     clearPaneDrag();
     pairTarget.value = null;
     if (!moved) return;
+    tileCarry.end?.(drop || pairWith ? undefined : release);
     // The click that follows a drag must not also open the app.
     const eat = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
     window.addEventListener("click", eat, { capture: true, once: true });
