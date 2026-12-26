@@ -1,4 +1,4 @@
-import { Segmented } from "@mini/kit";
+import { Segmented, type StatTile, StatTiles } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { categoryName, type Row, type Weekly } from "./core";
 import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel, weekSummaryText } from "./patternsMath";
@@ -86,8 +86,16 @@ export function PatternsView({weekly, sentences, hours, onToday, onReview, onMon
   const { human, agent, oversight } = weekly.modes;
   const { morning, afternoon, evening } = weekly.timeBands;
   const unused = shares.filter(s => s.hours === 0);
-  const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
-  const of = (n: string) => <span class="pt-of"> {n}</span>;
+  const lights = (r: string) => ({ "data-ref": r, class: on(r) ? "cw-lit" : undefined });
+  const tiles: StatTile[] = [
+    { key: "closed", label: "Closed hours", value: weekly.count, attrs: lights("closed"),
+      ...(prev !== null && { note: vsLastWeekLabel(weekly.count, prev), trend: weekly.count > prev ? "up" as const : weekly.count < prev ? "down" as const : undefined }) },
+    { key: "value", label: "Average value", value: weekly.averageValue != null ? weekly.averageValue.toFixed(1) : null, of: "of 5" },
+    { key: "outputs", label: "With an output", value: weekly.outputCount, of: weekly.count > 0 ? `of ${weekly.count}` : undefined, attrs: lights("outputs") },
+    { key: "interruptions", label: "Interruptions", value: weekly.interruptions, attrs: lights("interruptions") },
+    ...(best ? [{ key: "best", label: "Busiest time", value: best, words: true, attrs: { class: "pt-best" } }] : []),
+    ...(streak > 0 ? [{ key: "streak", label: "Days in a row", value: streakLabel(streak, weekly.days.length), attrs: { class: "pt-streak" } }] : []),
+  ];
   // Nothing closed: one line on how this page fills, not a page of zeros. The sentences (Labs) rest on the numbers, so they keep them.
   const nothing = weekly.count === 0 && !words;
   const numbers = nothing ? <div class="pt-empty">
@@ -96,14 +104,7 @@ export function PatternsView({weekly, sentences, hours, onToday, onReview, onMon
     {onToday && <button type="button" class={quiet ? undefined : "primary"} onClick={onToday}>Go to Today</button>}
   </div> : <>
     {weekly.recommendation && <p>{weekly.recommendation}</p>}
-    <dl class="kpis" aria-label="This week">
-      <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
-      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue != null ? <>{weekly.averageValue.toFixed(1)}{of("of 5")}</> : <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>
-      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">With an output</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}{weekly.count > 0 && of(`of ${weekly.count}`)}</dd></div>
-      <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
-      {best && <div class="kpi pt-best"><dt class="kpi-l">Busiest time</dt><dd class="kpi-v" style={{ margin: 0 }}>{best}</dd></div>}
-      {streak > 0 && <div class="kpi pt-streak"><dt class="kpi-l">Days in a row</dt><dd class="kpi-v" style={{ margin: 0 }}>{streakLabel(streak, weekly.days.length)}</dd></div>}
-    </dl>
+    <StatTiles class="kpis" label="This week" tiles={tiles} />
     {weekly.days.some((d) => d.hours > 0) && <ol class="pt-strip" aria-label="Closed hours, last 7 days">
       {weekly.days.map((d, i) => {
         const at = new Date(`${d.date}T00:00:00Z`);

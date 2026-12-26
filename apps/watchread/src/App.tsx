@@ -3,7 +3,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RemindMeDialog, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RemindMeDialog, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle, WaitingRows } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { copyText } from "@mini/kit/src/copyText";
 import { LeftForm } from "@mini/kit/src/keptForm";
@@ -247,7 +247,7 @@ export function App() {
   return (
     <main ref={all} class="mini-root watchread" data-beside={wide && page ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list ? (error ? <ErrorNote error={error} /> : <div class="wr-main" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>)
+      {!list ? (error ? <ErrorNote error={error} /> : <WaitingRows class="wr-main" shape="cards" head rows={2} label="Reading your list" />)
         : <div class="wr-main">
           {error && <ErrorNote error={error} />}
           {!none && <LeftForm key={mini.context?.workspace} host={mini} what="a title" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}

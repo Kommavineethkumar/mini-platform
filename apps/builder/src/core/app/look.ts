@@ -170,11 +170,13 @@ export const HELPER_SIGNATURES = [
   "demo(examples) -> copies marked demo: true, for examples outside the tables; real(list) -> any list without its examples (export and reminders take real(list))",
   'days(records, "date", "amount", 14) -> [{ day: "2026-12-05", label: "Dec 5", value: 0 }, ...], oldest first, a day with nothing is 0',
   "ticks(max, 4) -> { top: 100, values: [0, 25, 50, 75, 100] }: a round chart axis",
-  "Finished, tested blocks. Use them instead of writing your own form fields, board, calendar, chart or filter; give each its own empty <div>, call it again to redraw, and never name a variable or function of yours like one:",
+  "Finished, tested blocks. Use them instead of writing your own form fields, board, calendar, chart, table or filter; give each its own empty <div>, call it again to redraw, and never name a variable or function of yours like one:",
   'const form = fields(div, "leads", record or {}) -> labelled inputs for every field of that table; leads.add(form.read()) or leads.update(id, form.read(), opened) in try/catch with form.error(err.message); form.focus(), form.dirty(). Call it when the form opens, not at each redraw',
   'board(div, { columns: ["New", "Won"], records, by: "stage", title: (r) => r.company, sub: (r) => r.owner, onMove: (id, column) => leads.update(id, { stage: column }), onOpen: (id) => ... }): drag, keys and a Move menu',
   'month(div, { records, date: "due", end: "until" (optional), title: (r) => r.name, at: "2026-12", onOpen: (id) => ..., onDay: ("2026-12-24") => ..., onMonth: ("2027-01") => ... })',
   'chart(div, { rows: [{ label, value }], kind: "bars", "line" or "split" (shares of a total), format: (v) => money(v), label: "Spending per day" })',
+  'sheet(div, { label: "Leads", columns: [{ key: "company", title: "Company" }, { key: "value", title: "Value", number: true, format: (v) => money(v) }], records, onOpen: (id) => ..., empty: "No leads yet" }): a table that sorts by its headings and turns pages, for records with several fields',
+  'tiles(div, { label: "This month", tiles: [{ label: "Spent", value: money(total), note: "12 more than in May" }] }): two to six key numbers; meter(div, { label: "Budget", value: 45, max: 50, words: "$45 of $50", limit: true }): one bar toward a goal, or with limit: true a limit',
   'picker(div, { options: ["All", "Open"], value, onPick: (v) => ..., label: "Show" }): a filter; undoToast("Lead removed", () => leads.restore(removed))',
 ].join("\n");
 

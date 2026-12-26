@@ -1,6 +1,7 @@
 // What a week held, as a picture of its own: one block for every hour under its day, and where the time went beside the week before.
 // A category pressed in the list keeps its blocks and lets the others fade, so the two are read together.
 import type { ComponentChildren } from "preact";
+import { StatTiles } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { categoryName, type Row } from "../core";
 import { Shares } from "../projects/Shares";
@@ -38,11 +39,11 @@ export function WeekFacts({ facts, today, head, projects = [] }: { /** Where the
       </li>;
     })}</ol>
     {open.length > 0 && <p class="rv-key" aria-hidden="true"><span><span class="rv-block"/>Closed</span><span><span class="rv-block is-open"/>Still open</span></p>}
-    <dl class="kpis" aria-label="The week in numbers">
-      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v">{now.averageValue === null ? <><span aria-hidden="true">–</span><span class="sr-only">No value yet</span></> : <>{now.averageValue.toFixed(1)}<span class="pt-of"> of 5</span></>}</dd>{value && <dd class="pt-vs">{value}</dd>}</div>
-      <div class="kpi"><dt class="kpi-l">With an output</dt><dd class="kpi-v">{now.outputCount}{now.count > 0 && <span class="pt-of"> of {now.count}</span>}</dd></div>
-      <div class="kpi"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v">{now.interruptions}</dd>{before.count > 0 && <dd class="pt-vs">{before.interruptions} the week before</dd>}</div>
-    </dl>
+    <StatTiles class="kpis" label="The week in numbers" tiles={[
+      { key: "value", label: "Average value", value: now.averageValue === null ? null : now.averageValue.toFixed(1), of: "of 5", note: value || undefined },
+      { key: "outputs", label: "With an output", value: now.outputCount, of: now.count > 0 ? `of ${now.count}` : undefined },
+      { key: "interruptions", label: "Interruptions", value: now.interruptions, note: before.count > 0 ? `${before.interruptions} the week before` : undefined },
+    ]} />
     {went.length > 0 && <><h3>Where your time went</h3>
     <ul class="rv-went">{went.map(c => {
       const name = categoryName(c.category), d = c.hours - c.before;

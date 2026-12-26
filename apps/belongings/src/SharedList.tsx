@@ -1,6 +1,6 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, SearchField, IconButton, KindTile, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, SearchField, IconButton, KindTile, ListRow, MenuItem, Popover, ProgressLine, useAutoChunk, useListMotion, WaitingRows } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { dueText } from "./care";
@@ -66,7 +66,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
   const waits = useRef<HTMLUListElement>(null);
   useListMotion(groups, [...([["waiting", waiting], ["mine", withMe], ["keep", toKeep], ["all", shown]] as const).flatMap(([section, all]) => all.map((r) => `${section}:${r.key}`)), ...asked.map((w) => w.key)], { view: query, ready: state === "ready" });
   useOpensRest(waits, allWaiting, SHOWN);
-  if (state === "opening") return <div class="bl-wait" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
+  if (state === "opening") return <WaitingRows class="bl-wait" shape="cards" head rows={2} label="Reading the team's things" />;
   if (state !== "ready") return <TeamNote shared={shared} />;
 
   const pick = (what: () => void) => () => { setMenu(null); what(); };

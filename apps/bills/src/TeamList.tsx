@@ -1,5 +1,5 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, SearchField, IconButton, LinkButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, SearchField, IconButton, LinkButton, ListRow, useListMotion, RollingFigures, WaitingRows } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { Fragment } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
@@ -70,7 +70,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const decide = of("decide"), cancel = of("cancel"), running = of("running"), over = of("over");
   // A subscription is seen to go where it was sent. Those that are over may be folded away, so there it is another row.
   useListMotion(list, [["asked", asked], ["keep", keep], ["decide", decide], ["cancel", cancel], ["wanted", wanted], ["running", running]].flatMap(([title, all]) => (all?.length ? [title as string, ...(all as { key: string }[]).map((r) => r.key)] : [])).concat(over.map((r) => `over ${r.key}`)), { view: query, ready: state === "ready" });
-  if (state === "opening") return <div class="bi-team" aria-hidden="true"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>;
+  if (state === "opening") return <WaitingRows class="bi-team" shape="cards" head rows={2} label="Reading the team's bills" />;
   if (state !== "ready") return <TeamNote subs={subs} />;
 
   const add = { label: "Add a subscription", onClick: onAdd, haspopup: "dialog" as const };

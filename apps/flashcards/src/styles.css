@@ -93,8 +93,7 @@ body { margin: 0; color: var(--ink); }
 .review { min-height: calc(100 * var(--dvh)); max-width: 720px; margin: 0 auto; padding: 0 var(--sp-4); display: flex; flex-direction: column; position: relative; }
 .review-top { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) 0; }
 .progress { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
-.meter { flex: 1 1 60px; height: 4px; border-radius: var(--r-pill); background: var(--hair2); overflow: hidden; }
-.meter span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-layout) var(--ease); }
+.meter { flex: 1 1 60px; }
 .stage {
   min-height: clamp(200px, calc(100 * var(--dvh) - 90px - 80px * var(--text-scale)), 440px);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-5);
@@ -274,6 +273,4 @@ body { margin: 0; color: var(--ink); }
   .choices button[data-own] { border-color: Highlight; }
   .answers button[data-suggested] { border: 2px solid Highlight; }
   .typed { border: 1px solid CanvasText; }
-  .meter { outline: 1px solid CanvasText; }
-  .meter span { background: CanvasText; forced-color-adjust: none; }
 }

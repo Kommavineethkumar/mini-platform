@@ -46,7 +46,7 @@ describe("Capital 7-day patterns, breakdown", () => {
 describe("Capital 7-day patterns, streak", () => {
   it("shows a streak tile for days in a row ending today", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
-    expect(host.querySelector(".pt-streak .kpi-v")?.textContent).toBe("3 days");
+    expect(host.querySelector(".pt-streak .mini-stat-v")?.textContent).toBe("3 days");
   });
 
   it("hides the streak when nothing was closed yesterday or today", async () => {

@@ -43,15 +43,15 @@ describe("bestTimeOfDay", () => {
 describe("Capital 7-day patterns, comparison tiles", () => {
   it("shows vs last week on the closed-hours tile when the hours are given", async () => {
     await act(() => render(<PatternsView weekly={week()} hours={[hour("a", "2026-12-05")]} />, host));
-    expect(host.querySelector('[data-ref="closed"] .pt-vs')?.textContent).toBe("+3 vs last week");
+    expect(host.querySelector('[data-ref="closed"] .mini-stat-n')?.textContent).toBe("+3 vs last week");
   });
   it("leaves the comparison out without hours, and the best time out without data", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
-    expect(host.querySelector(".pt-vs")).toBeNull();
+    expect(host.querySelector(".mini-stat-n")).toBeNull();
     expect(host.querySelector(".pt-best")).toBeNull();
   });
   it("names the best time of day", async () => {
     await act(() => render(<PatternsView weekly={week({ timeBands: { morning: 0, afternoon: 1, evening: 3 } })} />, host));
-    expect(host.querySelector(".pt-best .kpi-v")?.textContent).toBe("Evening");
+    expect(host.querySelector(".pt-best .mini-stat-v")?.textContent).toBe("Evening");
   });
 });

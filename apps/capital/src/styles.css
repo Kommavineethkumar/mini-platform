@@ -222,30 +222,8 @@ section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
 .row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-inline-start: auto; }
 :is(.row-acts, .form-acts) button + button { margin-left: 0; }
 
-/* KPI cards: flat metric tiles, three to a line at most, so six of them fill two lines and leave no hole. */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(var(--kpi-min, 30%), 120px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
-/* Four stand in one line, or two and two; a fifth takes the place the sixth would have had. */
-.kpis:not(:has(> :nth-child(5))) { --kpi-min: 22%; }
-.kpis > :nth-child(5):last-child { grid-column: span 2; }
-.kpi {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-15);
-  min-width: 0;
-  padding: var(--sp-3) var(--sp-35);
-  border-radius: var(--c-card-r, var(--r-md));
-  background: var(--wash);
-  box-shadow: var(--c-card-sh, var(--cap-edge));
-}
-.kpi-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
-.kpi-v {
-  font-variant-numeric: tabular-nums;
-  font-size: calc(var(--fs-head) * 1.1);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-tight);
-  letter-spacing: var(--track-head);
-  color: var(--ink);
-}
+/* The numbers of a page (the kit's StatTiles). */
+.mini-stats.kpis { margin: var(--sp-35) 0 var(--sp-1); }
 
 /* Category bars */
 .cat {
@@ -380,7 +358,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   button, .sections button, input, select, textarea, article, article .row-extra { transition: none; }
 }
 @media (forced-colors: active) {
-  .sections, section, button, input, select, textarea, dialog, .kpi, .splits li { border: 1px solid CanvasText; box-shadow: none; }
+  .sections, section, button, input, select, textarea, dialog, .splits li { border: 1px solid CanvasText; box-shadow: none; }
   .sections button { border-color: transparent; }
   :is(input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp)) { border: 1px solid CanvasText; }
   .sections button[aria-current] { background: Highlight; color: HighlightText; }
