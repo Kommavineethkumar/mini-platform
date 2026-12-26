@@ -61,7 +61,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
 | Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
 | Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
-| Bills | All of a person's bills, the morning reminder | The team's list (keep, cancel, look after) | open |
+| Bills | All of a person's bills, when they are paid and what is due before then, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
@@ -72,7 +72,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; sum up a month or a year; make, change, finish and read projects, and put hours in them; put backlog items on the days of a week and move or swap hours; write the steps and notes of an hour (Focus has its timer) | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
-| Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
+| Dashboard | See which widgets there are; add, take off, put back, resize and move them, on any of the person's dashboards; apply a layout | A widget's own settings, like the links in Quick links; make a dashboard | open |
 | Files | Find, read, write, move, tidy, Trash, kept versions, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
@@ -100,6 +100,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "What is the euro today", with such data saved | `browser.sitedata.list.v1`, then `browser.sitedata.read.v1` | opening the page again, or `browser.watch` which waits for a change |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
+| "What is due before payday", "can I cover the bills until I am paid" | `bills.payday.v1` | `bills.upcoming.v1`, which goes by a number of days |
 | "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
 | "Put my notes on the Dashboard" | `dashboard.tile.add.v1`, for a widget an app has | `dashboard.widget.add.v1`, which makes a new one |
 | "Make that widget bigger" | `dashboard.tile.update.v1` | `dashboard.layout.apply.v1`, which replaces the whole Dashboard |
@@ -112,6 +113,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
+| "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | "Make me an app for my stock" | `builder.starters.find.v1`, then `builder.starter.use.v1` when one fits | `builder.draft.create.v1`, which waits for a press and an AI model |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |

@@ -3,9 +3,10 @@
 import { Banner, Button, Checkbox, Dialog, IconButton, Segmented } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Away } from "./away";
+import { LABEL_COLORS, labelOf, type Kept } from "./labels";
 import type { Occurrence, Stored, WeekStart } from "./model";
 import { canvasMeasure, pngOf, svgOf } from "./print/ops";
-import { countSaid, fileName, printedOf, spanOf, stepOf, titleOf, type Layout, type PaperSize, type PrintAsk, type Range } from "./print/sheets";
+import { countSaid, fileName, printedOf, spanOf, stepOf, titleOf, type Layout, type PaperSize, type PaperLabel, type PrintAsk, type Range } from "./print/sheets";
 import { clearPrint, printSheets } from "./print/window";
 
 const RANGES: { value: Range; label: string }[] = [{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "year", label: "Year" }];
@@ -24,7 +25,9 @@ function savePicture(blob: Blob, name: string): boolean {
   } catch { return false; }
 }
 
-export function PrintDialog({ view, at: first, stored, shared, away, keep, filtered, place, now, hour12, weekStart, onClose }: {
+export function PrintDialog({ labels, view, at: first, stored, shared, away, keep, filtered, place, now, hour12, weekStart, onClose }: {
+  /** The person's own labels. Nobody else sees them, so on a schedule that others see they are left out until they are ticked. */
+  labels: Kept;
   /** The view on screen: what is offered first. */
   view: Range | "agenda"; at: number;
   stored: readonly Stored[];
@@ -39,7 +42,7 @@ export function PrintDialog({ view, at: first, stored, shared, away, keep, filte
   onClose: () => void;
 }) {
   const [range, setRange] = useState<Range>(view === "agenda" ? "week" : view), [layout, setLayout] = useState<Layout>(view === "agenda" ? "list" : "calendar");
-  const [at, setAt] = useState(first), [size, setSize] = useState<PaperSize>(paperHere), [grey, setGrey] = useState(false), [notes, setNotes] = useState(false), [mine, setMine] = useState(!shared);
+  const [at, setAt] = useState(first), [size, setSize] = useState<PaperSize>(paperHere), [grey, setGrey] = useState(false), [notes, setNotes] = useState(false), [mine, setMine] = useState(!shared), [named, setNamed] = useState(!shared);
   const [page, setPage] = useState(0), [busy, setBusy] = useState(false), [said, setSaid] = useState(""), [failed, setFailed] = useState("");
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; clearPrint(); }; }, []);
@@ -47,14 +50,16 @@ export function PrintDialog({ view, at: first, stored, shared, away, keep, filte
   const inRange = useMemo(() => spanOf(range, at, weekStart), [range, at, weekStart]);
   const privates = shared && stored.some((s) => s.private);
   const events = useMemo(() => (mine ? stored : stored.filter((s) => !s.private)), [stored, mine]);
+  const labelled = useMemo(() => stored.some((s) => labelOf(labels, s.id)), [stored, labels]);
+  const label = useMemo(() => (named && labelled ? (o: Occurrence): PaperLabel | undefined => { const l = labelOf(labels, o.eventId); return l && { name: l.name, hex: LABEL_COLORS[l.color].hex }; } : undefined), [named, labelled, labels]);
   const list = layout === "list" && range !== "year";
   // Said on the page as well: somebody who only has the paper should know that it is not everything.
   const says = [filtered, privates && !mine ? "Without Only me events" : ""].filter(Boolean).join(". ") || undefined;
-  const ask: PrintAsk = { range, at, layout: list ? "list" : "calendar", size, grey, notes, events, keep, away, now, hour12, weekStart, place, says, measure };
+  const ask: PrintAsk = { range, at, layout: list ? "list" : "calendar", size, grey, notes, events, keep, away, now, hour12, weekStart, place, says, label, measure };
   // The clock ticks under the dialog; the page only changes with the day.
   const today = new Date(now).toDateString();
   // `ask` is made anew each time, from what is listed here.
-  const printed = useMemo(() => printedOf(ask), [range, inRange.start, list, size, grey, notes, events, keep, away, today, hour12, weekStart, place, says, measure]);
+  const printed = useMemo(() => printedOf(ask), [range, inRange.start, list, size, grey, notes, events, keep, away, today, hour12, weekStart, place, says, label, measure]);
   const pages = printed.sheets.length, shown = Math.min(page, pages - 1), sheet = printed.sheets[shown];
   const name = fileName(range, at, weekStart), title = titleOf(range, at, weekStart);
   const picture = useMemo(() => (sheet ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgOf(sheet, title))}` : ""), [sheet, title]);
@@ -115,6 +120,7 @@ export function PrintDialog({ view, at: first, stored, shared, away, keep, filte
           <div class="import-choice"><span aria-hidden="true">Colours</span><Segmented kind="choice" label="Colours" value={grey ? "grey" : "colour"} items={[{ value: "colour", label: "Colour" }, { value: "grey", label: "Black and white" }]} onChange={(v) => setGrey(v === "grey")} /></div>
           <div class="import-choice"><span aria-hidden="true">Paper</span><Segmented kind="choice" label="Paper" value={size} items={[{ value: "a4", label: "A4" }, { value: "letter", label: "Letter" }]} onChange={setSize} /></div>
           {list && <Checkbox label="Include notes" checked={notes} onChange={setNotes} />}
+          {labelled && <Checkbox label="Show my labels" sub={shared ? "Whoever has the page can read them" : grey ? "By name, in a list" : "Their colours, with a key"} checked={named} onChange={setNamed} />}
           {privates && <Checkbox label="Include my Only me events" sub="Whoever has the page can read them" checked={mine} onChange={setMine} />}
           {filtered && <p class="print-hint">{filtered}, as on screen.</p>}
         </div>

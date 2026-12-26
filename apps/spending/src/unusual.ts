@@ -63,7 +63,7 @@ export function unusual(byMonth: ReadonlyMap<string, readonly Entry[]>, period: 
     for (const e of list) push(byAmount, e.amount, e);
     for (const same of byAmount.values()) {
       let run: Entry[] = [];
-      for (const e of same) { const last = run[run.length - 1]; if (last && apart(last, e) <= 1) run.push(e); else { if (run.length > 1) runs.push(run); run = [e]; } }
+      for (const e of same) { const last = run[run.length - 1]; if (last?.part && last.part.id === e.part?.id) continue; if (last && apart(last, e) <= 1) run.push(e); else { if (run.length > 1) runs.push(run); run = [e]; } }
       if (run.length > 1) runs.push(run);
     }
     const [run] = runs, a = run?.[0], z = run?.[run.length - 1];
