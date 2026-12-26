@@ -1,0 +1,15 @@
+/* A card's days under its words, and the small timeline in the recap (TimelineDoor.tsx). */
+.creative-app .card-when { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; margin: 0; padding: 1px var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); cursor: pointer; }
+.creative-app .card-when:hover { background: var(--fill3, var(--sel)); color: var(--ink); }
+.creative-app .card-when:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .card-when svg { flex: none; }
+.tl-recap-list { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.tl-recap-row { display: flex; align-items: flex-start; gap: var(--sp-2); padding-block: var(--sp-1); }
+.tl-recap-b { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); font-size: var(--fs-sm); }
+.tl-recap-t { overflow: hidden; color: var(--ink); font-size: var(--fs-body); text-overflow: ellipsis; white-space: nowrap; }
+.tl-recap-row.done .tl-recap-t { color: var(--muted); }
+.tl-recap-strip { position: relative; height: 4px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.tl-recap-strip > i { position: absolute; inset-block: 0; min-width: 4px; border-radius: inherit; background: var(--accent); }
+.tl-recap-row.done .tl-recap-strip > i { background: var(--ok); }
+@media (pointer: coarse) { .creative-app .card-when { min-height: var(--hit); padding-inline: var(--sp-25); } }
+@media (forced-colors: active) { .creative-app .card-when { border: 1px solid ButtonText; } .tl-recap-strip { border: 1px solid CanvasText; } .tl-recap-strip > i { background: Highlight; forced-color-adjust: none; } }
