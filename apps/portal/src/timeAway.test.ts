@@ -31,7 +31,7 @@ describe("when", () => {
     expect(worthSaying(list, "mia", now())?.id).toBe("soon");
     expect(worthSaying(list, "mia", now(), "2027-02-03")?.id).toBe("late");
     expect(worthSaying(list, "acct/ben", now())?.id).toBe("now");
-    expect([worthSaying([list[0]!], "mia", now()), worthSaying(undefined, "mia", now())]).toEqual([undefined, undefined]);
+    expect([worthSaying(list.slice(0, 1), "mia", now()), worthSaying(undefined, "mia", now())]).toEqual([undefined, undefined]);
     expect(current(list, now()).map((a) => a.id)).toEqual(["now", "soon", "late"]);
   });
 });
@@ -73,7 +73,7 @@ describe("words", () => {
 });
 
 describe("the form", () => {
-  const mine = [away("a", "me", days("2026-12-26", "2026-12-28"))];
+  const first = away("a", "me", days("2026-12-26", "2026-12-28")), mine = [first];
   it("begins on the first free day, keeps the length when the first day moves, and never leaves an empty day", () => {
     expect(freshDraft(mine, "2026-12-26")).toMatchObject({ from: "2026-12-29", until: "2026-12-29" });
     const d = { ...freshDraft([], "2026-12-26"), until: "2026-12-30" };
@@ -87,7 +87,7 @@ describe("the form", () => {
     expect([why({}), why({ from: "" }), why({ until: "" }), why({ until: "2026-12-27" }), why({ from: "2026-12-01", until: "2026-12-02" }), why({ until: "2028-01-01" }), why({ from: "2026-12-27" }), why({ note: "x".repeat(281) })])
       .toEqual([null, "from", "until", "until", "until", "until", "from", "note"]);
     // An entry does not stand in its own way.
-    expect(problemOf(draftOf(mine[0]!), [], now())).toBeNull();
+    expect(problemOf(draftOf(first), [], now())).toBeNull();
   });
   it("knows when whoever covers is away too, and what being back sooner leaves", () => {
     const list = [away("r", "ravi", days("2026-12-30", "2027-01-02"))];

@@ -1,13 +1,13 @@
 // People, "Time away": what the person entered and whom they cover for, and under it who of the team is away in the coming weeks, as a
 // strip of days by person or, in a narrow pane, as a list. Everybody enters only their own. The form is AwayForm.tsx, the words and
-// the rows of the strip are ../timeAway.ts.
+// the rows of the strip are ../timeAway.ts. In the strip the name is the one stop for the keyboard and says it all; a bar is for the pointer.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, LinkButton, Pill, Section, Select } from "@mini/kit";
 import { useNarrow } from "../fitTable";
 import { toPortalError } from "../host";
-import { Async, Avatar, EmptyState, MoreMenu, Note, toast, type Resource } from "../kitx";
-import { isoDay } from "../projects";
+import { Async, Avatar, EmptyState, Note, toast, type Resource } from "../kitx";
+import { addDays, isoDay } from "../projects";
 import { useSession } from "../session";
 import { awayTodayWords, awayWords, cap, current, draftOf, endedNow, groups, inWords, isNow, isOver, lengthWords, longDay, spanWords, stripDays, stripRows, weekStart, type Away, type AwayRead } from "../timeAway";
 import { addAway, answerCover, cancelAway, changeAway } from "../timeAwayApi";
@@ -20,6 +20,8 @@ import { Leaf } from "./AwayNote";
 /** Weeks that fit side by side, so that a day keeps room for its number. */
 const weeksIn = (width: number) => (width > 0 && width < 760 ? 2 : width > 0 && width < 980 ? 3 : 4);
 const WEEKS_AHEAD = 52;
+/** The column of names (--ta-name in timeAway.css). */
+const NAME_PX = 190;
 /** Rows before "Show all". */
 const ROWS = 12;
 
@@ -70,7 +72,7 @@ function Mine({ a, now, onChange }: { a: Away; now: Date; onChange: () => void }
   const undo = (run: () => Promise<unknown>) => ({ label: "Undo", run: () => run().then(tellAway, (e: unknown) => { toast(toPortalError(e).message, "error"); }) });
   const cancel = () => act("cancel", () => cancelAway(org, a.id), () => toast("Your time away is cancelled", "ok", undo(() => addAway(org, draftOf(a)))));
   // Back sooner than they said: it ends yesterday, and one that began today goes.
-  const back = () => (ends ? act("back", () => changeAway(org, a.id, { until: ends, untilNoon: false }), () => toast("Welcome back. Your team sees that you are here.", "ok", undo(() => changeAway(org, a.id, { until: a.until, untilNoon: a.untilNoon })))) : cancel());
+  const back = () => (ends ? act("back", () => changeAway(org, a.id, { until: ends, untilNoon: false }), () => toast("Your team sees that you are here", "ok", undo(() => changeAway(org, a.id, { until: a.until, untilNoon: a.untilNoon })))) : cancel());
   return (
     <li class="ta-row"><Leaf day={a.from} now={here} />
       <div class="ta-row-main">
@@ -142,9 +144,11 @@ function Team({ away, now, people, teams, onPerson, more }: { away: readonly Awa
   const inTeam = useMemo(() => new Set(people.filter((p) => p.teams?.some((t) => t.workspaceId === team)).map((p) => bare(p.userId))), [people, team]);
   const shown = team ? away.filter((a) => inTeam.has(bare(a.userId))) : away;
   const today = current(shown, now).filter((a) => isNow(a, now));
-  const span = weeksIn(width), first = weekStart(now, weeks), { days, months } = stripDays(first, span * 7, now), last = days[days.length - 1]!.day;
+  const span = weeksIn(width), first = weekStart(now, weeks), { days, months } = stripDays(first, span * 7, now), last = addDays(first, days.length - 1);
   const rows = stripRows(shown.filter((a) => !isOver(a, now) || a.until >= isoDay(now)), first, days.length), cut = all ? rows : rows.slice(0, ROWS);
   const next = current(shown, now).find((a) => a.from > last);
+  /** How wide a bar is drawn, in pixels, so that it holds words only where they fit. */
+  const wide = (b: { start: number; end: number }) => (((width || 900) - NAME_PX) / (days.length * 2)) * (b.end - b.start);
   return (
     <Section title="Your team">
       <div ref={box} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
@@ -172,14 +176,14 @@ function Team({ away, now, people, teams, onPerson, more }: { away: readonly Awa
             </div>
             {rows.length ? <ul class="ta-people" aria-label="Who is away in these weeks">{cut.map((r) => (
               <li key={r.userId} class="ta-person">
-                <button type="button" class="ta-who" onClick={() => onPerson(r.userId)}><Avatar name={r.name} size={24} /><span class="ell">{r.name}</span></button>
+                <button type="button" class="ta-who" aria-label={`${r.name}, away ${r.bars.map((b) => [spanWords(b.away, now), b.away.cover && `${b.away.cover.name} covers`].filter(Boolean).join(", ")).join("; ")}`} onClick={() => onPerson(r.userId)}><Avatar name={r.name} size={24} /><span class="ell">{r.name}</span></button>
                 <div class="ta-halves">{r.bars.map((b) => {
-                  const words = spanWords(b.away, now), size = b.end - b.start, cover = b.away.cover;
+                  const words = spanWords(b.away, now), size = wide(b), cover = b.away.cover;
                   return (
-                    <button key={b.away.id} type="button" class="ta-bar" style={{ gridColumn: `${b.start} / ${b.end}` }} data-now={isNow(b.away, now) ? "" : undefined} data-before={b.before ? "" : undefined} data-after={b.after ? "" : undefined}
+                    <button key={b.away.id} type="button" tabIndex={-1} class="ta-bar" style={{ gridColumn: `${b.start} / ${b.end}` }} data-now={isNow(b.away, now) ? "" : undefined} data-before={b.before ? "" : undefined} data-after={b.after ? "" : undefined}
                       title={[words, cover && `${cover.name} covers`].filter(Boolean).join(". ")} aria-label={[`${r.name}, away ${words}`, cover && `${cover.name} covers`].filter(Boolean).join(". ")} onClick={() => onPerson(r.userId)}>
-                      {size >= 8 && <span class="ell">{size >= 14 && cover ? `${words} · ${cover.name} covers` : words}</span>}
-                      {cover && size >= 4 && <Avatar name={cover.name} size={18} />}
+                      {size >= 132 && <span class="ell">{size >= 230 && cover ? `${words} · ${cover.name} covers` : words}</span>}
+                      {cover && size >= 44 && <Avatar name={cover.name} size={18} />}
                     </button>
                   );
                 })}</div>

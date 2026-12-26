@@ -53,7 +53,7 @@
 .ta-ground { position: absolute; inset-block: 0; inset-inline: var(--ta-name) 0; pointer-events: none; }
 .ta-ground > i { grid-column: span 2; border-inline-start: 1px solid transparent; }
 .ta-ground > i[data-week] { border-inline-start-color: var(--hair); }
-.ta-ground > i[data-off] { background: var(--fill); }
+.ta-ground > i[data-off] { background: var(--fill2); }
 .ta-ground > i[data-today] { background: var(--progress-wash); }
 .ta-head { position: relative; display: grid; grid-template-columns: var(--ta-name) minmax(0, 1fr); border-bottom: 1px solid var(--hair); }
 .ta-head > span { align-self: end; padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }

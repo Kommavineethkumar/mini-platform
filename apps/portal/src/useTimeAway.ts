@@ -28,11 +28,15 @@ export function useTimeAway(s: Session, on = true): Resource<AwayRead | null> & 
     const read = () => { timer ??= setTimeout(() => { timer = undefined; void again.current(); }, 250); };
     const now = () => { void again.current(); };
     heard.add(now);
-    let off: (() => void) | undefined;
+    const offs: ((() => void) | undefined)[] = [];
     try {
-      off = mini.on?.("portal.event", (e) => { if (e?.action === "time_away.changed" && e.account === s.account && typeof e.orgId === "string" && bare(e.orgId) === org) read(); });
+      // After a lost connection what was missed is not told one by one: `portal.resync` says to read again.
+      for (const kind of ["portal.event", "portal.resync"] as const) offs.push(mini.on?.(kind as string, (raw) => {
+        const e = raw as { action?: unknown; account?: unknown; orgId?: unknown } | null;
+        if ((kind === "portal.resync" || e?.action === "time_away.changed") && e?.account === s.account && typeof e.orgId === "string" && bare(e.orgId) === org) read();
+      }));
     } catch { /* outside the shell nothing says so */ }
-    return () => { heard.delete(now); clearTimeout(timer); off?.(); };
+    return () => { heard.delete(now); clearTimeout(timer); for (const off of offs) off?.(); };
   }, [reads, s.account, org]);
   const shows = !!res.data?.away.length;
   useEffect(() => {

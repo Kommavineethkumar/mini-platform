@@ -20,6 +20,7 @@ Effective permissions (subset enforced in v1):
 | set a member's manager | org owner/admin (§ Company structure) |
 | set a member's title | org owner/admin, or the member themself |
 | read the people directory | any active member; guests see names only |
+| see who is away (§ Time away) | any active member except guests; each person enters only their own |
 | create workspaces | org owner/admin |
 | create projects | workspace admin, org owner/admin |
 | approve listing for project | project manager, workspace admin, org owner/admin |
@@ -1535,6 +1536,28 @@ A person acts for a workspace when they can manage it (workspace admin or org ad
 * Table `joint_runs` (migration `p58_joint_runs`); the run is stored as JSON.
 
 The web UI is the *Joint runs* section of `apps/portal`. It does not fall back to legacy reconciliation. A closed run shows `settlementReceipt: {review, by}` to the requester and sponsor, with the frozen statement. The producer sees no amounts or settlement witness.
+
+## Time away
+
+People say on which days they are away, so that nobody waits for them in vain. Each person enters, changes and cancels their own; nobody does it for them, an owner or admin included. **No reason is asked for, kept or shown.** All bodies are camelCase.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{o}/time-away` | `{away, more, earlier, mayEnter}`. `away`: every entry of an active member that is now or ahead, the first to begin first (3,000 at most, then `more` is `true`). `earlier`: the caller's own that are over, the latest first |
+| `POST /orgs/{o}/time-away` `{from, until, fromNoon?, untilNoon?, note?, coverId?}` | the caller is away from the first day up to and including the last → `{entry, created}`. The same days, note and cover sent twice answer the entry that is there, with `created: false` |
+| `PATCH /orgs/{o}/time-away/{id}` (any of the same) | change one's own while it is not over; `coverId: null` for nobody. Being back sooner is an earlier `until`, yesterday at the earliest |
+| `DELETE /orgs/{o}/time-away/{id}` | cancel or remove one's own |
+| `POST /orgs/{o}/time-away/{id}/cover` `{answer: seen\|cannot}` | whoever covers has seen it, or cannot: then nobody covers and the person who is away is told |
+
+An entry is `{id, userId, name, from, until, fromNoon, untilNoon, note, cover: {userId, name} | null}`. To the person themselves it also has `coverLeft` (whoever covered is no longer a member) and `coverDeclined` `{userId, name}`; to whoever covers, `coverSeen`, which is `false` again after new days. Nobody else gets these three.
+
+* **Who reads it.** Active members who are not guests. A guest gets `403`, never an empty list, which would say that everybody is there. What is over is only for its person, and is deleted 90 days after its last day.
+* **Days** are calendar days (`YYYY-MM-DD`) as their person means them, with no time zone. `fromNoon`: the first day from midday only. `untilNoon`: the last day until midday only. The portal counts a day as over once it has ended everywhere (UTC−12), so an app compares with its reader's own today.
+* **What is refused** (`400` with `detail.field`): a day that does not exist, a last day before the first, a last day that is over, a first day more than 31 days back, days more than a year ahead, a note over 280 characters, and a cover who is the person, a guest or no active member. Days that share a half day with another entry of the same person: `409`, `detail` `{code: "time_away_overlap", id, from, until}`.
+* **The event** `time_away.changed` goes to everybody on the organisation's stream with `data: {}` and no actor or id, since guests share that stream. Read the list again. The audit log has `time_away.add`, `.change`, `.cancel` and `.cover_declined` with ids, never the days or the note.
+* Table `time_away` (migration `time_away`).
+
+In `apps/portal` it is the *Time away* view of People, and one line under a name in the list, on a person's sheet, in a direct conversation and beside whoever is given a task, where one press gives it to whoever covers. Home says when somebody asks the reader to cover. It informs and stops nobody.
 
 ## Blocked-job escalation (Prompt 59)
 

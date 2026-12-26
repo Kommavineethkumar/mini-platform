@@ -235,9 +235,10 @@ export interface Group { key: string; label: string; rows: Away[] }
 export function groups(list: readonly Away[], now: Date): Group[] {
   const next = weekStart(now, 1), after = weekStart(now, 2), out: Group[] = [];
   for (const a of current(list, now)) {
-    const [key, label] = isNow(a, now) ? ["now", "Away now"] : a.from < next ? ["week", "Later this week"] : a.from < after ? ["next", "Next week"] : [a.from.slice(0, 7), monthLong(a.from)];
+    const key = isNow(a, now) ? "now" : a.from < next ? "week" : a.from < after ? "next" : a.from.slice(0, 7);
+    const label = key === "now" ? "Away now" : key === "week" ? "Later this week" : key === "next" ? "Next week" : monthLong(a.from);
     const g = out.find((x) => x.key === key);
-    if (g) g.rows.push(a); else out.push({ key: key!, label: label!, rows: [a] });
+    if (g) g.rows.push(a); else out.push({ key, label, rows: [a] });
   }
   return out;
 }
