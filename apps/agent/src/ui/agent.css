@@ -253,11 +253,10 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .composer:not(.hero) .bar > * { flex: none; }
 .composer:not(.hero) .bar > .send { position: absolute; inset-inline-end: 0; bottom: 0; width: var(--ag-send); height: var(--ag-send); }
 /* Stop comes beside Send while an answer is being written, and shrinks away where it stood once it is done. */
-.composer:not(.hero) .bar > .send.stop { animation: ag-stop-in var(--dur-layout) var(--ease-settle); --exit: on; --exit-scale: .8; }
+.composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); animation: ag-stop-in var(--dur-layout) var(--ease-settle); --exit: on; --exit-scale: .8; }
 @keyframes ag-stop-in { from { opacity: 0; transform: scale(.8); } }
 :root[data-motion="reduced"] .composer .bar > .send.stop { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .composer .bar > .send.stop { animation-name: mini-fade; } }
-.composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); }
 .composer:not(.hero) .bar > .pick-model { flex: 0 1 auto; min-width: 0; display: inline-flex; }
 .pick-model > .pick { max-width: 100%; min-width: 0; }
 .pick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
