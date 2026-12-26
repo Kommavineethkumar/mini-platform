@@ -113,6 +113,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
+| "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | "Make me an app for my stock" | `builder.starters.find.v1`, then `builder.starter.use.v1` when one fits | `builder.draft.create.v1`, which waits for a press and an AI model |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
