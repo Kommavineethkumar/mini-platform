@@ -142,7 +142,7 @@ const HOOKS: ReadonlyArray<readonly [number, string, string, string, string]> = 
   [45, ".mini-dialog", "box-shadow", "pop-sh", "var(--pop-shadow)"],
   [45, ".mini-sheet", "box-shadow", "pop-sh", "var(--pop-shadow)"],
   [46, ".mini-dialog", "border-radius", "dlg-r", "var(--r-2xl)"],
-  [46, ".mini-sheet", "border-radius", "dlg-r", "var(--r-xl)"],
+  [46, ".mini-sheet", "border-radius", "dlg-r", "var(--r-2xl)"],
 ];
 
 describe("the hooked rows of spec 2.1", () => {

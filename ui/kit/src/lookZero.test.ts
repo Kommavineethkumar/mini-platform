@@ -245,7 +245,7 @@ const ADDED_RULES: readonly string[] = [
   ".wv-under{display: flex;align-items: baseline;gap: var(--sp-1);min-width: 0;min-height: calc(var(--fs-meta) * 1.4);color: var(--wv-ink-2);white-space: nowrap;}",
   ".wv-under > :is(.wv-mark, .wv-time){flex: none;max-width: 100%;overflow: hidden;text-overflow: ellipsis;font-size: var(--fs-meta);}",
   '.wg[data-wsize="m"] .wv-list:not(.wv-agenda)[data-rows] .wv-row{padding-block: calc(var(--sp-15) / 2);}',
-  ".wv-foot-line{flex: none;display: flex;align-items: center;gap: var(--sp-2);margin-top: var(--sp-15);padding-top: var(--sp-15);border-top: .5px solid var(--wv-hair);color: var(--wv-ink-2);}",
+  ".wv-foot-line{flex: none;display: flex;align-items: center;gap: var(--sp-2);margin-top: var(--sp-15);padding-top: var(--sp-15);border-top: var(--bw) solid var(--wv-hair);color: var(--wv-ink-2);}",
   ".wv-foot-line > .wv-foot-n{flex: none;font-size: var(--fs-meta);}",
   // A title comes first: what would cut it goes to the second line; a row with no icon has a point, and "+3 more" stands beside the button.
   '.wv-list[data-rows="line"] .wv-row{min-height: 28px;padding-block: var(--sp-05);}',

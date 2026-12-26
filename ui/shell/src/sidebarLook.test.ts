@@ -83,6 +83,8 @@ describe("sidebar rules read the look", () => {
       const MOVED_TO_SCALE = [".search-pill { border-radius }", ".sb-item { border-radius }", ".sb-pilerow { border-radius }", ".set-layout > nav .row { border-radius }"];
       const mismatches = compared.filter((r) => {
         const now = r.now.replace(/^min\((\S+), 16px\)$/, "$1");
+        // The command bar has a dialog's corner (edges.scan.test.ts), as it already had wherever native.css draws it.
+        if (where(r.d) === ".palette { border-radius }") return now !== "var(--r-2xl)";
         // D6 rounds the row pill to the large step on purpose.
         return MOVED_TO_SCALE.includes(where(r.d)) ? now !== (where(r.d) === ".sb-item { border-radius }" ? "var(--r-lg)" : "var(--r-md)") : !r.base.includes(now);
       }).map((r) =>
