@@ -7,7 +7,7 @@
 // The board handed in is veiled already while the votes are hidden, so no count and no order made from them is in here.
 import { sourceMarkdown } from "./cardSource";
 import type { DetailLines } from "./cardDetailRules";
-import { LEAD } from "./handoff";
+import { leadFirst } from "./handoff";
 import { cardLine, cardOrigin, heldBy, isLabel, isTask, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, NO_TASKS, oneLine, RECAP_LANE_CARDS, RECAP_TOP, tallyOf, taskBox, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane, type RecapCard, type TaskMark, type TasksFor } from "./model";
 
 export const ACTIONS = "Actions";
@@ -48,8 +48,7 @@ export interface Says {
 
 /** The parts with something in them, in order. */
 export function recapParts(kind: Kind, board: Board, { open = NONE_OPEN, told }: Pick<Says, "open" | "told"> = {}): RecapPart[] {
-  const order = LEAD[kind];
-  const lanes = [...board.lanes].sort((a, b) => order.indexOf(a.lane.id) - order.indexOf(b.lane.id));
+  const lanes = leadFirst(kind, board.lanes);
   const actions: RecapPart["cards"] = [], questions: RecapPart["cards"] = [];
   const own = lanes.map(({ lane, cards }) => ({
     lane,

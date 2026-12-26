@@ -1,5 +1,5 @@
 // "Show your work": a web page, something in Mini or a picture, put with a line of one's own check-in. Pure: useShownWork.ts keeps
-// them and ShownWork.tsx draws them.
+// them and ShownWorkParts.tsx draws them.
 //
 // The check-in itself stays as it was written, so an older Mini shows its words. In a project the things live in its shared room
 // "shown" (this app's own), which only whoever can read the project can open. An entry counts only when the Portal recorded it from the

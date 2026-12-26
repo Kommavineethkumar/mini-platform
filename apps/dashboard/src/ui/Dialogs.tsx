@@ -84,6 +84,8 @@ export function PresetsDialog() {
         ))}
       </ul>
       <div class="preset-add">
+        {!store.fixed.value && <><p class="muted">Or keep it, and make a second dashboard beside it.</p>
+        <Button icon="plus" onClick={() => { modal.value = { t: "new-dashboard" }; }}>New dashboard…</Button></>}
         <p class="muted">Or keep your dashboard as it is and add the briefing cards to it.</p>
         <Button icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bots</Button>
       </div>
@@ -122,7 +124,7 @@ export function IODialog() {
             <label class="btn io-file"><Icon name="upload" size={14} />Choose a file…<input type="file" accept="application/json,.json" onChange={pickFile} /></label>
             <TextArea label="Or paste it here" rows={8} mono value={text} onInput={setText} placeholder='{ "format": "mini.dashboard/v1", … }' />
             {parsed && (parsed.ok
-              ? <p class="ok-t" role="status">Ready: {parsed.widgets} widget{parsed.widgets === 1 ? "" : "s"}{parsed.custom ? `, ${parsed.custom} you built` : ""}. This replaces the dashboard of this workspace.</p>
+              ? <p class="ok-t" role="status">Ready: {parsed.widgets} widget{parsed.widgets === 1 ? "" : "s"}{parsed.custom ? `, ${parsed.custom} you built` : ""}. This replaces {store.pages.several.value ? store.pages.current.name : "the dashboard of this workspace"}.</p>
               : <p class="bad-t" role="alert">{parsed.error}</p>)}
           </>}
     </Dialog>

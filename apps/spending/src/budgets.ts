@@ -86,6 +86,9 @@ export function leftWords(s: Pick<Standing, "limit" | "carried" | "spent">, say:
   return left < 0 ? `${say(-left)} over` : left === 0 ? "Nothing left" : `${say(left)} left`;
 }
 
+/** "₹340 of ₹500", or "₹340 spent" where the month before went over by all of it: "of -₹50" says nothing. */
+export const spentWords = (s: Pick<Standing, "limit" | "carried" | "spent">, say: Say): string => (s.limit + s.carried > 0 ? `${say(s.spent)} of ${say(s.limit + s.carried)}` : `${say(s.spent)} spent`);
+
 /** The short form beside a category's bar in the month, and in the command bar. */
 export const shortWords = (s: Pick<Standing, "limit" | "carried" | "spent" | "state">, say: Say): string =>
   s.state === "used" ? "Used up" : s.state === "nearly" ? `Nearly used, ${leftWords(s, say)}` : leftWords(s, say);

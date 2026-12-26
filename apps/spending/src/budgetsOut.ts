@@ -59,7 +59,7 @@ export function budgetsOut(month: string, entries: readonly Entry[], before: rea
   const book = bookIn(now, month), say = sayIn(book), dec = (n: number): number => toDecimal(n, book.cash), usual = usualOf(before, book);
   const stand = (list: readonly Entry[], limit: number, more: number): StandingOut => {
     const s = standing(list, limit, more, month, today);
-    return { limit: dec(limit), carried: dec(more), spent: dec(s.spent), left: dec(leftOf(s)), count: list.length, state: s.state, projected: s.projected === null ? null : dec(s.projected), note: `${leftWords(s, say)} of ${say(limit + more)}. ${paceWords(s, month, book.cash, say)}.` };
+    return { limit: dec(limit), carried: dec(more), spent: dec(s.spent), left: dec(leftOf(s)), count: list.length, state: s.state, projected: s.projected === null ? null : dec(s.projected), note: `${leftWords(s, say)}${limit + more > 0 ? ` of ${say(limit + more)}` : ""}. ${paceWords(s, month, book.cash, say)}.` };
   };
   const under = new Map<string, Entry[]>();
   for (const e of entries) { const id = countsUnder(e, book), list = under.get(id); if (list) list.push(e); else under.set(id, [e]); }

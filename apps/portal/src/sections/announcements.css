@@ -20,11 +20,11 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--r-2xl);
+  border-radius: var(--c-tile-r, var(--r-2xl));
   background: color-mix(in srgb, var(--accent) 14%, var(--raised));
   color: var(--accent-text);
 }
-.ann-mark[data-small] { width: var(--ann-mark); height: var(--ann-mark); border-radius: var(--r-lg); }
+.ann-mark[data-small] { width: var(--ann-mark); height: var(--ann-mark); border-radius: var(--c-tile-r, var(--r-lg)); }
 .ann-mark[data-quiet] { background: var(--fill2); color: var(--ink2); }
 .ann-hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ann-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--pt-fs-sm); color: var(--muted); min-height: 20px; }
@@ -35,7 +35,9 @@
 .ann-by { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--pt-fs-sm); color: var(--muted); }
 .ann-by b { font-weight: var(--fw-medium); color: var(--ink2); }
 .ann-late { color: var(--danger-ink); font-weight: var(--fw-medium); }
-.ann-hero > .ib { position: absolute; top: var(--sp-2); right: var(--sp-2); }
+.ann-hero > .ib { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-2); }
+/* The first line keeps clear of the button in the corner. */
+.ann-hero:has(> .ib) .ann-eyebrow { padding-inline-end: var(--sp-6); }
 
 /* A line of a list: a real button, with what it asks at its end. */
 .ann-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -112,7 +114,7 @@
 
 @container (max-width: 560px) {
   .ann-hero { padding: var(--sp-4); gap: var(--sp-3); }
-  .ann-hero > .ann-mark { width: 34px; height: 34px; border-radius: var(--r-lg); }
+  .ann-hero > .ann-mark { width: 34px; height: 34px; border-radius: var(--c-tile-r, var(--r-lg)); }
   .ann-row { flex-wrap: wrap; }
   .ann-row-main { flex-basis: calc(100% - var(--ann-mark) - var(--sp-3)); }
   .ann-row-end { max-width: 100%; flex-direction: row; align-items: center; margin-inline-start: calc(var(--ann-mark) + var(--sp-3)); }

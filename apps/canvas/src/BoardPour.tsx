@@ -17,7 +17,7 @@ import type { Mode } from "./tools";
 export const POUR_KINDS: readonly PlacedKind[] = ["sticky", "text", "rect", "ellipse", "frame", "diamond", "pill", "hexagon", "cylinder", "table"];
 
 /** A small picture of each kind, drawn in the tile's colour. */
-const GLYPH: Record<PlacedKind, ComponentChild> = {
+const GLYPH: Partial<Record<PlacedKind, ComponentChild>> = {
   sticky: <path d="M5 4h14v11l-5 5H5z M14 20v-5h5" />,
   text: <path d="M5 6V4h14v2 M12 4v16 M9 20h6" />,
   rect: <rect x="3" y="6" width="18" height="12" rx="2" />,

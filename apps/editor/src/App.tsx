@@ -143,6 +143,8 @@ import { ConflictStatus } from "./conflicts/ConflictStatus";
 import { useClash, useConflicts } from "./conflicts/useConflicts";
 import { useGuides } from "./guides/useGuides";
 import { useWriting } from "./writing/useWriting";
+import { isPicture, isSvg } from "./pictures/model";
+import { usePictures } from "./pictures/usePictures";
 import { COLOUR_KEY, useColours } from "./colours/useColours";
 import { useIndent } from "./indent/useIndent";
 import { useSayEdit } from "./sayedit/useSayEdit";
@@ -162,6 +164,8 @@ import { BOOKMARK_KEY, BOOKMARKS_KEY, useWayfinding } from "./wayfinding/useWayf
 import { lightLines, useCodeNotes } from "./codenotes/useCodeNotes";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
+const LazyFilePicture = lazyModule(() => import("./pictures/PictureView").then((m) => m.FilePicture));
+const LazySvgPicture = lazyModule(() => import("./pictures/PictureView").then((m) => m.SvgPicture));
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 /** The same file in another project (Labs, ./desk): loads the first time the two are compared. */
 const LazyTwinDiff = lazyModule(() => import("./desk/TwinDiff").then((m) => m.TwinDiff));
@@ -2931,7 +2935,9 @@ export function App() {
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
   const isMd = isText && isMarkdownPath(tab.name);
-  const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
+  /** An SVG in front: its text, and what it draws (./pictures). A picture that is no text shows in its place. */
+  const isDrawing = isText && !tab.live && isSvg(tab.name), isPic = !!tab && !isText && isPicture(tab.name);
+  const plain: Mode = !isText || (tab.unavailable && mode === "diff") ? "edit" : mode === "preview" && !isMd && !isDrawing ? "edit" : mode;
   /** A teammate's text (Labs, ./together) stays text: a table's cells do not know when typing is paused. */
   const gridTab = tab?.live ? undefined : tab;
   const shown: Shown = plain === "edit" && grid.shows(gridTab) ? "table" : plain === "edit" && outline.shows(tab) ? "outline" : plain === "edit" && logs.shows(tab) ? "log" : plain === "edit" && database.shows(tab) ? "database" : plain;
@@ -3009,6 +3015,21 @@ export function App() {
   const diffBase = twins.diff ? diffAgainst : diffAgainst === "checkpoint" || (diffAgainst === "commit" && git.ready && frontFile) ? diffAgainst : "saved";
   const picked = view.current?.state.selection.main;
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
+  /** On to another picture of its folder, in the same place of the tab strip: looking through a folder does not leave a tab for each. A text that was opened by itself stays. */
+  const passed = useRef(new Set<string>());
+  const nextPicture = (from: string, to: string) => {
+    const had = tabsRef.current.some((t) => t.path === to);
+    void openFile(to).then(() => {
+      if (!had) passed.current.add(to);
+      const list = tabsRef.current, was = list.find((t) => t.path === from), is = list.find((t) => t.path === to);
+      if (had || !was || !is || was.dirty || was.draft || (was.kind === "text" && !passed.current.has(from)) || pinsRef.current.has(from) || activeRef.current !== to) return;
+      tabsRef.current = list.filter((t) => t !== is).flatMap((t) => (t === was ? [is, t] : [t])); setTabs(tabsRef.current);
+      passed.current.delete(from);
+      closeTab(from);
+    }, () => { /* the Editor says why it did not open */ });
+  };
+  const pictures = usePictures(bodyRef, isPic || isDrawing ? tab.path : null, nextPicture);
+  const drawn = showEditor && isDrawing && pictures.wide && pictures.beside && !two.second;
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
   const tabRow = useTabRow(tabs.map((t) => t.path), active, closeTab);
   const tabMoves = useTabMoves({
@@ -3175,13 +3196,13 @@ export function App() {
     await openFile(path).then((p) => askToLook(p, c.from ?? undefined, c.from === "saved" && !standsOn(c.parts, saved.current.get(p)?.toString() ?? "")), () => { /* the Editor has said why */ });
   };
   useEffect(() => { if (askLook !== null && (askLook !== frontFile || shown !== "diff" || !looks)) setAskLook(null); }, [askLook, frontFile, shown, looks]);
-  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
+  const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : []), ...(isDrawing && pictures.wide ? [{ value: "both" as const, label: "Both" }] : []), ...(isDrawing ? [{ value: "preview" as Mode, label: "Picture" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Changes" });
-  const reading = usePreviewPlace({ path: tab && shown === "preview" ? tab.path : null, lines: tab ? stateOf(tab.path)?.doc.lines ?? 1 : 1, topOf: (p) => left.of(p)?.top, view: () => view.current });
+  const reading = usePreviewPlace({ path: tab && isMd && shown === "preview" ? tab.path : null, lines: tab ? stateOf(tab.path)?.doc.lines ?? 1 : 1, topOf: (p) => left.of(p)?.top, view: () => view.current });
   const pickMode = (next: Shown | "both") => {
     gridLink.commit();
-    if (tab && next === "preview" && showEditor) reading.leaveText(tab.path);
-    if (tab && shown === "preview" && (next === "edit" || next === "both")) reading.leavePage(tab.path);
+    if (tab && isMd && next === "preview" && showEditor) reading.leaveText(tab.path);
+    if (tab && isMd && shown === "preview" && (next === "edit" || next === "both")) reading.leavePage(tab.path);
     if (tab && grid.offers(gridTab) && (next === "edit" || next === "table")) {
       grid.pick(tab.path, next === "table");
       // Edit opens at the cell the grid was on.
@@ -3191,6 +3212,7 @@ export function App() {
     if (tab && logs.offers(tab) && next !== "diff" && next !== "preview") logs.choose(tab.path, next === "log");
     if (next === "both" && two.path) two.close(); // its place is taken by the page
     if (isMd && beside.offered && (next === "both" || next === "edit")) beside.choose(next === "both");
+    if (isDrawing && pictures.wide && (next === "both" || next === "edit")) pictures.chooseBeside(next === "both");
     setMode(next === "table" || next === "outline" || next === "log" || next === "database" || next === "both" ? "edit" : next);
   };
   // Hosted, the shell already shows the Editor's icon and name, so the path bar keeps only the file path and actions.
@@ -3321,7 +3343,7 @@ export function App() {
           {comments && tab && !compact && <LazyCommentPeople desk={comments} />}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable && !tab.missing ? "Save a copy" : "Save"}</Button>}
-          {isText && modes.length > 1 && <Segmented label="View" items={modes} value={both ? "both" : shown} onChange={pickMode} />}
+          {isText && modes.length > 1 && <Segmented label="View" items={modes} value={both || drawn ? "both" : shown} onChange={pickMode} />}
           {showEditor && <IconButton icon="agent" label="Ask the Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}
           <IconButton icon="search" label="Quick open" shortcut="Mod+P" onClick={() => void openQuick()} />
@@ -3378,11 +3400,13 @@ export function App() {
         }} /></div>}
 
         {writing.bar}
-        <div ref={bodyRef} class={two.second ? "body beside two" : both ? "body beside" : "body"} style={two.second ? { "--beside-part": two.part } : both ? { "--beside-part": beside.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
+        <div ref={bodyRef} class={two.second ? "body beside two" : both || drawn ? "body beside" : "body"} style={two.second ? { "--beside-part": two.part } : both ? { "--beside-part": beside.part } : drawn ? { "--beside-part": pictures.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onFile={followLink} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} block={pageCommands} />}
+          {tab && isDrawing && (drawn || shown === "preview") && <LazySvgPicture key="svg" path={tab.path} name={tab.name} view={() => view.current} beside={beside} side={drawn} pictures={pictures} />}
+          {isPic && shown === "edit" && <LazyFilePicture key="file" path={tab.path} name={tab.name} stamp={tab.mtime} pictures={pictures} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
-          {tab && tab.kind !== "text" && shown !== "log" && shown !== "database" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.kind === "binary" && fileIcon(tab.name) === "image" ? "This is a picture, and the Editor shows only text." : tab.note}
+          {tab && tab.kind !== "text" && !isPic && shown !== "log" && shown !== "database" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.note}
             action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Show in Files</Button>} /></div>}
           {!tab && !desks.coming && (
             <div class="center"><div class="mini-empty welcome">
@@ -3414,7 +3438,7 @@ export function App() {
 
           {fromPage.now ? <LazyFromPage from={fromPage} /> : page.shown && <LazySaved page={page} />}
           {tab && leftOff.about && !branchFiles.offer && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
-          {tab && shown === "preview" && (
+          {tab && isMd && shown === "preview" && (
             <div class="ed-pane">
               <div ref={reading.page} class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
                 {bufferText.trim() ? <div class="md" data-preview=""><LazyMarkdown text={bufferText} page={{ file: followLink, tick: tickTask, block: pageCommands }} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}

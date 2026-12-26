@@ -27,6 +27,8 @@ pub struct TranscribeRequest {
     pub model: Option<String>,
     /// Names and terms the recording may have, so the model spells them right (the API's `prompt`).
     pub prompt: Option<String>,
+    /// Ask for when each word or stretch of words was said. A provider that has no times answers with the words alone.
+    pub timings: bool,
 }
 
 /// Longest `prompt` accepted, in characters. Whisper reads only its last 224 tokens.
@@ -42,6 +44,38 @@ fn clean_prompt(raw: &str) -> MiniResult<Option<String>> {
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok((!line.is_empty()).then_some(line))
 }
+
+/// One stretch of the transcript and when it was said, in seconds from the start of the clip.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Timed {
+    pub text: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// What a transcription answers. `words` and `segments` stay empty unless they were asked for and the provider has them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Transcript {
+    pub text: String,
+    pub words: Vec<Timed>,
+    pub segments: Vec<Timed>,
+}
+
+impl Transcript {
+    /// `{text}`, with `words` and `segments` only when there are any.
+    pub fn to_json(&self) -> Value {
+        let mut out = json!({ "text": self.text });
+        for (key, list) in [("words", &self.words), ("segments", &self.segments)] {
+            if !list.is_empty() {
+                out[key] = json!(list);
+            }
+        }
+        out
+    }
+}
+
+/// Most timed stretches passed on, for each of the two lists.
+const MAX_TIMED: usize = 50_000;
 
 /// Does this model id look like a speech-to-text model?
 pub fn is_speech_model(id: &str) -> bool {
@@ -129,6 +163,7 @@ impl TranscribeRequest {
             language,
             provider: name("provider")?,
             model: name("model")?,
+            timings: args.get("timings").and_then(Value::as_bool).unwrap_or(false),
             prompt: opt_str(args, "prompt").map(clean_prompt).transpose()?.flatten(),
         })
     }
@@ -219,10 +254,12 @@ pub struct Plan {
     pub(crate) authorization: Option<String>,
     pub(crate) content_type: String,
     pub(crate) body: Vec<u8>,
+    /// The same request without times, for a provider that refuses to give them.
+    pub(crate) plain: Option<Vec<u8>>,
 }
 
 /// Build the `multipart/form-data` body (a `file` part plus text fields).
-pub fn multipart_body(boundary: &str, req: &TranscribeRequest, model: &str) -> Vec<u8> {
+pub fn multipart_body(boundary: &str, req: &TranscribeRequest, model: &str, timings: bool) -> Vec<u8> {
     let mut b: Vec<u8> = Vec::with_capacity(req.audio.len() + 512);
     let mut field = |name: &str, value: &str| {
         b.extend_from_slice(
@@ -230,7 +267,13 @@ pub fn multipart_body(boundary: &str, req: &TranscribeRequest, model: &str) -> V
         );
     };
     field("model", model);
-    field("response_format", "json");
+    if timings {
+        field("response_format", "verbose_json");
+        field("timestamp_granularities[]", "word");
+        field("timestamp_granularities[]", "segment");
+    } else {
+        field("response_format", "json");
+    }
     if let Some(l) = &req.language {
         field("language", l);
     }
@@ -258,27 +301,51 @@ pub fn plan_for(
 ) -> MiniResult<Plan> {
     let key = p.credential(env)?;
     let url = p.audio_url("/audio/transcriptions")?;
+    // The models of the `gpt-…-transcribe` family have no times and refuse the question, so they are not asked it.
+    let timings = req.timings && !model.to_ascii_lowercase().contains("transcribe");
     let boundary = format!("----mini{:016x}{:016x}", rand::random::<u64>(), rand::random::<u64>());
     Ok(Plan {
         provider_id: p.id.clone(),
         url,
         authorization: key.map(|k| format!("Bearer {k}")),
         content_type: format!("multipart/form-data; boundary={boundary}"),
-        body: multipart_body(&boundary, req, model),
+        body: multipart_body(&boundary, req, model, timings),
+        plain: timings.then(|| multipart_body(&boundary, req, model, false)),
     })
 }
 
+/// The timed stretches in `list`, whose words are under `key`. What makes no sense (no words, no numbers, times that run
+/// backwards) is left out.
+fn timed(list: Option<&Value>, key: &str) -> Vec<Timed> {
+    let mut out: Vec<Timed> = Vec::new();
+    for v in list.and_then(Value::as_array).into_iter().flatten().take(MAX_TIMED) {
+        let text = v.get(key).and_then(Value::as_str).unwrap_or("").trim();
+        let (Some(start), Some(end)) = (v.get("start").and_then(Value::as_f64), v.get("end").and_then(Value::as_f64)) else {
+            continue;
+        };
+        let after = out.last().is_none_or(|p| start >= p.start);
+        if !text.is_empty() && start >= 0.0 && end >= start && after {
+            out.push(Timed { text: text.to_string(), start, end });
+        }
+    }
+    out
+}
+
 /// Pull the transcript out of a provider answer: `{"text": "…"}`, or plain text from servers that ignore `response_format`.
-pub fn parse_response(body: &str) -> MiniResult<String> {
+pub fn parse_response(body: &str) -> MiniResult<Transcript> {
     match serde_json::from_str::<Value>(body) {
         Ok(v) => match v.get("text").and_then(Value::as_str) {
-            Some(t) => Ok(t.trim().to_string()),
+            Some(t) => Ok(Transcript {
+                text: t.trim().to_string(),
+                words: timed(v.get("words"), "word"),
+                segments: timed(v.get("segments"), "text"),
+            }),
             None => Err(MiniError::new(
                 ErrorCode::UpstreamError,
                 "the provider's answer had no transcript",
             )),
         },
-        Err(_) if !body.trim().is_empty() => Ok(body.trim().to_string()),
+        Err(_) if !body.trim().is_empty() => Ok(Transcript { text: body.trim().to_string(), ..Transcript::default() }),
         Err(_) => Err(MiniError::new(
             ErrorCode::UpstreamError,
             "the provider's answer was empty",
@@ -288,7 +355,23 @@ pub fn parse_response(body: &str) -> MiniResult<String> {
 
 /// Send the request with `agent` and return the transcript. Blocking: call it from `spawn_blocking`, and keep the
 /// agent's `Hangup` where the caller waits, so a caller that leaves closes the connection.
-pub fn run(agent: &ureq::Agent, plan: Plan) -> MiniResult<String> {
+///
+/// A provider that refuses a request for times (400, 415, 422 or 501) is asked once more without them.
+pub fn run(agent: &ureq::Agent, mut plan: Plan) -> MiniResult<Transcript> {
+    let plain = plan.plain.take();
+    let body = std::mem::take(&mut plan.body);
+    match (send(agent, &plan, body), plain) {
+        (Err(e), Some(plain)) if refused_the_question(&e) => send(agent, &plan, plain),
+        (r, _) => r,
+    }
+}
+
+fn refused_the_question(e: &MiniError) -> bool {
+    let status = e.detail.as_ref().and_then(|d| d.get("status")).and_then(Value::as_u64);
+    matches!(status, Some(400 | 415 | 422 | 501))
+}
+
+fn send(agent: &ureq::Agent, plan: &Plan, body: Vec<u8>) -> MiniResult<Transcript> {
     let mut b = ureq::http::Request::builder()
         .method("POST")
         .uri(plan.url.as_str())
@@ -298,7 +381,7 @@ pub fn run(agent: &ureq::Agent, plan: Plan) -> MiniResult<String> {
         b = b.header("authorization", a.as_str());
     }
     let req = b
-        .body(plan.body)
+        .body(body)
         .map_err(|e| MiniError::invalid(format!("bad request: {e}")))?;
     let mut resp = agent.run(req).map_err(|e| {
         let code = if matches!(e, ureq::Error::Timeout(_)) {
