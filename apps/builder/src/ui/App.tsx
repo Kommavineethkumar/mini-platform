@@ -9,7 +9,7 @@ import type { Fix, FileKey, Draft, SentTo } from "../core/types";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
 import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
-import { History, type ProjectInfo, type Store } from "../core/persist";
+import { History, type KvLike, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -154,6 +154,7 @@ import { IN_LINE_ASK, keepsLine } from "../core/teamRules";
 import type { PlaceHost } from "../core/vibe/place";
 import { fixOf, lookTurn } from "../core/vibe/fix";
 import { type PutRight, useStyles } from "./useStyles";
+import { useStarters } from "./useStarters";
 import { inLineAsk, restyled, type HouseStyle } from "../core/vibe/styles";
 import { applyStyle, readStyle } from "../core/app/look";
 import { aheadOf, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../core/teamSuggest";
@@ -371,6 +372,8 @@ export interface Host extends TeamHost {
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
   startPrefs?: PrefsStore;
+  /** Where the person's own starters are kept (core/starters.ts). Absent outside Mini, where they last while Builder is open. */
+  starters?: KvLike;
   /** The words typed and not sent, kept on this device (core/typedWords.ts). Absent outside Mini. */
   typedWords?: TypedStore;
   /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
@@ -1339,16 +1342,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
     }
   };
+  // The list of all ready-made apps over Start, opened from Mini's launcher or on a starter that was just kept.
+  const [readyShelf, setReadyShelf] = useState<{ key: number; id?: string } | undefined>();
+  const starters = useStarters(host.starters ?? null, theme, atStart, (id) => {
+    openMore("start");
+    setReadyShelf((s) => ({ key: (s?.key ?? 0) + 1, id }));
+  });
   // Start › Use this app: a ready-made app (core/ready) as a new app of the person's own, at version 1. No model takes part, so it is
   // there at once; its plan is kept with it, so a later change by asking knows what the app is.
   // `choices`: what the person made their own in the gallery (core/starterChoices.ts), on the page as it was tried there.
   const useReady = async (id: string, choices?: StarterChoices) => {
     try {
-      const { plan, ...made } = await makeReady(id), page = { ...made, html: styles.made(made.html) };
+      // One of the person's own keeps the look it was kept with; a ready-made one takes that of the place.
+      const mine = starters.open(id), { plan, ...made } = await (mine ?? makeReady(id)), page = mine ? made : { ...made, html: styles.made(made.html) };
       const { starterOffers, withChoices } = await import("../core/starterChoices");
       const got = choices ? withChoices(page, choices) : page;
       if ("problem" in got) throw new Error(got.problem);
-      await openMade({ ...got, plan }, { ask: readyAsk(made.header.name), say: starterOffers(got).examples ? READY_SAY : READY_SAY_EMPTY, dressed: true });
+      await openMade({ ...got, plan }, { ask: mine ? `Start from my starter ${made.header.name}` : readyAsk(made.header.name), say: starterOffers(got).examples ? READY_SAY : READY_SAY_EMPTY, dressed: true });
     } catch (e) { setArrivalProblem(`This app could not be opened. ${e instanceof Error ? e.message : String(e)}`); }
   };
   /** Opens an app that Builder wrote by itself as a new app of the person's own. `rows`: what is kept beside it before it shows. */
@@ -1666,6 +1676,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
     if (to === "origin") { if (madeFrom) openOrigin(madeFrom)?.(); return; }
     if (to === "send") return;
+    if (to === "starter") { if (currentDraft.current) starters.keep(currentDraft.current); return; }
     if (to === "carry") { if (currentDraft.current) void carryApp(currentDraft.current); return; }
     // A build goes on where it is: a new app starts in another view of Builder.
     if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
@@ -1768,7 +1779,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (switchSeq.current === seq) setAppsNotice(e instanceof Error ? e.message : "This app could not be opened.");
     }
   };
-  const [readyShelf, setReadyShelf] = useState<{ key: number; id?: string } | undefined>();
   const toStart = () => { setWorking(false); setAtStart(true); };
   // Show an app to the team while it is still being made (docs/design/builder-team-apps.md).
   const openTeamOwn = async (is: (projectId: string) => boolean): Promise<boolean> => {
@@ -2614,7 +2624,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
-          onUseReady={useReady} dress={styles.made} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onChooseModel={connectModel}
+          onUseReady={useReady} dress={styles.made} {...(starters.own ? { starters: starters.own } : {})} onKeepStarter={(id) => { host.store.project(id).then(starters.keep, () => setAppsNotice("The app could not be read. Try again.")); }} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onShelf={() => setReadyShelf(undefined)} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
@@ -2632,6 +2642,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" || arrival.from === "team" || arrival.from === "seed" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {naming.view}
+        {starters.view}
         {keptRows.view}
         {rulesWindow}
         {styles.windows}
@@ -2676,7 +2687,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")} {...(draft.app ? { onVersion: versionHistory.show } : {})}
-          scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
+          scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), starter: Boolean(draft.app && draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
@@ -2786,6 +2797,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
                       onKeep: keepFields, onAsk: (ask: string) => { setSide("chat"); fillBox(ask); }, busy: Boolean(running),
                     } } : {})}
+                    {...(host.installed && host.rows ? { saved: {
+                      id: draft.id, live: livePage(draft), installed: host.installed, call: host.rows.call,
+                      ...(host.openView ? { onOpen: () => host.openView?.({ app: draft.id, view: "main" }) } : {}),
+                    } } : {})}
                     {...(handScreens ? { screens: {
                       html: draft.app.html, open: screensOpen, onKeep: keepFields, busy: Boolean(running),
                       ...(host.model && modelStatus?.access !== "none" ? { onAsk: (ask: string) => { setSide("chat"); fillBox(ask); } } : {}),
@@ -2878,6 +2893,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
         {versionHistory.view}
+        {starters.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>

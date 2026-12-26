@@ -9,8 +9,10 @@ import { isPeriod, lookFacts } from "./months/monthsModel";
 import { isDate } from "./review/reviewModel";
 import { usualActions } from "./usual/act";
 import { deleteReview, listReviews, lookBack, restoreReview, type ReviewStore, saveReview } from "./review/reviewWorker";
+import { IMPORTANCE } from "./planweek/planWeekModel";
 import { addProject, deleteProject, listProjects, projectPatch, type ProjectStore, putIn, readOne, restoreProject, updateProject } from "./projects/projectWorker";
 import { firstWeekday } from "./weekPlan";
+import { spentPatch, workPatch } from "./work/workModel";
 import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
@@ -208,6 +210,18 @@ async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(awai
 function checkWhen(date: string, startTime: string) {
   if (!isDay(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Give the day as YYYY-MM-DD and the start as HH:MM on a 24-hour clock, such as 2026-03-14 and 09:00."), { code: "invalid_input" });
 }
+/** How much an item matters and the day it is wanted by. An empty one takes it away again. */
+function wantedPatch(i: Input): Input {
+  if (i.due !== undefined && i.due !== "" && !isDate(i.due)) throw Object.assign(new Error("Give due as a day that exists, as YYYY-MM-DD."), { code: "invalid_input" });
+  return { ...(i.importance === undefined ? {} : { importance: i.importance === "" ? "" : oneOf(i, "importance", IMPORTANCE) }), ...(i.due === undefined ? {} : { due: i.due }) };
+}
+/** The backlog item an hour is for, so that the item knows how much of it is planned. */
+async function fromItem(i: Input, c: WorkerCtx): Promise<Input> {
+  if (i.item === undefined) return {};
+  const item = await get(c, "backlog", required(i, "item"), i.expectedWorkspace);
+  if (!item) throw Object.assign(new Error("That item is not on the backlog. capital.backlog.list.v1 has the ids."), { code: "not_found" });
+  return { backlogId: item.id };
+}
 /** Usual days and repeating hours (usual/act.ts), over the same storage. */
 const usual = usualActions({
   all, get, set, guard, newId, stamp, assists,
@@ -225,7 +239,7 @@ export default defineWorker<Actions>({
     // Pressed twice on one card, or on two that show the same: the hour is there, and there is nothing of this press to take back.
     const there = once && (await all(c, "hours")).find(once.same);
     if (there) return {hour: there, undo: null};
-    const values = {date, startTime, intention, category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned", ...await projectPatch(i, {all: list => all(c, list)})};
+    const values = {date, startTime, intention, category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned", ...await projectPatch(i, {all: list => all(c, list)}), ...await fromItem(i, c)};
     const already = assists(c) ? thereAs(await all(c, "hours"), values) : undefined;
     if (already) return {hour: already, already: true, undo: null};
     const hour = await insert(c, "hours", i, values, once?.id);
@@ -244,7 +258,7 @@ export default defineWorker<Actions>({
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw Object.assign(new Error("Invalid expectedOutput"), { code: "invalid_input" }); patch.expectedOutput = i.expectedOutput; }
     if (i.date !== undefined) { patch.date = required(i, "date"); checkWhen(String(patch.date), "00:00"); }
     if (i.startTime !== undefined) { patch.startTime = required(i, "startTime"); checkWhen("2000-01-01", String(patch.startTime)); }
-    Object.assign(patch, await projectPatch(i, {all: list => all(c, list)}));
+    Object.assign(patch, workPatch(i), await projectPatch(i, {all: list => all(c, list)}));
     if (!Object.keys(patch).length) throw Object.assign(new Error("Say what to change about the hour."), { code: "invalid_input" });
     const {before, next} = await change(c, "hours", i, patch);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
@@ -252,7 +266,7 @@ export default defineWorker<Actions>({
   async "capital.hour.close.v1"(i, c) {
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw Object.assign(new Error(`Invalid ${field}`), { code: "invalid_input" });
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw Object.assign(new Error("Invalid interruptions"), { code: "invalid_input" });
-    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"});
+    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", ...spentPatch(i.spentMinutes), status: "completed"});
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
   /** Tick an hour off without the close-out form: what was planned is what was done, and no ratings are made up. */
@@ -277,7 +291,7 @@ export default defineWorker<Actions>({
   async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); if (isDate(i.to)) { const to = i.to; hours = hours.filter(h => String(h.date ?? "") <= to); } hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200).map(shown)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
-  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); const values = {title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open", ...await projectPatch(i, {all: list => all(c, list)})}, already = assists(c) ? thereAs(await all(c,"backlog"), values) : undefined; if (already) return {item: already, already: true, undo: null}; const item = await insert(c,"backlog",i,values); return withUndo({item}, undoMade("item", item, here(i,c))); },
+  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); const values = {title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open", ...wantedPatch(i), ...await projectPatch(i, {all: list => all(c, list)})}, already = assists(c) ? thereAs(await all(c,"backlog"), values) : undefined; if (already) return {item: already, already: true, undo: null}; const item = await insert(c,"backlog",i,values); return withUndo({item}, undoMade("item", item, here(i,c))); },
   async "capital.backlog.list.v1"(_i,c) { return {backlog: (await all(c,"backlog")).map(shown)}; },
   async "capital.backlog.complete.v1"(i,c) { const {before, next} = await change(c,"backlog",i,{status:"completed"}); return withUndo({item: next}, changedBack("item", before, next, here(i,c))); },
   async "capital.backlog.delete.v1"(i,c) { return remove(c,"backlog",i); },
@@ -290,7 +304,7 @@ export default defineWorker<Actions>({
     if (i.status !== undefined) patch.status = oneOf(i,"status",["open","completed"]);
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw Object.assign(new Error("Invalid expectedOutput"), { code: "invalid_input" }); patch.expectedOutput = i.expectedOutput; }
     if (i.minutes !== undefined) { if (!Number.isInteger(i.minutes) || Number(i.minutes) < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); patch.minutes = i.minutes; }
-    Object.assign(patch, await projectPatch(i, {all: list => all(c, list)}));
+    Object.assign(patch, wantedPatch(i), await projectPatch(i, {all: list => all(c, list)}));
     const {before, next} = await change(c,"backlog",i,patch);
     return withUndo({item: next}, changedBack("item", before, next, here(i,c)));
   },

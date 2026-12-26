@@ -1478,7 +1478,7 @@
     {
       "id": "bills.payments.v1",
       "title": "See payments between two days",
-      "description": "Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month. For what is left of the month's money, use spending.overview.v1.",
+      "description": "Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month, and with byDueDay when they ask what is due in a month day by day, what each day comes to and what is left to pay. For what is left of the month's money, use spending.overview.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1489,6 +1489,10 @@
           "to": {
             "type": "string",
             "description": "Last day, included. At most 400 days in all"
+          },
+          "byDueDay": {
+            "type": "boolean",
+            "description": "true puts each payment on the day it is due, as the calendar in Bills does, and adds days, marks, earlier and since. A bill that pays itself then still counts as coming on its own day"
           }
         },
         "required": [
@@ -1524,7 +1528,7 @@
                 },
                 "day": {
                   "type": "string",
-                  "description": "The day it counts on: the one it was paid on, else its own"
+                  "description": "The day it counts on: the one it was paid on, else its own. With byDueDay always its own"
                 },
                 "amount": {
                   "type": "number"
@@ -1541,6 +1545,14 @@
                     "coming"
                   ],
                   "description": "waiting: its day has come, and it is not marked as paid"
+                },
+                "payMyself": {
+                  "type": "boolean",
+                  "description": "With byDueDay: the person pays it by hand and marks it, with bills.paid.v1"
+                },
+                "paidOn": {
+                  "type": "string",
+                  "description": "With byDueDay: the day it was marked as paid"
                 }
               },
               "required": [
@@ -1565,6 +1577,108 @@
           "coming": {
             "type": "number",
             "description": "Sum"
+          },
+          "days": {
+            "type": "array",
+            "description": "With byDueDay: the days that have a payment, in order",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "Payments due that day"
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "What they come to"
+                },
+                "left": {
+                  "type": "number",
+                  "description": "What of it is not paid yet"
+                },
+                "estimated": {
+                  "type": "boolean",
+                  "description": "The amount is an estimate, because a bill changes each time"
+                }
+              },
+              "required": [
+                "day",
+                "count",
+                "amount",
+                "left",
+                "estimated"
+              ]
+            }
+          },
+          "marks": {
+            "type": "array",
+            "description": "With byDueDay: days to know about that are no payments",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "trial-ends",
+                    "last-day-to-cancel"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The bill's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "payment": {
+                  "type": "string",
+                  "description": "The day of the payment it is about"
+                }
+              },
+              "required": [
+                "day",
+                "kind",
+                "id",
+                "name",
+                "payment"
+              ]
+            }
+          },
+          "earlier": {
+            "type": "object",
+            "description": "With byDueDay, when today is one of the days: payments from before them that still wait. They are not in the sums",
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "number"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because a bill changes each time"
+              },
+              "first": {
+                "type": "string",
+                "description": "The day of the oldest"
+              }
+            },
+            "required": [
+              "count",
+              "amount",
+              "estimated",
+              "first"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "description": "With byDueDay: the first day the bills are counted from. Bills knows no payment before it"
           }
         },
         "required": [

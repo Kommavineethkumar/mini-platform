@@ -75,7 +75,7 @@ export const RECIPES_APP = "dev.mini.recipes";
 export const AGENT_APP = "dev.mini.agent";
 
 export const CROSS_MIN_CHARS = 2;
-const PER_KIND = 5;
+export const PER_KIND = 5;
 export const SEARCH_SOURCE_TIMEOUT_MS = 2500;
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");

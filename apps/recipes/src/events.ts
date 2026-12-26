@@ -119,8 +119,8 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
     causes: ["platform.team.item.handover.v1"],
   },
   "spending.limit.passed": {
-    appId: "dev.mini.spending", app: "Spending", label: "You pass your limit for the month", when: "you pass your limit for the month", past: "this month’s spending passed its limit", cooldown: 0, looked: true,
-    needs: "Runs once a month, within the hour, while Mini is open. Set the limit in Spending.",
+    appId: "dev.mini.spending", app: "Spending", label: "You pass your budget for the month", when: "you pass your budget for the month", past: "this month’s spending passed its budget", cooldown: 0, looked: true,
+    needs: "Runs once a month, within the hour, while Mini is open. Set the budget in Spending.",
     things: [TITLE("which month it is"), { key: "month", types: ["text"], use: "the month as 2026-12" }],
     causes: ["spending.add.v1", "spending.update.v1", "spending.restore.v1", "spending.import.v1", "spending.linked.update.v1", "spending.limit.set.v1", "spending.currency.set.v1", "bills.spending.set.v1", "bills.spending.write.v1", "bills.paid.v1"],
   },
