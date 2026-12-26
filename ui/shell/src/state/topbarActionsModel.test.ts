@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionDef, TopbarAction } from "@mini/types";
-import { menuActions, planPress, stripCapacity } from "./topbarActionsModel";
+import { menuActions, planPress, showLast, stripCapacity } from "./topbarActionsModel";
 import { audienceSettings, PRESENTING_KEY, WHEN_LOCKED_KEY } from "./audienceModel";
 
 const app = { name: "Notes", mainView: "main" };
@@ -18,6 +18,17 @@ describe("strip capacity", () => {
     expect(stripCapacity(600)).toBe(0);
     expect(stripCapacity(1400, 5)).toBe(5);
     expect(stripCapacity(900, 0)).toBe(0);
+  });
+});
+
+describe("the last action left over", () => {
+  const [a, b, c] = ["a", "b", "c"].map((id) => act({ id }));
+  it("shows when it is alone in More, and stays there with another", () => {
+    expect(showLast({ visible: [a], more: [b] })).toEqual({ visible: [a, b], more: [] });
+    expect(showLast({ visible: [], more: [a] })).toEqual({ visible: [a], more: [] });
+    const two = { visible: [a], more: [b, c] }, none = { visible: [a], more: [] };
+    expect(showLast(two)).toBe(two);
+    expect(showLast(none)).toBe(none);
   });
 });
 
