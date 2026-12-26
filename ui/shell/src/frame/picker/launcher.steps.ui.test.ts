@@ -14,8 +14,6 @@ import "./StepsPlace";
 import "./stepsRun"; // loaded on demand in the app; here before the first press
 
 const opened = vi.hoisted(() => [] as string[]);
-const signals = vi.hoisted(() => [] as AbortSignal[]);
-const asks = vi.hoisted(() => new Map<string, string>());
 const handed = vi.hoisted(() => [] as Record<string, unknown>[]);
 vi.mock("../../state/openUrl", async (orig) => ({ ...(await orig<object>()), openUrl: (u: string) => { opened.push(u); return true; } }));
 vi.mock("../../state/desktopBridge", async (orig) => ({ ...(await orig<object>()), dispatchPalettePayload: (p: Record<string, unknown>) => { handed.push(p); }, closeFloatingPalette: () => {} }));
@@ -39,8 +37,8 @@ vi.mock("../../api/client", async (orig) => {
   return { ...m, api: {
     ...m.api, actions: async () => ACTIONS, iconUrl: () => "",
     coreSettings: async () => stored, saveCoreSettings: async (s: Record<string, unknown>) => { stored = { ...stored, ...s }; },
-    request: async (id: string) => ({ id, status: asks.get(id) ?? "pending" }), requests: async () => [],
-    invoke: async (r: { action: string; input: unknown }, init?: { signal: AbortSignal }) => { if (init) signals.push(init.signal); calls.push({ action: r.action, input: r.input }); return (await reply(r.action)) ?? { status: "ok", invocation: "i", output: {} }; },
+    requests: async () => [],
+    invoke: async (r: { action: string; input: unknown }) => { calls.push({ action: r.action, input: r.input }); return (await reply(r.action)) ?? { status: "ok", invocation: "i", output: {} }; },
   } };
 });
 
@@ -185,13 +183,13 @@ describe("a command of several steps", () => {
 });
 
 describe("while its steps are done", () => {
-  const ask = (id: string) => ({ id, kind: "action", action: "books.add.v1", appId: M.id, actor: { kind: "user" }, status: "pending", createdAt: 1, expiresAt: 2 }) as never;
-  let answer: (v: unknown) => void, refuse: (e: unknown) => void, held: AbortSignal | undefined;
-  const holds = () => new Promise((ok, no) => { answer = ok; refuse = no; held = signals.at(-1); held?.addEventListener("abort", () => no(new DOMException("gone", "AbortError"))); });
+  const ask = (id: string) => ({ id, kind: "action", action: "books.add.v1", appId: M.id, actor: { kind: "app", appId: M.id }, status: "pending", createdAt: 1, expiresAt: 2 }) as never;
+  let answer: (v: unknown) => void;
+  const holds = () => new Promise((ok) => { answer = ok; });
   const labels = () => [...shown()!.querySelectorAll(".stp-steps li")].map((l) => (l as HTMLElement).dataset.state ?? "");
-  beforeEach(() => { signals.length = 0; asks.clear(); pendingRequests.value = []; });
+  beforeEach(() => { pendingRequests.value = []; });
 
-  it("waits where the person is asked, and goes on with the answer of that one call", async () => {
+  it("says where its app asks the person, and goes on with the answer of that one call", async () => {
     await start(); await own([add("Dune"), add("Next to {step1.id}")]);
     reply = () => (calls.length === 1 ? holds() : undefined);
     await press();
@@ -203,7 +201,7 @@ describe("while its steps are done", () => {
     reviewRequestId.value = null;
     act(() => render(null, root)); // as the shell does with a launcher that closed
     await act(async () => { pendingRequests.value = []; answer({ status: "ok", output: { id: "b7" } }); }); await flush(20);
-    // The step that was allowed ran in the call that was held: it is not sent again.
+    // The step went on in the call that was open: it is not sent again.
     expect(calls.map((c) => c.input.title)).toEqual(["Dune", "Next to b7"]);
     expect(toasts.value.at(-1)!.text).toBe("“Start my day”: both steps are done.");
   });
@@ -217,33 +215,19 @@ describe("while its steps are done", () => {
     expect([calls.length, line()]).toEqual([1, "Stopped at step 1 of 2, “Add to books”: The request was denied. Step 2 was not started."]);
   });
 
-  it.each([
-    ["expired", "Stopped at step 1 of 2, “Add to books”: you stopped it. Step 2 was not started."],
-    ["allowed", "Stopped at step 1 of 2, “Add to books”: you stopped it. It may have happened all the same. Step 2 was not started."],
-  ])("lets the question go when it is stopped, and says what is certain (%s)", async (status, words) => {
+  it("takes no question of another app for its own", async () => {
     await start(); await own([add("Dune"), add("Emma")]);
-    reply = () => holds(); asks.set("r1", status);
+    reply = () => holds();
     await press();
-    await act(async () => { pendingRequests.value = [ask("r1")]; }); await flush();
-    await click("Stop");
-    expect([held?.aborted, calls.length, line()]).toEqual([true, 1, words]);
-  });
-
-  it("lets the question go when Mini is locked or another workspace comes to the front", async () => {
-    await start(); await own([add("Dune"), add("Emma")]);
-    reply = () => holds(); asks.set("r1", "expired");
-    await press();
-    await act(async () => { pendingRequests.value = [ask("r1")]; }); await flush();
-    await act(async () => { protection.value = { state: "locked" } as never; }); await flush(20);
-    expect([held?.aborted, calls.length]).toEqual([true, 1]);
-    expect(toasts.value.at(-1)!.text).toContain("Mini was locked. Step 2 was not started.");
+    await act(async () => { pendingRequests.value = [{ ...(ask("r1") as object), actor: { kind: "app", appId: "dev.t.other" } } as never]; }); await flush();
+    expect(line()).toBe("Step 1 of 2");
   });
 
   it("ends the step that is going before it stops", async () => {
     await start(); await own([add("Dune"), add("Emma")]);
     reply = () => holds();
     await press(); await click("Stop");
-    expect([held?.aborted, line()]).toEqual([false, "Stopping after this step…"]);
+    expect(line()).toBe("Stopping after this step…");
     await act(async () => { answer({ status: "ok", output: {} }); }); await flush(20);
     expect([calls.length, labels()]).toEqual([1, ["ok", "bad"]]);
   });

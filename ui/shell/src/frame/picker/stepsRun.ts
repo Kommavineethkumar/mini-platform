@@ -1,8 +1,8 @@
 // Does the steps of a command in order, in the window that has the workspace: the launcher in that window calls `runSteps`, and
 // the floating one sends `{ kind: "steps" }` (`runStepsPayload`). Everything a step needs was asked in the launcher before the
 // first one ran (launch.ts). It stops at the first that is refused, fails or waits for approval, and one notice says what was
-// done and what was not. Started from the bar it is a `LiveRun`, drawn step by step (picker/StepsPlace.tsx): there it waits at a step
-// that needs the person's yes and goes on by itself, and one that stopped can go on from its step. An action goes to the host as the person, under its ordinary rules, and is looked up again in its
+// done and what was not. Started from the bar it is a `LiveRun`, drawn step by step (picker/StepsPlace.tsx): there it says
+// when a step waits for the person's yes, and one that stopped can go on from its step. An action goes to the host as the person, under its ordinary rules, and is looked up again in its
 // turn: one that sends or deletes and was not agreed to is not run.
 import { effect, signal, untracked, type Signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
@@ -25,15 +25,14 @@ const DONE: Went = { is: "done" };
 const nameOf = (appId: string): string => appById.peek().get(appId)?.manifest.name ?? appId;
 
 /** Why nothing may be done now, or null: Mini was locked, or another workspace came to the front, while the ones before it ran. */
-const stoppedNow = (ws: string): string | null => (showsLock(protection.value) ? "Mini was locked" : activeWorkspaceId.value !== ws ? "another workspace came to the front" : null);
-const stopped = (ws: string): string | null => untracked(() => stoppedNow(ws));
+const stopped = (ws: string): string | null => (showsLock(protection.peek()) ? "Mini was locked" : activeWorkspaceId.peek() !== ws ? "another workspace came to the front" : null);
 
 /** Where a run is, for the screen that draws it. */
 export interface RunView {
   state: "going" | "waits" | "done" | "stopped";
   /** The step it is at, from 0. */
   at: number;
-  /** The question a step waits for (`waits`), or was left with when nobody answered. */
+  /** The question the step waits for. */
   request?: string;
   /** Stop was pressed; the step that is going ends first. */
   stopping?: true;
@@ -46,7 +45,7 @@ export interface RunView {
 interface Run {
   job: StepJob; ws: string; open: Open;
   answered: unknown[]; made: Change[];
-  live?: { view: Signal<RunView>; /** The person said stop. */ stop: Signal<boolean>; /** It is on screen, so its end needs no notice. */ watched: boolean };
+  live?: { view: Signal<RunView>; /** The person said stop. */ stop: boolean; /** It is on screen, so its end needs no notice. */ watched: boolean };
 }
 export interface LiveRun {
   readonly job: StepJob;
@@ -57,45 +56,21 @@ export interface LiveRun {
   goOn(): void;
 }
 const YOU = "you stopped it";
-/** The longest the host holds a call for the person's answer. */
-const ANSWER_MS = 10 * 60_000;
-
-/** A held call that was let go before the person had answered. `unsure`: they may have said yes in the same moment. */
-class LetGo extends Error { constructor(why: string, readonly unsure: boolean) { super(why); } }
-/** The host closes the question when its caller goes away. Only when it says so is it certain that nothing ran. */
-async function closedUnanswered(request: string): Promise<boolean> {
-  for (let i = 0; i < 5; i++) {
-    const r = await api.request(request).catch(() => null);
-    if (r && r.status !== "pending") return r.status !== "allowed";
-    await new Promise((ok) => setTimeout(ok, 150));
-  }
-  return false;
-}
 /**
- * One call, which the host holds while the person is asked and then runs once, or not at all: it is never sent a second time to
- * get past a question. Let go when they stop the run, Mini locks or another workspace comes to the front while it waits.
+ * The host asks a person nothing about a call of their own. The app that does the step may still need their yes for something of
+ * its own (a recipe that writes to another app): its answer comes once they have decided, and until then the run says it waits.
  */
-async function heldCall(run: Run, live: NonNullable<Run["live"]>, a: ActionInfo, input: Record<string, unknown>) {
-  const before = new Set(pendingRequests.peek().map((r) => r.id)), ctl = new AbortController();
-  let mine: string | undefined, gone: string | undefined;
+async function seenCall(live: NonNullable<Run["live"]>, a: ActionInfo, input: Record<string, unknown>) {
+  const before = new Set(pendingRequests.peek().map((r) => r.id));
   const off = effect(() => {
-    const r = pendingRequests.value.find((x) => (mine ? x.id === mine : !before.has(x.id) && x.kind === "action" && x.action === a.id && x.actor.kind === "user"));
-    const no = live.stop.value ? YOU : stoppedNow(run.ws);
+    const r = pendingRequests.value.find((x) => !before.has(x.id) && x.actor.kind === "app" && x.actor.appId === a.appId);
     untracked(() => {
-      if (gone) return;
-      if (r) mine = r.id;
-      if (r && no) { gone = no; ctl.abort(); return; }
       const v = live.view.peek();
-      if (r && v.state !== "waits") live.view.value = { ...v, state: "waits", request: r.id };
-      else if (!r && v.state === "waits") live.view.value = { state: "going", at: v.at };
+      if (r ? v.request === r.id : v.state !== "waits") return;
+      live.view.value = { state: r ? "waits" : "going", at: v.at, ...(v.stopping ? { stopping: true } : {}), ...(r ? { request: r.id } : {}) };
     });
   });
-  try {
-    return await api.invoke({ action: a.id, input, waitMs: ANSWER_MS }, { signal: ctl.signal });
-  } catch (e) {
-    if (gone && mine) throw new LetGo(gone, !(await closedUnanswered(mine)));
-    throw e;
-  } finally { off(); }
+  try { return await api.invoke({ action: a.id, input }); } finally { off(); }
 }
 
 async function runOne(s: Extract<ReadyStep, { do: "run" }>, run: Run): Promise<Went> {
@@ -111,12 +86,11 @@ async function runOne(s: Extract<ReadyStep, { do: "run" }>, run: Run): Promise<W
     if (no) return out(no);
     const input = typedInput(a.input, s.input);
     sent = true;
-    const r = live ? await heldCall(run, live, a, input) : await api.invoke({ action: a.id, input });
+    const r = live ? await seenCall(live, a, input) : await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id);
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, s.asked);
     return r.status === "ok" ? { is: "done", answered: r.output, a } : r.status === "pending" ? out("it needs your approval first", { request: r.request }) : out(r.error?.message ?? "it was not allowed", unsure(r.error?.code ?? "forbidden"));
   } catch (e) {
-    if (e instanceof LetGo) return out(e.message, e.unsure ? unsure() : {});
     return out(explain(e), unsure(e instanceof HostError ? e.code : undefined));
   }
 }
@@ -191,8 +165,8 @@ async function go(run: Run, from: number): Promise<void> {
   const { job, ws, live, answered, made } = run;
   for (const [i, before] of job.steps.entries()) {
     if (i < from) continue;
-    if (live) live.view.value = { state: "going", at: i, ...(live.stop.peek() ? { stopping: true } : {}) };
-    const no = live?.stop.peek() ? YOU : stopped(ws), filled = fillFromSteps(before, answered);
+    if (live) live.view.value = { state: "going", at: i, ...(live.stop ? { stopping: true } : {}) };
+    const no = live?.stop ? YOU : stopped(ws), filled = fillFromSteps(before, answered);
     const r: Went = no ? { is: "out", name: "the next one", why: no }
       : "missing" in filled ? { is: "out", name: await calledNow(before), why: `step ${filled.missing} did not give what it needs` }
       : filled.step.do === "run" ? await runOne(filled.step, run) : doOne(filled.step, run.open);
@@ -218,9 +192,9 @@ const begin = (job: StepJob, open: Open): Run => ({ job, open, ws: activeWorkspa
 /** `open`: how the launcher's own window opens a view. */
 export const runSteps = (job: StepJob, open: Open = openHere): Promise<void> => go(begin(job, open), 0);
 
-/** The same with a screen that follows it: it waits where the person is asked, can be stopped, and can go on from where it stopped. */
+/** The same with a screen that follows it: it says where the person is asked, can be stopped, and can go on from where it stopped. */
 export function startLiveRun(job: StepJob, open: Open): LiveRun {
-  const live = { view: signal<RunView>({ state: "going", at: 0 }), stop: signal(false), watched: true };
+  const live = { view: signal<RunView>({ state: "going", at: 0 }), stop: false, watched: true };
   const run: Run = { ...begin(job, open), live };
   void go(run, 0);
   return {
@@ -230,13 +204,13 @@ export function startLiveRun(job: StepJob, open: Open): LiveRun {
       const v = live.view.peek();
       if (v.state !== "going" && v.state !== "waits") return;
       live.view.value = { ...v, stopping: true };
-      live.stop.value = true;
+      live.stop = true;
     },
     goOn: () => {
       const v = live.view.peek();
       // What was taken back is no longer there for the steps after it.
       if (v.state !== "stopped" || v.undo?.state) return;
-      live.stop.value = false;
+      live.stop = false;
       void go(run, v.at);
     },
   };

@@ -33,7 +33,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
 
   const marks = marksOf(count, v), stops = v.state === "stopped";
   const tone = !ended ? (v.state === "waits" ? "wait" : undefined) : gone ? "undone" : v.state === "done" ? "ok" : v.request ? "wait" : "bad";
-  const line = v.state === "waits" ? (v.stopping ? "Stopping…" : `Step ${v.at + 1} of ${count} waits for your OK.`)
+  const line = v.state === "waits" ? `Step ${v.at + 1} of ${count} waits for your OK.${v.stopping ? " It stops after that." : ""}`
     : !ended ? (v.stopping ? "Stopping after this step…" : `Step ${v.at + 1} of ${count}`)
     : gone ? "Taken back." : sure ? `Step ${v.at + 1} may have happened already. Do it again?` : underName(run.job, v.said ?? "");
   const review = () => { const id = v.request; host.close(); if (id) reviewRequestId.value = id; };
