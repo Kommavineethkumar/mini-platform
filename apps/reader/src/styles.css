@@ -136,7 +136,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pageno input { width: 3.2ch; min-width: 28px; height: max(26px, var(--icon-hit)); box-sizing: content-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--lg-hover); color: inherit; text-align: center; font: var(--fs-sm) var(--mono); }
 .pageno { position: relative; }
 /* What the page field takes, under it, while what was typed is no page. Over the find bar, which opens at the same place. */
-.page-wrong { position: absolute; z-index: 1; top: calc(100% + var(--sp-2)); left: 50%; transform: translateX(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--page-bg); box-shadow: inset 0 0 0 1px var(--hair3); color: var(--danger-ink); font-size: var(--fs-sm); white-space: nowrap; }
+.page-wrong { position: absolute; top: calc(100% + var(--sp-2)); left: 50%; transform: translateX(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--page-bg); box-shadow: inset 0 0 0 1px var(--hair3); color: var(--danger-ink); font-size: var(--fs-sm); white-space: nowrap; }
 .lg:has(.page-wrong) { z-index: 21; /* style-ok: one above the find bar, which is a bar of the same rank */ }
 .pageno .of { color: var(--ink-soft); white-space: nowrap; font: var(--fs-sm) var(--mono); }
 @container (max-width: 440px) { .lg-body .nav .of { display: none; } }
