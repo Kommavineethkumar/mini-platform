@@ -4,7 +4,6 @@
 /* One to try today: its picture large, on a ground of its own. */
 .bd-shelf-day { display: flex; align-items: center; gap: var(--sp-6); padding: var(--sp-4); border-radius: var(--r-panel); background: var(--fill); }
 .bd-shelf-day[data-narrow] { flex-direction: column; align-items: stretch; gap: var(--sp-4); }
-.bd-shelf-day > .bd-shelf-look { flex: none; }
 .bd-shelf-day-side { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
 .bd-shelf-day-side > :is(h3, p) { margin: 0; }
 .bd-shelf-day-side > h3 { margin-top: calc(-1 * var(--sp-2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
@@ -17,6 +16,7 @@
 .bd-shelf-name { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .bd-shelf-name > svg { flex: none; color: var(--muted); }
 .bd-shelf-look { position: relative; display: block; }
+.bd-shelf-day > .bd-shelf-look { flex: none; }
 .bd-shelf-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); }
 .bd-shelf-card:hover .bd-shot { box-shadow: var(--card-lift); }
 .bd-shelf-card:focus-visible { outline: none; }
