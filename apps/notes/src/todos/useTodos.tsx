@@ -19,6 +19,10 @@ export const TODOS_LAB = "labsTodos";
 /** The notes list holds the newest 200; a larger library is read once more, up to the most the action gives. */
 const MOST = 500;
 
+/** `make` is asked with the note's words as they are stored now, again when somebody was quicker. */
+export interface Rewrite { id: string; title: string; make: (text: string) => { text: string } | { why: string } }
+export type Rewritten = { before: string; after: string } | { why: string };
+
 export interface Todos {
   /** The page is in the editor's place. */
   shown: boolean;
@@ -27,6 +31,8 @@ export interface Todos {
   page: ComponentChildren;
   /** Tick (or untick) one to-do through Notes' own save; answers why not in words, or null. Works with the switch off too. */
   tick: (todo: Todo, done: boolean) => Promise<string | null>;
+  /** Change the words of a note that is not open, one after another with the ticks (the board of notes, tagboard/). */
+  rewrite: (change: Rewrite) => Promise<Rewritten>;
   /** Another page takes the editor's place. */
   close: () => void;
 }
@@ -78,51 +84,60 @@ export function useTodos(
   const count = useMemo(() => (all ? countTodos(all) : 0), [all]);
 
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  /** Tick (or untick) `todo` in its note, through Notes' own save. Answers why not in words, or null when it is saved. */
-  const change = async (todo: Todo, done: boolean): Promise<string | null> => {
-    if (readOnlyRef.current) return "View only: to-dos can't be changed here.";
+  /** Write one note anew from its words as they are now, through Notes' own save. */
+  const write = async ({ id, title, make, readOnlyWords }: Rewrite & { readOnlyWords: string }): Promise<Rewritten> => {
+    const no = (why: string): Rewritten => ({ why });
+    if (readOnlyRef.current) return no(readOnlyWords);
     const ws = workspace.current, source = store.current, room = roomRef.current;
     const here = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
-    const name = `“${todo.note}”`;
+    const name = `“${title}”`;
     for (let attempt = 0; ; attempt++) {
       let cur: Note | undefined;
       if (room) {
-        const entry = room.get(todo.noteId);
-        if (entry?.pending) return `${name} still has a change on its way to the team. Try again in a moment.`;
+        const entry = room.get(id);
+        if (entry?.pending) return no(`${name} still has a change on its way to the team. Try again in a moment.`);
         cur = entry?.value;
       } else {
-        try { cur = await api.get(todo.noteId, ws); }
-        catch (e) { return here() && /^No note with id|in Trash/.test(String((e as Error)?.message)) ? `${name} is not in your notes any more.` : explain(e); }
+        try { cur = await api.get(id, ws); }
+        catch (e) { return no(here() && /^No note with id|in Trash/.test(String((e as Error)?.message)) ? `${name} is not in your notes any more.` : explain(e)); }
       }
-      if (!here()) return "The workspace changed, so nothing was changed.";
-      if (!cur) return `${name} is not in these notes any more.`;
-      const next = setTodo(cur.text, todo, done);
-      if (!next) {
-        if (!room) upsert(view(cur), true);
-        return `That line in ${name} is different now, so nothing was changed. The list now shows the note as it is.`;
-      }
+      if (!here()) return no("The workspace changed, so nothing was changed.");
+      if (!cur) return no(`${name} is not in these notes any more.`);
+      const next = make(cur.text);
+      if ("why" in next) { if (!room) upsert(view(cur), true); return next; }
+      if (next.text === cur.text) return { before: cur.text, after: cur.text };
       try {
-        const saved = await source.update(todo.noteId, { text: next.text }, ws, room ? undefined : cur.updatedAt);
-        if (saved?.id !== todo.noteId || saved.text !== next.text) return `Notes could not confirm that change. Open ${name} to check it.`;
-        if (!here()) return null;
-        // A note opened while this was being saved, with nothing typed in it yet, shows the box as it is now.
+        const saved = await source.update(id, { text: next.text }, ws, room ? undefined : cur.updatedAt);
+        if (saved?.id !== id || saved.text !== next.text) return no(`Notes could not confirm that change. Open ${name} to check it.`);
+        const done = { before: cur.text, after: next.text };
+        if (!here()) return done;
+        // A note opened while this was being saved, with nothing typed in it yet, shows the change too.
         const s = selRef.current;
-        if (!room && s.kind === "note" && s.id === todo.noteId && pending.current === null && draftRef.current === cur.text) { draftRef.current = next.text; setDraft(next.text); }
+        if (!room && s.kind === "note" && s.id === id && pending.current === null && draftRef.current === cur.text) { draftRef.current = next.text; setDraft(next.text); }
         upsert(saved, true);
-        return null;
+        return done;
       } catch (e) {
-        // Someone wrote the note between the read and the save: read it again, once, and find the line by its words.
+        // Someone wrote the note between the read and the save: read it again, once, and make the change to those words.
         const raced = (e as { collabCode?: string })?.collabCode === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
         if (raced && attempt === 0 && here()) continue;
-        return raced ? `${name} is being changed right now. Try again in a moment.` : explain(e);
+        return no(raced ? `${name} is being changed right now. Try again in a moment.` : explain(e));
       }
     }
   };
-  const tick = (todo: Todo, done: boolean): Promise<string | null> => {
-    const run = queue.current.then(() => change(todo, done));
+  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => {
+    const run = queue.current.then(work);
     queue.current = run.catch(() => undefined);
     return run;
   };
+  /** Tick (or untick) `todo` in its note. Answers why not in words, or null when it is saved. */
+  const tick = async (todo: Todo, done: boolean): Promise<string | null> => {
+    const out = await inTurn(() => write({
+      id: todo.noteId, title: todo.note, readOnlyWords: "View only: to-dos can't be changed here.",
+      make: (text) => setTodo(text, todo, done) ?? { why: `That line in “${todo.note}” is different now, so nothing was changed. The list now shows the note as it is.` },
+    }));
+    return "why" in out ? out.why : null;
+  };
+  const rewrite = (change: Rewrite): Promise<Rewritten> => inTurn(() => write({ ...change, readOnlyWords: "View only: notes can't be changed here." }));
 
   const openTodo = async (todo: Todo) => {
     await queue.current;
@@ -136,10 +151,10 @@ export function useTodos(
     if (selRef.current.kind !== "none" && !await leaveNote()) return;
     setQuery(""); onOpen?.(); setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null, tick, close: () => {} };
+  if (!on) return { shown: false, row: null, page: null, tick, rewrite, close: () => {} };
   const where = roomRef.current ? `room:${roomRef.current.scope.key}:${roomRef.current.name}` : `ws:${workspace.current}`;
   return {
-    shown, tick, close: () => setOpen(null),
+    shown, tick, rewrite, close: () => setOpen(null),
     row: notes && (
       <div class="todo-way" data-mini-region="note-list/todos" data-mini-region-label="To-dos">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>
