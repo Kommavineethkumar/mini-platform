@@ -59,7 +59,7 @@ import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { LATEST, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
-import { FindInChat, threadTexts } from "./FindInChat";
+import { FindInChat, openFindInChat, threadTexts } from "./FindInChat";
 import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
@@ -109,6 +109,7 @@ const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.M
 const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazyWorkDone = lazyModule(() => import("./work/WorkDone").then((m) => m.WorkDone));
+const LazySaidSearch = lazyModule(() => import("./said/SaidSearch").then((m) => m.SaidSearch));
 const LazyPromptWindows = lazyModule(() => import("./prompts/PromptWindows").then((m) => m.PromptWindows));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
@@ -329,7 +330,7 @@ export interface BarItem { icon: string; label: string; onPick: () => void; on?:
 
 const MORE_WIDTH = 260;
 /** What the top band calls each page, in the words of the row of More that opens it. */
-const PAGE_TITLE = { tasks: "Tasks", mail: "Bot mail", playbooks: "Playbooks", bots: "Bots", work: "Bot work", shared: "Shared chats", highlights: "Highlights" } as const;
+const PAGE_TITLE = { tasks: "Tasks", mail: "Bot mail", playbooks: "Playbooks", bots: "Bots", work: "Bot work", shared: "Shared chats", highlights: "Highlights", search: "Search chats" } as const;
 /**
  * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
  * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
@@ -578,7 +579,7 @@ export function Chat({ c }: { c: Controller }) {
   const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
-  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots" | "shared" | "highlights">("chat");
+  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots" | "shared" | "highlights" | "search">("chat");
   // Shared chats (team/): its rows, page and dialog are there in a team workspace or project only.
   const team = useTeamDoor(c, () => setPage("shared"));
   // Details asked for by a shortcut or the command bar on another page come back with the chat they belong to.
@@ -639,8 +640,11 @@ export function Chat({ c }: { c: Controller }) {
     setPage("chat");
     setCompare(null);
     if (!conv.items.some((it) => it.id === to.item)) { toast(c, "That answer is not in the part of the chat on screen. It may be in another direction."); return; }
-    setTimeout(() => scrollToItem(to.item), 60);
+    // From a search the find bar takes the thread to the words themselves, and goes on from there.
+    setTimeout(() => { if (to.find) openFindInChat({ query: to.find, item: to.item }); else scrollToItem(to.item); }, 60);
   }, [s.keptOpen, conv]);
+  // Search over everything said, asked for from ⌘K, the chat list or the find bar.
+  useEffect(() => { if (s.saidSearch) { setPage("search"); setCompare(null); if (!wide) setShowList(false); } }, [s.saidSearch?.n]);
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
@@ -897,7 +901,7 @@ export function Chat({ c }: { c: Controller }) {
         {team.door && team.guiding && <LazyTeamGuide key={team.door.scope.key} c={c} scope={team.door.scope} kept={team.door.kept} onKept={team.noted} onClose={team.closeGuide} />}
         {team.door && team.prompting && <LazyTeamPrompts key={team.door.scope.key} c={c} scope={team.door.scope} start={team.prompting.words} onClose={team.closePrompts} onUse={(text) => { team.closePrompts(); setPage("chat"); c.usePrompt(text); }} />}
         {(page === "shared" || team.sharing) && <LazyTeamChats c={c} door={team} page={page === "shared"} onOpenChat={(id) => { setPage("chat"); if (id && id !== convId) void c.open(id).catch(fail); }} />}
-        {page === "shared" ? null : page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
+        {page === "shared" ? null : page === "search" ? <LazySaidSearch key={s.saidSearch?.n} c={c} s={s} start={s.saidSearch?.query ?? ""} onOpen={() => setPage("chat")} /> : page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "highlights" ? <LazyHighlights c={c} s={s} onOpenChat={() => setPage("chat")} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
           : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} {...(compare.initial ? { initial: compare.initial } : {})} onBack={closeCompare} /> : <>
@@ -990,7 +994,7 @@ export function Chat({ c }: { c: Controller }) {
         </div>
         {conv && page === "chat" && <JumpToLatest target={scroller} watch={conv.id} count={conv.items.length} />}
         {conv && page === "chat" && v2 && !conv.mailOf && !scrubbing && <LazyAnswerMarks key={`marks-${conv.id}`} c={c} s={s} conv={conv} target={scroller} onAll={() => setPage("highlights")} />}
-        {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} rest={mounted.first > 0 || mounted.gap ? { key: mountKey, ids: () => conv.items.map((it) => it.id), texts: () => threadTexts(conv.items.filter((_, i) => !mounted.has(i)), s.runs) } : undefined} />}
+        {conv && page === "chat" && <FindInChat target={scroller} chatId={conv.id} onAll={(q) => c.saidSearch.show(q)} rest={mounted.first > 0 || mounted.gap ? { key: mountKey, ids: () => conv.items.map((it) => it.id), texts: () => threadTexts(conv.items.filter((_, i) => !mounted.has(i)), s.runs) } : undefined} />}
         </div>}
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
@@ -1020,7 +1024,7 @@ export function Chat({ c }: { c: Controller }) {
       </main>
       {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
-      {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
+      {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} onSearch={(q) => c.saidSearch.show(q)} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => { setPage("chat"); setMade((n) => n + 1); }} />}
       {s.exportChat && <LazyExportChat key={`${s.exportChat.id} ${s.exportChat.item ?? ""}`} c={c} ask={s.exportChat} onClose={() => c.set({ exportChat: undefined })} />}

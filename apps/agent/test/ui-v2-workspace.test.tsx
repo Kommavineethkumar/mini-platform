@@ -558,7 +558,8 @@ describe("5 · Command palette and shortcuts", () => {
     const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command bar"]')!;
     const box = dlg.querySelector<HTMLInputElement>("input")!;
     expect(document.activeElement).toBe(box);
-    const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);
+    // Below the commands stands one row that looks for the words in every chat (said-search.ui.test.tsx).
+    const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent).filter((l) => !l?.startsWith("Search all chats for"));
     expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt", "Template: /fill"]));
     await type(box, "switch plan");
     expect(labels()).toEqual(["Switch to Plan"]);

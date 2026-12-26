@@ -116,6 +116,8 @@ Figures and subtotals come from `total()` beside `answer()`, over the rows on sc
 for a moment (`gridReckon.ts`), so typing stays quick. The headings of groups are numbers below 0 in the list of rows; like the order, the groups stand while
 someone types. A colour rule (`gridRules.ts`) judges a cell when it is drawn, the first that fits wins, and each also shows without its colour.
 Rows can go by up to three columns: Shift and a press on a heading, or its menu (`RowSort.also`).
+A row put in beside another in groups starts with what that row says in the grouped columns (`desk.insertRow(place, below, like)`), in the same
+Undo step, and so does one added from a group's heading with its + button or the + key. A group that is worked out can't be filled, and that is said.
 
 **Moving a row to another day changes one cell, and only the day in it.** `writeDate` keeps the order, the separators, the names, the noughts and the
 time of day of the cell; an empty one gets what most of its column has. Which of 03/04 is the month is what the column was read as, never a

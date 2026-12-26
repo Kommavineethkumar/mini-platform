@@ -187,6 +187,75 @@ it("adds a row to a table that is in groups and narrowed down, and goes to it", 
   expect(words(one(".rowp-at"))).toBe("3 of 3");
 });
 
+/** The names of the rows on screen, each under the heading it stands under. */
+const stands = () => { let under = ""; return [...document.querySelectorAll<HTMLElement>(".tb-body .tb-row[data-v]")].sort((a, b) => Number(a.dataset.v) - Number(b.dataset.v)).flatMap((r) => { if (r.classList.contains("tb-group")) { under = words(r.querySelector(".tb-group-name")); return []; } return [`${under}: ${text(Number(r.dataset.row), 0) || "(new)"}`]; }); };
+const insert = async (row: number, label: string) => {
+  await act(async () => { one(`[data-row="${row}"] [data-c="0"]`)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 60, clientY: 60 })); }); await wait();
+  await act(async () => { [...document.querySelectorAll<HTMLElement>(".mini-menu button")].find((b) => words(b).startsWith(label))?.click(); }); await wait(80);
+};
+it("puts an inserted row into the group it was asked for in, as one step", async () => {
+  await start();
+  await lay({ groups: [1] });
+  await insert(0, "Insert a row below");
+  expect(table()[1]).toBe("|Open|||||");
+  expect(stands()).toEqual(["Done: Hall", "Late: Flowers", "Open: Draft", "Open: (new)", "Open: Invite"]);
+  expect(on()).toBe("1,0");
+  await type("Menu"); await key("Enter");
+  expect(stands()).toContain("Open: Menu");
+  await act(async () => { await desk().undo(); await desk().undo(); }); await wait();
+  expect(table().map((l) => l.split("|")[0])).toEqual(["Draft", "Hall", "Invite", "Flowers"]);
+  // Above, in a table in another order: still beside the row it was asked at.
+  await act(async () => { desk().setSort({ column: 0, down: true }); }); await wait();
+  await insert(0, "Insert a row above");
+  expect(stands().filter((s) => s.startsWith("Open"))).toEqual(["Open: Invite", "Open: (new)", "Open: Draft"]);
+});
+it("fills both groups of two, a step of time, and nothing where the group is of empty cells", async () => {
+  await start();
+  await lay({ groups: [2, 1] });
+  await insert(2, "Insert a row below");
+  expect(table()[3]).toBe("|Open|Lin||||");
+  await act(async () => { await desk().undo(); }); await wait();
+  await lay({ groups: [3] });
+  const was = [...document.querySelectorAll(".tb-group-name")].map(words);
+  await insert(1, "Insert a row above");
+  expect(table()[1]).toBe("|||17/03/2026|||");
+  expect([...document.querySelectorAll(".tb-group-name")].map(words)).toEqual(was);
+  await act(async () => { await desk().undo(); }); await wait();
+  await lay({ groups: [4] });
+  await insert(2, "Insert a row below");
+  expect(table()[3]).toBe("||||||");
+  expect(stands().slice(-2)).toEqual(["No Paid: Invite", "No Paid: (new)"]);
+  expect(host.toasts).toEqual([]);
+});
+it("adds a row from the heading of a group, open or closed, by mouse and by key", async () => {
+  await start();
+  await lay({ groups: [1] });
+  const add = (label: string) => act(async () => { one(`[aria-label="Add a row to ${label}"]`)?.click(); });
+  await add("Late"); await wait(80);
+  expect(stands()).toContain("Late: (new)");
+  expect(table()[4]).toBe("|Late|||||");
+  await act(async () => { await desk().undo(); }); await wait();
+  await act(async () => { one('[data-group="-1"]')?.click(); }); await wait();
+  expect(stands()).not.toContain("Done: Hall");
+  await focus(); await key("+"); await wait(80);
+  expect(stands().slice(0, 2)).toEqual(["Done: Hall", "Done: (new)"]);
+  // The outer one of two fills its own value alone.
+  await act(async () => { await desk().undo(); }); await wait();
+  await lay({ groups: [2, 1], shut: [] });
+  await add("Lin"); await wait(80);
+  expect(table().at(3)).toBe("||Lin||||");
+});
+it("says why a row can't be put into a group that is worked out", async () => {
+  await start();
+  await act(async () => { await desk().workOut("Who", { do: "word", which: "first", col: 2 }); }); await wait();
+  const c = desk().view()?.shown.columns.findIndex((x) => x.work) ?? -1;
+  expect(c).toBe(7);
+  await lay({ groups: [c] });
+  await insert(0, "Insert a row below");
+  expect(table()[1].replaceAll("|", "")).toBe("");
+  expect(JSON.stringify(host.toasts)).toContain("is worked out, so the new row moves to its group");
+});
+
 it("closes every group, also where there are more of them than are kept", async () => {
   host.put("many.csv", `Site,Item,Note\n${Array.from({ length: 600 }, (_, i) => `Site ${i % 20},Item ${i % 300},n`).join("\n")}\n`);
   await start("many.csv");
