@@ -129,6 +129,7 @@ describe("the word check", () => {
     expect(marks("Can you fix this bug in the export of the notes")).toEqual([]);
   });
   it("says nothing of another language, or of a word or two", () => {
+    expect(marks("Write a nice short post about our launch, soon.")).toEqual(["nice", "soon"]);
     for (const t of ["Mach die App bitte schneller und besser für alle", "ऐप को तेज़ बनाओ और बेहतर करो", "faster please", ""]) expect(checkRequest(t)).toBeUndefined();
   });
 });

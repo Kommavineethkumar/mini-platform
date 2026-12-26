@@ -67,11 +67,12 @@ The scarcest thing in a task is the person's attention, so it has a number, and 
   it down under Taken as true.
 * **It may ask for more time, once in a task,** and only by saying what the answer would change. The person can answer just that,
   give five minutes more, or let it decide.
+* **A question says what it is for.** Under it stands what the answer changes, and what the Agent does if the person cancels.
 * **What is worth most is asked first, together.** An empty part of the setup has a question and a worth from 1 to 3. The Agent is told
   which are still open, best first, and only as many as fit.
 * **None means none.** No question comes. A yes that Mini needs before a send, a delete or a payment still comes: that is not a question
   about the work, and no harness can switch it off.
-* What was used is an estimate ("about 3 of 5 min"): Mini cannot see whether somebody thought for a minute or fetched a coffee, so
+* What was used is an estimate ("About 3 of 5 min used"): Mini cannot see whether somebody thought for a minute or fetched a coffee, so
   one answer counts for at most twice what it was expected to take.
 
 Published work points the same way: weighing what a question is worth against what it costs beats a fixed number of questions or the
@@ -144,7 +145,8 @@ Every change is a line under **What changed** with who, why and **Undo**; a sugg
 * **The person** picks it from the Mode menu or ⌘K, as any setup. The four that come with Mini are at the end of that list.
 * **For a task from the Board** Mini looks for one that fits: a label with the setup's name is an order; after that the setup's own words in the
   title, labels and notes. It needs a clear winner, or it takes none. It picks only setups the person made or has used, so
-  somebody who never chose one never meets one. The chat says why ("Chosen because the title says slow"), and one press takes it off.
+  somebody who never chose one never meets one. The panel waits folded with the reason in its line ("Chosen because the title says “slow”"), and one press takes it off. A task handed
+  over while another chat is open goes into that chat's box, as before, and leaves its setup alone.
 * Only how to work comes along. A setup can also hold a looser mode, another model or more apps, and those are the person's own press: a task that
   somebody else wrote may never bring them (`onlyWork`).
 * **For a bot** the same rule runs before each task, in the chat of that task. The bot keeps its own mode, limits and apps.
@@ -175,7 +177,9 @@ The package then has one more action, `<app id>.agent-setup.v1`, that only gives
   about safeguards is refused, with the words shown.
 * **It reaches one chat,** the last one that works by the setup it brought, never another, and never the words of the conversation
   (`core/harness/app.ts`). The caller's name comes from the host.
-* What it fills in is marked with the app's name, and the Agent is told that it is data from an app.
+* **Nothing from a private task reaches it.** After a run that read something private, or a page that gave orders, the app gets the boxes and the
+  time, and `hidden: true` in place of everything that was found, chosen, measured or learned. An app may reach the network.
+* What it fills in, picks or corrects is marked with the app's name, and the Agent is told that it is data from an app.
 * Builder asks before the app is kept, in words, and the package names the two actions of the Agent it may call and no others.
 * The preview shows an example made from the block and starts nothing.
 

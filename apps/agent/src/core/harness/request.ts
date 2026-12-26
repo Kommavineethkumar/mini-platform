@@ -33,7 +33,7 @@ const POINTS = /^(?:(?:please|can you|could you|now|ok(?:ay)?|hey|hi)[\s,]+)*(?:
 const LEAVE = /```[\s\S]*?(?:```|$)|`[^`\n]*`|"[^"\n]{1,200}"|“[^”\n]{1,200}”|https?:\/\/\S+|^>.*$/gm;
 
 /** Enough common English words to be sure of the language: the rules are English, and a wrong mark is worse than none. */
-const ENGLISH = /\b(?:the|and|for|with|that|this|from|when|what|make|please|is|are|to|of|in|it|my|our|should|can|not)\b/gi;
+const ENGLISH = /\b(?:the|and|for|with|that|this|from|when|what|make|please|is|are|to|of|in|it|my|our|should|can|not|about|have|you|your|how|which|their|they|there|into|would|could|by|at)\b/gi;
 export function isEnglish(text: string): boolean {
   const letters = text.match(/\p{L}+/gu) ?? [];
   if (letters.length < 3) return false;
