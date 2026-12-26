@@ -72,7 +72,7 @@ async fn confirm(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): O
             move |tx| svc::confirm(tx, &user, &org, &id, b, now_ms()),
             |hub, (value, new): (serde_json::Value, svc::Confirmed)| {
                 if let Some((org, author)) = new {
-                    hub.publish_announcement_confirmed(&org, &author);
+                    hub.publish_own("announcement.confirmed", &org, &author);
                 }
                 value
             },

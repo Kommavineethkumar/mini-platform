@@ -63,6 +63,13 @@ describe("inbox rows", () => {
     // Finished since, so nothing is asked any more.
     expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
   });
+  it("words a reminder and a message that was not sent as the reader's own, each a row that waits for them", () => {
+    const own = (id: string, why: "saved" | "unsent", more = {}) => ({ ...msg, id, why, sender: "Ben", title: "launch", body: "Handed over to @{u}.", ...more }) as OrgNotification;
+    const rows = group(tree, items({ ...msg, title: "launch", createdAt: 9 }, own("s", "saved"), own("l", "unsent"), own("d", "unsent", { title: null })), 60_000);
+    expect(rows.map((g) => [g.id, g.items.map((v) => `${v.who} ${v.what}`).sort()])).toEqual([["yours", ["Portal could not send your message to", "Portal could not send your message to", "You asked to come back to Ben's message in"]], ["new", [expect.stringContaining("mentioned you in")]]]);
+    expect(flatten(rows).find((v) => v.item.note.id === "d")?.label).toContain("could not send your message to a conversation");
+    expect(targetOf(items(own("l", "unsent"))[0])).toEqual({ appId: "dev.mini.portal", viewId: "main", params: { section: "messages", waiting: "1" } });
+  });
   it("names the agent that handed something over for a teammate, and only for a hand-over", () => {
     const words = { app: () => undefined, item: () => undefined, me: () => "u", via: () => "Claude" };
     const one = (body: string) => group(tree, items({ ...task("h", 5), sender: "Ben", taskId: "t_g", title: "Fix it", body } as OrgNotification), 60_000, words)[0].items[0];

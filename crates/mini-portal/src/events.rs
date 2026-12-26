@@ -2134,12 +2134,14 @@ impl EventHub {
         }
     }
 
-    /// `announcement.confirmed`: one more person read it, told only to whoever posted it. Who it was, the list of readers says.
-    pub(crate) fn publish_announcement_confirmed(&self, org: &str, author: &str) {
+    /// `message.later` and `message.saved`: what one person keeps for themselves about messages changed (and, for the author of
+    /// an announcement, `announcement.confirmed`: one more person read it). Only their own
+    /// devices are told, and only that they read the list again.
+    pub(crate) fn publish_own(&self, kind: &'static str, org: &str, user: &str) {
         self.publish(Draft {
             org_id: org.to_owned(),
-            kind: "announcement.confirmed",
-            audience: Audience::Owner { scope: Box::new(Audience::Org), owner: author.to_owned() },
+            kind,
+            audience: Audience::Owner { scope: Box::new(Audience::Org), owner: user.to_owned() },
             at: now_ms(),
             actor_id: None,
             target_kind: std::borrow::Cow::Borrowed("org"),

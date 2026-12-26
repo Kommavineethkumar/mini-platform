@@ -1066,6 +1066,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
+        .merge(message_later::routes())
         .merge(message_polls::routes())
         .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
@@ -3958,6 +3959,7 @@ tx_handlers! {
 
 mod announcements;
 mod knowledge;
+mod message_later;
 mod message_polls;
 mod p32_document_review;
 mod p34_check_digests;

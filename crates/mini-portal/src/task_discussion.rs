@@ -141,10 +141,11 @@ pub fn inbox(tx: &mut Tx<'_>, user: &User, org: &str, apps: bool, news: bool) ->
     if apps {
         visible.extend(crate::service::app_sharing::notices(tx, user, &org.id)?);
     }
-    if apps || news {
-        visible.sort_by_key(|v| std::cmp::Reverse(v["createdAt"].as_i64().unwrap_or(0)));
-        visible.truncate(100);
-    }
+    // Reminders of messages they saved, and messages of theirs that could not go at their time.
+    visible.extend(crate::service::message_saved::inbox_rows(tx, user, &org.id)?);
+    visible.extend(crate::service::message_later::inbox_rows(tx, user, &org.id)?);
+    visible.sort_by_key(|v| std::cmp::Reverse(v["createdAt"].as_i64().unwrap_or(0)));
+    visible.truncate(100);
     Ok(json!({"notifications":visible}))
 }
 /// An explicit read of one current review note, not a read marker or review action.
@@ -240,6 +241,8 @@ pub fn mark_read(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResul
         return Ok(json!({"ok":true}));
     }
     tx.notification_read(&org.id, &user.id, id)?;
+    crate::service::message_later::mark_read(tx, user, &org.id, id)?;
+    crate::service::message_saved::mark_read(tx, user, id)?;
     Ok(json!({"ok":true}))
 }
 
