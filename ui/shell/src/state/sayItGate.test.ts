@@ -281,6 +281,11 @@ describe("fields from words", () => {
     const p = planFor("add a task buy milk and eggs due tomorrow priority high points 5", cat);
     expect(p && stepOf(p, cat)).toMatchObject({ kind: "invoke", input: { title: "buy milk and eggs", due: "2026-12-27", priority: "high", points: 5 } });
   });
+  it("asks what the task is when only its place was said", () => {
+    const p = planFor("add a task to my tasks", cat);
+    expect(p?.args["in:title"]).toBeUndefined();
+    expect(p && stepOf(p, cat)).toBeNull();
+  });
   it("gives the app what its schema asks for, and refuses what does not fit", () => {
     const f = sayFields(schema);
     expect(inputOf(f, { title: "x", done: "true", at: "2026-12-26T10:00" }).input).toEqual({ title: "x", done: true, at: now });

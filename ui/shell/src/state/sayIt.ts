@@ -430,6 +430,12 @@ export function actionPlan(a: SayAction, alts: readonly SayAction[], sure: boole
   if (a.fields?.length) {
     const fields = a.fields.map((f) => (f.kind === "thing" ? { ...f, options: cat.found?.[`${a.id}/${f.key}`] } : f));
     const { values, want } = readFields(text, { ...a, fields }, cat.now?.() ?? Date.now());
+    // "Add a task to the board" says where, not what: a text of only the app's or the action's own names is still to be asked for.
+    const own = wordsKnown(a).extra;
+    for (const f of a.fields) {
+      if (f.kind !== "text" || !/^(?:to |in |on )?(?:the|my|our) /i.test(values[f.key] ?? "")) continue;
+      if (canonAll(contentWords(values[f.key] ?? "")).every((w) => own.has(w))) delete values[f.key];
+    }
     for (const [k, v] of Object.entries(values)) { args[`in:${k}`] = v; said.push(`in:${k}`); }
     if (want) args.want = want;
   }
