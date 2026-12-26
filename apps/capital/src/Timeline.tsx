@@ -7,6 +7,7 @@ import { categoryName, type Row } from "./core";
 import type { Busy } from "./day/around";
 import { EventRow, MoreEvents } from "./day/EventRow";
 import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, type Work } from "./dayTime";
+import { ProjectTag } from "./projects/parts";
 import { ItemRow } from "./ItemRow";
 import { clockWord } from "./planTimes";
 
@@ -46,7 +47,7 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
     const h = r.hour, on = placed(h), form = edit(h);
     return <ItemRow key={h.id} editing={!!form} state={String(h.status)} data-row={String(h.id)} data-flip-key={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{form || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
-        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
+        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}<ProjectTag row={h}/></p></div>
       <div class="row-acts">{actions(h)}</div>
     </>}</ItemRow>;
   })}</>;

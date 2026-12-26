@@ -267,6 +267,7 @@ export type LabId =
   | "filesgit"
   | "filespace"
   | "filestable"
+  | "filestart"
   | "filestory"
   | "filetables"
   | "filetree"
@@ -393,6 +394,7 @@ export type LabId =
   | "notecomments"
   | "noteconnections"
   | "noteformat"
+  | "notelook"
   | "noteparts"
   | "notepictures"
   | "notereads"
@@ -472,6 +474,7 @@ export type LabId =
   | "projects"
   | "pulledaway"
   | "quickinsert"
+  | "quicklook"
   | "quiet"
   | "quietcards"
   | "quietdial"
@@ -2957,7 +2960,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "noteconnections",
     name: "How your notes connect",
-    sentence: "Shows one note with the notes that link to it and the notes it links to, each with the sentence the link is in. Rest on a link to read the note it leads to in a small card, without leaving yours. To tidy lists links that lead nowhere and notes with the same title, each fixed in one press with Undo. After a title changes, it offers to update the links to it.",
+    sentence: "Shows one note with the notes that link to it and the notes it links to, each with the sentence the link is in. Rest on a link to read the note it leads to in a small card, without leaving yours. Map lays out all your notes with the links between them, coloured by tag. To tidy lists links that lead nowhere and notes with the same title, each fixed in one press with Undo. After a title changes, it offers to update the links to it.",
     get where() { return `Notes list: "Connections"; open note: More, "Show connections"; a link in Preview: rest on it or press Space, and ${formatShortcut("Alt+Enter")} on one while writing`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsConnections" },
   },
@@ -3067,9 +3070,16 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
   },
   {
+    id: "notelook",
+    name: "An icon and a cover for a note",
+    sentence: "Give a note an emoji and a cover: a colour, a gradient, a pattern or one of its own pictures. They show on top of the note, in the list and on cards. The words of the note stay as they are.",
+    where: "Open note: More, \"Icon and cover…\"; also in the menu of a note in the list",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteLook" },
+  },
+  {
     id: "notecards",
     name: "See your notes as cards",
-    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
   },
@@ -3149,6 +3159,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds \"What takes up space\" to the More menu in Files: the folder on screen by size, its biggest files, and files kept more than once, each to open or move to Trash.",
     where: "Files, More: \"What takes up space\"",
     switch: { kind: "app", app: FILES_APP, key: "labsSpace" },
+  },
+  {
+    id: "quicklook",
+    name: "Quick look and details",
+    sentence: "Press Space on a file to see it large over the list, and the arrow keys for the next one. Pictures zoom, documents scroll, sound and video play. A details panel gives a file's size, date and more, what a folder holds in all, and the totals of picked files.",
+    where: "Files: Space on a file, or the eye and the panel beside an open file's name",
+    switch: { kind: "app", app: FILES_APP, key: "labsLook" },
   },
   {
     id: "comparefiles",
@@ -3235,11 +3252,25 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsFlags" },
   },
   {
+    id: "filecollections",
+    name: "Collections of files",
+    sentence: "Keep files from different folders together, like everything for one trip, while each stays where it is. Drag them in, add notes and put them in order. A collection can also fill itself by kind, folder, words, date or size.",
+    where: "Files: the folder's More, \"Collections\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsCollections" },
+  },
+  {
     id: "foldersetup",
     name: "Start a folder the way you always do",
     sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
     where: "Files: the folder's More or the + button, \"New from a layout…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFolderSetup" },
+  },
+  {
+    id: "filestart",
+    name: "A start page for Files",
+    sentence: "Files opens on one page with your last files, your bookmarks, what changed lately and how much each kind of file takes. Go back and forward between folders, and type part of a path to go to a folder. You choose which parts show.",
+    where: "Files: the house button in the bar",
+    switch: { kind: "app", app: FILES_APP, key: "labsStart" },
   },
   {
     id: "newhere",

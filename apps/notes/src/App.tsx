@@ -95,8 +95,12 @@ import { showTodo } from "./todos/showTodo";
 import { useTodos } from "./todos/useTodos";
 import { useAsk } from "./ask/useAsk";
 import { useConnections } from "./connections/useConnections";
+import { openAtLine, useLiveParts } from "./liveparts/useLiveParts";
+import { targetOf } from "./connections/peek";
 import { useTags } from "./tags/useTags";
 import { useCards } from "./cards/useCards";
+import { lookOf, type NoteLook } from "./look/model";
+import { useLook } from "./look/useLook";
 import { useGoThrough } from "./gothrough/useGoThrough";
 import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
 import { listIcon } from "./lists/model";
@@ -434,6 +438,8 @@ export function App() {
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
+  /** The icon and cover of the note that was copied, for the copy that is not saved yet. */
+  const copyLook = useRef<{ nav: number; look: NoteLook }>();
   const upsert = useCallback((n: NoteView, keepNewer = false) => {
     listVersion.current++;
     setNotes(cur => {
@@ -595,7 +601,10 @@ export function App() {
         }
         else if (s.kind === "new") {
           if (!text.trim()) { setSave("idle"); return true; }
-          const r = await store.current.create(text, false, workspace.current);
+          // A copy looks like the note it is made of, until another note is begun.
+          const as = copyLook.current?.nav === navigation.current ? copyLook.current.look : undefined;
+          copyLook.current = undefined;
+          const r = await (as ? store.current.create(text, false, workspace.current, undefined, undefined, as) : store.current.create(text, false, workspace.current));
           upsert(r.note);
           if (store.current === api) ownNote.stand(r.note);
           batonSaved(r.id, text);
@@ -871,14 +880,14 @@ export function App() {
     void putAnswerRef.current.put(id, params);
   };
 
-  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open; with `made: "app"`, laid out this once if it holds a table; with `write: true`, the keyboard in it, under its Notes heading), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ teamMeeting }` opens the note a team shares for a meeting, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
+  /** View params (CONTRACT § 5): `{ startWith: "note" }` starts one (with `title`, one of that name, beside something else); `{ noteId }` opens a note (with `rename: true`, ready for a new title; with `todo`, at that to-do's line; with `line` ("<line>:<words>"), at any line; with `board: true, at`, with "Add to-dos to Board" open; with `made: "app"`, laid out this once if it holds a table; with `write: true`, the keyboard in it, under its Notes heading), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ journal: true }` opens the Journal (labs), `{ mode }` picks Write / Split / Preview, `{ ask }` puts a question in the box of Ask your notes (labs) without asking it, `{ teamMeeting }` opens the note a team shares for a meeting, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
     if (hearMeeting.current(p)) return;
     // Another app asks for one note (`show.note`): the same as opening it by its id, and nothing else it sent is read.
     const shown = shownId(p, SHOW_NOTE);
     if (shown) p = { noteId: shown };
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; title?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; line?: unknown; todo?: unknown; ask?: unknown; made?: unknown; write?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; filter?: unknown; trash?: unknown; fresh?: unknown; startWith?: unknown; title?: unknown; mode?: unknown; source?: unknown; item?: unknown; rename?: unknown; line?: unknown; todo?: unknown; ask?: unknown; made?: unknown; write?: unknown; journal?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -886,13 +895,14 @@ export function App() {
       if (selRef.current.kind === "none") shelf.want(want, item);
       else void acts.current.back().then((ok) => { if (ok) shelf.want(want, item); });
     }
-    else if (a.noteId !== undefined || a.fresh === true || a.startWith === "note" || a.ask !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true) { shelf.leave(); lists.forget(); }
+    else if (a.noteId !== undefined || a.fresh === true || a.startWith === "note" || a.ask !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.filter !== undefined || a.trash === true || a.journal === true) { shelf.leave(); lists.forget(); }
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.filter !== undefined) { setViewScope("notes"); setQuick(quickParam(a.filter)); }
     if (a.trash === true) void acts.current.openTrash();
+    if (a.journal === true) showJournal.current();
     if (typeof a.ask === "string" && typeof a.noteId !== "string") { setViewScope("notes"); askFill.current(a.ask); }
     // `{ fresh: true }` (the palette's "Add a note beside"): a new, empty note, ready to type in.
     if (a.fresh === true && typeof a.noteId !== "string") void acts.current.startNew();
@@ -1057,7 +1067,7 @@ export function App() {
   };
   const pendingStarters = useRef(new Set<{ source: NotesStore; ws?: string; kind: NoteKind }>());
   /** "New recipe" / "New notebook" (runs/starters.ts): a new note of that kind holding a starter, saved at once and opened. */
-  const startKind = async (kind: NoteKind, text: string) => {
+  const startKind = async (kind: NoteKind, text: string, look?: NoteLook) => {
     if (readOnlyRef.current) { denied(); return; }
     const ws = workspace.current, source = store.current, nav = navigation.current;
     const sameSource = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
@@ -1068,7 +1078,7 @@ export function App() {
     starters.add(request);
     try {
       if (!await flush() || !currentView()) return;
-      const r = await source.create(text, false, ws, undefined, kind);
+      const r = await (look ? source.create(text, false, ws, undefined, kind, look) : source.create(text, false, ws, undefined, kind));
       if (!sameSource()) return;
       upsert(r.note);
       if (currentView()) await openNote(r.id);
@@ -1292,6 +1302,7 @@ export function App() {
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
+  const showJournal = useRef(() => {});
   const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string, _older?: boolean) => {}, pickTag: (_t: string) => {} });
   mdActs.current = {
     toggleTask: (line: number, checked: boolean) => {
@@ -1303,8 +1314,8 @@ export function App() {
       void flush();
     },
     followLink: (title: string, older = false) => {
-      const target = findNoteByTitle(notesRef.current ?? [], title);
-      if (target) void openLinked(target.id);
+      const target = targetOf(notesRef.current ?? [], title);
+      if (target) void (target.line === undefined ? openLinked(target.note.id) : openAtLine(refs, openLinked, target.note, target.line));
       else if (!older && store.current === api && (notesRef.current?.length ?? 0) >= LISTED) {
         // The note may be older than the listed ones: look through the whole library before offering to make it.
         const ws = workspace.current, nav = navigation.current;
@@ -1339,7 +1350,7 @@ export function App() {
     if (to && await openNote(to.id)) setTimeout(() => { if (!isTyping(document.activeElement)) (taRef.current ?? previewRef.current)?.focus({ preventScroll: true }); }, 0);
   }, [openNote]);
   const leftBy = trail.last && { id: trail.last.id, title: notes?.find((n) => n.id === trail.last?.id)?.title ?? trail.last.title };
-  const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
+  const hasNote = useCallback((title: string) => !!targetOf(notesRef.current ?? [], title), []);
   const followLink = useCallback((title: string) => mdActs.current.followLink(title), []);
   const cancelLinked = (review: LinkReview) => {
     if (activeLink.current === review) setCreateLink(null);
@@ -1407,7 +1418,8 @@ export function App() {
     if (composingNote()) { announce("Finish typing before copying the note."); return; }
     const from = row && !(sel.kind === "note" && sel.id === row.id) ? row : undefined;
     const text = copyText(from ? from.text : draftRef.current), of = from ?? current, as = of ? kindOf(of) : "note";
-    if (as === "note") { if (!await startFrom(text)) return; } else await startKind(as, text);
+    const look = lookOf(of), looks = look.icon || look.cover ? look : undefined;
+    if (as === "note") { if (!await startFrom(text)) return; if (looks) copyLook.current = { nav: navigation.current, look: looks }; } else await startKind(as, text, looks);
     setTimeout(() => {
       const ta = taRef.current;
       if (!ta || draftRef.current !== text) return;
@@ -1697,18 +1709,22 @@ export function App() {
   /** The note went to Trash (or out of the room) from a page or a line of ours: off the list. */
   const dropped = (id: string) => { listVersion.current++; setNotes((c) => (c ?? []).filter((n) => n.id !== id)); void loadTrash(); };
   const connections = useConnections(refs, { sel, notes, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown, closeOthers: () => { todos.close(); ask.hide(); }, compact, readOnly, roomRef, composing: composingNote, upsert, onInput, flush, openNote, leaveNote: back, dropped, followLink });
+  // Parts of other notes shown in this one (liveparts/).
+  const liveParts = useLiveParts(refs, { sel, draft: deferredDraft, notes, readOnly, fixed: !!conflict || locked || !!history.previewing, roomRef, composing: composingNote, upsert, onInput, flush, leaveNote: back, dropped, openLinked, make: followLink,
+    change: (...change) => { cards.forget(); return listAgain.change(...change); }, announce, fail: (words) => { void mini.ui.toastError(words); } });
   const tidy = useTags(refs, { sel, notes, blocked: inTrash || !!keptEntry, compact, shared: !!room || (!!scope && scope.kind !== "personal"),
     other: { shown: todos.shown || ask.shown || connections.shown, close: () => { todos.close(); ask.hide(); connections.hide(); } }, upsert, over: ownNote.stand, setDraft, openNote, leaveNote: back, showInList: lists.enabled ? lists.show : setTag, renamed: lists.enabled ? lists.retag : undefined });
   // A note for today and the Journal of those days (labs): its page takes the editor's place as the others' do (today/).
   const today = useToday(refs, { sel, notes, draft, personal: !room && (!scope || scope.kind === "personal"), compact, blocked: inTrash || !!keptEntry, others: todos.shown || ask.shown || connections.shown || tidy.shown,
-    closeOthers: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, leaveNote: back, links: { onWikiLink: followLink, onLink: openWebLink, hasNote }, composing: composingNote, announce, upsert, onInput, flush, openNote, setError });
+    closeOthers: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); }, leaveNote: back, links: { onWikiLink: followLink, onLink: openWebLink, hasNote }, tick: todos.tick, openTag: pickTag, composing: composingNote, announce, upsert, onInput, flush, openNote, setError });
+  showJournal.current = today.show;
   const pageShown = todos.shown || ask.shown || connections.shown || tidy.shown || today.shown;
   // The notes as cards (labs): they take the pane, and a note opened from one takes their place until Back.
   // What came back today stands over them, and not again among them (bringback/).
   const forCards = useMemo(() => (shown === null || notes === null ? null : bringBack.open || !bringBack.above.length ? shown : shown.filter((n) => !bringBack.above.some((b) => b.id === n.id))), [shown, notes === null, bringBack.above, bringBack.open]);
   const cards = useCards(refs, { sel, notes, shown: forCards, trash, query, kind, tag, quick, blocked: inTrash || !!keptEntry, aside: pageShown, own: personal, readOnly, compact,
     closeAside: () => { todos.close(); ask.hide(); connections.hide(); tidy.close(); today.close(); }, loading: notes === null && listError === null, searching: !!query.trim() && shown === null && !(hits?.query === query && hits.error),
-    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); putAnswerRef.current.forget(); }, announce });
+    sort: sortBy(), toggleSort, first: sections[0] && "color" in sections[0] ? sections[0] : undefined, rootRef, scroller: rowsRef, back, composing: composingNote, tick: todos.tick, rewrite: todos.rewrite, upsert, only: (t) => { if (lists.enabled) lists.show(t); else setTag(t); }, undoing: () => { listAgain.forget(); pageDropRef.current.forget(); putAnswerRef.current.forget(); }, announce });
   cardsRef.current = cards;
   // Go through a checklist (labs): the note stays open, and its list takes the editor's place one step at a time (gothrough/).
   const goThrough = useGoThrough(refs, { sel, draft, text: deferredDraft, notes, room, personal: !room && (!scope || scope.kind === "personal" || own), readOnly, readers: room && team && !personalCopy && scope ? `Everyone in ${scopeName(scope)} can read it.` : null,
@@ -1743,7 +1759,7 @@ export function App() {
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const lastRow = useRef({ id: "", at: 0, trash: false });
   const noneShown = useRef(false);
-  const files = useNoteFiles({ current, draft, open: sel.kind === "note" || sel.kind === "new", canImport: !room && !readOnly, shared: room ? notes ?? [] : undefined, load, workspace, announce });
+  const files = useNoteFiles({ current, draft, open: sel.kind === "note" || sel.kind === "new", canImport: !room && !readOnly, shared: room ? notes ?? [] : undefined, load, workspace, announce, written: liveParts.written });
   // Pinning, deleting, restoring or adding a note: its row leaves, arrives or moves where the eye can follow (kit listMotion.ts).
   const rowKeys = useMemo(() => [...bringBack.above.map((n) => n.id), ...(bringBack.open ? [] : sections.flatMap((s) => [...(s.label ? [`sec:${s.label}`] : []), ...s.items.map((n) => n.id)]))], [sections, bringBack.above, bringBack.open]);
   useListMotion(rowsRef, keptEntry || cards.shown ? NO_ROWS : rowKeys, { view: [keptEntry?.id, inTrash ? "trash" : bringBack.open ? "back" : "", query, kind, tagsOn.join(), quick, workspace.current, room?.scope.key].join("\u0003") });
@@ -1764,11 +1780,12 @@ export function App() {
     if (ta && ta.selectionStart === 0 && ta.selectionEnd === 0) { ta.setSelectionRange(ta.value.length, ta.value.length); keepInView(ta, ta.value.length); }
     return true;
   };
+  const looks = useLook(refs, { noteOf: (id) => [...(notes ?? []), ...(shown ?? []), ...(cards.rows ?? [])].find((n) => n.id === id), readOnly, flush, upsert, setError, announce });
   // What a note's own row offers: a right-click, the menu key, Delete (ui/useRowMenu.tsx).
   const rowMenu = useRowMenu({
     inTrash, readOnly, picking: !!pick.list?.listen["data-picking"] || pick.list?.listen["data-picking"] === "",
-    noteOf: (id) => (inTrash ? trash : [...(shown ?? []), ...(notes ?? [])])?.find((n) => n.id === id),
-    open: (n) => void acts.current.select(n), pin: (n) => void pinRow(n), copy: (n) => void copyNote(n), remove: (n) => void removeRow(n), restore: (n) => void restoreNote(n.id),
+    noteOf: (id) => (inTrash ? trash : [...(notes ?? []), ...(shown ?? []), ...(cards.rows ?? [])])?.find((n) => n.id === id),
+    open: (n) => void acts.current.select(n), pin: (n) => void pinRow(n), copy: (n) => void copyNote(n), look: looks.start, remove: (n) => void removeRow(n), restore: (n) => void restoreNote(n.id),
     copyLink: (link) => void copyWords(link).then((ok) => { if (ok) void mini.ui.toast("Copied. Paste it in another note to link to this one."); else void mini.ui.toastError("Could not copy"); }),
     purge: (n) => setConfirmPurge({ kind: "one", id: n.id, title: n.title, trashedAt: n.trashedAt }),
   });
@@ -1847,11 +1864,11 @@ export function App() {
           whereKept={whereKept} back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
-          togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} files={files}
+          togglePin={togglePin} look={looks} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} files={files}
           onDelete={askDelete}
-          onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(draft), org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
+          onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(liveParts.written(draft).text), also: liveParts.written(draft).from, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
-          onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(draft) }); setBriefOwner(briefIdentity); }}
+          onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(liveParts.written(draft).text) }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeWithUndo={(...change) => { cards.forget(); return listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
@@ -1862,7 +1879,7 @@ export function App() {
           backlinks={backlinks} openNote={openNote} openLinked={openLinked} leftBy={leftBy} goBack={goBack} refresh={() => void load()} upsert={upsert} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={ask.mark && sel.kind === "note" && sel.id === ask.mark.id ? ask.mark : openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={() => { foundOver(); ask.unmark(); }}
           jump={jump} onJumped={onJumped} reads={reads}
-          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} liveWindows={liveWindowOn ? liveWindows : undefined} />
+          rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} liveWindows={liveWindowOn ? liveWindows : undefined} liveParts={liveParts} />
       )}
 
       </main>
@@ -1872,6 +1889,7 @@ export function App() {
       <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={() => remove()}
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink} keeps={notePast.keeps}
         confirmPurge={confirmPurge} setConfirmPurge={setConfirmPurge} purge={purge} createLink={createLink} cancelLinked={cancelLinked} createLinked={createLinked} />
+      {looks.layer}
       {bringBack.sheet}
       {notePast.dialog}
       {publishing && publishing.org === publishOrg && publishing.workspace === mini.context?.workspace && <PublishPage key={publishing.id} note={publishing} announce={announce} onClose={() => { setPublishing(null); focusMore(); }} />}

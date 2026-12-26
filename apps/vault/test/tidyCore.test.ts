@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "../src/core";
+import type { Rated } from "../src/healthCore";
 import { nameList, tidyCount, tidyGroups, type TidyKind } from "../src/tidyCore";
 
 const DAY = 86_400_000, NOW = 1_800_000_000_000;
@@ -77,9 +78,25 @@ it("keeps out what was left as it is, until there is something new about it", ()
 it("shows what is half done first and what can wait last", () => {
   const all = find([
     login("a", { updatedAt: NOW - 400 * DAY }), login("b", { site: "http://b.example" }), login("c", { username: "" }), login("d", { site: "x.example" }), login("e", { site: "x.example" }), note("n", "Gone: new password, not saved on the login yet"),
-  ], new Map([["d", ["e"]], ["e", ["d"]]]));
-  expect(all.map(g => g.kind)).toEqual(["kept", "twins", "reused", "gaps", "http", "old"]);
+  ], new Map([["b", ["c"]], ["c", ["b"]]]));
+  expect(all.map(g => g.kind)).toEqual(["kept", "reused", "old", "twins", "gaps", "http"]);
   expect(tidyCount(all)).toBe(7);
+});
+
+describe("with what Mini says about each password", () => {
+  const rated = (of: Record<string, Rated>) => new Map(Object.entries(of));
+  it("puts each login in one group, the worst that is true of it, and the worst first", () => {
+    const items = [login("fair"), login("weak"), login("mail"), login("easy", { updatedAt: NOW - 400 * DAY }), login("shop"), login("aged", { updatedAt: NOW - 400 * DAY }), login("older", { updatedAt: NOW - 900 * DAY })];
+    const shared = new Map([["mail", ["shop", "easy"]], ["shop", ["mail", "easy"]], ["easy", ["mail", "shop"]]]);
+    const found = tidyGroups(items, shared, new Set(), NOW, rated({ fair: { score: 2 }, weak: { score: 1, why: "short" }, easy: { score: 0, why: "common" }, mail: { score: 4 }, shop: { score: 4 }, aged: { score: 3 }, older: { score: 3 } }));
+    expect(found.map(g => [g.kind, ...g.rows.map(r => r.title)])).toEqual([["weak", "easy", "weak"], ["reused", "mail", "shop"], ["old", "older", "aged"]]);
+    expect(found[0]?.rows.map(r => [r.why, r.press])).toEqual([["Very weak. A common word with little added. Also used for mail and shop.", "change"], ["Weak. Too short to be hard to guess.", "change"]]);
+  });
+  it("does not hold two copies of one login against each other", () => {
+    const two = [login("a", { site: "https://x.example" }), login("b", { site: "https://www.x.example/in", username: "Ava" })];
+    const shared = new Map([["a", ["b"]], ["b", ["a"]]]);
+    expect(find(two, shared).map(g => g.kind)).toEqual(["twins"]);
+  });
 });
 
 it("lists names by at most two and a number", () => {
