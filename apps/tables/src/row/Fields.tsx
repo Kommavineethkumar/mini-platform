@@ -6,8 +6,15 @@ import type { Column, FileSheet } from "@mini/tables";
 import { DAY } from "@mini/tables/ask";
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { PickChoice } from "../cells/Choices";
+import { Rate, Slide } from "../cells/Inputs";
+import { fitsAs, type Kept, kindOf, opens, progressOf, ratingOf, writeNumber, writeProgress } from "../cells/kinds";
+import { Bar, OpenLink, Stars, TickBox } from "../cells/Marks";
 import { writeDate } from "../dateText";
+import type { Desk } from "../desk";
+import { huesOf } from "../hues";
 import { tickOf, turned } from "../ticks";
+import { Chip } from "../views/Chip";
 import { DayPick } from "./DayPick";
 import { worksOut } from "./rowText";
 
@@ -22,7 +29,7 @@ export interface FieldActs {
   /** On to the field after this one. */
   next(col: number): void;
 }
-export interface FieldProps { sheet: FileSheet; row: number; col: number; id: string; long: boolean; canType: boolean; acts: FieldActs }
+export interface FieldProps { sheet: FileSheet; row: number; col: number; id: string; long: boolean; canType: boolean; acts: FieldActs; desk: Desk; /** How the column is drawn (cells/). */ kept?: Kept }
 
 const KIND: Record<Column["kind"], string> = { text: "text", number: "chart", date: "cal", yesno: "check" };
 const kindIcon = (c: Column, long: boolean): string => (c.work ? "wand" : long ? "note" : KIND[c.kind]);
@@ -62,9 +69,6 @@ function Day({ sheet, row, col, id, acts }: FieldProps) {
   </>;
 }
 
-/** The box alone, for a cell and for a field. */
-export const TickBox = ({ on }: { on: boolean }) => <span class="tick" data-on={on || undefined}>{on && <Icon name="check" size={12} />}</span>;
-
 export function Tick({ sheet, row, col, id, acts, canType }: Pick<FieldProps, "sheet" | "row" | "col" | "id" | "acts" | "canType">) {
   const text = sheet.text(row, col), on = tickOf(text) === true;
   return <button type="button" role="checkbox" class="rowf-tick" data-field={canType ? col : undefined} aria-checked={on} aria-labelledby={`${id}-n`} aria-describedby={`${id}-s`} disabled={!canType} onClick={() => acts.put(col, turned(sheet, col, text))}><TickBox on={on} /><span id={`${id}-s`} data-dim={!text.trim() || undefined}>{text.trim() || "Not said"}</span></button>;
@@ -73,10 +77,30 @@ export function Tick({ sheet, row, col, id, acts, canType }: Pick<FieldProps, "s
 /** A cell that is only read: all of it, to be selected and copied. */
 export const Read = ({ text, blank = "Empty" }: { text: string; blank?: string }) => <div class="rowf-read" data-dim={!text.trim() || undefined}>{text.trim() || blank}</div>;
 
+function Choice({ desk, sheet, row, col, id, acts }: FieldProps) {
+  const [at, setAt] = useState<{ x: number; y: number; from: HTMLElement }>(), text = sheet.text(row, col).trim();
+  return <>
+    <button type="button" id={`${id}-f`} class="rowf-chip" data-field={col} aria-haspopup="dialog" aria-expanded={!!at} aria-labelledby={`${id}-n ${id}-f`} onClick={(e) => { const from = e.currentTarget, r = from.getBoundingClientRect(); setAt(at ? undefined : { x: r.left, y: r.bottom + 4, from }); }}>{text ? <Chip hue={huesOf(sheet, col)(text)}>{text}</Chip> : <span data-dim="">Empty</span>}<Icon name="down" size={12} /></button>
+    {at && <PickChoice desk={desk} sheet={sheet} col={col} at={at} from={at.from} canType value={text} onPick={(t) => acts.put(col, t)} onClose={() => setAt(undefined)} />}
+  </>;
+}
+/** The field of a column that is drawn in a way of its own, or undefined where its cell does not fit that. */
+function typed(p: FieldProps, free: boolean): ComponentChildren | undefined {
+  const { sheet, row, col, id, acts, kept } = p, as = kept?.as, text = sheet.text(row, col), column = sheet.columns[col];
+  if (!as || as === "long" || !fitsAs(sheet, row, col, as)) return undefined;
+  if (as === "tick") return <Tick {...p} canType={free} />;
+  if (!free && !text.trim()) return undefined;
+  if (as === "choice") return free ? <Choice {...p} /> : <span class="rowf-mark"><Chip hue={huesOf(sheet, col)(text)}>{text.trim()}</Chip></span>;
+  if (as === "rating") return free ? <span class="rowf-rate"><Rate n={ratingOf(sheet, row, col)} label={column.name} field={col} onRate={(n) => acts.put(col, n === null ? "" : writeNumber(sheet, col, n))} /></span> : <span class="rowf-mark"><Stars n={ratingOf(sheet, row, col) ?? 0} /></span>;
+  if (as === "progress") { const at = progressOf(sheet, row, col); return free ? <span class="rowf-prog"><Slide p={at} label={column.name} says={(n) => writeProgress(sheet, col, n)} onSlide={(n) => acts.put(col, writeProgress(sheet, col, n))} /><Words value={text} col={col} id={id} acts={acts} kind="decimal" /></span> : <span class="rowf-mark"><Bar p={at ?? 0}>{text}</Bar></span>; }
+  const href = opens(as, text);
+  return <span class="rowf-with">{free ? <Words value={text} col={col} id={id} acts={acts} kind={as === "link" ? "url" : as === "email" ? "email" : "tel"} /> : <Read text={text} />}{href && <OpenLink as={as} href={href} tab />}</span>;
+}
+
 export function RowField(p: FieldProps) {
-  const { sheet, row, col, id, long, canType, acts } = p, column = sheet.columns[col], text = sheet.text(row, col), why = worksOut(sheet, row, col), free = canType && why === null;
-  const tick = tickOf(text);
-  const inside = column.kind === "yesno" && tick !== undefined ? <Tick {...p} canType={free} /> : !free ? <Read text={text} blank={why === null ? "Empty" : "Nothing comes out for this row"} />
-    : column.kind === "date" ? <Day {...p} /> : <Words value={text} col={col} id={id} acts={acts} lines={long || text.includes("\n")} kind={column.kind === "number" ? "decimal" : undefined} />;
-  return <Labelled column={column} id={id} long={long} why={why}>{inside}</Labelled>;
+  const { sheet, row, col, id, canType, acts, kept } = p, column = sheet.columns[col], text = sheet.text(row, col), why = worksOut(sheet, row, col), free = canType && why === null;
+  const long = kept?.as ? kept.as === "long" : p.long, plain = kept?.as === "long", tick = tickOf(text);
+  const inside = typed(p, free) ?? (column.kind === "yesno" && tick !== undefined && !plain ? <Tick {...p} canType={free} /> : !free ? <Read text={text} blank={why === null ? "Empty" : "Nothing comes out for this row"} />
+    : column.kind === "date" && !plain ? <Day {...p} /> : <Words value={text} col={col} id={id} acts={acts} lines={long || text.includes("\n")} kind={column.kind === "number" ? "decimal" : undefined} />);
+  return <Labelled column={column} id={id} long={long} why={why} icon={column.work ? undefined : kindOf(kept?.as)?.icon}>{inside}</Labelled>;
 }

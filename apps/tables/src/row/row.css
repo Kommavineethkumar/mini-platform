@@ -22,6 +22,7 @@
 .rowf-in::placeholder { color: var(--faint); }
 .rowf-in.num { font-variant-numeric: tabular-nums; }
 .rowf-with > .rowf-in { flex: 1 1 0; min-width: 0; }
+.rowf-prog > .rowf-in { flex: 0 0 72px; text-align: end; }
 .rowf[data-long] .rowf-in { min-height: calc(var(--fs-body) * var(--lh) * 3 + var(--sp-2)); }
 .rowf-read { user-select: text; -webkit-user-select: text; background: var(--wash); }
 .rowf [data-dim] { color: var(--faint); }
@@ -30,8 +31,14 @@
 .rowf-tick { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); max-width: 100%; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; }
 .rowf-tick:not(:disabled):hover { background: var(--hover); }
 .rowf-tick:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -2px; }
-.tick { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; box-sizing: border-box; border: 1px solid var(--hair3); border-radius: var(--r-xs); background: var(--raised); color: var(--on-accent); vertical-align: middle; }
-.tick[data-on] { border-color: transparent; background: var(--accent); }
+.rowf-chip { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--hit); box-sizing: border-box; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: inherit; text-align: start; }
+.rowf-chip:not(:disabled):hover { background: var(--hover); }
+.rowf-chip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -2px; }
+.rowf-chip:disabled { box-shadow: none; }
+.rowf-chip > svg { flex: none; margin-inline-start: auto; color: var(--faint); }
+.rowf-prog { display: flex; align-items: center; gap: var(--sp-1); }
+.rowf-mark { display: flex; align-items: center; min-height: var(--hit); padding: 0 var(--sp-2); }
+.rowf-rate { display: flex; align-items: center; min-height: var(--hit); padding: 0 var(--sp-1); }
 
 .daypick { padding: var(--sp-1) var(--sp-15) var(--sp-15); }
 .daypick-h, .daypick-f { display: flex; align-items: center; white-space: nowrap; }
@@ -56,6 +63,5 @@
 .work[data-row] .answer { display: none; }
 @media (forced-colors: active) {
   .rowf-in, .rowf-read { border: 1px solid CanvasText; }
-  .tick { border-color: CanvasText; } .tick[data-on] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .daypick-d[aria-pressed="true"] { outline: 2px solid Highlight; }
 }

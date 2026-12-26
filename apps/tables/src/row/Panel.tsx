@@ -4,6 +4,7 @@
 // one while others come and go, is useOpenRow.ts; what stands in a field is Fields.tsx.
 import { formatShortcut, IconButton, MenuItem, MenuSep, personActed, Popover, SETTLE_SM, settle } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Kept } from "../cells/kinds";
 import { copyTable } from "../clipboard";
 import type { Desk, SheetView } from "../desk";
 import { guess } from "../views/calendar/months";
@@ -22,10 +23,12 @@ export interface RowPanelProps {
   /** Shows it in the table. Left out while that is what is behind it. */
   onTable?: () => void;
   onClose: () => void;
+  /** How each column is drawn, by its place (cells/useCells.tsx). */
+  kept: readonly (Kept | undefined)[];
   say: { toast: (text: string) => void; error: (text: string) => void };
 }
 
-export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, say }: RowPanelProps) {
+export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, kept, say }: RowPanelProps) {
   const { shown, rows } = view, { file, sheet, id } = at, uid = useId(), canType = desk.canType(file);
   const root = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), [menu, setMenu] = useState<{ x: number; y: number }>(), [note, setNote] = useState<{ id: number; words: string }>();
   // Which column names a row does not change while one is being filled in.
@@ -95,7 +98,7 @@ export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, say }: 
       <div ref={body} class="rowp-body">
         <h2 class="rowp-title" tabIndex={-1} data-bare={!name || undefined}>{name ? name.slice(0, 400) : `Row ${(row + 1).toLocaleString("en-US")}`}</h2>
         {note?.id === id && <p class="rowp-note">{note.words}</p>}
-        <div class="rowp-fields">{shown.columns.map((_, c) => <RowField key={`${id}:${c}`} sheet={shown} row={row} col={c} id={`${uid}-${c}`} long={long.has(c)} canType={canType} acts={acts} />)}</div>
+        <div class="rowp-fields">{shown.columns.map((_, c) => <RowField key={`${id}:${c}`} sheet={shown} row={row} col={c} id={`${uid}-${c}`} long={long.has(c)} canType={canType} acts={acts} desk={desk} kept={kept[c]} />)}</div>
       </div>
       <span class="sr-only" role="status">{`${name.slice(0, 120) || `Row ${row + 1}`}, ${spot}`}</span>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="This row" onClose={() => setMenu(undefined)}>

@@ -4,7 +4,7 @@
 // in both directions, so two hundred thousand rows by two hundred columns scroll like twenty. It holds where the person is and
 // how wide the columns are; the sheet, which rows to show and every change belong to the app (props in, callbacks out).
 // The sums it stands on are in gridMath.ts.
-import type { VNode } from "preact";
+import type { ComponentChildren, VNode } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { Icon, keyWord } from "@mini/kit";
 import type { FileSheet, RowSort, Sheet } from "../types";
@@ -84,6 +84,10 @@ export interface GridProps {
   live?: GridLive;
   /** No column is narrower than this by itself: a table that is only being filled has nothing to be measured by. */
   roomy?: number;
+  /** Draws the inside of a cell another way; undefined: as its words, which are given with what was looked for marked in them. Another function draws every cell again. */
+  cell?: (row: number, col: number, words: ComponentChildren) => ComponentChildren | undefined;
+  /** Asked before the typing in a cell begins: true when the app opened something of its own for it. `key`: the letter that began it. */
+  onOpenCell?: (row: number, col: number, el: HTMLElement | null, key?: string) => boolean;
 }
 
 /** A place in the grid: `v` counts the rows as shown, from 0, and -1 is the heading row. */
@@ -143,17 +147,17 @@ function penFor(el: HTMLElement | null): Pen {
 }
 
 /** What a row draws: one element per cell in sight, and no more, for that is what scrolling costs. Rows are kept and drawn again only when something in them changed. */
-function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern, menu, no, peers }: {
+function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern, menu, no, peers, draw }: {
   id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pin: boolean; before: number; edges: readonly number[];
-  on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean; no: number; peers: readonly GridPeer[] | undefined;
+  on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean; no: number; peers: readonly GridPeer[] | undefined; draw: GridProps["cell"];
 }) {
   const cell = (c: number) => {
     const text = sheet.text(row, c), number = sheet.columns[c]?.kind === "number", picked = !!sel && c >= sel[0] && c <= sel[1];
-    const line = oneLine(text), worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0];
+    const line = oneLine(text), said = pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line, worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0];
     return (
       <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c}
         data-cut-tip={who ? undefined : ""} class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
-        {pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line}
+        {draw?.(row, c, said) ?? said}
         {who && <span class="tb-peer" aria-hidden="true">{here?.map((p) => p.name).join(", ")}{here?.some((p) => p.typing) ? "…" : ""}</span>}
       </span>
     );
@@ -267,11 +271,12 @@ export function Grid(props: GridProps) {
     el.style.height = "0";
     el.style.height = `${clamp(el.scrollHeight, rowH, 180)}px`;
   };
-  const startEdit = (quick: boolean) => {
+  const startEdit = (quick: boolean, key?: string) => {
     const { v, c } = at.current, row = rows[v], el = area.current;
     if (!el || row === undefined || typing.current || !now.current.onEdit) return;
     reveal(at.current);
     if (formulaAt(sheet, row, c) !== null) { refuse(); return; }
+    if (now.current.onOpenCell?.(row, c, document.getElementById(`${id}-${v}-${c}`), key)) return;
     const was = sheet.text(row, c);
     typing.current = { v, c, row, was, quick };
     anchor.current = at.current;
@@ -558,7 +563,7 @@ export function Grid(props: GridProps) {
     else if (!now.current.onEdit) return;
     else if (k === "Delete" || k === "Backspace") { hold(); clear(); }
     // Not held back: the key goes on into the field that now has the focus.
-    else if ((k.length === 1 && !e.altKey) || (k.length === 1 && e.getModifierState?.("AltGraph")) || k === "Process" || k === "Dead" || e.keyCode === 229) { leaving.current = false; startEdit(true); if (!typing.current) e.preventDefault(); }
+    else if ((k.length === 1 && !e.altKey) || (k.length === 1 && e.getModifierState?.("AltGraph")) || k === "Process" || k === "Dead" || e.keyCode === 229) { leaving.current = false; startEdit(true, k.length === 1 ? k : undefined); if (!typing.current) e.preventDefault(); }
   };
   const step = (p: Place, back: boolean): Place | null => {
     const next = back ? (p.c > 0 ? { v: p.v, c: p.c - 1 } : { v: p.v - 1, c: nCols - 1 }) : p.c < nCols - 1 ? { v: p.v, c: p.c + 1 } : { v: p.v + 1, c: 0 };
@@ -665,11 +670,11 @@ export function Grid(props: GridProps) {
     const row = rows[v];
     if (row === undefined) continue;
     const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), menu = !!props.onRows && on >= 0, top = HEAD + v * rowH - off, no = noOf(row), peers = peersAt.get(row);
-    const sig = [sheet, row, v, cols, pin, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v, no, peers ? peers.map((p) => `${p.col} ${p.hue} ${p.typing ? 1 : 0} ${p.name}`).join("\u0001") : ""];
+    const sig = [sheet, row, v, cols, pin, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v, no, peers ? peers.map((p) => `${p.col} ${p.hue} ${p.typing ? 1 : 0} ${p.name}`).join("\u0001") : "", props.cell];
     const slot = v % slots, kept = old.get(slot);
     const keep = kept && same(kept.sig, sig) ? kept : { sig, node: (
       <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} style={{ top, height: rowH, width: full }}>
-        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} />
+        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} draw={props.cell} />
       </div>
     ) as VNode };
     next.set(slot, keep);
