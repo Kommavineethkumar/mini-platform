@@ -138,16 +138,14 @@ export function nowLabel(t: number): string {
   return `${h}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const dayShort = (t: number): string => (DAYS[new Date(t).getDay()] ?? "").slice(0, 3);
-const monthShort = (t: number): string => (MONTHS[new Date(t).getMonth()] ?? "").slice(0, 3);
 /** `Saturday, October 24`, or `Saturday 24 October` where the day comes first. */
 export const dateLabel = (t: number): string => new Date(t).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 export const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const ampm = (t: number) => { if (!homeHour12()) return clock(t); const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
 /**
- * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. The bare
+ * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12` (`12 Nov` where the day comes first). The bare
  * words stand for the menu's own times (Tonight 8 PM, a morning at 9:00); a time picked with "Pick a time…" (flow TAB-08)
  * says its clock too: `Tonight 18:30`, `Tomorrow 14:15`, `Nov 12 16:00`.
  */
@@ -163,7 +161,7 @@ export function snoozeLabel(until: number, now: number): string {
   }
   if (days === 1) return morning ? "Tomorrow" : `Tomorrow ${clock(until)}`;
   if (days < 7) return `${dayShort(until)} ${clock(until)}`;
-  return `${monthShort(until)} ${d.getDate()}${morning ? "" : ` ${clock(until)}`}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}${morning ? "" : ` ${clock(until)}`}`;
 }
 
 export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }
