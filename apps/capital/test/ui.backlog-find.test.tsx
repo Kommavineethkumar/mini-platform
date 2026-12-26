@@ -148,4 +148,56 @@ describe("Capital Backlog empty search", () => {
     find("item 3 ");
     expect(count()).toContain("178 of 520");
   });
+
+  const press = async (b: Element | null | undefined) => { if (!(b instanceof HTMLElement)) throw new Error("Expected a button"); await act(async () => { b.click(); }); };
+  const type = (el: HTMLInputElement, value: string) => act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const formField = (kind: string) => host.querySelector(`.plan-form ${kind}`) as HTMLInputElement;
+  const viewOf = (backlog: Row[], ask: (action: string, input: unknown, note?: string) => Promise<boolean>) => <BacklogView {...view().props} backlog={backlog} act={ask as never} />;
+
+  it("goes from the search to the first row with Down, and stays when nothing is found", async () => {
+    await act(() => render(view(), host));
+    const input = field() as HTMLInputElement, down = () => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    await type(input, "nothing like it");
+    input.focus(); await down();
+    expect(document.activeElement).toBe(input);
+    await type(input, "paper"); await down();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Plan this hour: Read paper");
+  });
+
+  it("takes the length from the end of the title, unless one was put in by hand", async () => {
+    const ask = vi.fn(async () => true);
+    await act(() => render(viewOf(rows, ask), host));
+    const minutes = () => formField('[type="number"]');
+    await type(formField("input"), "Call the bank 15 min");
+    expect(minutes().value).toBe("15");
+    await act(async () => { formField("input").form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(ask).toHaveBeenLastCalledWith("backlog.add", expect.objectContaining({ title: "Call the bank", minutes: 15 }), undefined);
+    expect(minutes().value).toBe("60");
+    await type(minutes(), "20"); await type(formField("input"), "Hear the talk 15 min");
+    expect(minutes().value).toBe("20");
+    await act(async () => { formField("input").form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(ask).toHaveBeenLastCalledWith("backlog.add", expect.objectContaining({ title: "Hear the talk 15 min", minutes: 20 }), undefined);
+  });
+
+  it("keeps what was completed under the list, the last one first, to open again", async () => {
+    const ask = vi.fn(async () => true);
+    const done = (id: string, title: string, updatedAt?: string): Row => ({ id, title, minutes: 30, energy: "Low", category: categories[0], status: "completed", createdAt: "2026-01-01T00:00:00Z", ...(updatedAt ? { updatedAt } : {}) });
+    const all = [...rows, done("d1", "Sort the mail", "2026-01-05T00:00:00Z"), done("d2", "Pay the deposit", "2026-01-06T00:00:00Z"), done("d3", "From an old copy")];
+    await act(() => render(viewOf(all, ask), host));
+    const fold = () => host.querySelector(".backlog-done button");
+    expect(fold()?.textContent).toBe("Completed (3)");
+    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    await press(fold());
+    expect([...host.querySelectorAll(".backlog-done-title")].map(t => t.textContent)).toEqual(["Pay the deposit", "Sort the mail", "From an old copy"]);
+    expect([...host.querySelectorAll(".backlog-done li button")].map(b => b.getAttribute("aria-label"))).toEqual(["Open again: Pay the deposit", "Open again: Sort the mail"]);
+    await press(host.querySelector(".backlog-done li button"));
+    expect(ask).toHaveBeenLastCalledWith("backlog.restore", { item: { ...all[4], status: "open" }, expectedUpdatedAt: "2026-01-06T00:00:00Z" }, "“Pay the deposit” is open again");
+    // The search looks among these too.
+    await type(field() as HTMLInputElement, "sort");
+    expect(fold()?.textContent).toBe("Completed (1)");
+    await press(host.querySelector(".backlog-done li button"));
+    expect(ask).toHaveBeenLastCalledWith("backlog.restore", expect.anything(), "“Sort the mail” is open again");
+    await act(() => render(viewOf(rows, ask), host));
+    expect(host.querySelector(".backlog-done")).toBeNull();
+  });
 });

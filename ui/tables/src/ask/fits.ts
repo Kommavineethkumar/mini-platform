@@ -34,13 +34,14 @@ export const canCompare = (sheet: Sheet, q: Question): boolean => q.measure.of =
  * of an average is no share, and two months side by side leave no room for "for each Category".
  */
 export function mended(sheet: Sheet, question: Question): Question {
-  const { by, order, top, share, mark, pick, groupsWhere, compare, mean, ...q } = question;
+  const { by, order, first, top, share, mark, pick, groupsWhere, compare, mean, ...q } = question;
   if (compare && !by && canCompare(sheet, question)) return { ...q, compare };
   const out: Question = { ...q, ...(pick ? { pick } : {}) };
   if (!by) return out;
   out.by = by;
   if (order && (order !== "latest" || canBeLatest(sheet, by))) out.order = order;
   if (top) out.top = top;
+  if (first && (order === "most" || order === "least") && !top && !share && !groupsWhere && !mean && !pick) out.first = true;
   if (share && canShare(question)) out.share = true;
   if (mark && sheet.columns[by.column]?.kind !== "number" && sheet.columns[by.column]?.kind !== "date") out.mark = mark;
   if (groupsWhere && canLimit(sheet, question)) out.groupsWhere = groupsWhere;
@@ -127,7 +128,7 @@ function grouped(question: Record<string, unknown>, columnAt: (v: unknown) => Co
     if (!isTop(question.top)) return false;
     out.top = question.top;
   }
-  for (const flag of ["share", "mean"] as const) {
+  for (const flag of ["share", "mean", "first"] as const) {
     if (!gone(question[flag]) && typeof question[flag] !== "boolean") return false;
     if (question[flag] === true) out[flag] = true;
   }
