@@ -13,6 +13,8 @@ export interface PaymentOut {
   /** The day it counts on: the one it was paid on, else its own. */
   day: string;
   amount: number; estimated: boolean; state: Standing;
+  /** Only where each stands on the day it is due (dueDays.ts): the person marks it themselves, and the day they did. */
+  payMyself?: boolean; paidOn?: string;
 }
 export interface PaymentsOut { currency: string; today: string; payments: PaymentOut[]; paid: number; waiting: number; coming: number }
 

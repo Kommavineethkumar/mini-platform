@@ -10,7 +10,7 @@ events of the everyday apps, how Recipes learns of them, how often a routine may
 | `bills.bill.added` | you add a bill | Bills, at once | its name, the day it is due next |
 | `bills.bill.due` | a bill is due tomorrow | Recipes looks (`bills.upcoming.v1`) | its name, the day |
 | `keepintouch.birthday.soon` | a birthday is a week away | Recipes looks (`keepintouch.coming.v1`) | the name, the day |
-| `spending.limit.passed` | you pass your limit for the month, once a month | Recipes looks (`spending.month.v1`) | the month |
+| `spending.limit.passed` | you pass your budget for the month, once a month | Recipes looks (`spending.month.v1`) | the month |
 | `trips.trip.soon` | a trip is a week away | Recipes looks (`trips.list.v1`) | its name, first and last day |
 | `trips.trip.ended` | the day after a trip | Recipes looks (`trips.list.v1`) | its name, first and last day |
 | `recipes.record.changed` | something changes in an app the person made | Recipes looks, every 5 minutes ([recipes-made-apps.md](recipes-made-apps.md)) | any field of the record |
