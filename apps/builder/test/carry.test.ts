@@ -298,7 +298,9 @@ describe("the two of them, both ways", () => {
   });
   it("the version in common is no longer kept: nothing is put together, and it can still go on top", async () => {
     const { home, team, app, copy } = await pair();
-    for (let i = 0; i < 40; i++) await change(home, app, list("one", "two", `HOME ${i}`));
+    // Pages with little in common, so that they do not all fit.
+    const own = (i: number) => Array.from({ length: 5000 }, (_, k) => (((k + 1) * (i + 7) * 7919) % 1_000_003).toString(36)).join(" ");
+    for (let i = 0; i < 40; i++) await change(home, app, list("one", "two", `HOME ${i} ${own(i)}`));
     await change(team, copy, list("TEAM"));
     expect(await state(team, copy, home)).toMatchObject({ ...BOTH, both: false });
     await send(team, copy, home);

@@ -2,13 +2,16 @@
 // the record and its chunks are written together, so two windows (or the Agent and the person) never overwrite each other and the
 // tally always agrees with the cards. When something else was first, the change is made again from what is stored now.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Book, cleanCards, cleanDeck, type Deck, deckMark, DECK_GONE, Refusal } from "./decks";
+import { type Book, type Card, cleanCards, cleanDeck, type Deck, deckMark, DECK_GONE, Refusal } from "./decks";
+import { type History, historyOf, readHistory, together, writeHistory } from "./progress";
 
 const DECK = "deck:";
 /** A deleted deck: its record under this key, its cards where they were, until it is restored or KEEP_DELETED_MS is over. */
 const GONE = "gone:";
 /** What a deck that was brought back looked like then: whoever has its `id` may delete it again, while it stands like that. */
 const BACK = "back:";
+/** What was learned in decks that went for good: a deck goes, the days the person studied stay. */
+const PAST = "history:gone";
 const KEEP_DELETED_MS = 30 * 86_400_000;
 const TRIES = 8;
 
@@ -56,6 +59,24 @@ const everyChunk = (d: Deck) => d.chunks.map(([n]) => n);
 export async function readBook(ctx: WorkerCtx, id: string): Promise<Book> {
   const { deck } = await readRecord(ctx, id);
   return (await bookOf(ctx, deck, everyChunk(deck))).book;
+}
+
+/** So many decks are read at once. */
+const AT_ONCE = 8;
+/** The cards of many decks whose records were just read, for the pages that count them. */
+export async function cardsOf(ctx: WorkerCtx, decks: readonly Deck[]): Promise<{ deck: Deck; card: Card }[]> {
+  const out: { deck: Deck; card: Card }[] = [];
+  for (let i = 0; i < decks.length; i += AT_ONCE) {
+    const read = await Promise.all(decks.slice(i, i + AT_ONCE).map((deck) => bookOf(ctx, deck, everyChunk(deck))));
+    for (const { book } of read) for (const cards of book.chunks.values()) for (const card of cards) out.push({ deck: book.deck, card });
+  }
+  return out;
+}
+
+/** What was answered in decks that are deleted. */
+export async function pastHistories(ctx: WorkerCtx, today: number): Promise<(History | null)[]> {
+  const [{ entries }, { value }] = await Promise.all([ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: GONE, limit: 500 }), ctx.cap<{ value: unknown }>("storage.kv", "get", { key: PAST })]);
+  return [readHistory(value), ...entries.map((e) => { const deck = cleanDeck(e.value); return deck && historyOf(deck, today); })];
 }
 
 export interface Want {
@@ -158,6 +179,12 @@ async function forgetOldDecks(ctx: WorkerCtx): Promise<void> {
     const goneAt = Number((value as { goneAt?: unknown } | null)?.goneAt) || 0;
     // One that does not say when it went cannot be read: it stays, and an update may bring it back.
     if (!goneAt || goneAt > Date.now() - KEEP_DELETED_MS) continue;
-    await ctx.cap("storage.kv", "deleteMany", { keys: [...(deck ? everyChunk(deck).map((n) => chunkKey(deck.id, n)) : []), key].slice(0, 500) });
+    const keys = [...(deck ? everyChunk(deck).map((n) => chunkKey(deck.id, n)) : []), key], history = readHistory(deck?.history);
+    if (!history) { await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(0, 500) }); continue; }
+    // Its days go over in the same moment, so none is counted twice or lost. When something else was first, the next delete does it.
+    const { value: past } = await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: PAST }), sum = together([readHistory(past), history]);
+    await ctx.cap("storage.kv", "compareExchangeMany", {
+      checks: { [key]: { present: true, value }, [PAST]: past === undefined || past === null ? { present: false } : { present: true, value: past } }, entries: { [PAST]: writeHistory(sum ?? history) }, deleteKeys: keys,
+    });
   }
 }

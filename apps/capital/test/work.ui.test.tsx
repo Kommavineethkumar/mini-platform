@@ -81,6 +81,16 @@ it("starts with nothing planned, keeps steps, notes and a stray thought, and clo
   expect(said()).toContain("Time spent: 25 min");
 });
 
+it("marks the hour being worked on in the day and in Plan the week", async () => {
+  keep("Write"); keep("Call", { startTime: "22:00" });
+  await open(); await press("Start Write"); await press("Back to Today");
+  const row = () => [...host.querySelectorAll("article")].filter(a => plain(a.textContent).includes("Working on it now")).map(a => a.getAttribute("data-row"));
+  expect(row()).toEqual(["Write"]);
+  await key("b", { code: "KeyB", altKey: true });
+  expect([...host.querySelectorAll(".pw-hour.is-now")].map(b => b.getAttribute("title")?.split(",")[0])).toEqual(["Write"]);
+  expect(host.querySelector(".pw-hour.is-now")?.getAttribute("title")).toContain("You are working on it now");
+});
+
 it("is still there after Capital was closed, is paused and given time with the keyboard, and ends once", async () => {
   keep("Draft"); await open(); await press("Start Draft");
   await leave(); await open();

@@ -9,6 +9,8 @@
 // it only reads the page and draws an overlay, and while Point is on it swallows clicks so pointing never presses the app's own
 // buttons. Pure helpers below; `bootPointer` is serialised into the preview document by `buildAppDoc` when the lab is on.
 
+import type { HandHere } from "./handFrame";
+
 /** The Builder setting that turns the lab on. */
 export const POINT_SETTING = "labsPointAt";
 
@@ -169,9 +171,10 @@ export function tweaksFor(kind: string): Tweak[] {
 /**
  * Serialised into an html app's preview (`buildAppDoc` with `point`): listens for `point` (on/off), `pins` (paths to number; `plain` leaves the number out) and
  * `glow` (paths to light once), and posts `pointed` (what was clicked, and whether Shift was held) and `point-off` (Escape). It
- * must not close over anything: it runs from its source text inside the frame.
+ * must not close over anything: it runs from its source text inside the frame. `hand` (handFrame.ts) adds what the part is made of, for
+ * the panel that changes it there; `step` moves from the part that was picked to the one around it, inside it or beside it.
  */
-export function bootPointer(win: Window, cfg: { channel: string }) {
+export function bootPointer(win: Window, cfg: { channel: string }, hand?: HandHere) {
   const doc = win.document;
   const post = (m: Record<string, unknown>) => {
     try { win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: JSON.stringify(m) }, "*"); } catch { /* detached */ }
@@ -312,27 +315,43 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
   };
   const move = (e: PointerEvent) => { held = null; outline(e.target); };
   const swallow = (e: Event) => { if (on) { e.preventDefault(); e.stopPropagation(); } };
-  const point = (target: EventTarget | null, add: boolean) => {
+  /** The part picked last, for the steps from it. */
+  let last: Element | null = null;
+  const can = (el: Element) => pick(el) === el;
+  const point = (target: EventTarget | null, add: boolean, how: { key: boolean; typing: boolean } = { key: false, typing: false }) => {
     const el = pick(target);
     if (!el) return;
+    last = el;
+    const part = hand?.part(el, (x) => ({ kind: kindOf(x), text: wordsOf(x) }), how, can);
     const html = el.outerHTML.split(' tabindex="00"').join("").slice(0, 200);
     // Its one piece of text; in a row with several, the one that was pressed.
     const texts = (n: Element) => { const w = doc.createTreeWalker(n, 4), all: string[] = []; for (let t = w.nextNode(); t; t = w.nextNode()) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) all.push(s); } return all; };
     const inEl = texts(el), inAt = inEl.length > 1 && target instanceof Element ? texts(target) : inEl;
-    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add, ...(inAt.length === 1 ? { words: inAt[0] } : {}) });
+    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add, ...(part ? { part: { ...part, path: pathOf(el) } } : {}), ...(inAt.length === 1 ? { words: inAt[0] } : {}) });
   };
   const click = (e: MouseEvent) => {
     if (!on) return;
     e.preventDefault(); e.stopPropagation();
+    // Pressed twice: its words are typed over at once. The first press picked it.
+    if (e.detail === 2 && hand) { if (last?.isConnected) point(last, false, { key: false, typing: true }); return; }
     point(e.target, e.shiftKey);
   };
   const key = (e: KeyboardEvent) => {
     if (!on) return;
     if (e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); return; }
+    // The arrows go from a part to the one around it, the first inside it and those beside it.
+    const way = hand && !e.ctrlKey && !e.metaKey && !e.altKey ? ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "prev", ArrowRight: "next" } as Record<string, string>)[e.key] : undefined;
+    if (hand && way) {
+      e.preventDefault(); e.stopPropagation();
+      const from = (e.target instanceof Element ? pick(e.target) : null) ?? (last?.isConnected ? last : null);
+      const to = from ? hand.step(from, way, can) : Array.from(doc.body.querySelectorAll("*")).find(can);
+      if (to instanceof HTMLElement || to instanceof SVGElement) { if (to.tabIndex < 0 && !to.hasAttribute("tabindex")) to.setAttribute("tabindex", "00"); to.focus(); }
+      return;
+    }
     const ours = e.target instanceof Element && e.target.getAttribute("tabindex") === "00";
     if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === "Enter" || (e.key === " " && ours)) || !pick(e.target)) return;
     e.preventDefault(); e.stopPropagation();
-    if (!e.repeat) point(e.target, e.shiftKey);
+    if (!e.repeat) point(e.target, e.shiftKey, { key: true, typing: false });
   };
   win.addEventListener("pointermove", move, true);
   for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "submit", "dblclick", "contextmenu"]) win.addEventListener(t, swallow, true);
@@ -354,7 +373,25 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
     } else if (d.type === "pins" && Array.isArray(d.paths)) {
       pins = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
       plain = d.plain === true;
+      if (plain) hide();
       drawPins();
+    } else if (d.type === "step" && hand && last?.isConnected && typeof d.way === "string") {
+      const to = hand.step(last, d.way, can);
+      if (to) { to.scrollIntoView({ block: "nearest" }); point(to, false); }
+    } else if (d.type === "pick" && typeof d.path === "string") {
+      const el = find(d.path);
+      if (el) point(el, false, { key: d.key === true, typing: false });
+    } else if (d.type === "lift" && typeof d.room === "number") {
+      // A panel stands over the foot of the page: there is room under it to scroll, and the part comes above the panel.
+      doc.body.style.paddingBottom = d.room > 0 ? `${Math.min(900, d.room)}px` : "";
+      const r = last?.isConnected ? last.getBoundingClientRect() : null, free = win.innerHeight - d.room;
+      if (d.room > 0 && r && r.bottom > free - 16) win.scrollBy(0, Math.min(r.bottom - free + 24, r.top - 16));
+      if (pins.length) drawPins();
+    } else if (d.type === "held") {
+      if (last instanceof HTMLElement || last instanceof SVGElement) last.focus({ preventScroll: true });
+    } else if (d.type === "hand") {
+      // The changed part may have another size now.
+      win.setTimeout(() => { if (pins.length) drawPins(); }, 0);
     } else if (d.type === "glow" && Array.isArray(d.paths)) {
       const paths = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
       if (doc.readyState === "complete") glow(paths);
