@@ -323,7 +323,7 @@ fn scope_of_rule(state: &HostState, rule: &Rule) -> LineScope {
 }
 
 /// The use count of a line, if it was ever used.
-fn uses_of(state: &HostState, line_id: &str) -> (Option<u64>, Option<i64>) {
+pub(crate) fn uses_of(state: &HostState, line_id: &str) -> (Option<u64>, Option<i64>) {
     match state.store.kv_get(USE_NS, line_id) {
         Ok(Some(v)) => (v["uses"].as_u64(), v["lastUsedAt"].as_i64()),
         _ => (None, None),

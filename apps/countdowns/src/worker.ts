@@ -1,5 +1,6 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { HistoryActions } from "@mini/sdk/history";
 import { isStill, leftAs } from "@mini/sdk/undo";
@@ -74,7 +75,7 @@ async function put(ctx: WorkerCtx, was: Countdown | null, c: Countdown | null): 
 const remove = (c: Countdown): Undo => ({ action: "countdowns.delete.v1", input: { id: c.id }, title: `Remove “${c.name}” again` });
 const room = (n: number): void => { if (n >= MAX) throw problem(`There is room for ${MAX} countdowns. Delete one that has passed first.`); };
 
-export default defineWorker<Actions>({
+export default defineWorker<Actions & OffersData>({
   ...past.actions("countdowns"),
   async "countdowns.list.v1"(_input, ctx) {
     const now = Date.now(), today = localDay(now), [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
@@ -139,4 +140,11 @@ export default defineWorker<Actions>({
   },
   "countdowns.widget.choices.v1": async (input, ctx) => choicesOf(rowsOf(await readAll(ctx), Date.now()), String(input?.find ?? "")),
   "countdowns.launcher.find.v1": async (input, ctx) => findScreen(rowsOf(await readAll(ctx), Date.now()), String(input?.query ?? "")),
+
+  // What other apps may show once the person says yes (manifest `sharedData`): no notes and no steps.
+  ...offerData({
+    async coming(ctx) {
+      return rowsOf(await readAll(ctx), Date.now()).filter((r) => r.group === "coming").map((r) => ({ name: r.name, date: r.day, days: r.days, left: r.unit ? `${r.count} ${r.unit}` : r.count }));
+    },
+  }),
 });

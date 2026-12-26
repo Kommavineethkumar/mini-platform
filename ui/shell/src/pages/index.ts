@@ -45,6 +45,7 @@ export const PAGES: Record<string, PageEntry> = {
   library: { title: "Library", icon: "grid", component: lazyPage(() => import("./library").then((m) => m.LibraryPage)), keywords: ["apps", "install", "catalog", "updates", "publish", "extensions"] },
   requests: { title: "Requests", icon: "bell", component: lazyPage(() => import("./requests").then((m) => m.RequestsPage)), keywords: ["approvals", "permissions", "agent asks", "inbox"] },
   activity: { title: "Activity", icon: "history", component: lazyPage(() => import("./activity").then((m) => m.ActivityPage)), keywords: ["log", "audit", "history", "export"] },
+  shared: { title: "Shared between apps", icon: "layers", component: lazyPage(() => import("./shared").then((m) => m.SharedPage)), keywords: ["shared data", "share", "apps", "access", "stop sharing", "privacy", "read"] },
   settings: { title: "Settings", icon: "gear", component: lazyPage(() => import("./settings").then((m) => m.SettingsPage)), keywords: ["preferences", "agent", "models", "vault", "accounts", "workspaces", "developer", "theme", "rules", "mcp"] },
   onboarding: { title: "Welcome to Mini", icon: "star", component: lazyPage(() => import("./onboarding").then((m) => m.OnboardingPage)), keywords: ["first run", "setup", "welcome"] },
   widgets: { title: "Widget gallery", icon: "layers", component: lazyPage(() => import("./widgets").then((m) => m.WidgetsPage)), keywords: ["widgets", "sidebar", "dashboard", "tiles", "gallery", "add widget"] },

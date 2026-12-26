@@ -41,6 +41,19 @@
       "view": "main"
     }
   ],
+  "sharedData": [
+    {
+      "id": "coming",
+      "title": "Days to come",
+      "description": "What you count down to: name, day and how long it still is. Not your notes or steps.",
+      "fields": [
+        { "id": "name", "name": "Name", "kind": "text" },
+        { "id": "date", "name": "Day", "kind": "date" },
+        { "id": "days", "name": "Days left", "kind": "number" },
+        { "id": "left", "name": "Time left, in words", "kind": "text" }
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "countdowns.list.v1",

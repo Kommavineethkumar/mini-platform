@@ -135,6 +135,7 @@ const USES: Record<(typeof CAPABILITY_IDS)[number], RegExp> = {
   "net.listen": /["']net\.listen["']/,
   "web.data": /["']web\.data["']|\bmini\.webData\b/,
   "web.api": /["']web\.api["']|\bmini\.webApi\b/,
+  "shared.data": /["']shared\.data["']|\bmini\.sharedData\b/,
 };
 
 /** The capabilities the code reaches for (a plain reading of `ctx.cap("…")`, `mini.cap("…")` and the `mini.*` helpers). */

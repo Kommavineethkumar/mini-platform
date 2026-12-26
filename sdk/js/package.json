@@ -337,6 +337,10 @@
     "./undo": {
       "types": "./src/undo.ts",
       "default": "./src/undo.ts"
+    },
+    "./offerData": {
+      "types": "./src/offerData.ts",
+      "default": "./src/offerData.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
