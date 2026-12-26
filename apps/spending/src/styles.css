@@ -22,13 +22,19 @@ body { overflow: hidden; }
 .entry-read { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .entry-read b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .entry-day::before { content: "· "; }
-.entry-help { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); color: var(--ink2); }
-.entry-help svg { flex: none; }
+:is(.entry-help, .entry-same) { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); color: var(--ink2); }
+:is(.entry-help, .entry-same) svg { flex: none; }
+.entry-same { color: var(--warn-ink); }
 .entry > .entry-help { padding-top: var(--sp-2); }
 
 /* ---------------------------------------------------------------- the month */
 .month-bar { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); min-height: var(--hit); }
 .month-bar h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
+/* The month's name opens the list of months; it looks like a name until it is pointed at. */
+.month-pick { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: default; }
+.month-pick svg { color: var(--muted); }
+.month-pick:is(:hover, [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.month-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .month-bar > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .month-bar > span { display: flex; }
 .month { display: grid; gap: var(--sp-5); margin-top: var(--sp-2); }

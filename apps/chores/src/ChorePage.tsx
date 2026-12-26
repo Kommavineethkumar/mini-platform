@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { moveRows } from "./ChoreList";
 import type { ChoreRow } from "./core";
-import { capital, fullDate } from "./days";
+import { capital, dateBeside, fullDate } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useSettled } from "./motion";
 import { useRowStops } from "@mini/kit/src/rowStops";
@@ -34,7 +34,7 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
   const state = useRef<HTMLParagraphElement>(null);
   useSettled(state, `${row.when} ${row.doneToday}`);
   const slow = useDelayed(!history);
-  const paused = row.status === "paused";
+  const paused = row.status === "paused", on = paused ? "" : dateBeside(row.due, today, row.when);
   const facts = [
     ["How often", capital(row.rhythm) + (row.season ? `, only ${row.season}` : "")],
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
@@ -42,7 +42,7 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
   ].filter(([, v]) => v);
   return (
     <div ref={page} class="ch-page">
-      <p ref={state} class="ch-state">{capital(row.when)}{row.doneToday && !paused ? <span class="muted"> · done today</span> : null}</p>
+      <p ref={state} class="ch-state">{capital(row.when)}{on && <span class="muted"> · {on}</span>}{row.doneToday && !paused ? <span class="muted"> · done today</span> : null}</p>
       <div class="ch-acts">
         {paused ? <Button onClick={() => onResume(row)}>Turn on again</Button>
           : <Button icon={row.doneToday ? "check" : undefined} disabled={row.doneToday} onClick={() => onDone(row)}>{row.doneToday ? "Done today" : "Done"}</Button>}

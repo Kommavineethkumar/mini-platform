@@ -99,6 +99,41 @@ it("goes to the field that has to be filled in when Enter is pressed without it"
   expect(posts("/tasks")).toHaveLength(1);
 });
 
+const paste = async (el: HTMLInputElement, text: string) => {
+  const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => text } });
+  await act(async () => { el.focus(); el.dispatchEvent(e); });
+  await settle(); await settle();
+  return e;
+};
+
+it("makes a task of every pasted line, with one Undo", async () => {
+  await mount();
+  await press("Add a task to Doing");
+  expect((await paste(must(line("Doing")), "- Call the printer\n- Book a room\n- [x] Old one")).defaultPrevented).toBe(true);
+  expect(posts("/tasks")).toMatchObject([{ title: "Call the printer", column: "doing" }, { title: "Book a room", column: "doing" }]);
+  expect(line("Doing")?.value).toBe("");
+  expect(root.querySelector(".tb-undo-msg")?.textContent).toBe("2 tasks added to Doing");
+  // One line is a title like any other.
+  expect((await paste(must(line("Doing")), "Only this")).defaultPrevented).toBe(false);
+});
+
+it("leaves pasted lines in the title while something still has to be filled in", async () => {
+  await mount([customer]);
+  await press("Add a task to To do");
+  expect((await paste(must(line("To do")), "One\nTwo")).defaultPrevented).toBe(false);
+  expect(posts("/tasks")).toHaveLength(0);
+});
+
+it("adds with C in the column that has the keyboard, else in the first", async () => {
+  await mount();
+  await key("c");
+  expect(line("To do")).toBeTruthy();
+  await key("Escape");
+  must(root.querySelector<HTMLElement>('[data-col="doing"] .col-add')).focus();
+  await key("c");
+  expect(line("Doing")).toBeTruthy();
+});
+
 it("adds a milestone with Enter in its title", async () => {
   await mount();
   await press("More");

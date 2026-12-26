@@ -806,3 +806,68 @@ describe("what moves", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("a long list, a typed line, and the way back", () => {
+  const search = () => root.querySelector<HTMLInputElement>('.tr-search input') as HTMLInputElement;
+  const many = async () => { for (const [i, name] of ["Goa", "Munnar", "Paris", "Berlin", "Hampi", "Ooty", "Zürich"].entries()) await run("trips.add.v1", { name, from: `202${i}-03-10`, to: `202${i}-03-12`, ...(name === "Paris" ? { places: "Montmartre" } : {}) }); };
+  it("finds a trip by its name, a place or its year, and has no search box for a few", async () => {
+    await many(); await mount();
+    expect(search()).toBeNull();
+    await act(async () => { render(null, root); });
+    await tuscany(); await mount();
+    await type("Search your trips", "zurich");
+    expect([...root.querySelectorAll("li[data-id]")].map((l) => l.textContent)).toEqual([expect.stringContaining("Zürich")]);
+    await type("Search your trips", "montmartre");
+    expect(text()).toContain("Paris"); expect(text()).not.toContain("Tuscany");
+    await type("Search your trips", "nowhere"); expect(text()).toContain("No trip fits “nowhere”");
+    await press("Show all trips"); expect(text()).toContain("Past trips (7)");
+    await type("Search your trips", "goa"); await key(search(), "ArrowDown"); expect(document.activeElement?.textContent).toContain("Goa");
+    await key(search(), "Enter"); expect(root.querySelector("h1")?.textContent).toBe("Goa");
+    await press("All trips"); expect(search().value).toBe("goa");
+  });
+  it("goes back to the trips with Escape, but not from a box or an open menu", async () => {
+    const id = await tuscany(); await mount({ trip: id });
+    await press("Add an idea"); await key(field("Add an idea"), "Escape");
+    expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
+    await press("More"); await key(document.activeElement, "Escape");
+    expect(root.querySelector("h1")?.textContent).toBe("Tuscany");
+    await key(document.activeElement, "Escape");
+    expect(root.querySelector("h1")?.textContent).toBe("Trips");
+  });
+  it("keeps a line that was typed and not added while another tab is looked at, without taking the keyboard", async () => {
+    const id = await tuscany(); await mount({ trip: id });
+    await press("Add an idea"); await type("Add an idea", "Boat to Capri");
+    await press("Packing"); await press("Plan");
+    expect(field("Add an idea").value).toBe("Boat to Capri");
+    expect(document.activeElement).not.toBe(field("Add an idea"));
+    await key(field("Add an idea"), "Enter"); expect(part("Ideas")).toContain("Boat to Capri");
+    await press("Packing"); await press("Plan");
+    expect(document.querySelector('input[aria-label="Add an idea"]')).toBeNull();
+  });
+  it("packs several things from one line, and says first which", async () => {
+    const id = await tuscany(); await run("trips.packing.add.v1", { trip: id, item: "hat", group: "Clothes" }); await mount({ trip: id, tab: "packing" });
+    await press("Add to Clothes"); await type("Add to Clothes", "3 socks, sun hat, Hat");
+    expect(text()).toContain("3 things: 3 socks · sun hat · Hat");
+    await press("Add 3");
+    expect(part("Clothes")).toContain("Socks"); expect(part("Clothes")).toContain("Sun hat");
+    // What did not go stays, with why.
+    expect(field("Add to Clothes").value).toBe("Hat"); expect(text()).toContain("“Hat” is on the list already.");
+  });
+  it("shows the time it reads in a plan line", async () => {
+    await mount({ trip: await tuscany() });
+    await press("Add an idea"); await key(field("Add an idea"), "Escape");
+    const day = buttons().map(nameOf).find((n) => /^Add to .*14/.test(n)) ?? "";
+    await press(day); await type(day, "lunch at 1pm");
+    expect(root.querySelector(".tr-read")?.textContent).toBe("13:00, Lunch");
+    await type(day, "a walk"); expect(root.querySelector(".tr-read")).toBeNull();
+  });
+  it("copies the packing list with what is packed", async () => {
+    const id = await tuscany();
+    await run("trips.packing.add.v1", { trip: id, items: ["3 socks", "hat"], group: "Clothes" }); await run("trips.packing.add.v1", { trip: id, item: "passport", group: "Papers and money" });
+    await run("trips.packing.tick.v1", { trip: id, item: "hat" });
+    await mount({ trip: id, tab: "packing" });
+    await press("More"); await press("Copy the packing list");
+    expect(copied).toEqual(["Clothes\n[ ] Socks × 3\n[x] Hat\n\nPapers and money\n[ ] Passport"]);
+    expect(text()).toContain("Copied the packing list");
+  });
+});

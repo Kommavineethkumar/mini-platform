@@ -32,7 +32,7 @@ describe("shownKeys", () => {
   it("writes a command's keys as each platform does", () => {
     const want: [CommandId, string[], string[]][] = [
       ["next", ["N", "]", "→"], ["N", "]", "→"]],
-      ["sizeUp", ["+", "="], ["+", "="]],
+      ["sizeUp", ["+", "=", "⌘+"], ["+", "=", "Ctrl++"]],
       ["rotateRight", ["⇧R"], ["Shift+R"]],
       ["escape", ["Esc"], ["Esc"]],
       ["find", ["⌘F", "/"], ["Ctrl+F", "/"]],
@@ -82,7 +82,7 @@ describe("Keyboard shortcuts sheet", () => {
 
   it("marks a page-only binding with Page view, and only those", async () => {
     await mount("mac");
-    expect(row("Reset zoom Page view")?.keys).toEqual(["0"]);
+    expect(row("Reset zoom Page view")?.keys).toEqual(["0", "⌘0"]);
     expect(row("Rotate right Page view")?.keys).toEqual(["⇧R"]);
     // Line spacing shapes the reading view only, so it is marked for that view.
     expect(row("Line spacing Reading view")?.keys).toEqual(["L"]);

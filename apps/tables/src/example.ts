@@ -21,5 +21,5 @@ export function exampleTable(today: Date): Making & { name: string; key: string;
     rows.push([day, item, kind, WHERE[(i * 2 + (i % 5 === 0 ? 1 : 0)) % 3] ?? "Shop", String(number), String(number * price)]);
     i++;
   }
-  return { name: EXAMPLE_NAME, key: EXAMPLE_KEY, example: true, columns: ["Day", "Item", "Kind", "Sold at", "Number", "Income"], rows };
+  return { name: EXAMPLE_NAME, key: EXAMPLE_KEY, example: true, columns: ["Day", "Item", "Kind", "Sold at", "Pieces", "Income"], rows };
 }

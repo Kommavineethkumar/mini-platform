@@ -31,6 +31,12 @@ export function useMenuGroups(menu: string): MenuGroups {
   return { open, toggle: (group) => { const next = open === group ? null : group; write(menu, next); setOpen(next); } };
 }
 
+/** Whether most of an open group's rows are past the edge of a menu that scrolls: it looks closed, and closing it changes next to nothing. */
+function outOfSight(box: HTMLElement | null): boolean {
+  const rows = box?.getBoundingClientRect(), menu = box?.closest(".mini-menu-rows")?.getBoundingClientRect();
+  return !!rows && !!menu && menu.height > 0 && rows.top + rows.height / 2 >= menu.bottom;
+}
+
 /**
  * One group: a row that says what is inside, and its rows under it while it is open. `flat` draws the rows with no heading, for a group
  * that holds a single row now. Up and Down walk every row in sight, as in any menu; Right opens a group and Left closes it, also from a
@@ -41,13 +47,27 @@ export function MenuGroup({ id, label, icon, groups, flat, children }: { id: str
   const rowsId = useId();
   const open = groups.open === id;
   const toggle = () => { pressed.current = true; groups.toggle(id); };
-  // The group that was open above it closed, so everything moved: bring the whole group into view, its name last so it is never cut off.
+  /** The whole group comes into view, its name last so it is never cut off. */
+  const intoView = () => {
+    if (open) box.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
+    head.current?.scrollIntoView?.({ block: "nearest" });
+  };
+  // The group that was open above it closed, so everything moved.
   useLayoutEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
-    if (open) box.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" });
-    head.current?.scrollIntoView?.({ block: "nearest" });
+    intoView();
   }, [open]);
+  // The group left open last time can stand at the menu's edge with its rows under it. A press on its name asks for them, so they
+  // come into view; the next press closes it. By key it closes at once, as a screen reader was told it is open.
+  const onClick = (e: MouseEvent) => {
+    if (open && e.detail > 0 && outOfSight(box.current)) {
+      const stood = head.current?.getBoundingClientRect().top;
+      intoView();
+      if (head.current?.getBoundingClientRect().top !== stood) return;
+    }
+    toggle();
+  };
   if (flat) return <>{children}</>;
   const onKeyDown = (e: KeyboardEvent) => {
     // A held Enter opens a group once.
@@ -67,7 +87,7 @@ export function MenuGroup({ id, label, icon, groups, flat, children }: { id: str
   };
   return (
     <div class={`mi-group${open ? " open" : ""}`} data-menu-group={id} role="none" onKeyDown={onKeyDown}>
-      <button ref={head} type="button" role="menuitem" class="mi mi-group-head" aria-expanded={open} aria-controls={open ? rowsId : undefined} onClick={toggle}>
+      <button ref={head} type="button" role="menuitem" class="mi mi-group-head" aria-expanded={open} aria-controls={open ? rowsId : undefined} onClick={onClick}>
         <span class="mi-ic">{icon && <Icon name={icon} size={14} />}</span>
         <span class="t">{label}</span>
         <span class="mi-ic mi-group-chev"><Icon name="right" size={12} /></span>

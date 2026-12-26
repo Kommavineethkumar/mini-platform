@@ -20,6 +20,9 @@ body { margin: 0; overflow: hidden; }
 .sum { flex: 1 1 120px; min-width: 0; display: grid; gap: var(--sp-05); color: var(--muted); }
 .waits { color: var(--ink); }
 [data-late] { color: var(--danger-ink); }
+/* There from the start, so that what it says is heard, and takes no room while it says nothing. */
+.found { padding-inline: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.found:empty { position: absolute; }
 .groups { display: flex; flex-direction: column; gap: var(--sp-5); }
 .page .group { padding-bottom: var(--sp-15); }
 .group[data-now] { color: var(--ink); }

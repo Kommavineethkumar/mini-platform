@@ -26,10 +26,14 @@ const start = async () => {
 it("moves between the search box and the chats with Down and Up", async () => {
   await start();
   await act(() => field().focus());
+  // The ring is asked for: after a click in the box WebKit would draw none, and nobody would see where the keyboard is.
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   await press(field(), "ArrowDown");
   expect(at()).toBe("Trip to the coast");
   await press(document.activeElement as Element, "ArrowDown");
   expect(at()).toBe("Trip budget");
+  expect(focus.mock.calls).toEqual([[{ focusVisible: true }], [{ focusVisible: true }]]);
+  focus.mockRestore();
   await press(document.activeElement as Element, "ArrowUp");
   expect(at()).toBe("Trip to the coast");
   // The heading over the first chat folds its group; above it is the search box.

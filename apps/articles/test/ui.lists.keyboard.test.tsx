@@ -10,13 +10,14 @@ afterEach(() => { stop(); vi.restoreAllMocks(); });
 it("a saved page's Remove is a stop only with its own row, and removing one goes on to the next", async () => {
   await start({ params: { tab: "saved" } });
   await press("Saved");
-  const rows = () => all(".rows [data-row]"), bins = () => all(".rows .row-end button"), stops = () => all(".rows button").filter((b) => b.tabIndex === 0);
+  const rows = () => all(".rows [data-row]"), bins = () => all(".rows .row-end button[title=Remove]"), stops = () => all(".rows button").filter((b) => b.tabIndex === 0);
   expect(bins().length).toBeGreaterThan(2);
-  expect(stops()).toHaveLength(2);
+  // The row, its Remove and its menu.
+  expect(stops()).toHaveLength(3);
   rows()[0]?.focus();
   await key("ArrowDown");
   expect(document.activeElement).toBe(rows()[1]);
-  expect(stops()).toEqual([rows()[1], bins()[1]]);
+  expect(stops()).toEqual([rows()[1], bins()[1], bins()[1]?.nextElementSibling]);
   // From the button beside a row, Down goes on to the row under it.
   bins()[0]?.focus();
   await key("ArrowDown");

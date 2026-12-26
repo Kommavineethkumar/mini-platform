@@ -970,7 +970,9 @@ export const api = {
     packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}${iconVersion(id)}`)),
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
-  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[] }) => req<any>("POST", "/api/v1/packages/publish", b),
+  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[]; vibe?: { result: unknown; confirmed: boolean; note?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
+  /** Has Builder read an app against the style of the place it is for: a package in hand, or one that is shared or waits there. */
+  vibeCheck: (b: { account: string; scope: { kind: string; id: string }; pkg?: string; listing?: { packageId: string; version: string } }) => req<{ sha256: string; result: unknown }>("POST", "/api/v1/vibe/check", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 
   // layout and views

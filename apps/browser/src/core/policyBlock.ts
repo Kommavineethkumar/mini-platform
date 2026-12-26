@@ -61,9 +61,10 @@ export function policyBlockCard(b: Blocked, ctx: { agent?: boolean } = {}): Poli
     };
   }
   if (b.why === "agent_domain") {
+    const unread = b.unread?.length ? `\nEntries Mini can't read, so they allow nothing: ${b.unread.slice(0, 5).map((x) => x.slice(0, 200)).join(", ")}${b.unread.length > 5 ? `, and ${b.unread.length - 5} more` : ""}` : "";
     return {
-      why: b.why, title: b.title, details,
-      happened: `Your organisation limits the sites the agent may work on, and ${host} is not on its list. This is your organisation’s policy for ${area}.`,
+      why: b.why, title: b.title, details: details + unread,
+      happened: `Your organisation limits the sites the agent may work on, and ${b.only ? `its list has ${host} only as ${b.only}` : `${host} is not on its list`}. This is your organisation’s policy for ${area}.`,
       safe: b.before ? `The agent’s tab never opened ${host}, so the agent did nothing there.` : `Mini closed the page, so the agent can do nothing more on ${host} in this tab.`,
       todo: `${told}If the agent needs ${host}, ask your organisation.`,
     };

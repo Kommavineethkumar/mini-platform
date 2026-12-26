@@ -7,7 +7,7 @@ import type { Post } from "../core/types";
 import { Rhythm, Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
 import { PostRow } from "./PostRow";
-import { Heading } from "./Row";
+import { Heading, HeadButton } from "./Row";
 import { FoldList, Rows } from "./Rows";
 import type { State, Store } from "./store";
 import { LeftLine } from "./WordsPage";
@@ -30,7 +30,7 @@ export function lookWords(s: Pick<State, "sites" | "offline">): string {
   return at ? `Last looked ${longAgo(at)}.` : "New posts come by themselves.";
 }
 
-export function NewTab({ store, state, reading, onOpen, onShort }: { store: Store; state: State; reading: Reading | null; onOpen: (p: Post) => void; /** Opens the short version; absent when there is none to offer. */ onShort?: (() => void) | undefined }) {
+export function NewTab({ store, state, reading, onOpen, onSite, onShort }: { store: Store; state: State; reading: Reading | null; onOpen: (p: Post) => void; /** To all the posts of a site. */ onSite: (id: string) => void; /** Opens the short version; absent when there is none to offer. */ onShort?: (() => void) | undefined }) {
   const { watched, groups } = useMemo(() => { const { watched, rest } = watchedFirst(state.news); return { watched, groups: orderQuietFirst(state.sites, rest) }; }, [state.sites, state.news]);
   const edition = useMemo(() => editionOf(state.news), [state.news]);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -55,6 +55,8 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
       )}
     </FoldList>
   );
+  /** From two on: one is as quickly opened. */
+  const allRead = (what: string, posts: Post[]) => posts.filter((p) => !p.readAt).length > 1 && <HeadButton label={`Mark ${what} as read`} onClick={() => void store.markAll(posts)}>Mark as read</HeadButton>;
   const cut = watched.length > WATCHED_SHOWN + 1 ? WATCHED_SHOWN : watched.length;
   const waiting = useMemo(() => { const shown = new Set(state.news.map((p) => p.id)); return state.waiting?.filter((p) => !shown.has(p.id)).length ?? 0; }, [state.waiting, state.news]);
   return (
@@ -74,13 +76,13 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
       <Rows keys={[...watched, ...groups.flatMap((g) => [...g.shown, ...g.folded])].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
         {watched.length > 0 && (
           <section class="group" aria-labelledby="watched">
-            <Heading id="watched" title="Watched" />
+            <Heading id="watched" title="Watched" end={allRead("the posts you watch for", watched)} />
             {rows("watched", watched.slice(0, cut), watched.slice(cut), `${watched.length - cut} more with a word you watch for`, named)}
           </section>
         )}
         {groups.map(({ site, shown, folded }) => (
           <section key={site.id} class="group" aria-labelledby={`site-${site.id}`}>
-            <Heading id={`site-${site.id}`} side={<Rhythm posts={state.bySite[site.id]} />} title={site.title} sub={rhythmWords(site, state.bySite[site.id])} />
+            <Heading id={`site-${site.id}`} side={<Rhythm posts={state.bySite[site.id]} />} title={site.title} sub={rhythmWords(site, state.bySite[site.id])} onOpen={() => onSite(site.id)} end={allRead(site.title, [...shown, ...folded])} />
             {rows(site.id, shown, folded, `${folded.length} more from ${site.title}`, (p) => row(p))}
           </section>
         ))}

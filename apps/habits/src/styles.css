@@ -126,6 +126,8 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 /* A grid, because WebKit gives a group of choices in a flex column the height of its label twice. */
 .form, .more-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); margin: 0; }
 .form p { margin: 0; }
+.form .says { font-size: var(--fs-sm); }
+.form .says:not(:empty) { margin-top: var(--sp-1); }
 /* The fold's own padding goes outside, so it and its fields line up with the others. */
 .form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .often { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); border: 0; margin: 0; padding: 0; min-width: 0; }

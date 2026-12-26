@@ -64,6 +64,8 @@ export interface BarProps {
   onSizeStep: (dir: 1 | -1) => void;
   onChange?: (patch: Partial<Prefs>) => void;
   pageInput: { current: HTMLInputElement | null };
+  /** The numbers printed on the pages ("iv", "12"), in order; without them, or where they only count from 1, pages are counted. */
+  labels?: readonly string[] | null;
   onLeavePageField?: () => void;
 }
 
@@ -134,10 +136,22 @@ function pageDigits(text: string): string {
   });
 }
 
+/** The page someone means by what they typed: the one printed with it, else that many pages from the start. Null for neither. */
+export function pageTyped(text: string, pages: number, labels?: readonly string[] | null): number | null {
+  const typed = pageDigits(text).trim(), printed = labels ? labels.findIndex((l) => l.trim().toLowerCase() === typed.toLowerCase()) : -1;
+  if (typed && printed >= 0) return printed + 1;
+  const page = Number(typed);
+  return /^[0-9]+$/.test(typed) && Number.isSafeInteger(page) && page >= 1 ? Math.min(pages, page) : null;
+}
+/** The printed numbers, when they say more than counting the pages does. */
+export const printedLabels = (labels: readonly string[] | null | undefined, pages: number): readonly string[] | null =>
+  labels?.length === pages && labels.some((l, i) => l && l !== String(i + 1)) ? labels : null;
+
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [invalidPage, setInvalidPage] = useState(false);
   const composingPage = useRef(false);
+  const printed = printedLabels(p.labels, p.pages), shownPage = printed?.[p.page - 1] || String(p.page);
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
   // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
   const pageOnly = p.view === "page";
@@ -157,7 +171,8 @@ export function Bar(p: BarProps) {
         {p.pages > 1 && <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />}
         <label class="pageno">
           <span class="sr">Page number</span>
-          <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`} aria-invalid={invalidPage || undefined}
+          <input ref={p.pageInput} inputMode={printed ? "text" : "numeric"} value={draft ?? shownPage} aria-label={printed ? `Page, ${p.page} of ${p.pages}` : `Page, of ${p.pages}`} aria-invalid={invalidPage || undefined} aria-describedby={invalidPage ? "page-wrong" : undefined}
+            style={printed ? { width: `${Math.min(8, Math.max(3.2, (draft ?? shownPage).length + 0.4))}ch` } : undefined}
             onFocus={(e) => e.currentTarget.select()}
             onCompositionStart={() => { composingPage.current = true; }}
             onCompositionEnd={(e) => { composingPage.current = false; setInvalidPage(false); setDraft(pageDigits(e.currentTarget.value)); }}
@@ -167,13 +182,9 @@ export function Bar(p: BarProps) {
               e.stopPropagation();
               if (composingPage.current || e.isComposing || e.keyCode === 229 || e.repeat) return;
               if (e.key === "Enter") {
-                const digits = pageDigits(e.currentTarget.value).trim();
-                const page = Number(digits);
-                if (!/^[0-9]+$/.test(digits) || !Number.isSafeInteger(page) || page < 1) {
-                  setInvalidPage(true);
-                  return;
-                }
-                p.onPage(Math.min(p.pages, page));
+                const page = pageTyped(e.currentTarget.value, p.pages, printed);
+                if (page === null) { setInvalidPage(true); e.currentTarget.select(); return; }
+                p.onPage(page);
               } else if (e.key !== "Escape") return;
               const field = e.currentTarget;
               if (field.ownerDocument.activeElement === field) {
@@ -181,7 +192,8 @@ export function Bar(p: BarProps) {
                 if (field.ownerDocument.activeElement === field) field.blur();
               }
             }} />
-          <span class="of" aria-hidden="true">/ {p.pages}</span>
+          <span class="of" aria-hidden="true">{printed ? `(${p.page} of ${p.pages})` : `/ ${p.pages}`}</span>
+          {invalidPage && <span class="page-wrong" id="page-wrong" role="alert">Type a page number from {printed?.[0] || 1} to {printed?.[p.pages - 1] || p.pages}.</span>}
         </label>
         {p.pages > 1 && <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />}
       </div>

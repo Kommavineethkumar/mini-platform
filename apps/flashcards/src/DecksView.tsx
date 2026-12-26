@@ -1,8 +1,10 @@
-import { Button, Empty, KindTile, ListRow, Skeleton, useKeepFocus, useListMotion, toneOf } from "@mini/kit";
+import { Button, Empty, EmptyPanel, KindTile, ListRow, SearchField, Skeleton, useKeepFocus, useListMotion, toneOf } from "@mini/kit";
 import { cardsStackGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { call } from "./api";
 import type { Library, Tell } from "./App";
+import { SEARCH_FROM } from "./DeckView";
 import { askAgent, AskAgent, askPrompt } from "./AskAgent";
 import { capital, counted, dayOf, grouped } from "./days";
 import type { DeckRow } from "./decks";
@@ -15,6 +17,7 @@ import { WaitingLine } from "./SuggestView";
 import type { Waiting } from "./suggest";
 import { laterRound } from "./RoundPlans";
 import type { TeamDecks } from "./useTeamDecks";
+import type { Actions } from "./worker";
 
 const about = (d: DeckRow, team: TeamDecks | undefined) => {
   const id = d.team?.id, by = d.own ? { day: d.own.by } : id && team?.dayFor(id), asked = (id && team?.askedOf(id)) || 0, open = (id && team?.openOf(id)) || 0;
@@ -22,11 +25,11 @@ const about = (d: DeckRow, team: TeamDecks | undefined) => {
 };
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, team, tell, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onTried, onRemoveExample, onLimit, onTime, waiting, onCheck, live, children }: {
+export function DecksView({ library, focusDeck, limit, team, tell, finding, onFinding, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onTried, onRemoveExample, onLimit, onTime, waiting, onCheck, live, children }: {
   library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   /** What is known of the shared decks where the person is. */
   team?: TeamDecks;
-  onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; /** The example was added by answering its first card. */ onTried: (deck: string) => Promise<void>; onRemoveExample: (deck: DeckRow) => void; onLimit: () => void; /** Finds a time to review. Left out when there is none to find. */ onTime?: () => void;
+  onReview: (deck?: string) => void; onOpen: (id: string, card?: string) => void; /** What is being looked for in every deck. It outlives the screen, so coming back from a card found leads to the others. */ finding: string; onFinding: (query: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; /** The example was added by answering its first card. */ onTried: (deck: string) => Promise<void>; onRemoveExample: (deck: DeckRow) => void; onLimit: () => void; /** Finds a time to review. Left out when there is none to find. */ onTime?: () => void;
   /** Cards that were made from a source and wait to be checked. */
   waiting: readonly Waiting[]; onCheck: (id: string) => void;
   /** The live rounds that are on. */
@@ -39,6 +42,8 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
   useKeepFocus(root);
   useRowStops(root);
   const shown = library !== null;
+  const [query, setQuery] = useState(finding), look = (q: string) => { setQuery(q); onFinding(q); };
+  const found = useFound(query, library);
   // A deck deleted, or put back by Undo. The screen itself settles in App.tsx.
   useListMotion(root, library?.decks.map((d) => d.id) ?? [], { ready: shown, still: useChanged(!library?.decks.length) });
   // Back from another screen: on to the deck the person was in, else to the top.
@@ -92,6 +97,8 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
       </section>
       <WaitingLine waiting={waiting} onCheck={onCheck} />
       {live}
+      {(query !== "" || (library.decks.length > 1 && library.decks.reduce((n, d) => n + d.cards, 0) >= SEARCH_FROM)) && <SearchField label="Find a card in every deck" value={query} onInput={look} />}
+      {found ? <Found found={found} onOpen={onOpen} onClear={() => { look(""); root.current?.querySelector("input")?.focus(); }} /> : <>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" class="rows mini-home-list decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
         {library.decks.map((d) => (
@@ -104,6 +111,38 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
       </ul>
       {example && <ExampleLine onRemove={() => onRemoveExample(example)}>“Countries and capitals” is an example to try.</ExampleLine>}
       {children}
+      </>}
     </div>
+  );
+}
+
+type FoundCards = Actions["flashcards.cards.search.v1"]["output"];
+const FIND_LIMIT = 50;
+const FIND_AFTER_MS = 120;
+
+/** The cards of every deck that have the words, or null while nothing is looked for. The last ones stay until the next are there. */
+function useFound(query: string, library: Library | null): FoundCards | null {
+  const [found, setFound] = useState<FoundCards | null>(null), wanted = query.trim(), typing = useRef(false);
+  useEffect(() => {
+    if (!wanted) { setFound(null); return; }
+    let live = true;
+    const t = setTimeout(() => { call("flashcards.cards.search.v1", { query: wanted, limit: FIND_LIMIT }).then((r) => { if (live) setFound(r); }, () => { /* the decks stay in sight */ }); }, typing.current ? FIND_AFTER_MS : 0);
+    typing.current = true;
+    return () => { live = false; clearTimeout(t); };
+  }, [wanted, library]);
+  return wanted ? found : null;
+}
+
+function Found({ found: { cards, total }, onOpen, onClear }: { found: FoundCards; onOpen: (id: string, card?: string) => void; onClear: () => void }) {
+  if (!total) return <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: onClear }} />;
+  return (
+    <>
+      <p class="sr-only" role="status">{`${counted(total, "card")} found`}</p>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="rows mini-home-list found" onKeyDown={moveRows} aria-label="Cards found">
+        {cards.map((c) => <li key={`${c.deck}/${c.id}`}><ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={<Words>{c.deckName}</Words>} onClick={() => onOpen(c.deck, c.id)} /></li>)}
+      </ul>
+      {total > cards.length && <p class="muted">{`And ${grouped(total - cards.length)} more. Type more words to find the one you want.`}</p>}
+    </>
   );
 }

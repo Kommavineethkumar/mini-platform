@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Working screen header and More menu (build plan §2, phase U4): six controls with Publish the only filled one, a More menu
+// Working screen header and More menu (build plan §2, phase U4): seven controls with Publish the only filled one, a More menu
 // that leaves out rows that do not apply, every row opening its pane, and the developer rows under "For developers".
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -82,10 +82,10 @@ describe("Working screen header", () => {
     expect(appName()?.textContent?.trim()).toBe("Tally");
   });
 
-  it("has exactly six controls: Apps, the app name, Undo, Redo, More and Publish, and says the version", async () => {
+  it("has exactly seven controls: Apps, the app name, Undo, Redo, More, Vibe check and Publish, and says the version", async () => {
     await mount();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Undo", "Redo", "More", "Publish"]);
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Undo", "Redo", "More", "Vibe check", "Publish"]);
     expect(appName()?.textContent?.trim()).toBe("Tally");
     expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 2");
     await act(async () => { control("Undo")?.click(); });

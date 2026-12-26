@@ -598,6 +598,9 @@ pub fn router(state: PortalState) -> Router {
         .route("/listings/pending", get(pending_listings))
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
+        .route("/listings/{id}/vibe", post(answer_vibe))
+        .route("/vibe", get(vibe_place))
+        .route("/orgs/{org}/vibe/work", get(vibe_work))
         .route("/orgs/{org}/listings", get(org_listings))
         .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
         .route("/rollouts/{id}", get(get_rollout))
@@ -1145,7 +1148,8 @@ async fn health() -> Json<Value> {
             // `listing.people`: a listing can name who it is for. A Mini must see it here before it names anyone, because an older
             // Portal would ignore the names and share with everyone.
             // `policy.keys`: one key of a policy can be changed by itself (`PATCH /orgs/{org}/policies/{area}`), which Settings needs.
-            "features": ["listing.people", "policy.keys"]}),
+            // `listing.vibe`: it knows the vibe check, so a Mini may send one with a share.
+            "features": ["listing.people", "policy.keys", "listing.vibe"]}),
     )
 }
 
@@ -1842,6 +1846,7 @@ fn publish_in(
     scope_id: Option<String>,
     availability: Option<&str>,
     people: Option<Vec<String>>,
+    vibe: Option<service::vibe::VibeIn>,
 ) -> MiniResult<packages::PublishIn> {
     let scope_kind = parse_scope(scope_kind.unwrap_or("user"))?;
     let availability = Availability::parse(
@@ -1855,6 +1860,7 @@ fn publish_in(
         scope_id,
         availability,
         people,
+        vibe,
     })
 }
 
@@ -1863,7 +1869,7 @@ async fn upload_package(
     Auth(c): Auth,
     mut mp: Multipart,
 ) -> ApiResult {
-    let (mut file, mut scope_kind, mut scope_id, mut availability, mut people) = (None, None, None, None, None);
+    let (mut file, mut scope_kind, mut scope_id, mut availability, mut people, mut vibe) = (None, None, None, None, None, None);
     while let Some(field) = mp
         .next_field()
         .await
@@ -1878,7 +1884,7 @@ async fn upload_package(
                     .map_err(|e| MiniError::invalid(format!("bad upload: {e}")))?;
                 file = Some(b.to_vec());
             }
-            "scopeKind" | "scopeId" | "availability" | "people" => {
+            "scopeKind" | "scopeId" | "availability" | "people" | "vibe" => {
                 let t = field
                     .text()
                     .await
@@ -1889,6 +1895,8 @@ async fn upload_package(
                     "scopeId" => scope_id = Some(t),
                     // user ids separated by commas: who in the workspace or project it is for
                     "people" => people = Some(t.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()),
+                    // the vibe check whoever shares it ran, as JSON (service/vibe.rs)
+                    "vibe" => vibe = Some(serde_json::from_str(&t).map_err(|e| MiniError::invalid(format!("bad vibe check: {e}")))?),
                     _ => availability = Some(t),
                 }
             }
@@ -1897,7 +1905,7 @@ async fn upload_package(
     }
     let bytes =
         file.ok_or_else(|| MiniError::invalid("Attach the .minipkg as the 'file' field."))?;
-    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref(), people)?;
+    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref(), people, vibe)?;
     Ok(Json(publish_bytes(&s, &c.user, bytes, input).await?))
 }
 
@@ -2046,6 +2054,8 @@ struct ListingIn {
     availability: Option<String>,
     #[serde(default)]
     people: Option<Vec<String>>,
+    #[serde(default)]
+    vibe: Option<service::vibe::VibeIn>,
 }
 
 async fn request_listing(
@@ -2054,7 +2064,7 @@ async fn request_listing(
     Path((id, v)): Path<(String, String)>,
     JsonIn(b): JsonIn<ListingIn>,
 ) -> ApiResult {
-    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref(), b.people)?;
+    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref(), b.people, b.vibe)?;
     write!(s, c, |tx, u| packages::request_listing(
         tx, u, &id, &v, input
     ))
@@ -2097,6 +2107,15 @@ tx_handlers! {
     write change_rollout_stage(Path((id, action)): Path<(String, String)>, JsonIn(b): JsonIn<rollouts::StageIn>) |tx, u| rollouts::change_stage(tx, u, &id, &action, b);
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VibeQ {
+    scope_kind: String,
+    scope_id: String,
+    #[serde(default)]
+    style: Option<String>,
+}
+
 #[derive(Deserialize, Default)]
 struct PendingQ {
     org: Option<String>,
@@ -2107,6 +2126,9 @@ struct PendingQ {
 tx_handlers! {
     read pending_listings(Q(q): Q<PendingQ>) |tx, u| packages::pending( tx, u, q.org.as_deref(), q.scope.as_deref(), q.project.as_deref() );
     write decide_listing(Path(id): Path<String>, JsonIn(b): JsonIn<packages::DecideIn>) |tx, u| packages::decide(tx, u, &id, b);
+    write answer_vibe(Path(id): Path<String>, JsonIn(b): JsonIn<service::vibe::AnswerIn>) |tx, u| service::vibe::answer(tx, u, &id, b);
+    read vibe_work(Path(org): Path<String>) |tx, u| service::vibe::work(tx, u, &org);
+    read vibe_place(Q(q): Q<VibeQ>) |tx, u| service::vibe::place(tx, u, &q.scope_kind, &q.scope_id, q.style.as_deref());
     write withdraw_listing(Path(id): Path<String>) |tx, u| packages::withdraw(tx, u, &id);
 }
 

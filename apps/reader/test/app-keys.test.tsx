@@ -2300,3 +2300,61 @@ it("does not capture a dragged PDF passage or link as a file drop", async () => 
     expect(open).toHaveBeenCalledExactlyOnceWith(pdf);
   } finally { open.mockRestore(); }
 });
+
+describe("Find brings the words back", () => {
+  const field = () => must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]'));
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  const type = (text: string) => act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+  const open = async () => { await act(() => { key("f", { ctrlKey: true }); }); await vi.waitFor(() => expect(document.activeElement).toBe(field())); };
+  const close = () => act(() => { must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')).click(); });
+  const finds = () => vi.spyOn(session(), "findInPages").mockImplementation((q) => ({
+    hits: [{ page: 160, ordinal: 0, snippet: q }, { page: 170, ordinal: 0, snippet: q }], searched: 300, total: 300, truncated: false,
+  }));
+
+  it("opened again, it has the last words, selected, and leaves the page where it is until Enter or F3", async () => {
+    const search = finds();
+    try {
+      await open(); await type("harbour");
+      await vi.waitFor(() => expect(session().state.page).toBe(160));
+      await close();
+      await act(() => { session().observe(150); });
+      const jumps = h.jumps.length;
+      await open();
+      expect(field().value).toBe("harbour");
+      expect([field().selectionStart, field().selectionEnd]).toEqual([0, 7]);
+      await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+      expect(session().state.page).toBe(150);
+      expect(h.jumps).toHaveLength(jumps);
+      await act(() => { key("F3"); });
+      expect(count()).toBe("1 of 2"); expect(session().state.page).toBe(160);
+      await act(() => { key("F3"); });
+      expect(count()).toBe("2 of 2"); expect(session().state.page).toBe(170);
+      await act(() => { key("F3", { shiftKey: true }); });
+      expect(count()).toBe("1 of 2");
+    } finally { search.mockRestore(); }
+  });
+
+  it("F3 with Find closed opens it at the last words, and an emptied field is forgotten", async () => {
+    const search = finds();
+    try {
+      await open(); await type("harbour"); await close();
+      await act(() => { key("F3"); });
+      expect(field().value).toBe("harbour");
+      await type(""); await close(); await open();
+      expect(field().value).toBe("");
+    } finally { search.mockRestore(); }
+  });
+
+  it("looks for the words selected on the page", async () => {
+    const search = finds(), stage = must(host.querySelector<HTMLElement>("main.stage"));
+    const page = stage.appendChild(document.createElement("div"));
+    page.className = "page"; page.dataset.page = "150"; page.textContent = "the old harbour wall";
+    try {
+      window.getSelection()?.setBaseAndExtent(must(page.firstChild), 4, must(page.firstChild), 15);
+      await act(() => { key("f", { ctrlKey: true }); });
+      expect(field().value).toBe("old harbour");
+      await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+      expect(session().state.page).toBe(150);
+    } finally { page.remove(); window.getSelection()?.removeAllRanges(); search.mockRestore(); }
+  });
+});

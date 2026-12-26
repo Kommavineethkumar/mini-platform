@@ -8,6 +8,12 @@ import { useEffect } from "preact/hooks";
 const rowsIn = (box: ParentNode): HTMLElement[] => [...box.querySelectorAll<HTMLElement>("article.cap-row:not([inert])")].filter((r) => r.querySelector(".row-acts button"));
 const buttonsOf = (row: HTMLElement): HTMLElement[] => [...row.querySelectorAll<HTMLElement>(".row-acts button")];
 
+/** For focus that a key moved: WebKit draws no ring by itself when the last press was with the pointer. (`focusVisible` is newer than
+ *  TypeScript's DOM types; a browser without it ignores the option.) */
+export const BY_KEY = { focusVisible: true } as FocusOptions;
+/** Down alone, in a search box: on to the first thing it found. */
+export const isPlainDown = (e: KeyboardEvent): boolean => e.key === "ArrowDown" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing;
+
 /** `ref`: what holds the rows, there from the first render. */
 export function useRowStops(ref: RefObject<HTMLElement>): void {
   useEffect(() => {

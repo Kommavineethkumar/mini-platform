@@ -21,6 +21,10 @@ export function dateText(day: string, today: string): string {
 }
 /** "Mon 28 Dec". */
 export function weekdayDate(day: string): string { const [, m, d] = parts(day); return sayDate(d, SHORT[m - 1] ?? "", undefined, weekdayOf(day).slice(0, 3)); }
+/** "Mon 28 Dec", where the words for a day count from today and leave its date out: "in 9 days". "" where they say the date, or it is today. */
+export function dateBeside(day: string | undefined, today: string, words: string): string {
+  return !day || day === today || words.includes(dateText(day, today)) ? "" : weekdayDate(day);
+}
 /** "2 November 2026". */
 export function fullDate(day: string): string { const [y, m, d] = parts(day); return sayDate(d, MONTHS[m - 1] ?? "", y); }
 /** "31 December to 6 January" */

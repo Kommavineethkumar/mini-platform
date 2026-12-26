@@ -19,8 +19,8 @@ pub struct StayOut {
     own_network: bool,
     /// Lower case, without a leading `*.`: the site itself and everything under it.
     sites: Vec<String>,
-    /// Lower case: when there are any, the page goes nowhere else. `a.example` is that host alone, `*.a.example` what is under it, as
-    /// in the organization's `agent.domains`.
+    /// Lower case: when there are any, the page goes nowhere else. `a.example` is that host alone, `*.a.example` what is under it, and
+    /// with `https://` or `http://` before it only over that, at its usual port, as in the organization's `agent.domains`.
     only: Vec<String>,
     https_only: bool,
 }
@@ -46,6 +46,14 @@ fn under(host: &str, site: &str) -> bool {
     host.strip_suffix(site).is_some_and(|rest| rest.ends_with('.'))
 }
 
+/// `https://a.example` taken apart; a plain name has no scheme.
+fn scheme_of(entry: &str) -> (Option<&str>, &str) {
+    match entry.split_once("://") {
+        Some((scheme @ ("http" | "https"), site)) => (Some(scheme), site),
+        _ => (None, entry),
+    }
+}
+
 impl StayOut {
     /// `create`'s `stayOut`. Absent, `null` or with nothing in it: `None`, and the page goes where any page may.
     pub fn parse(args: &Value) -> MiniResult<Option<StayOut>> {
@@ -59,7 +67,7 @@ impl StayOut {
             None | Some(Value::Null) => Ok(false),
             Some(v) => v.as_bool().ok_or_else(bad),
         };
-        let hosts = |key: &str| match given.get(key) {
+        let hosts = |key: &str, scheme: bool| match given.get(key) {
             None | Some(Value::Null) => Ok(Vec::new()),
             Some(v) => v
                 .as_array()
@@ -68,14 +76,15 @@ impl StayOut {
                 .iter()
                 .map(|v| {
                     let site = v.as_str().map(|s| s.trim().trim_end_matches('.').to_ascii_lowercase()).ok_or_else(bad)?;
-                    let name = site.strip_prefix("*.").unwrap_or(&site);
+                    let name = if scheme { scheme_of(&site).1 } else { site.as_str() };
+                    let name = name.strip_prefix("*.").unwrap_or(name);
                     let fits = !name.is_empty() && name.len() <= 260 && !name.chars().any(|c| c.is_whitespace() || c.is_control() || "/@?#*".contains(c));
                     fits.then(|| site.clone()).ok_or_else(bad)
                 })
                 .collect::<MiniResult<Vec<_>>>(),
         };
-        let sites = hosts("sites")?.into_iter().map(|s| s.strip_prefix("*.").map(str::to_string).unwrap_or(s)).collect();
-        let rule = StayOut { own_network: flag("ownNetwork")?, sites, only: hosts("only")?, https_only: flag("httpsOnly")? };
+        let sites = hosts("sites", false)?.into_iter().map(|s| s.strip_prefix("*.").map(str::to_string).unwrap_or(s)).collect();
+        let rule = StayOut { own_network: flag("ownNetwork")?, sites, only: hosts("only", true)?, https_only: flag("httpsOnly")? };
         Ok((rule != StayOut::default()).then_some(rule))
     }
 
@@ -105,7 +114,12 @@ impl StayOut {
             return Some(why);
         }
         let under = |site: &str| under(host, site);
-        let elsewhere = !self.only.is_empty() && !self.only.iter().any(|s| s.strip_prefix("*.").map_or(host == s, under));
+        let usual = |scheme: &str| origin.strip_prefix(scheme).and_then(|rest| rest.strip_prefix("://")).is_some_and(|at| at.trim_end_matches('.') == host);
+        let allows = |entry: &String| {
+            let (scheme, site) = scheme_of(entry);
+            site.strip_prefix("*.").map_or(host == site, under) && scheme.is_none_or(usual)
+        };
+        let elsewhere = !self.only.is_empty() && !self.only.iter().any(allows);
         (elsewhere || (self.https_only && !origin.starts_with("https:"))).then_some(Refused::Site)
     }
 }
@@ -128,7 +142,7 @@ mod tests {
 
     #[test]
     fn what_is_not_understood_is_refused_rather_than_left_out() {
-        for v in [json!(true), json!([]), json!({ "ownNetwork": "yes" }), json!({ "sites": "a.example" }), json!({ "sites": [1] }), json!({ "sites": [""] }), json!({ "sites": ["https://a.example/"] }), json!({ "site": ["a.example"] }), json!({ "only": ["a b"] }), json!({ "httpsOnly": 1 }), json!({ "sites": vec!["a.example"; MAX_SITES + 1] })] {
+        for v in [json!(true), json!([]), json!({ "ownNetwork": "yes" }), json!({ "sites": "a.example" }), json!({ "sites": [1] }), json!({ "sites": [""] }), json!({ "sites": ["https://a.example/"] }), json!({ "site": ["a.example"] }), json!({ "only": ["a b"] }), json!({ "only": ["https://a.example/"] }), json!({ "only": ["ftp://a.example"] }), json!({ "only": ["https://"] }), json!({ "httpsOnly": 1 }), json!({ "sites": vec!["a.example"; MAX_SITES + 1] })] {
             assert!(StayOut::parse(&json!({ "stayOut": v })).is_err());
         }
     }
@@ -151,6 +165,13 @@ mod tests {
             assert_eq!(s.refuses(url), None, "{url}");
         }
         for url in ["https://www.shop.example/", "https://docs.example/", "https://elsewhere.example/", "http://192.168.1.1/"] {
+            assert_eq!(s.refuses(url), Some(Refused::Site), "{url}");
+        }
+        let s = of(json!({ "only": ["https://Shop.example", "http://*.docs.example", "[::1]"] }));
+        for url in ["https://shop.example/a", "https://shop.example:443/", "https://shop.example./", "http://a.docs.example/", "http://[::1]:3000/"] {
+            assert_eq!(s.refuses(url), None, "{url}");
+        }
+        for url in ["http://shop.example/", "https://shop.example:8443/", "http://shop.example:443/", "https://a.shop.example/", "https://a.docs.example/", "http://docs.example/", "https://shop.example@elsewhere.example/"] {
             assert_eq!(s.refuses(url), Some(Refused::Site), "{url}");
         }
         let s = of(json!({ "httpsOnly": true }));
