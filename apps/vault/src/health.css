@@ -17,9 +17,10 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .health-arc { transition: none; } }
 
 /* On the page: one line, as tall as a row of the list and drawn like one, since it opens like one. */
-.health-strip { width: 100%; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); color: inherit; text-align: left; }
-.health-strip:hover { background: linear-gradient(var(--c-row-hov-c, var(--hover)), var(--c-row-hov-c, var(--hover))), var(--c-card-c, var(--raised)); }
-.health-strip:active { background: linear-gradient(var(--press), var(--press)), var(--c-card-c, var(--raised)); }
+.health-strip { position: relative; width: 100%; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); color: inherit; text-align: left; }
+.health-strip::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.health-strip:hover::before { background: var(--hover); }
+.health-strip:active::before { background: var(--press); }
 .health-strip > svg:last-child { flex: none; color: var(--faint); }
 .health-strip .item-text small { white-space: normal; }
 
@@ -69,7 +70,7 @@
 /* Its title on the line of the other groups' titles, and its rows as wide as theirs. */
 .health-fine .mini-disc-head { width: auto; margin-inline: calc(-1 * var(--sp-2)); }
 .health-fine .mini-disc-body { padding-inline: 0; }
-.health-row { width: calc(100% + 2 * var(--sp-2)); display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; text-align: left; }
+.health-row { width: calc(100% + 2 * var(--sp-2)); display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; color: inherit; text-align: left; }
 .health-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .health-row:active { background: var(--press); }
 .health-row:focus-visible { outline-offset: -2px; }
