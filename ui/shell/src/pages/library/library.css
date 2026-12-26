@@ -2,8 +2,8 @@
 .lib-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 /* Library cards: a soft card with the app's picture as its only colour. Scoped to the grid, so other cards keep the kit's shape. */
 .lib-grid .lib-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-3xl)); box-shadow: var(--c-card-sh, var(--card-lift)); }
-.lib-grid .lib-card.sel { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--c-card-sh, var(--card-lift)); }
-.lib-grid .lib-card:not(.sel):has(.lib-open:hover) { background: color-mix(in oklab, var(--hover) 60%, var(--c-card-c, var(--raised))); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.lib-grid .lib-card.sel { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-lift); }
+.lib-grid .lib-card:not(.sel):has(.lib-open:hover) { background-image: linear-gradient(var(--hover), var(--hover)); box-shadow: var(--c-card-sh, var(--card-lift)); }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-3xl)); }
 /* Room for the name: the icon and the Install button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Install, so the minimum leaves a whole word such as "Dashboard" room beside it. */

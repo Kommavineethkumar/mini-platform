@@ -294,7 +294,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .term .tabs .tab .tcount { font: var(--fw-medium) var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
 .term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; position: relative; }
-.term .tabs .tab-cell[data-drop]::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 1; }
+.term .tabs .tab-cell[data-drop]::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: var(--r-2xs); background: var(--accent); pointer-events: none; }
 .term .tabs .tab-cell[data-drop="before"]::before { left: -2px; }
 .term .tabs .tab-cell[data-drop="after"]::before { right: -2px; }
 @media (forced-colors: active) { .term .tabs .tab-cell[data-drop]::before { background: Highlight; } }
@@ -621,4 +621,4 @@ b, strong { font-weight: var(--fw-semibold); }
   .term :is(.session, .tab, .srow).ended .dot { background: Canvas; border: 1px solid CanvasText; }
 }
 /* The × that takes a command out of the list: on the row the keyboard or the pointer is on. */
-.term .histpick .hrow .hrow-x { flex: none; display: inline-flex; margin-block: -2px; }
+.term .histpick .hrow .hrow-x { flex: none; display: inline-flex; margin-block: calc(-1 * var(--sp-05)); }
