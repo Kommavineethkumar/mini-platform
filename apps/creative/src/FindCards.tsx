@@ -26,9 +26,10 @@ function filterRows(find: CardFind, counts: Readonly<Record<Label, number>>, ope
       key: l, rank: 1 as const, row: <MenuItem icon={LABEL_ICON[l]} sub={String(counts[l])} check={find.label === l} onClick={() => pick({ ...find, label: find.label === l ? null : l })}>{LABEL_TEXT[l]}</MenuItem>,
     }),
     (open > 0 || find.open) && { key: "open", rank: 1, row: <MenuItem icon="chat" sub={String(open)} check={!!find.open} onClick={() => pick({ ...find, open: !find.open })}>{NOT_ANSWERED}</MenuItem> },
-    ...writers.map((w, i) => ({
+    // With one person on the board, their name would only show every card.
+    ...(writers.length > 1 || find.by ? writers : []).map((w, i) => ({
       key: `by:${w.id}`, rank: find.by === w.id ? 1 as const : 2 as const, sep: i === 0,
-      row: <MenuItem icon="user" sub={String(w.cards)} check={find.by === w.id} onClick={() => pick({ ...find, by: find.by === w.id ? null : w.id })}>{w.id === me ? `${w.name} (you)` : w.name}</MenuItem>,
+      row: <MenuItem icon="user" sub={String(w.cards)} check={find.by === w.id} onClick={() => pick({ ...find, by: find.by === w.id ? null : w.id })}>{w.id === me && w.name !== "You" ? `${w.name} (you)` : w.name}</MenuItem>,
     })),
   ]);
 }
@@ -65,7 +66,10 @@ function FilterButton({ find, onFind, counts, open, writers, me }: {
   );
 }
 
-export function FindCards({ find, onFind, counts, open, writers, me, found, total, onGo }: {
+/** The board's other order, one press away beside Filter once a vote has been cast; both orders are also in the session's More. */
+export const BY_VOTES = "Most votes first";
+
+export function FindCards({ find, onFind, counts, open, writers, me, found, total, onGo, byVotes }: {
   find: CardFind;
   onFind: (f: CardFind) => void;
   /** How many cards carry each label. */
@@ -80,6 +84,8 @@ export function FindCards({ find, onFind, counts, open, writers, me, found, tota
   total: number;
   /** Enter in the search: the keyboard goes to the first card found. */
   onGo: () => void;
+  /** Whether the lanes go by votes, and the press that changes it; without it, votes order nothing here (none cast, or hidden). */
+  byVotes?: { on: boolean; set: (on: boolean) => void } | undefined;
 }) {
   const box = useRef<HTMLElement>(null);
   const input = () => box.current?.querySelector<HTMLInputElement>("input") ?? null;
@@ -114,6 +120,7 @@ export function FindCards({ find, onFind, counts, open, writers, me, found, tota
             : <span class="kbd key-hint search-key" aria-hidden="true" title="Press S to find a card">S</span>} />
       </div>
       <FilterButton find={find} onFind={onFind} counts={counts} open={open} writers={writers} me={me} />
+      {byVotes && <Button kind="ghost" size="sm" icon="up" class={`card-filter${byVotes.on ? " on" : ""}`} pressed={byVotes.on} onClick={() => byVotes.set(!byVotes.on)}>{BY_VOTES}</Button>}
       <p class={on ? "card-find-count muted" : "sr-only"} aria-live="polite">{!on ? "" : found === 0 ? (find.open && open === 0 ? ALL_ANSWERED : "No cards match") : `${found} of ${total} cards match`}</p>
       {on && (found === 0 || filtering(find)) && <button type="button" class="card-text-toggle" onClick={clear}>Show all cards</button>}
     </search>

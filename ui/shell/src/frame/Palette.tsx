@@ -156,7 +156,7 @@ import { PickMark, PicksFoot, PicksStrip, keepField, usePicks } from "./palette/
 import type { Place, PlaceHost } from "./picker/Place";
 import { lateParts, loadLateParts } from "./palette/late";
 import { liftNamed, understoodFirst } from "./picker/named";
-import { appSearches, splitThings, useAppThings } from "./picker/appThings";
+import { appSearches, splitThings, thingsInstead, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingChanges, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
@@ -1181,12 +1181,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
     const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, calm ? CALM_EACH : 6, usage);
     // Read together: a row by name anywhere silences mere mentions and guesses at a slip (state/calmRows.ts).
-    const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || !!things.rows.length);
+    const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead: calmInstead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || (!!things.rows.length && !thingsInstead(things.rows)));
+    // An app's things that were found but for a slip are for when nothing else was found.
+    const thingsNear = thingsInstead(things.rows), thingsHere = thingsNear && !calmInstead && (crossFound.length || standardRows.length || rankedExtra.length || teamFound.length) ? [] : things.rows, instead = calmInstead ?? (thingsHere.length ? thingsNear : undefined);
     // One row for each of the team's items: a pinned one and one called by its alias have theirs, and what an app or the shelf's
     // own command found of the same item stands behind it.
     const theirs = team ? teamRows(team, teamFound, Date.now(), (i) => { const row = shelfRowOf(i); return alias?.item.id === row || pinned.some((p) => p.id === row); }) : [];
     const ownWord = hitOfRow(alias?.item);
-    const said = currentRecipes(things.rows, query); // recipes by typing them (palette/recipeRows.ts)
+    const said = currentRecipes(thingsHere, query); // recipes by typing them (palette/recipeRows.ts)
     const { rows: teamShown, hits: crossShown } = foldFound(theirs, crossFound, crossItems);
     const standard = kinOneRowsCapped(withoutShelfRows(standardRows, teamShown));
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutSaid(crossShown, said)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
@@ -1330,11 +1332,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
   const barPaneId = barOn && !wholeWindow ? pane?.id ?? null : null;
-  const [place, setPlace] = useState<BarPlacement | null>(null);
   // Read only while the lab is on, so a palette with it off re-renders exactly as before.
   const wW = barOn ? winW.value : 0, wH = barOn ? winH.value : 0, lay = barOn ? layout.value : null;
+  const placeNow = () => (barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
+  // Known from the first render: placed an effect later, the bar opened mid-window and then slid to its pane, and over a web
+  // page the room made for it moved along.
+  const [place, setPlace] = useState<BarPlacement | null>(placeNow);
   useLayoutEffect(() => {
-    setPlace(barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }, textScaleNow()) : null);
+    const next = placeNow();
+    setPlace((was) => (was && next && was.centre === next.centre && was.top === next.top && was.width === next.width && was.tail === next.tail ? was : next));
   }, [barPaneId, wW, wH, lay]);
   // The pane the bar belongs to marks itself (Panes.tsx `data-bar-anchor`) while the bar is open over it.
   const anchoredTo = place ? barPaneId : null;

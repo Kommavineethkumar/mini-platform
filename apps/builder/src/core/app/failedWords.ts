@@ -13,5 +13,5 @@ export function failedWords(problem: Pick<RepairProblem, "code" | "message"> | u
   if (problem.code.startsWith("format.")) return `The AI model answered with something Builder can't use.${kept}`;
   if (problem.code.startsWith("edit.")) return `The AI model lost track of where to make the change.${kept}`;
   if (/^The app is too large/.test(problem.message)) return `This change needs more room than one app has. Ask for a smaller change, or take out something you no longer use.${kept}`;
-  return /^(?:app|html|js|use|send|show)\./.test(problem.code) ? problemWords(problem) : problem.message;
+  return /^(?:app|html|js|use|web|send|show)\./.test(problem.code) ? problemWords(problem) : problem.message;
 }

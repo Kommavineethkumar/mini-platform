@@ -432,6 +432,32 @@ describe("Coach", () => {
     expect(current!.q(".mo-coach")).toBeNull();
   });
 
+  it("makes room once a script of the person's own has run, and stays gone", async () => {
+    const { store } = await open();
+    typeInto(editor(), "[1, 2].mapp((n) => n)");
+    await settle();
+    await run();
+    expect(current!.q(".mo-coach")).not.toBeNull(); // it stopped: the way in is still of use
+    typeInto(editor(), "[1, 2].map((n) => n * 2)");
+    await settle();
+    await run();
+    expect(current!.q(".mo-coach")).toBeNull();
+    expect(store.data.get("coach")).toMatchObject({ dismissed: true });
+  });
+
+  it("asks whether a near name was meant, and puts it right and runs it with one press", async () => {
+    await open();
+    typeInto(editor(), "const rows = [1, 2];\nrows.mapp((n) => n * 2)");
+    await settle();
+    await run();
+    expect(current!.q(".mo-debugger")!.textContent).toContain("Did you mean map?");
+    click(current!.byText(".mo-debugger button", "Change it and run"));
+    await settle();
+    expect((editor() as HTMLTextAreaElement).value).toBe("const rows = [1, 2];\nrows.map((n) => n * 2)");
+    expect(current!.q(".mo-debugger")).toBeNull();
+    expect(current!.q('[role="alert"]')).toBeNull();
+  });
+
   it("keeps the script the example takes the place of", async () => {
     const { store } = await open();
     typeInto(editor(), "1 + 1");

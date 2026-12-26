@@ -14,7 +14,7 @@ import { inUse, readKept } from "./kept";
 import { sayNumber, standOf } from "./numbers";
 import { timeWords } from "./time";
 import type { Kept, Target, WorkSpec, WorkState } from "./types";
-import { line, readWork } from "./work";
+import { line, readWork, stagesOf } from "./work";
 
 /** What it reads with: the store of a view or of the worker. */
 export interface OverviewStore {
@@ -57,7 +57,13 @@ const askOf = (now: RunNow, hidden: boolean): WorkAsk | undefined => {
 function targetRow(t: Target): WorkRow["targets"][number] {
   const s = standOf(t), { word, tone } = STANDS[s.standing], way = wayTo(s), n = (x: number | undefined) => (x === undefined ? "" : sayNumber(x, t.unit));
   const about = [s.before !== undefined ? `before ${n(s.before)}` : "", s.now !== undefined ? `now ${n(s.now)}` : ""].filter(Boolean).join(", ");
-  return { text: say(t.text), word, tone, ...(way === undefined ? {} : { way }), ...(about ? { line: about } : {}) };
+  return { text: say(t.text), word, tone, ...(way === undefined ? {} : { way }), ...(about ? { line: about } : {}), ...((s.now ?? s.before) !== undefined ? { reads: n(s.now ?? s.before) } : {}), ...(s.now !== undefined && s.before !== undefined ? { from: n(s.before) } : {}) };
+}
+
+/** The way of the work as it stands: the part it is at, the ones behind it and the ones to come. */
+function trackOf(spec: WorkSpec, w: WorkState, stands: WorkStands): WorkRow["track"] {
+  const went = new Set((w.went ?? []).map((x) => x.stage)), at = (w.went ?? []).at(-1)?.stage ?? stagesOf(spec)[0]?.id, live = stands === "asks" || stands === "working" || stands === "paused";
+  return stagesOf(spec).slice(0, OVERVIEW_LIMITS.list).map((s) => ({ label: s.label, state: live && s.id === at ? (w.heldAt === s.id || stands === "paused" ? "held" : stands === "asks" ? "asks" : "now") : went.has(s.id) ? "done" : "next" }));
 }
 
 export function workRow(c: ConversationSummary, run: Run | undefined, w: WorkState | undefined, setup: { id: string; name: string; spec?: WorkSpec } | undefined): WorkRow {
@@ -73,6 +79,7 @@ export function workRow(c: ConversationSummary, run: Run | undefined, w: WorkSta
     targets: mine ? (hidden ? mine.targets.map((t) => ({ text: say(t.text), word: STANDS.none.word, tone: STANDS.none.tone })) : mine.targets.map(targetRow)) : [],
     // How the targets stand is said on each of them.
     signs: hidden ? [] : seen.filter(({ i }) => i.id !== "targets" || !mine?.targets.length).flatMap(({ i, sign }) => { const v = valueIn(i, sign.value); return v ? [{ label: i.label, value: v.label, tone: v.tone }] : []; }),
+    track: mine && spec ? trackOf(spec, mine, stands) : [],
     ways: kinds("choice").map((n) => { const now = n.changed?.to ?? n.text; return { id: n.id, ...(n.about ? { about: say(n.about) } : {}), text: say(now), others: [...(n.options ?? []).map((o) => o.label), ...(n.changed ? [n.text] : [])].filter((o) => o.toLowerCase() !== now.toLowerCase()).slice(0, 6) }; }),
     guesses: kinds("guess").filter((n) => !n.changed).map((n) => say(n.text)), found: kinds("saw").map((n) => say(n.text)),
     ...(mine && mine.minutes !== undefined ? { minutes: mine.minutes } : {}), ...(mine && (mine.asked || mine.minutes !== undefined) ? { time: timeWords(mine) } : {}),
@@ -84,7 +91,7 @@ export function setupRow(s: Setup, k: Pick<Kept, "lessons" | "suggestions" | "us
   const spec = specOf(s.work!);
   return {
     id: s.id, name: s.name, from: s.work!.app ? { app: s.work!.app.name } : isOwnId(s.id) && s.work!.own ? "mini" : "you", about: spec.about, used: k.used,
-    fill: spec.fill.map((f) => f.label), watches: spec.indicators.map((i) => indicatorOf(i).label), learned: inUse(k).slice(0, OVERVIEW_LIMITS.list).map((l) => say(l.text)), proposes: k.suggestions.length,
+    fill: spec.fill.map((f) => f.label), watches: spec.indicators.map((i) => indicatorOf(i).label), stages: stagesOf(spec).map((x) => x.label), learned: inUse(k).slice(0, OVERVIEW_LIMITS.list).map((l) => say(l.text)), proposes: k.suggestions.length,
   };
 }
 

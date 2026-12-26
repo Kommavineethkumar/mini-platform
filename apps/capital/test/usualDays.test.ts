@@ -177,7 +177,7 @@ it("goes with a backup and comes back from one", async () => {
   expect([backup.usualdays.length, backup.repeats.length, backup.hours.length]).toEqual([1, 1, 2]);
   store.clear();
   const back = await run("backup.import", { backup, batch: "b1", name: "a.json" });
-  expect(back.imported).toEqual({ hours: 2, backlog: 0, tasks: 0, usualdays: 1, repeats: 1 });
+  expect(back.imported).toEqual({ hours: 2, backlog: 0, tasks: 0, reviews: 0, usualdays: 1, repeats: 1 });
   expect((await run("usualday.list")).days[0].name).toBe("Workday");
   expect((await run("repeat.list")).repeats[0].left).toBe(2);
   // What a later export says is what is here, not what the file said.

@@ -131,7 +131,7 @@ describe("Policies editor with the lab on", () => {
     await act(async () => { toggle("Make changes in Mini")?.click(); save.click(); save.click(); });
     await flush();
     expect(state.writes).toEqual([expect.objectContaining({
-      method: "PUT", path: "/orgs/acme/policies/agent", body: { json: expect.objectContaining({ allowRead: false, allowFull: true }) },
+      method: "PUT", path: "/orgs/acme/policies/agent?expectedUpdatedAt=1", body: { json: expect.objectContaining({ allowRead: false, allowFull: true }) },
     })]);
   });
 

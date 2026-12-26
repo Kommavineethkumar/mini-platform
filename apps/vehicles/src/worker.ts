@@ -1,4 +1,4 @@
-import type { WidgetData, WidgetItem } from "@mini/types";
+import type { LauncherAnswer, WidgetData, WidgetItem } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
@@ -9,6 +9,7 @@ import { guessCurrency } from "@mini/types/currencies";
 import { bookCsv } from "./fromFile";
 import { type FileInput, type Hands, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack } from "./importActions";
 import { localDay } from "./days";
+import { findScreen } from "./launcher";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -37,6 +38,7 @@ export type Actions = {
   "vehicles.import.v1": { input: FileInput & { name?: string }; output: ImportedOut };
   "vehicles.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
   "vehicles.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
+  "vehicles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "vehicles.widget.next.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -203,6 +205,11 @@ export default defineWorker<Actions>({
   async "vehicles.import.v1"(i, ctx) { return run(ctx, hands(ctx), i, today()); },
   async "vehicles.import.undo.v1"(i, ctx) { return takeBack(ctx, hands(ctx), i?.id); },
   async "vehicles.import.last.v1"(_i, ctx) { return lastImport(ctx); },
+  // Every vehicle and what runs out: Mini picks the ones that have the words.
+  async "vehicles.launcher.find.v1"(_i, ctx) {
+    const cars = await vehiclesIn(ctx);
+    return findScreen(cars.map(rowOf), await coming(ctx, cars, today()));
+  },
   async "vehicles.widget.next.v1"(_i, ctx) {
     const cars = await vehiclesIn(ctx), next = await coming(ctx, cars, today()), near = next.filter((c) => c.state !== "later").length;
     const glance = { icon: "cal", text: near ? `${near} due or soon` : "Nothing due soon" };

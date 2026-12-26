@@ -138,5 +138,26 @@ try {
       await n.page.close();
     }
   });
+  await check("the Journal starts a day long past, keeps its mood in the note, and the same days are there after a reload", async () => {
+    const j = await on("2026-03-14");
+    await j.frame.locator(".journal-way button").click();
+    await j.frame.locator('[data-day="2026-03-04"]').click();
+    await j.frame.getByRole("button", { name: "Good", exact: true }).click();
+    await j.frame.waitForSelector('[data-day="2026-03-04"][aria-label*="mood Good"]');
+    assert.match((await titled("Wednesday, March 4")).text, /^Wednesday, March 4, 2026\n\nMood: Good\n/);
+    await j.frame.getByRole("button", { name: "Go on writing" }).click();
+    await wrote(j.frame, "Mood: Good");
+    await j.page.keyboard.type("Snow in the morning.");
+    await j.frame.waitForSelector("text=Saved");
+    await j.page.close();
+    const k = await on("2026-03-14");
+    await k.frame.locator(".journal-way button").click();
+    await k.frame.waitForSelector('[data-day="2026-03-04"][data-level="1"]');
+    await snap(k.page, "journal-light");
+    // The renamed day is still that day, by the book.
+    await k.frame.locator('[data-day="2026-03-09"]').click();
+    await k.frame.waitForSelector("text=first day back");
+    await k.page.close();
+  });
 } finally { await t.close(); }
 done(t.errors);
