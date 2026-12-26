@@ -152,6 +152,8 @@ import { broughtKey } from "./bring/place";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
+import { anyStack, placeCopies, placeNew, settleStacks, stackDrop } from "./autoStack";
+import { useStacks } from "./useStacks";
 import { isArtKind } from "./art";
 import { pictureOps } from "./library";
 import { useLibrary, type Library } from "./LibraryPanel";
@@ -469,6 +471,7 @@ export function App() {
   const sproutHot = useRef<Dir | null>(null);
   // Turn (Labs): a drag just outside a corner of one selected shape turns it; the corner under the pointer shows an arrow.
   const turnRef = useRef((() => { try { return turnLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const stackTry = useRef<DocOp[] | null>(null);
   const turnHot = useRef<{ id: ShapeId; corner: Corner } | null>(null);
   // Borrow a look (Labs): Alt over another shape shows the selection wearing its look; a click keeps it. A copied look
   // waits here for Paste look, so it can go to shapes far apart on the board.
@@ -814,7 +817,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, pagesRef: pagesNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => { overview.paint(); pagesPainted.current(); }, plain: () => nav.presenting, deps: [pins, vp, rs.entries],
-    inTable: () => tablesHere.current?.inside ?? null, flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook, inkLook: ink.look,
+    inTable: () => tablesHere.current?.inside ?? null, flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, stackTry, focusLook, votes: voteDrawn, findLook, inkLook: ink.look,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -882,7 +885,7 @@ export function App() {
       incomplete: setIncomplete,
       // Whatever makes a timeline wider or narrower takes what stands on it along, in the same step (timeline.ts).
       // A copy of a part keeps its original's layout (parts.ts).
-      prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope)); },
+      prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return arranged(splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope))); },
       replaced() {
         boardEpoch.current++;
         retirePresentation.current();
@@ -919,6 +922,15 @@ export function App() {
     edits.current.travel(dir);
   };
 
+  // What a change makes necessary in the stacks it touches is written with it (autoStack.ts), and what makes room glides there. While a
+  // shape is in the hand nothing settles: the board draws the room it would get, and the drop writes it.
+  const stackHeld = useRef(false), stackQuiet = useRef(false);
+  const arranged = (ops: DocOp[]): DocOp[] => {
+    if (stackHeld.current) return ops;
+    const { ops: all, moved: along } = settleStacks(store.current.doc, ops);
+    if (along.length && !stackQuiet.current) { const by = new Map(all.map((op) => [op.id, op])); glide(along.filter((id) => { const op = by.get(id); return op?.op === "update" && ("x" in op.patch || "y" in op.patch); })); }
+    return all;
+  };
   /** What is put on a timeline settles on its days (timeline.ts), unless the key that turns snapping off is held. */
   const settled = (ops: DocOp[]): DocOp[] => { const { doc, tree } = store.current; return anyTimeline(doc) && !snapKeys.current.off ? settleOps(doc, tree, ops) : ops; };
   /** `words`, when given, are the new shape's text from the start (a kept Cursor chat bubble); it is not opened for typing. */
@@ -930,7 +942,7 @@ export function App() {
     const parent = frameAt(layout, center(r));
     const at = toLocal(layout, parent, r);
     const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(art ? { art } : {}), ...(kind === "text" ? { text: words ?? "" } : words ? { text: words } : {}), ...(kind === "table" ? { table: drawnTable(r.w, r.h) } : {}) };
-    if (!commit(settled([{ op: "create", id, shape }]))) return null;
+    if (!commit(settled(placeNew(layout, [{ op: "create", id, shape }])))) return null;
     arrive(id);
     setSelection([id]);
     setTool("select");
@@ -1075,7 +1087,14 @@ export function App() {
   const moveBy = (ids: ShapeId[], dx: number, dy: number, final: boolean) => {
     const drop = final && !snapKeys.current.off ? dropOps(store.current, ids, dx, dy) : null;
     if (drop?.from.size) glide([...drop.from.keys()], [], drop.from);
-    const wrote = commit(drop?.ops ?? moveOps(store.current, ids, dx, dy, final), gesture.current);
+    const base = drop?.ops ?? moveOps(store.current, ids, dx, dy, final), stacked = final && anyStack(store.current.doc) ? stackDrop(store.current, ids, base, dx, dy) : null;
+    // What lands in a stack goes from the hand to its place there.
+    const landing = stacked?.drops.flatMap((d) => d.items) ?? [];
+    if (landing.length) glide(landing, landing, new Map(landing.flatMap((id) => { const b = store.current.bounds(id); return b ? [[id, { x: b.x + dx, y: b.y + dy }] as const] : []; })));
+    stackHeld.current = !final; stackQuiet.current = true;
+    const wrote = commit(stacked?.ops ?? base, gesture.current);
+    stackHeld.current = stackQuiet.current = false;
+    if (wrote || gesture.current) for (const d of stacked?.drops ?? []) sayEdit(`${d.items.length === 1 ? namesNow(d.items)[0] : `${d.items.length} items`} in ${nameIn(d.into, store.current.doc)}, place ${d.index + 1} of ${d.order.length}.`);
     if (final && (wrote || gesture.current)) { const top = topLevel(store.current.tree, ids), said = movedOnWords(store.current, top, namesNow(top), todayKey()); if (said) sayEdit(said); }
     gesture.current = !final && (gesture.current || wrote);
   };
@@ -1087,7 +1106,7 @@ export function App() {
     if (!dx && !dy) return;
     const made = leaveCopyOps(store.current, ids, nextId, dx, dy);
     const last = lastCopyOf(store.current, ids, made.ids);
-    if (made.ops.length && fits(made.ops.length) && commit(settled(made.ops), extend)) { lastCopy.current = last; setSelection(made.ids); }
+    if (made.ops.length && fits(made.ops.length) && commit(settled(placeNew(store.current, made.ops)), extend)) { lastCopy.current = last; setSelection(made.ids); }
   };
   const resizeTo = (id: ShapeId, rect: Rect, final: boolean, group?: GroupStart) => {
     const { doc, tree } = store.current, s = doc.get(id);
@@ -1231,7 +1250,7 @@ export function App() {
     if (!board || !edit || !selected.length) return;
     if (board.scope.kind === "personal") {
       const { ops, ids } = nextCopyOps(store.current, selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
-      if (ops.length && fits(ops.length) && commit(ops)) { lastCopy.current = last; fromSource(selected, ids); setSelection(ids); }
+      if (ops.length && fits(ops.length) && commit(placeCopies(store.current, selected, ops))) { lastCopy.current = last; fromSource(selected, ids); setSelection(ids); }
       return;
     }
     const key = JSON.stringify([epoch, [...selected].sort()]);
@@ -1250,7 +1269,7 @@ export function App() {
       ticket.settled = true;
       if (!ticket.ids.some(id => board.get(id)?.pending)) flights.delete(key);
     };
-    const saving = edit.commitConfirmed(ops);
+    const saving = edit.commitConfirmed(placeCopies(store.current, selected, ops));
     fromSource(selected, ids);
     void saving.then(receipt => {
       settle();
@@ -1300,6 +1319,11 @@ export function App() {
     const undo = [like("kind", "Select all of the same kind", ["type", "sticky notes"]), like("colour", "Select all in the same colour", ["color", "fill"])];
     return () => { for (const u of undo) u(); };
   }, []);
+  /** Stacks (useStacks.ts): made, changed and taken apart from the bar on one, the menus and the keyboard. */
+  const stacks = useStacks({
+    layout: () => store.current, selection: () => selRef.current, ready: () => !readOnly && mode.current.kind === "idle", nextId, fits, commit: (ops) => commit(ops), glide, quiet: stackQuiet, arrive, select: setSelection,
+    tried: stackTry, repaint: invalidate, say: sayEdit, tell: setToast, nameOf: (id) => nameIn(id, store.current.doc),
+  });
   /** Make the selected shapes another kind (reshape.ts), their words and place kept, as one undo step. */
   const reshape = (kind: ReshapeKind) => {
     if (readOnly || mode.current.kind !== "idle") return;
@@ -1451,6 +1475,7 @@ export function App() {
     if (!selRef.current.length) return;
     const free = freeNow();
     if (!free.length) return;
+    if (stacks.step(free, dx, dy)) return;
     // A line held at both ends stays where its shapes are: the arrows slide its label along it.
     const [only] = free, line = free.length === 1 && only ? store.current.doc.get(only) : undefined, along = only && isConnector(line) && nudgesLabel(line) ? store.current.path(only) : undefined;
     if (only && along && isConnector(line)) {
@@ -2003,7 +2028,7 @@ export function App() {
   const mindKey = (e: KeyboardEvent): boolean => ((e.key === "Delete" || e.key === "Backspace") && !freeOf(store.current, selRef.current).free.length ? false : mind.key(e));
   const flagKey = (flag: LayerFlag) => flagAct.current([...selRef.current], flag, flagNext(store.current.doc, selRef.current, flag));
   const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, makePart: () => partsRef.current?.make(), frame: frameSelection, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey });
-  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, makePart: () => partsRef.current?.make(), frame: frameSelection, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey };
+  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, makePart: () => partsRef.current?.make(), frame: frameSelection, stack: stacks.key, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -3607,6 +3632,7 @@ export function App() {
       lineUpNote={lineUpNote}
       findNote={nav.presenting ? null : findNote} openFind={findOn ? () => findAct.current.open() : undefined}
       notesPanel={nav.presenting ? null : speakerNotes.panel}
+      stacks={stacks}
       lineUp={readOnly ? null : () => lineUp("grid")}
       voting={!!running && !running.shown} voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
