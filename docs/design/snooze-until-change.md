@@ -72,7 +72,7 @@ The watch may be of the whole page, of one part or table of it, of a price, of s
   page comes back without a notice.
 * **What the person waits for is said.** A watch that asks for something of its own speaks in that notice: "Lamp costs ₹999 now. You asked for
   ₹1,000 or less." and not "Lamp changed". With several pages back at once two of these are said, and the other pages are named after them.
-  What finds no room is told by the watch's own rules.
+  What finds no room is told by the watch's own rules, and a page whose watch tells right away is then left out of this notice.
 * **Only the same change.** A watch's news counts for the page that is back when it was found by the same look or later, or has the same
   words (`saidIn` in `core/snoozeChange.ts`). What it told of before, a count that the snooze leaves out for one, does not keep a later change quiet.
 * An answer that is wanted every time keeps to its times and has no part in this.

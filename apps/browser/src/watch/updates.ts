@@ -97,7 +97,7 @@ export async function keepBack(ctx: UpdatesCtx, items: readonly BackNews[]): Pro
 
 /** Looks this near each other saw the page as it was at one moment. */
 const ONE_LOOK_MS = MINUTE;
-/** What watches found is said in their own words this often in one notice. What is left is told as if no page had come back. */
+/** What watches found is said in their own words this often in one notice. What is left is told as if no page had come back: when that is right away, this notice leaves the page to it. */
 const IN_WORDS = 2;
 /** The person said what they wait for, beyond "anything": the notice says that it is there, not only that the page changed. */
 const asked = (w: Watch): boolean => !w.table && (!!w.part || w.rule.kind !== "change");
@@ -143,7 +143,7 @@ export async function tellBack(ctx: UpdatesCtx, tabOf: (id: string) => Promise<T
     const [first] = [...say.filter((x) => x.found.some((n) => words.includes(n))), ...say];
     if (!first) return null;
     await leaveTrouble(ctx, say, now);
-    const rest = say.filter((x) => !x.found.some((n) => words.includes(n))), name = (x: Back) => pageTitle(x.tab);
+    const rest = say.filter((x) => !x.found.some((n) => words.includes(n) || (asked(n.watch) && n.watch.tell === "notice"))), name = (x: Back) => pageTitle(x.tab);
     const text = words.length ? [...words.map((n) => noticeText(n.last, n.watch)), ...(rest.length ? [`${backWords(rest.map(name))}.`] : [])].join(" ") : say.length === 1 ? changedWords(name(first).slice(0, 40), first.back) : backWords(say.map(name));
     // The person waits for it, so it also goes out as a system notification when no Mini window is in front.
     await ctx.cap("notify", "toast", { text, action: "Open", view: { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.tab.id } }, deliver: true });

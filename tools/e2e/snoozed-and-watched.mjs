@@ -4,7 +4,7 @@
 //
 //   MINI_WATCH_SITE=93.184.216.34:80 node tools/e2e/snoozed-and-watched.mjs --binary target/debug/mini [--window]
 //
-// It takes about five minutes. Not in the gate, for the reason in page-watch.mjs: the site has to answer at a public address that belongs
+// It takes about six minutes. Not in the gate, for the reason in page-watch.mjs: the site has to answer at a public address that belongs
 // to this machine alone (a second address on `lo`, Linux, as root). `--window` starts the desktop app (under Xvfb), where a page that a
 // script draws is opened out of sight; without it that one page is left out.
 import assert from "node:assert/strict";
@@ -30,11 +30,11 @@ const partOf = (html, text) => { const t = trees.treeOfHtml(html), all = t.els.f
 // ------------------------------------------------------------------ the site
 const prose = "abcdefgh".split("").map((c) => `<p>Paragraph ${c} says something of its own about the thing on this page and its story.</p>`).join("");
 const page = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body><main>${prose}${body}</main></body></html>`;
-const lamp = (n) => page("Lamp", `<h1>Lamp</h1><p class="price">₹${n}</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Lamp","offers":{"@type":"Offer","price":"${n}","priceCurrency":"INR","availability":"https://schema.org/InStock"}}</script>`);
+const lamp = (n, name = "Lamp") => page(name, `<h1>${name}</h1><p class="price">₹${n}</p><script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"${name}","offers":{"@type":"Offer","price":"${n}","priceCurrency":"INR","availability":"https://schema.org/InStock"}}</script>`);
 const parcel = (s) => page("Parcel", `<h2>Where it is</h2><table><tr><th>Status</th><td class="state">${s}</td></tr></table>`);
 const hall = (s) => page("Hall", `<p>${s}</p>`);
-const drawn = (s) => `<!doctype html><title>Rates</title><div id="root"></div><script>setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(`<h1>Rates</h1>${prose}<h2>One dollar</h2><p><span>In rupees</span> <b>${s}</b></p>`)}},600)</script>`;
-const state = { "/lamp": lamp("1299"), "/parcel": parcel("Packed"), "/hall": hall("Sold out"), "/later": lamp("1299"), "/rates": drawn("84.91") }, asked = {};
+const drawn = (s) => `<!doctype html><title>Rates</title><div id="root"></div><script>setTimeout(()=>{document.getElementById("root").innerHTML=${JSON.stringify(`<h1>Rates</h1>${prose}<h2>One dollar</h2><p>In rupees <b id="rate">${s}</b></p>`)}},600)</script>`;
+const state = { "/lamp": lamp("1299"), "/parcel": parcel("Packed"), "/hall": hall("Sold out"), "/later": lamp("1299", "Kettle"), "/rates": drawn("84.91") }, asked = {};
 const site = http.createServer((q, r) => {
   const path = q.url.split("?")[0], body = state[path];
   if (body) asked[path] = (asked[path] ?? 0) + 1;
@@ -79,7 +79,7 @@ try {
   await call("create", { url: `${SITE}/lamp`, ask: "when it costs ₹1,000 or less", every: "day", tell: "summary" });
   await call("create", { url: `${SITE}/parcel`, part: partOf(state["/parcel"], "Packed"), every: "day", tell: "notice" });
   await call("create", { url: `${SITE}/later`, ask: "when it costs ₹1,000 or less", every: "hour", tell: "notice", ref: "later" });
-  if (WINDOW) await call("create", { url: `${SITE}/rates`, part: { ...partOf(page("Rates", "<h2>One dollar</h2><p><span>In rupees</span> <b>84.91</b></p>"), "84.91") }, every: "day", tell: "notice" });
+  if (WINDOW) await call("create", { url: `${SITE}/rates`, part: partOf(page("Rates", '<h2>One dollar</h2><p>In rupees <b id="rate">84.91</b></p>'), "84.91"), every: "day", tell: "notice" });
   const now = Date.now(), away = (id) => ({ type: "snooze", id, until: id === "later" ? now + DAY : now + 365 * DAY, now, ...(id === "later" ? {} : { change: { latest: false } }) });
   const actions = [...[...names, "front"].map((id) => ({ type: "open", id, url: `${SITE}/${id}`, title: `The ${id}`, now })), ...names.map(away)];
   await kv("set", { key: "browser.tabs", value: actions.reduce(tabsOf.tabsReducer, tabsOf.emptyTabs()) });
@@ -91,27 +91,40 @@ try {
     assert.deepEqual(shell.filter((m) => m.type === "toast").map((m) => m.text), []);
   });
 
-  Object.assign(state, { "/lamp": lamp("999"), "/parcel": parcel("Out for delivery"), "/hall": hall("Buy tickets"), "/later": lamp("999"), "/rates": drawn("85.02") });
+  await check("a page snoozed to a time stays away, and its watch tells all the same, once", async () => {
+    state["/later"] = lamp("999", "Kettle");
+    await call("check", { id: (await call("list", { ref: "later" })).watches[0].id });
+    await until("told", () => said("Kettle costs ₹999 now.").length === 1, 10_000);
+    assert.ok((await tab("later")).snoozedUntil > Date.now());
+  });
+
+  const told = shell.filter((m) => m.type === "toast").length;
+  Object.assign(state, { "/lamp": lamp("999"), "/parcel": parcel("Out for delivery"), "/hall": hall("Buy tickets") });
   const before = { ...asked };
   // The hourly look, now. Mini's own minute does the rest: the look that settles it, the page's watch, and telling.
-  for (const n of waiting) await call("check", { id: (await snoozeOf(n)).id });
-  await check("the pages are back", async () => { for (const n of waiting) await until(`${n} is back`, async () => (await tab(n)).snoozeBack?.why === "changed"); });
+  const plain = waiting.filter((n) => n !== "rates");
+  for (const n of plain) await call("check", { id: (await snoozeOf(n)).id });
+  await check("the pages are back", async () => { for (const n of plain) await until(`${n} is back`, async () => (await tab(n)).snoozeBack?.why === "changed"); });
   await sleep(3000);
-  const all = shell.filter((m) => m.type === "toast").map((m) => m.text);
+  const all = shell.filter((m) => m.type === "toast").slice(told).map((m) => m.text);
   console.log(all.map((t) => `      “${t}”`).join("\n"));
   await check("the price that was waited for is said, once, though its watch looks once a day and waits for the summary", () => assert.equal(all.filter((t) => t.includes("Lamp costs ₹999 now. You asked for ₹1,000 or less.")).length, 1));
   await check("the part that was picked is said, once", () => assert.equal(all.filter((t) => t.includes("“Packed” to “Out for delivery”")).length, 1));
   await check("a page that nobody watches is said to have changed, or named", () => assert.equal(all.filter((t) => /hall/i.test(t)).length, 1));
-  await check("the site was asked for each page twice: the look that found it and the one that settled it", () => { for (const n of waiting) assert.ok((asked[`/${n}`] ?? 0) - before[`/${n}`] <= 2 * (n === "rates" ? 2 : 1), `${n}: ${asked[`/${n}`] - before[`/${n}`]}`); });
+  await check("the site was asked for each page twice: the look that found it and the one that settled it", () => { for (const n of plain) assert.ok((asked[`/${n}`] ?? 0) - before[`/${n}`] <= 2, `${n}: ${asked[`/${n}`] - before[`/${n}`]}`); });
   await check("looking again finds nothing more to tell", async () => {
-    for (const w of (await call("list")).watches.filter((w) => w.status === "on" && w.ref !== "later")) await call("check", { id: w.id });
+    for (const w of (await call("list")).watches.filter((w) => w.status === "on")) await call("check", { id: w.id });
     await sleep(65_000);
-    assert.equal(shell.filter((m) => m.type === "toast").length, all.length);
+    assert.equal(shell.filter((m) => m.type === "toast").length, told + all.length);
   });
-  await check("a page snoozed to a time stays away, and its watch tells all the same, once", async () => {
-    await call("check", { id: (await call("list", { ref: "later" })).watches[0].id });
-    await until("told", () => said("Lamp costs").length === 2, 90_000);
-    assert.ok((await tab("later")).snoozedUntil > Date.now());
+  if (WINDOW) await check("a page that a script draws is opened once for both, and its part is said, once", async () => {
+    const from = asked["/rates"];
+    state["/rates"] = drawn("85.02");
+    await call("check", { id: (await snoozeOf("rates")).id });
+    await until("rates is back", async () => (await tab("rates")).snoozeBack?.why === "changed");
+    await sleep(3000);
+    assert.equal(said("“84.91” to “85.02”").length, 1, JSON.stringify(said("ates")));
+    assert.ok(asked["/rates"] - from <= 4, `${asked["/rates"] - from}`); // each look asks for the page plainly, then opens it
   });
   const errors = out.split("\n").filter((l) => /panicked|ERROR/.test(l));
   if (errors.length) console.log(`log errors:\n${errors.slice(0, 10).join("\n")}`);

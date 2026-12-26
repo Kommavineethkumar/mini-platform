@@ -129,6 +129,20 @@ describe("a page that is away until it changes, and is watched for something of 
     expect(h.toasts()[0].view.params).toEqual({ tabId: "a" });
   });
 
+  it("says two things in one notice at most, and leaves the rest to their watches, each once", async () => {
+    const ids = ["a", "b", "c", "d"], h = host(opened(...ids), () => parcel("Packed"));
+    for (const id of ids.slice(0, 3)) await h.watch({ url: `https://${id}.example/tickets`, title: `Parcel ${id}`, part: STATE, every: "day", tell: "notice" });
+    h.act(...ids.map((id) => until(id)));
+    Object.assign(h.settings, { updatesQuiet: true, updatesQuietFrom: "09:30", updatesQuietTo: "14:00" });
+    await h.now(); await h.minutes(62);
+    h.web.site = () => parcel("Out for delivery");
+    await h.minutes(150);
+    time.now = day(0, 13, 55); await h.minutes(30); await twoDays(h);
+    expect(texts(h)[0]).toMatch(/^Status on Parcel . changed .* Status on Parcel . changed .* Hall d is back\.$/);
+    for (const id of ids.slice(0, 3)) expect(texts(h).join(" ").split(`Status on Parcel ${id} changed`)).toHaveLength(2);
+    expect(texts(h)).toHaveLength(2);
+  });
+
   it("leaves what a watch finds hours later, before quiet hours end, as news of its own", async () => {
     const h = away(() => parcel("Packed"));
     Object.assign(h.settings, { updatesQuiet: true, updatesQuietFrom: "09:30", updatesQuietTo: "14:00" });
