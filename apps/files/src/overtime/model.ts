@@ -15,7 +15,9 @@ export const sizeWords = (bytes: number): string => bytes < GB ? formatBytes(byt
 export const plural = (n: number, one: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : `${one}s`}`;
 
 const joined = (from: readonly Sum[], to: readonly Sum[], cut: boolean, cutNow: boolean): Change[] => {
-  const was = new Map(from.map((s) => [s[0], s])), now = new Map(to.map((s) => [s[0], s]));
+  // A folder that took the name of one that is gone may stand twice in an old count.
+  const byName = (all: readonly Sum[]) => { const out = new Map<string, Sum>(); for (const [name, size, files] of all) { const had = out.get(name); out.set(name, [name, size + (had?.[1] ?? 0), files + (had?.[2] ?? 0)]); } return out; };
+  const was = byName(from), now = byName(to);
   return [...new Set([...now.keys(), ...was.keys()])].map((name): Change => {
     const a = was.get(name), b = now.get(name);
     return { name, now: b?.[1] ?? 0, was: a?.[1] ?? 0, by: (b?.[1] ?? 0) - (a?.[1] ?? 0), files: (b?.[2] ?? 0) - (a?.[2] ?? 0), ...((!a && cut) || (!b && cutNow) ? { rough: true } : {}) };
@@ -53,6 +55,8 @@ export const signed = (by: number): string => !by ? "No change" : `${by > 0 ? "+
 export const kindName = (kind: string): string => KINDS.find((k) => k.id === kind)?.label ?? "Other";
 export const dayWords = (at: number, clock: Clock): string => shortDay(at, clock);
 
+/** What to know before the difference is believed: a count that did not reach everything makes it look larger or smaller than it is. */
+export const doubt = (c: Compared, clock: Clock): string => c.from.partly || c.to.partly ? `The count of ${[c.from, c.to].filter((d) => d.partly).map((d) => dayWords(d.at, clock)).join(" and of ")} did not reach everything, so this is only an estimate.` : "";
 /** How things changed, in one or two plain sentences. */
 export function sentence(c: Compared, clock: Clock): { head: string; more: string } {
   const since = `since ${dayWords(c.from.at, clock)}`;
@@ -83,15 +87,21 @@ export function scaleOf(values: readonly number[], most = 4): { from: number; to
   for (let v = from; v <= to + step / 2; v += step) ticks.push(v);
   return { from, to, ticks };
 }
-export const tickWords = (bytes: number): string => bytes ? sizeWords(bytes).replace(/\.0(?= )/, "") : "0";
+/** A step at the side of the chart, with as many places as it takes to tell it from the next one. */
+export function tickWords(bytes: number, step: number): string {
+  if (!bytes) return "0";
+  // In a smaller unit when the steps are that much smaller than the size: 5,000.5 MB, not 4.8833 GB.
+  const units = ["B", "KB", "MB", "GB"], most = Math.min(3, Math.floor(Math.log2(bytes) / 10)), at = most > 0 && step / 1024 ** most < 0.005 ? most - 1 : most, unit = 1024 ** at, places = step >= unit ? 0 : Math.min(3, Math.ceil(-Math.log10(step / unit)));
+  return `${Number((bytes / unit).toFixed(places)).toLocaleString("en-US", { maximumFractionDigits: 3 })} ${units[at]}`;
+}
 /** The count nearest to a place along the chart. */
 export function nearest(points: readonly { at: number }[], at: number): number {
   let best = 0;
   points.forEach((p, i) => { if (Math.abs(p.at - at) < Math.abs((points[best] as { at: number }).at - at)) best = i; });
   return best;
 }
-/** The last count from `days` ago or before; the first one when none is that old. */
+/** The last count from `days` ago or before; the first one when none is that old. One that reached everything goes before one that did not. */
 export function countBefore(days: readonly Day[], now: number, back: number): Day | undefined {
-  const old = days.filter((d) => d.at <= now - (back - 0.5) * 86_400_000);
-  return old.at(-1) ?? days[0];
+  const whole = days.filter((d) => !d.partly), from = whole.length ? whole : days, old = from.filter((d) => d.at <= now - (back - 0.5) * 86_400_000);
+  return old.at(-1) ?? from[0];
 }

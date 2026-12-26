@@ -28,17 +28,17 @@ const text = () => document.body.textContent ?? "";
 const button = (name: string | RegExp) => [...document.querySelectorAll("button")].find((b) => { const said = b.getAttribute("aria-label") ?? b.textContent ?? ""; return typeof name === "string" ? said.trim() === name : name.test(said); }) as HTMLButtonElement;
 const press = (name: string | RegExp) => act(async () => { button(name).click(); });
 const open = vi.fn(), close = vi.fn();
-let root: HTMLElement, listed = 0;
+let root: HTMLElement;
 const show = async () => {
   const count = new Count({
     rest: async () => {}, load: async () => undefined, save: async () => {}, ended: (files, at, partly) => void noteDay("w", files, at, partly),
-    list: async (folder) => { listed++; const inside = folder ? disk.filter((f) => f.path.startsWith(`${folder}/`)).map((f) => ({ ...f, name: f.path.split("/")[1] as string, kind: "file", hidden: false, blocked: false })) : ["Film", "Notes"].map((name) => ({ path: name, name, kind: "dir", size: 0, hidden: false, blocked: false })); return { entries: inside }; },
+    list: async (folder) => { const inside = folder ? disk.filter((f) => f.path.startsWith(`${folder}/`)).map((f) => ({ ...f, name: f.path.split("/")[1] as string, kind: "file", hidden: false, blocked: false })) : ["Film", "Notes"].map((name) => ({ path: name, name, kind: "dir", size: 0, hidden: false, blocked: false })); return { entries: inside }; },
   });
   await act(async () => { render(<OverSheet workspace="w" count={count} open={open} onClose={close} />, root); });
   await until(() => count.state.whole && kept().some((d) => d.at >= now) && !text().includes("Counting"));
   return count;
 };
-beforeEach(() => { sdk.kv.clear(); sdk.settings = { labsOverTime: true }; listed = 0; open.mockClear(); root = document.body.appendChild(document.createElement("div")); });
+beforeEach(() => { sdk.kv.clear(); sdk.settings = { labsOverTime: true }; open.mockClear(); root = document.body.appendChild(document.createElement("div")); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
 it("begins honestly with one count, and has nothing to compare", async () => {

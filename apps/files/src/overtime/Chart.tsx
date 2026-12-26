@@ -57,7 +57,7 @@ export function Chart({ points, name, tone, since, clock, onSince }: { points: r
       onKeyDown={step} onFocus={(e) => setKeys((e.currentTarget as HTMLElement).matches(":focus-visible"))} onBlur={() => { setKeys(false); setAt(undefined); }}
       onPointerMove={(e) => { setKeys(false); setAt(find(e)); }} onPointerLeave={() => setAt(undefined)} onClick={(e) => { const i = find(e); if (i < last) onSince(i); }}>
       <svg width={wide} height={HIGH} aria-hidden="true">
-        {scale.ticks.map((v) => <g key={v}><line class="over-grid" x1={LEFT} x2={wide - RIGHT} y1={y(v)} y2={y(v)} /><text class="over-tick" x={LEFT - 10} y={y(v)} dy=".32em" text-anchor="end">{tickWords(v)}</text></g>)}
+        {scale.ticks.map((v) => <g key={v}><line class="over-grid" x1={LEFT} x2={wide - RIGHT} y1={y(v)} y2={y(v)} /><text class="over-tick" x={LEFT - 10} y={y(v)} dy=".32em" text-anchor="end">{tickWords(v, (scale.ticks[1] as number) - (scale.ticks[0] as number))}</text></g>)}
         {last > 0 && since < last && <rect class="over-span" x={x(start.at)} y={TOP} width={Math.max(0, x(to) - x(start.at))} height={base - TOP} />}
         {scale.from === 0 && last > 0 && <path class="over-area" d={`${path}L${x(to)} ${base}L${x(from)} ${base}Z`} />}
         <path class="over-line" d={path} />

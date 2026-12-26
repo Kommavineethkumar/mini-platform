@@ -12,7 +12,7 @@ import type { Count } from "../start/count";
 import { kindInfo, KIND_TONE, leafOf, placeWords } from "../start/model";
 import { Chart, Spark } from "./Chart";
 import { clearDays, loadDays, noteDay, onDays } from "./keep";
-import { compare, countBefore, DAYS_KEY, dayName, dayWords, grown, plural, sentence, seriesOf, signed, sizeWords, type Day, type Grown } from "./model";
+import { compare, countBefore, DAYS_KEY, dayName, dayWords, doubt, grown, plural, scaleOf, sentence, seriesOf, signed, sizeWords, tickWords, type Day, type Grown } from "./model";
 import "./overtime.css";
 
 export interface OverHost { workspace: string | undefined; count: Count; open: (path: string, kind: "dir" | "file") => void; onClose: () => void }
@@ -51,13 +51,18 @@ export function OverSheet({ workspace, count, open, onClose }: OverHost) {
   const all = days ?? [], to = all.at(-1), first = all[0];
   const asked = chosen ? all.find((d) => d.day === chosen) : undefined, from = asked && asked !== to ? asked : to && countBefore(all.slice(0, -1), to.at, 7);
   const since = from ? all.indexOf(from) : 0, many = all.length > 1 && !!to && !!from;
-  const c = useMemo(() => many ? compare(from, to) : undefined, [from, to, many]), words = c && sentence(c, clock);
+  const c = useMemo(() => many ? compare(from, to) : undefined, [from, to, many]), words = c && sentence(c, clock), unsure = c ? doubt(c, clock) : "";
   // The files of now, but only when they are the ones that were counted last.
   const files = useMemo(() => many && state.whole && state.files && !state.counting ? grown(state.files, from) : undefined, [from, many, state.whole, state.files, state.counting]);
   const points = useMemo(() => seriesOf(all, of), [days, of]);
   const kinds = useMemo(() => (c?.kinds ?? (to ? compare(to, to).kinds : [])).map((k) => ({ ...k, kind: k.name as Kind })).sort((a, b) => b.now - a.now || b.was - a.was), [c, to]);
   const grew = c?.folders.filter((f) => f.by > 0) ?? [], shrank = c?.folders.filter((f) => f.by < 0).reverse() ?? [], most = grew[0]?.by || 1, wide = files?.[0]?.by || 1;
-  const quick = BACKS.map((b) => ({ ...b, day: to && all.length > 1 ? countBefore(all.slice(0, -1), to.at, b.back) : undefined })).filter((b, i, list) => b.day && (to as Day).at - b.day.at >= (b.back - 4) * DAY_MS && list.findIndex((x) => x.day === b.day) === i);
+  const quick = BACKS.map((b) => ({ ...b, day: to && all.length > 1 ? countBefore(all.slice(0, -1), to.at, b.back) : undefined })).filter((b, i, list) => b.day && (to as Day).at - b.day.at >= b.back * 0.8 * DAY_MS && list.findIndex((x) => x.day === b.day) === i);
+  const near = scaleOf(points.map((p) => p.value)), notes = [
+    near.from > 0 && `The line is drawn from nearer, so it begins at ${tickWords(near.from, (near.ticks[1] as number) - near.from)} and not at nothing.`,
+    points.some((p) => p.partly) && "A ring is a count that did not reach everything, so there was at least that much.",
+    all.length < 3 && "Between two counts the line is only a guess.",
+  ].filter(Boolean);
   const name = of === "all" ? "Everything" : kindInfo(of).label, choose = (day: string) => { setChosen(day); setMoreFiles(false); setMoreFolders(false); };
   const clear = () => void clearDays(workspace).then(() => { setClearing(false); setCleared(true); setChosen(undefined); setOf("all"); }, (e) => { setClearing(false); setFailed(explain(e)); });
 
@@ -79,7 +84,7 @@ export function OverSheet({ workspace, count, open, onClose }: OverHost) {
 
       {to && <header class="over-head">
         <div class="over-now"><strong>{to.partly ? "At least " : ""}{sizeWords(to.size)}</strong><span>{plural(to.files, "file")}, {to.day === dayName(clock.now) ? "today" : dayWords(to.at, clock)}</span></div>
-        {words && <div class="over-said"><p><strong>{words.head}.</strong></p><p>{words.more}</p></div>}
+        {words && <div class="over-said"><p><strong>{words.head}.</strong></p><p>{words.more}</p>{unsure && <p class="over-unsure"><Icon name="warn" size={13} />{unsure}</p>}</div>}
         <span class="over-busy">{state.counting ? <><Spinner size={11} label="" />{state.seen ? `Counting, ${plural(state.seen, "file")} so far` : "Counting…"}</> : <IconButton icon="refresh" size={14} label="Count again" onClick={() => void count.run()} />}</span>
       </header>}
 
@@ -105,7 +110,7 @@ export function OverSheet({ workspace, count, open, onClose }: OverHost) {
           <h3 class="over-h"><span>{of !== "all" && <KindTile icon={kindInfo(of).icon} tone={KIND_TONE[of]} />}{name}</span>
             <span class="over-h-end">{of !== "all" && <Button size="sm" onClick={() => setOf("all")}>Show everything</Button>}<Button size="sm" pressed={numbers} onClick={() => setNumbers((v) => !v)}>Numbers</Button></span></h3>
           <Chart points={points} name={name} tone={of === "all" ? "blue" : KIND_TONE[of]} since={since} clock={clock} onSince={(i) => choose((all[i] as Day).day)} />
-          {(points.some((p) => p.partly) || all.length < 3) && <p class="over-note">{points.some((p) => p.partly) ? "A ring is a count that did not reach everything, so there was at least that much." : "The line between two counts is only a guess of what happened there."}</p>}
+          {notes.length > 0 && <p class="over-note">{notes.join(" ")}</p>}
           <div class={numbers ? "over-table" : "sr-only"}><table><caption class="sr-only">{name} at each count</caption><thead><tr><th scope="col">Day</th><th scope="col">Size</th><th scope="col">Files</th><th scope="col">Change</th></tr></thead>
             <tbody>{points.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => <tr key={p.at}><th scope="row">{dayWords(p.at, clock)}</th><td>{p.partly ? "at least " : ""}{sizeWords(p.value)}</td><td>{p.files.toLocaleString("en-US")}</td><td>{i ? signed(p.value - (points[i - 1] as typeof p).value) : ""}</td></tr>)}</tbody></table></div>
         </section>

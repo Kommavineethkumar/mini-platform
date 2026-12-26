@@ -9,6 +9,8 @@
 .over-now > span, .over-said > p + p { color: var(--muted); }
 .over-said { flex: 1 1 260px; min-width: 0; padding-inline-start: var(--sp-5); border-inline-start: 1px solid var(--hair); line-height: var(--lh); overflow-wrap: anywhere; }
 .over-said strong { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.over-unsure { display: flex; align-items: baseline; gap: var(--sp-15); }
+.over-unsure > svg { flex: none; align-self: center; }
 .over-busy { display: flex; align-items: center; gap: var(--sp-15); margin-inline-start: auto; color: var(--muted); }
 
 .over-since-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
@@ -16,7 +18,7 @@
 .over-card { padding: var(--sp-3) var(--sp-3) var(--sp-25); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .over-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit-sm); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .over-h > span { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.over-note { margin-top: var(--sp-2) !important; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.over .over-note { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 
 .over-plot { position: relative; min-width: 0; margin-top: var(--sp-1); }
 .over-hit { display: block; height: 216px; border-radius: var(--r-md); cursor: crosshair; touch-action: pan-y; outline: none; } /* style-ok: the height the chart is drawn at */
@@ -44,11 +46,11 @@
 .over-table th, .over-table td { padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); text-align: end; white-space: nowrap; }
 .over-table th:first-child { font-weight: var(--fw-regular); text-align: start; }
 
-.over-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: var(--sp-2); margin-top: var(--sp-2) !important; }
+.over .over-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: var(--sp-2); margin-top: var(--sp-2); }
 .over-kind { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-05) var(--sp-25); width: 100%; min-width: 0; padding: var(--sp-25); border: 0; border-radius: var(--r-xl); background: var(--c-card-c, var(--raised)); box-shadow: 0 0 0 1px var(--hair); color: var(--ink); font: inherit; text-align: start; }
 button.over-kind { cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
 button.over-kind:hover { background: var(--hover); }
-button.over-kind[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--home-tone); }
+button.over-kind[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--home-tone); } /* style-ok: a ring in the colour of the kind, not a shadow */
 .over-name { display: flex; flex-direction: column; min-width: 0; }
 .over-name > strong { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .over-name > span { overflow: hidden; color: var(--muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
@@ -58,7 +60,7 @@ button.over-kind[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--home-tone); 
 .over-spark .before { opacity: .35; }
 
 .over-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
-.over-list { margin-inline: calc(-1 * var(--sp-2)) !important; }
+.over .over-list { margin: 0 calc(-1 * var(--sp-2)); }
 .over-list + .btn { margin-top: var(--sp-15); }
 .over-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1) var(--sp-25); width: 100%; padding: var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-lg)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .over-row:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -83,7 +85,7 @@ button.over-kind[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--home-tone); 
   .over-two { grid-template-columns: minmax(0, 1fr); }
   .over-said { padding-inline-start: 0; border: 0; }
   .over-busy { order: -1; }
-  .over-kinds { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .over .over-kinds { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .over-kind { grid-template-columns: auto minmax(0, 1fr); }
   .over-kind-by { grid-area: 2 / 1 / auto / -1; }
   .over-head { position: relative; }

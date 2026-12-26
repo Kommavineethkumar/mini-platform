@@ -62,11 +62,11 @@ export function readDays(value: unknown): Day[] {
 export function putDay(days: readonly Day[], next: Day): Day[] {
   const had = days.find((d) => d.day === next.day);
   if (had && next.partly && !had.partly) return [...days];
-  return fit(thin([...days.filter((d) => d.day !== next.day), next].sort((a, b) => a.at - b.at), next.at));
+  return fitted(thin([...days.filter((d) => d.day !== next.day), next].sort((a, b) => a.at - b.at), next.at));
 }
 /** Within what one kept value may hold, whatever the names are like: the oldest days give up their lists of files first, and then themselves. */
 export const MOST_BYTES = 500_000;
-export function fit(days: readonly Day[], most = MOST_BYTES): Day[] {
+export function fitted(days: readonly Day[], most = MOST_BYTES): Day[] {
   const heavy = (d: Day) => new TextEncoder().encode(JSON.stringify(d)).length + 1, out = [...days], each = out.map(heavy);
   let all = each.reduce((n, x) => n + x, 0);
   for (let i = 0; i < out.length - 1 && all > most; i++) {

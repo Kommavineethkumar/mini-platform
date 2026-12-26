@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withoutParts } from "../src/overtime/keep";
-import { compare, countBefore, DAILY, dayOf, fit, grown, grownWords, MOST_BYTES, movedDays, nearest, putDay, readDays, scaleOf, sentence, seriesOf, signed, sizeWords, thin, tickWords, TOPS, type Day } from "../src/overtime/model";
+import { compare, countBefore, DAILY, dayOf, doubt, fitted, grown, grownWords, MOST_BYTES, movedDays, nearest, putDay, readDays, scaleOf, sentence, seriesOf, signed, sizeWords, thin, tickWords, TOPS, type Day } from "../src/overtime/model";
 
 const MB = 1024 * 1024, DAY = 86_400_000, NOON = new Date(2026, 11, 26, 12).getTime(), clock = { now: NOON, firstDay: 1, locale: "en-GB" };
 const kindOf = (name: string) => name.endsWith(".mp4") ? "video" : name.endsWith(".md") ? "document" : "other";
@@ -45,7 +45,7 @@ describe("what is kept of a count", () => {
     expect([days.length > 140, days[0]?.big, days[0]?.tops.length, days.at(-1)?.big.length]).toEqual([true, [], TOPS, 24]);
     // Without its list, a day still tells by date what is new or larger.
     expect(grown([f("x.md", 9, NOON), f("y.md", 9, 1)], days[0] as Day).map((g) => [g.path, g.what])).toEqual([["x.md", "either"]]);
-    expect(fit(days, 40_000).at(-1)).toEqual(days.at(-1));
+    expect(fitted(days, 40_000).at(-1)).toEqual(days.at(-1));
   });
   it("reads only what is whole", () => {
     const good = day(3, [f("a.md", 1)]);
@@ -77,6 +77,12 @@ describe("what changed", () => {
     expect(sentence(c, clock)).toEqual({ head: "2.0 MB more since 16 Dec", more: "Film grew most, by 4.0 MB. Of the kinds of file, Video grew most, by 4.0 MB. There are as many files as then." });
     expect(sentence(compare(was, was), clock)).toEqual({ head: "Your files take as much room as they did on 16 Dec", more: "Nothing grew. There are as many files as then." });
   });
+  it("adds up a folder that took the name of one that is gone, and doubts a count that did not reach everything", () => {
+    const twice: Day = { ...was, tops: [["Film", MB, 1], ["Film", 2 * MB, 1]] };
+    expect(compare(twice, now).folders.find((x) => x.name === "Film")?.was).toBe(3 * MB);
+    expect(doubt(compare(was, now), clock)).toBe("");
+    expect(doubt(compare({ ...was, partly: true }, now), clock)).toBe("The count of 16 Dec did not reach everything, so this is only an estimate.");
+  });
   it("says that a folder which was not among those kept is only known roughly", () => {
     const many = { ...was, more: true as const };
     expect(compare(many, now).folders.find((x) => x.name === "New")?.rough).toBe(true);
@@ -99,9 +105,11 @@ describe("what changed", () => {
 describe("the chart", () => {
   it("begins at nothing, or near the line when little changed, in round steps", () => {
     const whole = scaleOf([0, 900 * MB, 3000 * MB]);
-    expect([whole.from, whole.ticks.map(tickWords)]).toEqual([0, ["0", "1 GB", "2 GB", "3 GB"]]);
+    expect([whole.from, whole.ticks.map((v) => tickWords(v, whole.ticks[1] as number))]).toEqual([0, ["0", "1 GB", "2 GB", "3 GB"]]);
     const near = scaleOf([1000 * MB, 1010 * MB]);
     expect(near.from).toBeGreaterThan(0);
+    // No two steps read the same, however near the line is.
+    for (const s of [whole, near, scaleOf([10_000_000, 10_120_000]), scaleOf([5000 * MB, 5001 * MB])]) expect(new Set(s.ticks.map((v) => tickWords(v, (s.ticks[1] as number) - (s.ticks[0] as number)))).size).toBe(s.ticks.length);
     for (const s of [whole, near, scaleOf([5]), scaleOf([0]), scaleOf([7 * MB, 7 * MB])]) { expect(s.ticks.length).toBeGreaterThan(1); expect(s.ticks.length).toBeLessThanOrEqual(7); expect(s.to).toBeGreaterThan(s.from); }
   });
   it("finds the nearest count, and the one of a week ago", () => {
@@ -109,6 +117,7 @@ describe("the chart", () => {
     expect(nearest(days, NOON - 7 * DAY)).toBe(2);
     expect(countBefore(days, NOON, 7)?.size).toBe(91);
     expect(countBefore(days, NOON, 90)?.size).toBe(70);
+    expect(countBefore(days.map((d, i) => i === 1 ? { ...d, partly: true as const } : d), NOON, 7)?.size).toBe(70);
     expect(seriesOf(days, "video").map((p) => p.value)).toEqual([70, 91, 94, 100]);
     expect(seriesOf(days, "zip").every((p) => p.value === 0)).toBe(true);
   });
