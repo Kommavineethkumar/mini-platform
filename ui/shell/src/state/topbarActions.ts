@@ -12,7 +12,7 @@ import { CORE } from "./layout";
 import { recordAction } from "./usage";
 import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, failToast, toast, winW } from "./store";
 import { lockedNow } from "./audience";
-import { planPress, stripCapacity } from "./topbarActionsModel";
+import { planPress, showLast, stripCapacity } from "./topbarActionsModel";
 import { labDeskTab, labRecdo } from "./labSignals";
 import type { ActionSeen } from "./recdo";
 import { noteTopbarAction } from "./recdoStore";
@@ -36,8 +36,8 @@ export const strip = computed<Strip | null>(() => {
   const capacity = stripCapacity(winW.value);
   const pv = topbarPreview.value;
   if (pv) {
-    const model = topbarStripModel(pv.manifest, pv.stored, capacity);
-    return model.all.length ? { appId: pv.appId, appName: pv.appName, model, capacity, preview: true } : null;
+    const model = showLast(topbarStripModel(pv.manifest, pv.stored, capacity));
+    return model.all.length ? { appId: pv.appId, appName: pv.appName, model, capacity: Math.max(capacity, model.visible.length), preview: true } : null;
   }
   const f = focused.value;
   if (!f || f.appId === CORE) return null;
@@ -45,8 +45,8 @@ export const strip = computed<Strip | null>(() => {
   if (!app?.enabled) return null;
   const all = topbarStripModel(app.manifest, storedSettings.value[topbarSettingKey(app.id)], capacity);
   // Without what the person may not do here. The customise list keeps every action: the order is theirs wherever they are.
-  const model = { ...all, visible: may(all.visible), more: may(all.more) };
-  return model.all.length ? { appId: app.id, appName: app.manifest.name, model, capacity, preview: false } : null;
+  const model = showLast({ ...all, visible: may(all.visible), more: may(all.more) });
+  return model.all.length ? { appId: app.id, appName: app.manifest.name, model, capacity: Math.max(capacity, model.visible.length), preview: false } : null;
 });
 
 export function editableSaveTarget(e: KeyboardEvent): boolean {

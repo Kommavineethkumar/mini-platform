@@ -6,7 +6,7 @@
 // What crossed, Band steps aside…, What Notes can touch, Trust ledger for Notes and Move to workspace…) wait behind one More…
 // row, which shows them in place and puts the keyboard on the first of them. Nothing is removed, and a short menu is as before.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ArrangeAction } from "../state/arrange";
 import { CORE, columns, type ViewItem } from "../state/layout";
 import type { ContextsTree } from "@mini/types";
@@ -29,6 +29,7 @@ import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
 import { MENU_BUDGET, MORE_LABEL, folds } from "./menuFold";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
+import { chordLabel } from "../state/shortcuts";
 import { strip } from "../state/topbarActions";
 import { customizing } from "./MoreActions";
 
@@ -146,7 +147,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
         </>
       )}
       <MenuSep />
-      <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
+      <MenuItem icon="x" shortcut={chordLabel("closeView")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
       {isApp && <MenuItem icon="stop" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}
     </Popover>
   );

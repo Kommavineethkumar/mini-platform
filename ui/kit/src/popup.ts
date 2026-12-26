@@ -22,6 +22,10 @@ export const OWN_ESCAPE = "[data-own-escape]";
 const BACKDROP = ".mini-menu-backdrop";
 export const NOTICE_BUTTON = ".mini-toasts .mini-toast button";
 
+/** A button that opens a pop-up of its own in a bar of them (the shell's top bar): with a pop-up open, a press there closes it and
+ *  opens that button's, as in any menu bar, and does not take a second press. The button whose own pop-up is open only closes it. */
+export const NEXT_MENU = '[data-menu-bar] button[aria-haspopup]:not(:disabled, [aria-expanded="true"])';
+
 export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "resize" | "navigation" | "native-click" | "replaced" | "script";
 
 /** The bits of an element the manager needs. */
@@ -84,6 +88,7 @@ export function createPopupManager(env: PopupEnv) {
   let swallowUntil = 0;
   let swallowAt = { x: 0, y: 0 };
   let pressedNotice: Pressable | null = null;
+  let pressedNext: Pressable | null = null;
   let tabAt = -Infinity;
   /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
   let lastFocus: FocusableLike | null = null;
@@ -139,17 +144,22 @@ export function createPopupManager(env: PopupEnv) {
   };
   const xy = (ev: Event) => { const m = ev as MouseEvent; return { x: Number.isFinite(m.clientX) ? m.clientX : 0, y: Number.isFinite(m.clientY) ? m.clientY : 0 }; };
   const swallowNext = (ev: Event) => { swallowUntil = env.now() + SWALLOW_CLICK_MS; swallowAt = xy(ev); };
-  /** The button of a message right under the backdrop that was pressed, if the press landed on one. */
-  const noticeButton = (ev: Event): Pressable | null => {
+  /** The button matching `sel` right under the backdrop that was pressed, if the press landed on one. */
+  const underBackdrop = (ev: Event, sel: string): Pressable | null => {
     const at = ev.target as FocusableLike | null;
     if (!at || typeof at.closest !== "function" || !at.closest(BACKDROP)) return null;
     const { x, y } = xy(ev), under = env.doc.elementsFromPoint?.(x, y)[1] as Pressable | undefined;
-    return (under && typeof under.closest === "function" ? (under.closest(NOTICE_BUTTON) as Pressable | null) : null) ?? null;
+    return (under && typeof under.closest === "function" ? (under.closest(sel) as Pressable | null) : null) ?? null;
   };
+  /** The button of a message. */
+  const noticeButton = (ev: Event): Pressable | null => underBackdrop(ev, NOTICE_BUTTON);
+  /** The bar's button for another pop-up. A press beside a menu on top of another closes only that menu. */
+  const nextMenu = (ev: Event): Pressable | null => (overlaid() ? null : underBackdrop(ev, NEXT_MENU));
   const onDown = (ev: Event) => {
     if (!entries.length || !besides(asNode(ev.target))) return;
     pressedNotice = noticeButton(ev);
     if (pressedNotice) { swallowNext(ev); return; }
+    pressedNext = (ev as MouseEvent).button ? null : nextMenu(ev);
     swallowNext(ev);
     closeTop("outside");
   };
@@ -163,6 +173,10 @@ export function createPopupManager(env: PopupEnv) {
     const b = pressedNotice;
     pressedNotice = null;
     if (b && noticeButton(ev) === b) b.click?.();
+    const next = pressedNext;
+    pressedNext = null;
+    // The keyboard goes along, so that closing this one in turn gives it back to its own button.
+    if (next && next.isConnected !== false) { next.focus?.({ preventScroll: true }); next.click?.(); }
   };
   const onContext = (ev: Event) => {
     if (!entries.length || !besides(asNode(ev.target))) return;
