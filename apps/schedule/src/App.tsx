@@ -24,7 +24,7 @@ import { River, useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
 import { KeptDay, KeptDialog, KeptMonth, KeptRow, KeptThen, useKept } from "./KeptView";
 import { hitSaid, keptAfterMove, keptOn, keptSpans } from "./kept";
-import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, awayWithin, spanAlone, type Away } from "./away";
+import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, awaySpans, awayWithin, spanAlone, type Away } from "./away";
 import { daySaid as openOn } from "./openHours";
 import { AwayDay, AwayDialog as TeamAwayDialog, AwayLine as TeamAwayLine, AwayThen, useAway } from "./AwayView";
 import { BusyChoice, useBusy } from "./BusyView";
@@ -118,6 +118,8 @@ import { GetReady } from "./GetReadyCard";
 import { BringList, bringHost } from "./BringList";
 import { useBring } from "./useBring";
 import { useTravel } from "./useTravel";
+import { ClashesDialog, type ClashRow } from "./ClashesDialog";
+import { CLASH_DAYS, LEFT_KEY, MOVE_DAYS, clashPairs, clashesSaid, freeTimeFor, movesOf, readLeft, takenAround, withLeft } from "./clashList";
 import { WAY_MOST, dateKey, isLeaving, isWay, keptClear, leaveSaid, leavingSaid, legsOf, sameWay, wayFor, type Leg, type Way } from "./travel";
 import { usedPlaces, whereOf } from "./where";
 import { WhereLink } from "./WhereView";
@@ -479,6 +481,14 @@ export function App() {
   /** "Where the week went" (Labs): its dialog is open. */
   const [wentOpen, setWentOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
+  /** "Clashes" (clashList.ts): its dialog is open, and the ones that were left as they are, by their keys. */
+  const [clashesOpen, setClashesOpen] = useState(false);
+  const [leftClashes, setLeftClashes] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LEFT_KEY }).then((r) => { if (alive) setLeftClashes(readLeft(r?.value)); }, () => { /* all of them are shown */ });
+    return () => { alive = false; };
+  }, []);
   const [catching, setCatching] = useState(false);
   const [makingTasks, setMakingTasks] = useState(false);
   /** "Everyone's day" (Labs): Day has a column for each person. */
@@ -604,6 +614,7 @@ export function App() {
       setRepeating(false);
       setWentOpen(false);
       setStepsOpen(false);
+      setClashesOpen(false);
       setCatching(false);
       setPlanned(null);
       setOpenFailure(null);
@@ -1395,7 +1406,7 @@ export function App() {
   }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen);
+  const waiting = !!(toLookOver || open || daysAway.open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || repeating || wentOpen || stepsOpen || clashesOpen);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><EmptyPanel fill kind="error" title="The schedule could not be opened" body={openFailure.message}
@@ -2734,8 +2745,43 @@ export function App() {
   /** "Copy a week's plan" (weekText.ts): the week on screen, or the one going on in a month that holds it. */
   const copiesWeek = stored.length > 0;
   const fitRow = fitShown && !moreAt?.fitOnLine;
+  // "Clashes" (clashList.ts): looked for only while the menu or its dialog is open.
+  const holdsOf = (o: Occurrence) => keptClear(o.value, travelOf(o), null);
+  const clashing = (moreAt || clashesOpen) && rs.status !== "loading" && (privateRoom === null || ps.status !== "loading") ? clashPairs(goesTo({ start: now, end: addDays(todayStart, CLASH_DAYS) }).filter((o) => o.value.start < addDays(todayStart, CLASH_DAYS)), now, holdsOf) : [];
+  const newClashes = clashing.filter((c) => !leftClashes.includes(c.key));
+  const clashRows = (): ClashRow[] => {
+    const range = { start: todayStart, end: addDays(todayStart, CLASH_DAYS + MOVE_DAYS + 1) }, all = expandEvents(stored, range), mine = new Set(goesTo(range).map((o) => o.id));
+    return clashing.map((pair) => {
+      const o = movesOf(pair, me);
+      if (!o) return { pair, move: null };
+      const own = travelOf(o), people = o.private ? [] : peopleOn(o.value).filter((p) => !samePerson(p, me));
+      const taken = [...takenAround(o, all, me, (x) => (mine.has(x.id) ? keptClear(x.value, travelOf(x), own) : null)), ...others.shown,
+        ...busyOf(busy.shared, people).flatMap((b) => b.spans), ...awaySpans(teamAway.all, [me, ...people]), ...(o.private ? [] : keptSpans(kept.times, range))];
+      return { pair, move: { o, to: freeTimeFor(o, taken, now, hours ?? undefined), told: people.length > 0 } };
+    });
+  };
+  const leaveClash = (key: string, on: boolean) => {
+    setLeftClashes((was) => withLeft(was, key, on));
+    mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LEFT_KEY }).then((r) => mini.cap("storage.kv", "set", { key: LEFT_KEY, value: withLeft(readLeft(r?.value), key, on) })).catch(() => { /* for this session only */ });
+  };
+  /** One of the two goes to the time that was offered; of a series only that date. The message and the dialog can both take it back. */
+  const moveClash = async (o: Occurrence, to: Span): Promise<() => void> => {
+    const s = stored.find((e) => e.private === o.private && e.id === o.eventId), entry = (o.private ? ps : rs).entries.find((e) => e.id === o.eventId);
+    if (!s || !entry) throw new Error("This event changed a moment ago. Look at it again.");
+    const source = reviewedRoom(s, entry.seq), value = { ...oneOf(s.value, o.value), ...to }, problem = eventProblem(value);
+    if (problem) throw new Error(problem);
+    try {
+      if (o.repeating) await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: entry.seq, seq: entry.seq, at: o.value.start, value, from: originOf(s.id) });
+      else {
+        const next = { ...s.value, ...to }, saved = await source.update(s.id, next, { ifSeq: entry.seq });
+        if (!saved || !numbered(saved)) throw new Error("The move is waiting to be sent, and goes out when you are back online.");
+        offerUndo({ room: source, private: s.private, id: s.id, value: s.value, before: entry.seq, after: saved.seq, day: s.value.start }, movedSaid(s.value, next, false, Date.now(), hour12), `“${next.title}” is now ${spokenSpan(next, hour12)}.`);
+      }
+    } catch (e) { throw new Error(explain(e)); }
+    return () => undoLast.current?.();
+  };
   const moreGroups = useMenuGroups("schedule-more");
-  const moreRows = offered.length + 1 + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+  const moreRows = offered.length + 1 + [clashing.length > 0, labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   /** The person's own switch for reminders, also in Schedule's settings. */
   const switchRemind = async () => {
@@ -3219,10 +3265,11 @@ export function App() {
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
             {copiesWeek && <MenuItem icon="copy" onClick={() => moreRow(() => setCopyingWeek(true))}>Copy a week’s plan…</MenuItem>}
           </>}
-          {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan || canCreate) && <>
+          {(clashing.length > 0 || offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan || canCreate) && <>
             <MenuSep />
             {canCreate && <MenuItem icon="agent" onClick={() => moreRow(() => void askTheAgent((ask) => mini.intents.send(ask), "plan-day", (m) => toast(m, true)))}>Ask the Agent to plan my day</MenuItem>}
             {restCan && <MenuItem icon="clock" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
+            {clashing.length > 0 && <MenuItem icon="warn" sub={clashesSaid(newClashes.length)} onClick={() => moreRow(() => setClashesOpen(true))}>Clashes…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
@@ -3538,6 +3585,12 @@ export function App() {
         <CatchUpDialog list={caught} state={talk.state === "failed" ? "failed" : talk.state === "ready" ? "ready" : "opening"} me={me} onRetry={talk.retry} onClose={closeCaught}
           onOpenEvent={(o) => { closeCaught(); openOccurrence(o); }} />
       )}
+      {clashesOpen && !open && (() => {
+        const rows = clashRows(), isLeft = (r: ClashRow) => leftClashes.includes(r.pair.key);
+        return <ClashesDialog rows={rows.filter((r) => !isLeft(r))} left={rows.filter(isLeft)} hour12={hour12} onMove={moveClash} onLeave={leaveClash} onClose={() => setClashesOpen(false)}
+          missing={onlyMeRead === "missing" ? "Your Only me events could not be opened, so they are not counted." : others.on ? "Events in your other workspaces are not listed here. No free time is offered over them." : null}
+          onOpen={(o) => { setClashesOpen(false); setAnchor(startOfDay(o.value.start)); openOccurrence(o); }} />;
+      })()}
       {stepsOpen && stepsShown && (
         <NextStepsDialog talk={talk} me={me} now={now} onClose={() => setStepsOpen(false)}
           onOpenEvent={(s) => { setStepsOpen(false); openMeeting(s); }} />

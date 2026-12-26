@@ -1416,3 +1416,22 @@ a.where-map:hover { color: var(--ink); }
 .schedule-app .ev:has(> .ev-way.there) > .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
 .schedule-app .ev:has(> .ev-way.back) > .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 @media (forced-colors: active) { .schedule-app .ev-way { border-color: CanvasText; } }
+/* ---------------------------------------------------------------- clashes in the coming weeks (ClashesDialog.tsx) */
+.clash-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.clash-list ul { margin: 0; padding: 0; list-style: none; }
+.clash-list .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.clash-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) 0; }
+.clash-row + .clash-row { border-top: 1px solid var(--hair); }
+.clash-row:first-child { padding-top: 0; }
+.clash-when { margin: 0; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.clash-ev { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.clash-ev:hover { background: var(--fill2); }
+.clash-ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.clash-ev svg { flex: none; color: var(--ink2); }
+.clash-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.clash-time { flex: none; color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.clash-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
+.clash-acts .btn { max-width: 100%; height: auto; min-height: var(--hit-sm); white-space: normal; text-align: start; }
+.clash-done { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); font-size: var(--fs-sm); }
+.clash-done:empty { display: none; }
+.clash-done span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
