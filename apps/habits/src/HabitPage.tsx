@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type DayState, dayWords, type HabitView, type HistoryView, sinceStart, nextPauseText, todayWords } from "./core";
 import { dateOfMonth, longDate, parseDate, shortMonth, shortWeekday, weekdayOf, yearOf } from "./days";
 import { type OnDay, useDayMenu } from "./DayMarks";
+import { HabitTrends } from "./HabitTrends";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
 import { type OnTick, Tick } from "./Tick";
@@ -14,7 +15,7 @@ import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
 const WEEKS = 13;
-const LEGEND: [DayState, string][] = [["done", "Done"], ["partly", "Partly done"], ["notdone", "Not done"], ["skipped", "Skipped"], ["paused", "Paused"], ["off", "Not due"], ["unread", "Could not be read"]];
+const LEGEND: [DayState, string][] = [["done", "Done"], ["partly", "Partly done"], ["notdone", "Not done"], ["skipped", "Skipped"], ["paused", "Paused"], ["dayoff", "Day off"], ["off", "Not due"], ["unread", "Could not be read"]];
 
 /** One tab stop: the arrows move by a day or a week, Home and End to the ends of the week. */
 function moveFrom(at: number, key: string, length: number): number | null {
@@ -121,6 +122,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
           </> : slow && <Skeleton height={240} radius={10} />}
         </section>
       </div>
+      <HabitTrends habit={habit} version={version} today={today} />
     </>
   );
 }

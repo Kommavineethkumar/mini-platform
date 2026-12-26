@@ -618,11 +618,14 @@ export async function buildAppWithEsbuild(appDir) {
     })());
   }
 
-  // 2. Worker bundle (when src/worker.ts or src/worker.js exists), and the small one its widgets read from (manifest `entry.widgetWorker`)
-  for (const name of ["worker", "widget-worker"]) {
+  // 2. Worker bundle (when src/worker.ts or src/worker.js exists), the small one its widgets read from (manifest `entry.widgetWorker`), and the one the host asks for website data (webdata.rs)
+  for (const name of ["worker", "widget-worker", "data-worker"]) {
     const workerEntry = [`src/${name}.ts`, `src/${name}.js`].map((f) => join(appDir, f)).find(existsSync);
     if (!workerEntry) continue;
     tasks.push((async () => {
+      // A worker's own stand-in for a part it does not need, when the app has one: apps/browser/src/siteData/noShop.ts says why.
+      const noShop = join(appDir, "src/siteData/noShop.ts");
+      const without = name === "data-worker" && existsSync(noShop) ? [{ name: "no-shop", setup(b) { b.onResolve({ filter: /^\.\/shop$/ }, (a) => (a.importer.endsWith("health.ts") ? { path: noShop } : undefined)); } }] : [];
       const built = await esbuild.build({
         entryPoints: [workerEntry],
         bundle: true,
@@ -636,6 +639,7 @@ export async function buildAppWithEsbuild(appDir) {
         logLevel: "warning",
         define: { "process.env.NODE_ENV": '"production"' },
         plugins: [
+          ...without,
           {
             name: "mini-worker-raw-query",
             setup(b) {

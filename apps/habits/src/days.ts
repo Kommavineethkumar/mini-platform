@@ -19,6 +19,9 @@ export const dayOf = (year: number, month: number, date: number): number => Math
 export const localDay = (now: Date = new Date()): number => dayOf(now.getFullYear(), now.getMonth() + 1, now.getDate());
 export const yearOf = (day: number): number => utc(day).getUTCFullYear();
 
+/** 1 for January to 12 for December. */
+export const monthOf = (day: number): number => utc(day).getUTCMonth() + 1;
+
 export function dateText(day: number): string {
   const d = utc(day);
   return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`;
@@ -42,6 +45,8 @@ export const weekdayName = (weekday: number): string => WEEKDAYS[weekday] ?? "";
 export const shortWeekday = (weekday: number): string => weekdayName(weekday).slice(0, 3);
 export const shortMonth = (day: number): string => (MONTHS[utc(day).getUTCMonth()] ?? "").slice(0, 3);
 export const dateOfMonth = (day: number): number => utc(day).getUTCDate();
+
+export const monthName = (day: number): string => MONTHS[utc(day).getUTCMonth()] ?? "";
 
 /** "5 January" or "January 5", as dates are written where the person is, with the year only for one of another year that is so far off that it could be meant for this one. */
 export const shortDate = (day: number, today: number, weekday?: string): string =>

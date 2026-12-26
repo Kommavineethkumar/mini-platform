@@ -113,7 +113,7 @@ try {
     await inApp("trips").getByText("From hall.example").waitFor();
     await backAt("/flight", "Your trip"); await add("/flight");
     const again = await dialog("trips"); assert.match(await again.innerText(), /It is in a trip already[\s\S]*Lisbon/); await snap(page, "saved-booking-again");
-    await again.getByRole("button", { name: "Open the trip" }).click(); await page.waitForTimeout(600); await nothing("trips");
+    await again.getByRole("button", { name: "Open the booking" }).click(); await page.waitForTimeout(600); await nothing("trips");
     assert.equal((await act("trips.get.v1", { trip: trip.id, bookings: true })).bookings.length, 1);
     await leadsBack("/plan", async () => { await front("Trips"); await inApp("trips").getByRole("button", { name: /Open the page of Flight HB 121/ }).click(); }, "/flight", "Your trip");
   });
