@@ -1461,7 +1461,7 @@ export type BridgeMessage =
   | { mini: 1; type: "addons.run"; id: string; point: string; item: string; input: unknown }
   | { mini: 1; type: "addons.run.result"; re: string; ok: boolean; output?: unknown; error?: MiniError }
   // Microphone bridge (CONTRACT § 5): apps declaring `device.microphone` (and holding an allow grant) record through the shell.
-  | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number }
+  | { mini: 1; type: "mic.start"; id: string; deviceId?: string; maxMs?: number; levelHz?: number; /** Hand the recording over in parts of about this length, each as `mic.part`. A shell that says no `partMs` in `mic.started` gives all of it at the end. */ partMs?: number }
   | { mini: 1; type: "mic.stop"; id: string }
   | { mini: 1; type: "mic.cancel"; id: string }
   | { mini: 1; type: "mic.devices"; id: string }
@@ -1514,8 +1514,10 @@ export type BridgeMessage =
   | { mini: 1; type: "link.data"; link: string; kind: "state" | "signal"; data: unknown }
   | { mini: 1; type: "developerMode.result"; re: string; enabled: boolean; reason?: "declined" | "locked" | "error"; message?: string }
   | { mini: 1; type: "mic.pending"; re: string }
-  | { mini: 1; type: "mic.started"; re: string; mime: string }
+  | { mini: 1; type: "mic.started"; re: string; mime: string; partMs?: number }
   | { mini: 1; type: "mic.level"; value: number }
+  /** A finished part of a recording that goes on, counted from 0. The last one comes as `mic.clip`. */
+  | { mini: 1; type: "mic.part"; re: string; n: number; mime: string; audio: string; durationMs: number; peak: number }
   | { mini: 1; type: "mic.clip"; re: string; mime: string; audio: string; durationMs: number; peak: number; reason?: "stop" | "max" | "hidden" | "user" }
   | { mini: 1; type: "mic.devices"; re: string; devices: { id: string; label: string }[] }
   | { mini: 1; type: "mic.error"; re: string; name: string; message: string };
