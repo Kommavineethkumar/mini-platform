@@ -752,8 +752,10 @@ function SkillStage({ md }: { md: string }) {
  * right of it is now. Drag anywhere on the app (or use the arrow keys on the line) to move it; neither app takes clicks while
  * comparing. The earlier version runs in its own copy of the same sandbox, with the same start data and no channel back.
  */
-function CompareLayer({ before, theme, kv, sandbox, onClose }: {
-  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose: () => void;
+export function CompareLayer({ before, theme, kv, sandbox, onClose, words }: {
+  before: Before; theme: "light" | "dark"; kv?: Record<string, string>; sandbox: string; onClose?: () => void;
+  /** What the two sides are called, when they are not the app before and after its last change. The keyboard then stays where it is. */
+  words?: { before: string; after: string };
 }) {
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
@@ -765,8 +767,8 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   useEffect(() => {
     // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
     const opener = document.activeElement;
-    line.current?.focus({ preventScroll: true });
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    if (!words) line.current?.focus({ preventScroll: true });
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose?.(); };
     window.addEventListener("keydown", esc);
     return () => {
       window.removeEventListener("keydown", esc);
@@ -791,22 +793,22 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
     stop();
     setX(next);
   };
-  const label = beforeLabel(before), laid = useRef(false);
+  const label = words?.before ?? beforeLabel(before), laid = useRef(false);
   return (
     <div class="bd-compare">
       <div class="bd-compare-box" ref={box}>
-        <iframe ref={earlier} title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
+        <iframe ref={earlier} title={words ? words.before : "Your app before the last change"} sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
           // The earlier version is laid over the app from its edge, once there is something of it to see.
           onLoad={(e) => { drawFrame(e.currentTarget); if (!laid.current) { laid.current = true; glide(0, x); } }}
           style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
         {/* The whole app is the handle while comparing, so neither copy is pressed by a stray click. */}
         <div class="bd-compare-surface" onPointerDown={down} onPointerMove={move} aria-hidden="true" />
-        <div class="bd-compare-line" ref={line} role="slider" tabIndex={0} aria-label="Before and now"
-          aria-valuemin={0} aria-valuemax={100} aria-valuenow={x} aria-valuetext={`${x}% before`}
+        <div class="bd-compare-line" ref={line} role="slider" tabIndex={0} aria-label={words ? `${words.before} and ${words.after}` : "Before and now"}
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={x} aria-valuetext={words ? `${x}% ${words.before}` : `${x}% before`}
           style={{ left: `${x}%` }} onKeyDown={key} onPointerDown={down} onPointerMove={move} />
         <div class="bd-compare-tags">
-          <button type="button" class="bd-compare-tag" onClick={() => slide(100)} title="Show all of the version before">{label}</button>
-          <button type="button" class="bd-compare-tag" onClick={() => slide(0)} title="Show all of the app as it is now">Now</button>
+          <button type="button" class="bd-compare-tag" onClick={() => slide(100)} title={words ? `Show all of ${words.before}` : "Show all of the version before"}>{label}</button>
+          <button type="button" class="bd-compare-tag" onClick={() => slide(0)} title={words ? `Show all of ${words.after}` : "Show all of the app as it is now"}>{words?.after ?? "Now"}</button>
         </div>
       </div>
     </div>
