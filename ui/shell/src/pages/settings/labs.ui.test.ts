@@ -56,7 +56,7 @@ beforeEach(() => {
   apps.value = [app(TERMINAL_APP), app(SYSMON_APP)];
   boot.value = { state: "ready" };
   props.toast.mockClear();
-  localStorage.clear();
+  localStorage.clear(); localStorage.setItem("mini.labs.view", "list");
   vi.spyOn(api, "coreSettings").mockImplementation(async () => structuredClone(core));
   vi.spyOn(api, "saveCoreSettings").mockImplementation(async (s: Record<string, unknown>) => { Object.assign(core, s); return {} as never; });
   vi.spyOn(api, "settings").mockImplementation(async (id: string) => { if (!perApp[id]) throw new Error("no such app"); return { ...perApp[id] }; });
