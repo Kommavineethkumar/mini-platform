@@ -12,13 +12,15 @@ import type { Highlights } from "./useHighlights";
 import type { Way } from "./useOpenBlockers";
 import { usePeople } from "./usePeople";
 import { summaryHealth, summaryNotes, summaryOf, summaryText, summaryTitle, weeksBack } from "./weekSummary";
+import { namedAs } from "./shownWork";
+import type { ShownWork } from "./useShownWork";
 import { weekStart } from "./weeks";
 
 const HEALTHS: Health[] = ["on_track", "at_risk", "off_track"];
 /** What was written for a week, and the text it began from. */
 interface Written { text: string; from: string }
 interface Props {
-  feed: Update[]; ctx: Context; client: Client; way: Way; good: Highlights; goals: readonly Goal[]; me: string | null;
+  feed: Update[]; ctx: Context; client: Client; way: Way; good: Highlights; work: ShownWork; goals: readonly Goal[]; me: string | null;
   /** The week the list is filtered to, if it is. */
   picked: { start: number } | null;
   onPosted(update: Update, place: string): void;
@@ -43,11 +45,12 @@ const weekWords = (back: number, now: number, inside = false): string => {
   return inside ? (back > 1 ? `the week${words.slice(4)}` : words.toLowerCase()) : words;
 };
 
-function Page({ feed, ctx, client, way, good, goals, me, onPosted, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
+function Page({ feed, ctx, client, way, good, work, goals, me, onPosted, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
   // The page stays on the weeks it was opened with, past midnight on Sunday too.
   const [now] = useState(() => Date.now()), [back, setBack] = useState(first);
   const people = usePeople(ctx, client, feed);
-  const sum = useMemo(() => summaryOf({ feed, back, now, me: me ?? "", people, entries: way.ready ? way.entries : [], nameOf: way.nameOf, ...(kept.plain ? {} : { good: good.moments }), ...(kept.noGoals ? {} : { goals }) }), [feed, back, now, me, people, way.ready, way.entries, kept.plain, good.moments, kept.noGoals, goals]);
+  const shown = useMemo(() => feed.flatMap(u => work.of(u).flatMap(s => s.line ? [{ said: u.createdAt, line: s.line, name: namedAs(s.thing, ctx, true) }] : [])), [feed, work.entries, ctx]);
+  const sum = useMemo(() => summaryOf({ shown, feed, back, now, me: me ?? "", people, entries: way.ready ? way.entries : [], nameOf: way.nameOf, ...(kept.plain ? {} : { good: good.moments }), ...(kept.noGoals ? {} : { goals }) }), [shown, feed, back, now, me, people, way.ready, way.entries, kept.plain, good.moments, kept.noGoals, goals]);
   const made = useMemo(() => summaryText(sum), [sum]), written = kept.written[sum.start], text = written?.text ?? made;
   const health = kept.health[sum.start] ?? summaryHealth(feed, sum);
   const [said, setSaid] = useState(""), [problem, setProblem] = useState<string | null>(null), [posting, setPosting] = useState(false), [undo, setUndo] = useState<Written | null>(null);
