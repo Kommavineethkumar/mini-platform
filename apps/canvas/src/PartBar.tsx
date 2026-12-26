@@ -12,7 +12,7 @@ import type { Viewport } from "./tools";
 import type { PartHere } from "./useParts";
 
 export interface PartActs { part: Part | undefined; edit(): void; reset(): void; detach(): void; adopt(): void; place(): void }
-const WIDTH = 296, HIGH = 36, GAP = 10, MARGIN = 8;
+const HIGH = 36, GAP = 10, MARGIN = 8;
 
 export function PartBar({ here, changes, name, copies, known, canEdit, acts, box, vp, stage, openPanel }: {
   here: PartHere; changes: number; name: string; copies: number; /** The library has been read. */ known: boolean; canEdit: boolean; acts: PartActs | null;
@@ -20,15 +20,17 @@ export function PartBar({ here, changes, name, copies, known, canEdit, acts, box
 }): ComponentChildren {
   const moving = useBoardMoving(stage, vp);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // As wide as its words are, so it is measured: it never runs out of sight at the side.
+  const [wide, setWide] = useState(330), measure = (e: HTMLDivElement | null) => { if (e?.offsetWidth) setWide(e.offsetWidth); };
   const el = stage.current, sel = box && screenBounds([box], vp);
   if (!acts || !sel || !el || moving || !inSight(sel, { w: el.clientWidth, h: el.clientHeight })) return null;
   const gone = known && !here.part, foot = el.clientHeight - dockRoom(el) - HIGH - MARGIN;
   // Under the selection, as the colours go over it; where the colours had to come under it too, one row further.
   const top = Math.max(MARGIN, Math.min(sel.y + sel.h + GAP + (sel.y - 30 < 44 ? 46 : 0), foot));
-  const left = Math.max(MARGIN, Math.min(sel.x + sel.w / 2 - WIDTH / 2, el.clientWidth - WIDTH - MARGIN));
+  const left = Math.max(MARGIN, Math.min(sel.x + sel.w / 2 - wide / 2, el.clientWidth - wide - MARGIN));
   const said = gone ? "Not in Parts any more" : here.copy ? (changes ? `${changes} ${changes === 1 ? "change" : "changes"}` : "Same as the original") : copies ? `${copies} ${copies === 1 ? "copy" : "copies"} here` : "Original";
   return (
-    <div class="part-bar" role="group" aria-label={here.copy ? `Copy of ${here.part?.title ?? name}` : `Original of ${here.part?.title ?? name}`} style={{ left, top, maxWidth: el.clientWidth - 2 * MARGIN }} onMouseDown={(e) => { if (e.target instanceof HTMLElement && !e.target.closest("[role=menu]")) e.preventDefault(); }}>
+    <div ref={measure} class="part-bar" role="group" aria-label={here.copy ? `Copy of ${here.part?.title ?? name}` : `Original of ${here.part?.title ?? name}`} style={{ left, top, maxWidth: el.clientWidth - 2 * MARGIN }} onMouseDown={(e) => { if (e.target instanceof HTMLElement && !e.target.closest("[role=menu]")) e.preventDefault(); }}>
       <span class="part-bar-mark" title={here.copy ? "A linked copy" : "The original: every copy follows it"}><PartGlyph copy={here.copy} /></span>
       <span class="part-bar-words"><b>{here.part?.title ?? name}</b><span class="part-bar-said">{said}</span></span>
       {here.copy && changes > 0 && canEdit && <Button size="sm" kind="ghost" onClick={() => acts.reset()}>Reset</Button>}

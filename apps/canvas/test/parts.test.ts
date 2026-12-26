@@ -61,6 +61,16 @@ describe("a part of the library", () => {
     expect(JSON.stringify(s(l, inCopy(l, id(5))).table)).toContain("Asha");
     expect(syncOps(l, COPY, d)).toEqual([]);
   });
+  it("takes a sticker with its drawing, which follows the original", () => {
+    const doc = seed();
+    doc.set(id(5), box({ kind: "sticker", parent: { id: FRAME, pos: "d" }, art: "rocket" }));
+    let l = board(doc);
+    l = run(l, placePartOps(l, partFrom(l), { x: 1000, y: 1000 }, COPY));
+    expect(s(l, inCopy(l, id(5))).art).toBe("rocket");
+    l = run(l, [{ op: "update", id: id(5), patch: { art: "star" } }]);
+    l = run(l, syncOps(l, COPY, partFrom(l).drawing));
+    expect(s(l, inCopy(l, id(5))).art).toBe("star");
+  });
   it("takes a drawing, whose copies follow what an eraser leaves of it", () => {
     const doc = seed(), before = drawingAt([[10, 150], [60, 180], [200, 150]].map(([x = 0, y = 0]) => ({ x, y }))), after = drawingAt([{ x: 10, y: 150 }, { x: 60, y: 180 }]);
     doc.set(id(5), { ...before, parent: { id: FRAME, pos: "d" } });
@@ -159,6 +169,15 @@ describe("following the original", () => {
     expect(s(l, mine)).toMatchObject({ textAlign: "left", corners: "round", shadow: true });
     expect(l.doc.get(line)).toMatchObject({ dash: "dotted", stroke: "ok" });
     expect(changesOf(l, COPY).find((c) => c.id === mine)?.what).toEqual(["style", "outline"]);
+    expect(syncOps(l, COPY, d)).toEqual([]);
+  });
+  it("a pen drawing keeps its line in a part, and a copy follows a new one", () => {
+    let { l } = placed();
+    const ink = { v: 1, p: "a", w: 3 }, mine = inCopy(l, TITLE);
+    l = run(l, [{ op: "update", id: TITLE, patch: { ink } as Partial<Shape> }]);
+    const d = partFrom(l).drawing;
+    l = run(l, syncOps(l, COPY, d));
+    expect(s(l, mine)).toMatchObject({ ink });
     expect(syncOps(l, COPY, d)).toEqual([]);
   });
   it("two devices that follow at once write the same shapes", () => {
