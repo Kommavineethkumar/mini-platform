@@ -311,10 +311,16 @@ export class RecordingService {
     const who = this.d.who();
     if (who === null) return;
     await this.inTurn(async () => {
+      const heard = new Set((await this.d.kv.list(kindKey("sound", who))).map((k) => k.slice(kindKey("sound", who).length).split(":")[0])), known = new Set<string>();
       for (const e of await this.d.kv.getPrefix(kindKey("info", who))) {
         const info = readInfo(e.value);
+        // Mini deletes by age, key by key. A recording whose sound went that way goes whole, not as a name that cannot be played.
+        if (info && info.id !== this.info?.id && !heard.has(info.id)) { await this.d.kv.deleteMany([e.key, keyOf("mine", who, info.id), ...info.parts.map((_, n) => keyOf("words", who, info.id, n))]); continue; }
+        if (info) known.add(info.id);
         if (info?.live && info.id !== this.info?.id) await this.d.kv.setMany({ [e.key]: { ...info, live: false, cut: true } });
       }
+      const alone = (await this.d.kv.list(kindKey("mine", who))).filter((k) => !known.has(k.slice(kindKey("mine", who).length)) && k !== keyOf("mine", who, this.info?.id ?? ""));
+      if (alone.length) await this.d.kv.deleteMany(alone);
     }).catch(() => { /* the view shows it all the same */ });
     await this.purge();
   }

@@ -7,7 +7,7 @@ const path = (heights: readonly number[]): string => heights.map((h, i) => { con
 const Shape = ({ heights }: { heights: readonly number[] }) => <svg viewBox={`0 0 ${heights.length} 1`} preserveAspectRatio="none" aria-hidden="true"><path d={path(heights)} vector-effect="non-scaling-stroke" /></svg>;
 
 export function SmallWave({ r }: { r: Pick<Recording, "parts"> }) {
-  const heights = useMemo(() => wave(r.parts, 28), [r.parts]);
+  const heights = useMemo(() => wave(r.parts, 13), [r.parts]);
   return <span class="rc-small"><Shape heights={heights} /></span>;
 }
 

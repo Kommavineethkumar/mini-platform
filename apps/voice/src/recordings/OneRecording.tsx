@@ -225,7 +225,7 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
       {(text !== "written" || r.cut) && <div class="rc-notes">
         {writing ? <div class="note" role="status"><Spinner size={14} /><span>Writing it down, {done} of {r.parts.length} parts done. You can listen meanwhile.</span></div>
           : text !== "written" ? <Banner tone={text === "failed" ? "warn" : "info"} role="status" action={<span class="btns">{setup && <Button size="sm" onClick={openModels}>Open Models</Button>}<Button size="sm" onClick={() => void rec.ask("write", r.id)}>{text === "failed" ? "Try again" : "Write it down"}</Button></span>}>
-              {text === "failed" ? `${r.problem || "Some of it could not be written down."} The recording is safe.` : done ? `${done} of ${r.parts.length} parts are written down.` : `It is not written down yet.${sentTo ? ` Its sound goes to ${sentTo} for that.` : ""}`}
+              {text === "failed" ? `${(r.problem || "Some of it could not be written down.").replace(/[^.?!…]$/, "$&.")} The recording is safe.` : done ? `${done} of ${r.parts.length} parts are written down.` : `It is not written down yet.${sentTo ? ` Its sound goes to ${sentTo} for that.` : ""}`}
             </Banner>
           : <Banner role="status">Mini closed while this was being recorded, so the last seconds may be missing.</Banner>}
       </div>}

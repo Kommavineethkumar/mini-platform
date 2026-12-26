@@ -25,9 +25,11 @@ export function cues(t: Pick<Transcript, "words" | "sentences">): Cue[] {
   const out: (Cue & { from: number; to: number })[] = [];
   for (const s of t.sentences) {
     let from = s.from;
+    // A long sentence is cut into parts of about the same length, so that no word is left on a screen of its own.
+    const whole = textOf(t.words, s.from, s.to).length, pieces = Math.ceil(whole / (LINE * 2)), fair = pieces > 1 ? Math.min(LINE * 2, whole / pieces + 6) : LINE * 2;
     for (let i = s.from; i < s.to; i++) {
       const next = t.words[i + 1];
-      if (i + 1 < s.to && next && textOf(t.words, from, i + 2).length <= LINE * 2 && next.end - (t.words[from]?.start ?? 0) <= CUE_MS) continue;
+      if (i + 1 < s.to && next && textOf(t.words, from, i + 2).length <= fair && next.end - (t.words[from]?.start ?? 0) <= CUE_MS) continue;
       out.push({ from, to: i + 1, start: t.words[from]?.start ?? 0, end: t.words[i]?.end ?? 0, text: lines(t.words.slice(from, i + 1)) });
       from = i + 1;
     }

@@ -21,8 +21,8 @@
 .voice .rc-record[data-first-one] .rc-go > span { width: 56px; height: 56px; }
 .voice .rc-record[data-first-one] .sub { margin-top: var(--sp-1); }
 
-.voice .rc-on { flex-flow: column; align-items: stretch; gap: var(--sp-3); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 0 2px 0 var(--danger); }
-.voice .rc-on[data-phase="paused"] { box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.voice .rc-on { flex-flow: column; align-items: stretch; gap: var(--sp-3); border-top: 2px solid var(--danger); }
+.voice .rc-on:not([data-phase="recording"]) { border-top-color: var(--hair2); }
 .voice .rc-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
 .voice .rc-state { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--danger-ink); }
 .voice .rc-on:not([data-phase="recording"]) .rc-state { color: var(--muted); }
@@ -93,7 +93,7 @@
 .voice .rc-follow { position: absolute; bottom: var(--sp-3); left: 50%; translate: -50% 0; background: var(--raised); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .voice .rc-para { display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: var(--sp-2); max-width: 680px; margin: 0 auto var(--sp-4); content-visibility: auto; contain-intrinsic-size: auto 90px; }
 .voice .rc-para > p { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-loose); color: var(--ink); overflow-wrap: anywhere; cursor: pointer; }
-.voice .rc-para > .rc-at { align-self: start; min-width: 0; padding-top: .55em; border-radius: var(--r-sm); }
+.voice .rc-para > .rc-at { align-self: start; min-width: 0; padding-top: var(--sp-2); border-radius: var(--r-sm); }
 .voice .rc-para > .rc-at:hover { color: var(--accent-text, var(--accent)); }
 @media (max-width: 420px) { .voice .rc-para { grid-template-columns: minmax(0, 1fr); gap: 0; } .voice .rc-para > .rc-at { padding-top: 0; } }
 .voice .rc-words > .rc-foot { max-width: 680px; margin: var(--sp-5) auto 0; }
@@ -101,19 +101,19 @@
 /* The sentence being said is washed, its word is filled: two steps, so the eye keeps the line and finds the place in it. Only paint
    changes, never the room a word takes. */
 .voice .rc-s { border-radius: var(--r-xs); transition: background-color var(--dur-slow) var(--ease); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.voice .rc-s[data-now] { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent); }
-:root.dark .voice .rc-s[data-now] { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.voice .rc-s[data-now] { background: color-mix(in srgb, var(--accent) 10%, transparent); outline: 2px solid color-mix(in srgb, var(--accent) 10%, transparent); }
+:root.dark .voice .rc-s[data-now] { background: color-mix(in srgb, var(--accent) 22%, transparent); outline: 2px solid color-mix(in srgb, var(--accent) 22%, transparent); }
 .voice .rc-words [data-w] { border-radius: var(--r-xs); }
 @media (hover: hover) { .voice .rc-words [data-w]:hover { background: var(--sel); } }
-.voice .rc-words [data-w][data-now] { background: var(--accent-fill, var(--accent)); color: var(--on-accent); box-shadow: 0 0 0 2px var(--accent-fill, var(--accent)); }
+.voice .rc-words [data-w][data-now] { background: var(--accent-fill, var(--accent)); color: var(--on-accent); outline: 2px solid var(--accent-fill, var(--accent)); }
 .voice .rc-words .rc-hitw { background: color-mix(in srgb, var(--warn) 30%, transparent); }
 .voice .rc-words .rc-hitnow { outline: 2px solid var(--warn); outline-offset: 1px; }
 
 /* The four colours of a highlight. Each is also named, in its button and in the list. */
-.voice .rc-one [data-c="yellow"] { --mk: #e0b000; }
-.voice .rc-one [data-c="green"] { --mk: #2fa35a; }
-.voice .rc-one [data-c="blue"] { --mk: #3d86e8; }
-.voice .rc-one [data-c="pink"] { --mk: #e0559a; }
+.voice .rc-one [data-c="yellow"] { --mk: #e0b000; } /* style-ok: the four colours a person picks from */
+.voice .rc-one [data-c="green"] { --mk: #2fa35a; } /* style-ok: the four colours a person picks from */
+.voice .rc-one [data-c="blue"] { --mk: #3d86e8; } /* style-ok: the four colours a person picks from */
+.voice .rc-one [data-c="pink"] { --mk: #e0559a; } /* style-ok: the four colours a person picks from */
 .voice .rc-page .rc-mk { background: color-mix(in srgb, var(--mk) 26%, transparent); border-bottom: 2px solid color-mix(in srgb, var(--mk) 75%, transparent); border-radius: var(--r-2xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 :root.dark .voice .rc-page .rc-mk { background: color-mix(in srgb, var(--mk) 36%, transparent); }
 
@@ -121,8 +121,7 @@
 .voice .rc-aside { flex: 0 0 290px; min-width: 0; overflow: hidden auto; padding: var(--sp-2) 0 var(--sp-5); }
 .voice .rc-aside-h { margin: 0 0 var(--sp-2); }
 .voice .rc-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.voice .rc-marks > li { display: flex; flex-wrap: wrap; align-items: flex-start; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 3px 0 0 var(--mk); overflow: hidden; }
-[dir="rtl"] .voice .rc-marks > li { box-shadow: var(--c-card-sh, var(--card-shadow)), inset -3px 0 0 var(--mk); }
+.voice .rc-marks > li { display: flex; flex-wrap: wrap; align-items: flex-start; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-inline-start: 3px solid var(--mk); overflow: hidden; }
 .voice .rc-mark { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-1) var(--sp-25) var(--sp-4); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
 .voice .rc-mark:hover .rc-mark-t { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hair3); }
 .voice .rc-mark-t { font-size: var(--fs-body); line-height: var(--lh); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
@@ -138,12 +137,12 @@
 }
 
 /* Over the words that are selected, or over a highlight. */
-.voice .rc-pass { position: absolute; z-index: 5; translate: -50% -100%; max-width: calc(100% - 16px); box-sizing: border-box; padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--r-xl); background: var(--cover, var(--raised)); background-color: var(--raised2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
+.voice .rc-pass { position: absolute; z-index: 5; /* style-ok: over the words of this page only */ translate: -50% -100%; max-width: calc(100% - 16px); box-sizing: border-box; padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--r-xl); background: var(--cover, var(--raised)); background-color: var(--raised2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .voice .rc-pass[data-under] { translate: -50% 0; }
 .voice .rc-pass-row { display: flex; align-items: center; gap: var(--sp-05); }
 .voice .rc-bar { flex: none; width: 1px; height: 18px; margin: 0 var(--sp-1); background: var(--hair2); }
 .voice .rc-dots { display: flex; gap: var(--sp-05); margin: 0; padding: 0; border: 0; }
-.voice .rc-dots > button { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-round); background: radial-gradient(circle, var(--mk) 0 9px, transparent 9.5px); color: #fff; transition: transform var(--dur-base) var(--ease); }
+.voice .rc-dots > button { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-round); background: radial-gradient(circle, var(--mk) 0 9px, transparent 9.5px); color: var(--on-accent); transition: transform var(--dur-base) var(--ease); }
 .voice .rc-dots > button:hover { transform: scale(1.14); }
 .voice .rc-dots > button:focus-visible { outline: 2px solid var(--focus-ring); }
 .voice .rc-pass .inp { width: 100%; box-sizing: border-box; }
@@ -155,9 +154,9 @@
 .voice .rc-shape { position: relative; height: 44px; color: var(--hair3); cursor: pointer; touch-action: none; border-radius: var(--r-sm); }
 .voice .rc-shape:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .voice .rc-shape path { stroke-width: 2; }
-.voice .rc-played { position: absolute; inset: 0; color: var(--accent); clip-path: inset(0 calc(100% - var(--at) * 100%) 0 0); }
+.voice .rc-played { position: absolute; inset: 0; color: var(--accent-text, var(--accent)); clip-path: inset(0 calc(100% - var(--at) * 100%) 0 0); }
 .voice .rc-head { position: absolute; top: -2px; bottom: -2px; left: calc(var(--at) * 100%); width: 2px; margin-left: -1px; border-radius: var(--r-pill); background: var(--accent); }
-.voice .rc-hit { position: absolute; top: -3px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: var(--r-round); background: var(--warn); }
+.voice .rc-hit { position: absolute; top: -3px; width: 5px; height: 5px; translate: -50% 0; border-radius: var(--r-round); background: var(--warn); }
 .voice .rc-over { position: absolute; bottom: calc(100% + 4px); translate: -50% 0; padding: 1px var(--sp-15); border-radius: var(--r-sm); background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-meta); pointer-events: none; }
 .voice .rc-ticks { position: relative; height: 4px; margin-top: var(--sp-1); }
 .voice .rc-ticks > i { position: absolute; top: 0; height: 4px; min-width: 4px; border-radius: var(--r-pill); background: var(--mk); }
@@ -170,7 +169,7 @@
 .voice .rc-skip { position: relative; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-round); background: none; color: var(--muted); }
 .voice .rc-skip:hover { background: var(--hover); color: var(--ink); }
 .voice .rc-skip > svg { translate: 0 -3px; }
-.voice .rc-skip > span { position: absolute; bottom: 1px; font-size: 9px; font-weight: var(--fw-semibold); }
+.voice .rc-skip > span { position: absolute; bottom: 1px; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .voice .rc-fwd > svg { scale: -1 1; }
 
 /* ---- export */

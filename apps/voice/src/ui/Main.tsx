@@ -293,14 +293,13 @@ export function ModeNav({ section, reading = false, recording = false, fresh, on
   );
 }
 
-/** The things here that need neither a microphone nor a speech model, for somebody who has not talked to Mini yet. */
+/** The two things here that need neither a microphone nor a speech model, for somebody who has not talked to Mini yet. */
 function Starters({ onPage, setup, canRead }: { onPage: (p: Page) => void; setup: boolean; /** There is a voice to read with. */ canRead: boolean }) {
   return (
     <>
       <div class="hist-head"><h2 class="cap">{setup ? "Ready to use now" : "You can also"}</h2></div>
       <div class="starters">
         {canRead && <button type="button" class="starter" onClick={() => onPage("read")}><Icon name="speaker" size={16} /><span class="grow"><span class="starter-t">Read something aloud</span><span class="sub">Paste a text, or send one here from another app.</span></span><Icon name="right" size={14} /></button>}
-        <button type="button" class="starter" onClick={() => onPage("recordings")}><Icon name="mic" size={16} /><span class="grow"><span class="starter-t">Make a recording</span><span class="sub">Keep the sound and its words, and find them again.</span></span><Icon name="right" size={14} /></button>
         <button type="button" class="starter" onClick={() => onPage("debrief")}><Icon name="list" size={16} /><span class="grow"><span class="starter-t">Write a debrief</span><span class="sub">Say or type what happened and get a summary, open questions and tasks.</span></span><Icon name="right" size={14} /></button>
       </div>
     </>

@@ -65,7 +65,8 @@ export function RecordCard({ v, rec, sentTo, first, onOpen }: { v: VoiceView; re
   };
   const live = now.phase !== "off";
   // The button that was pressed goes, and the keyboard goes to the one in its place.
-  useEffect(() => { if (document.activeElement === document.body || !document.activeElement) card.current?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true }); }, [now.phase]);
+  const shown = useRef(false);
+  useEffect(() => { if (!shown.current) { shown.current = true; return; } if (document.activeElement === document.body || !document.activeElement) card.current?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true }); }, [now.phase]);
   if (!live) {
     return (
       <section ref={card} class="vcard rc-record" aria-label="Record" data-first-one={first ? "" : undefined}>

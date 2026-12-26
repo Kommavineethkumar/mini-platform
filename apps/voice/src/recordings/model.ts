@@ -79,7 +79,8 @@ export function readMine(v: unknown): Mine {
     marks: marks.slice(0, MARKS_MAX).flatMap((m) => {
       const x = rec(m), start = num(x?.start, MAX_MS * 2), end = num(x?.end, MAX_MS * 2);
       if (!x || !isId(x.id) || start === null || end === null || end < start) return [];
-      return [{ id: x.id, start, end, color: COLORS.find((c) => c === x.color) ?? "yellow", note: words(x.note, NOTE_MAX), text: words(x.text, 2000) }];
+      const color: Color = COLORS.find((c) => c === x?.color) ?? COLORS[0];
+      return [{ id: x.id, start, end, color, note: words(x.note, NOTE_MAX), text: words(x.text, 2000) }];
     }).sort((a, b) => a.start - b.start),
   };
 }
