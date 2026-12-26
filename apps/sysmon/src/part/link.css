@@ -1,0 +1,5 @@
+/* The name of a part as the way to its page: it looks like the name it was, and shows that it can be pressed when pointed at. */
+.sm .pt-link { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; border-radius: var(--r-xs); text-decoration: underline; text-decoration-color: var(--hair3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.sm .pt-link:hover { text-decoration-color: currentColor; }
+.sm .pt-link:active { color: var(--ink2); }
+.sm .pt-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

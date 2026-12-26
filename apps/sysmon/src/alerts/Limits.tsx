@@ -2,13 +2,14 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Live } from "../live";
 import type { MiniPage } from "../core/advice";
+import type { OpenPart } from "../part/PartLink";
 import { feedOf } from "../timeline/feed";
 import { alertsOf } from "./feed";
 import type { LimitsCard } from "./LimitsCard";
 
 let loaded: typeof LimitsCard | null = null;
 
-export interface LimitsProps { live: Live; openPage?: (page: MiniPage) => void; openLibrary?: () => void; /** Hands Recipes the look once a week (core/watch.ts). */ weekly?: () => void }
+export interface LimitsProps { live: Live; openPage?: (page: MiniPage) => void; openLibrary?: () => void; openPart?: OpenPart; /** Hands Recipes the look once a week (core/watch.ts). */ weekly?: () => void }
 
 export function Limits(props: LimitsProps) {
   const alerts = alertsOf(feedOf(props.live)), [Card, setCard] = useState(() => loaded);

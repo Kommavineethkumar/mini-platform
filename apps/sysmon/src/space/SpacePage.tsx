@@ -6,6 +6,8 @@ import type { MiniPage } from "../core/advice";
 import { ago, bytes, share } from "../core/format";
 import type { MetricsDisk } from "../core/types";
 import type { Live } from "../live";
+import { type OpenPart, PartLink } from "../part/PartLink";
+import { partsOfFolder } from "../part/model";
 import { TakenNote } from "../ui/Taken";
 import { useLive } from "../ui/useLive";
 import { type Part, freeable, grewWords, growthOf, partById, partsOf, sinceWords } from "./model";
@@ -25,7 +27,7 @@ const ALL = "All of Mini";
 /** The first whole count seen here, to say what grew when the host keeps none (an older Mini). */
 const firstSeen = new WeakMap<Live, MetricsDisk>();
 
-export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; actions: SpaceActions; openLibrary?: () => void; onBack: () => void }) {
+export function SpacePage({ live, actions, openLibrary, openPart, onBack }: { live: Live; actions: SpaceActions; openLibrary?: () => void; openPart?: OpenPart; onBack: () => void }) {
   useLive(live);
   // While Mini counts for the first time after clearing, the host has no sizes: the last ones stay on screen meanwhile.
   const last = useRef<MetricsDisk | null>(null);
@@ -135,6 +137,7 @@ export function SpacePage({ live, actions, openLibrary, onBack }: { live: Live; 
               <div class="bar-about sp-about">
                 <p><b>{told.label}.</b> {about.what}</p>
                 {about.help && <p class="bar-about-help">{about.help}</p>}
+                {openPart && told.id === told.folder && partsOfFolder(live.snap, told.folder).length > 0 && <p class="bar-about-help">Running now: {partsOfFolder(live.snap, told.folder).map((n, i) => <>{i > 0 && ", "}<PartLink key={n} part={n} open={openPart} /></>)}</p>}
                 {about.go && actions.openPage && <button type="button" class="btn sm" onClick={() => about.go && actions.openPage?.(about.go.page)}>{about.go.label}</button>}
               </div>
             )}

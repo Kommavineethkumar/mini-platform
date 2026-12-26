@@ -133,7 +133,7 @@ unasked. Notes hears ids, dates and which quotes were found, never a text.
 * **It does not flood New.** A site followed by itself brings its three latest posts. One brought with others brings at most its newest,
   and only when that is from the last two days (`quiet`, `FRESH_ON_BRING`): the person has mostly seen the rest in the reader they come
   from. Older posts wait under the site.
-* **Take your sites with you** saves the same kind of file, `my-sites.opml`: names and addresses, nothing of what was read. It is an
+* **Take your sites with you** saves the same kind of file, `my-sites.opml`: names, addresses and topics, nothing of what was read. It is an
   ordinary download, so it needs no permission.
 
 ## In the article
@@ -270,6 +270,21 @@ your words today", which shows them with the word that did it.
 * The words stay on this device, 100 at most, and are not in the file of sites. No agent can read or change them.
 * **No notices.** A notice for a watched word was planned. The `notify` capability is granted without asking and cannot be declined, so
   Articles does not ask for it. When it can be optional, it can be offered for each word, off by default.
+
+## Topics
+
+* **A name with a colour** for the sites and saved pages a person wants to read together (`src/ui/topics/`). There is nothing on screen
+  until the first one is made: "..." then **Topics**, or **Put in a topic** on a site or a saved page. After that a bar over the lists
+  has **All** and each topic, with how much of each is in the list. New (as a list, the front page or cards), Saved, Sites and Search
+  show the topic that is chosen. The choice is for this visit, so nobody comes back to a New that quietly leaves posts out.
+* **What is in one**: the sites and pages a person ticks, many at once if they like, and whatever has one of its **words in the title**,
+  from any site. The words are looked for as "Your words" are (`core/wordMatch.ts`), when a list is shown, so a new word also finds what
+  is here already. A saved page goes with its site and its title until the person chooses for the page itself.
+* Renaming, joining two, removing one and every tick can be taken back, and what another window changed since stays
+  (`undone` in `model.ts`). Removing a topic removes no site and no page.
+* **Moving in and out**: folders of another reader's file become topics, and topics are folders in `my-sites.opml`. The words stay here.
+* One record on this device (`view:topics`), 40 topics at most. No action, widget or agent reads it. `topics` of a post in `core/types.ts` is
+  something else: what the site says the post is about.
 
 ## Words
 
