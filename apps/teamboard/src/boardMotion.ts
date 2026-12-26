@@ -148,7 +148,8 @@ export function useLineGlide(body: RefObject<HTMLElement | null>, at: number | n
     if (was === null || !el || typeof el.animate !== "function") return;
     const by = was - el.getBoundingClientRect().top, cs = getComputedStyle(el);
     if (Math.abs(by) < 1) return;
-    const a = run.current = el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: toMs(cs.getPropertyValue("--dur-layout"), 140), easing: cs.getPropertyValue("--ease").trim() || "cubic-bezier(.2,.8,.2,1)" });
+    const a = el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: toMs(cs.getPropertyValue("--dur-layout"), 140), easing: cs.getPropertyValue("--ease").trim() || "cubic-bezier(.2,.8,.2,1)" });
+    run.current = a;
     a.finished?.catch(() => { /* taken over by the next gap */ });
   }, [at]);
 }

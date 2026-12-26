@@ -31,5 +31,5 @@ export function goesHome(el: HTMLElement | null | undefined, from: { left: numbe
   if (Math.abs(x) < 1 && Math.abs(y) < 1) return;
   const cs = getComputedStyle(el);
   // Over the others on the way, as it was in the hand.
-  el.animate([{ transform: `translate(${x}px, ${y}px)`, zIndex: 4 }, { transform: "none", zIndex: 4 }], { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "cubic-bezier(.22,1,.36,1)" });
+  el.animate([{ transform: `translate(${x}px, ${y}px)`, zIndex: 4 }, { transform: "none", zIndex: 4 }], { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "cubic-bezier(.22,1,.36,1)" });  /* style-ok: as high as `.dragging` in the grid */
 }
