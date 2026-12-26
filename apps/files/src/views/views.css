@@ -1,0 +1,96 @@
+/* Folder views (Labs): icons, columns and groups. The rows are the list's own (styles.css); here is only how they stand. */
+.views-bar { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); margin-inline-end: var(--sp-1); }
+.views-looks { display: inline-flex; gap: 1px; padding: var(--sp-05); border-radius: var(--r-md); background: var(--fill2); }
+.views-looks .mini-ib { border-radius: var(--r-sm); }
+.views-looks .mini-ib[aria-pressed="true"] { background: var(--raised); box-shadow: var(--card-lift, var(--card-shadow)); color: var(--ink); }
+.dark .views-looks .mini-ib[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 17%, transparent); box-shadow: none; }
+
+.views-menu { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-3); }
+.views-field { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.views-field-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.views-order { display: inline-flex; align-items: center; gap: var(--sp-05); font-weight: var(--fw-regular); }
+.views-field [role="radiogroup"] { width: 100%; }
+.views-field [role="radio"] { flex: 1; }
+.views-choice { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); }
+.views-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+
+/* A heading over a group stays in sight while its rows go by. */
+.views-head {
+  position: sticky; top: calc(-1 * var(--sp-1)); z-index: 2; /* style-ok: over the rows of this list only */ display: flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; width: 100%; height: 34px; padding: var(--sp-1) var(--sp-2) 0 var(--sp-15);
+  border: 0; border-radius: 0; background: var(--side); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; user-select: none; -webkit-user-select: none;
+}
+.views-with-icons .views-head { background: var(--ground); }
+.views-icons .views-head { top: calc(-1 * var(--sp-2)); }
+.views-head:hover { color: var(--ink); }
+.views-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
+.views-head-name { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.views-head-count { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; line-height: 1.6; }
+.views-head-size { margin-inline-start: auto; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.views-turn { display: grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--muted); transition: transform var(--dur-base) var(--ease); }
+.views-turn[data-open] { transform: rotate(90deg); }
+
+/* Icons: the list has the whole width until a file is opened beside it. */
+.views-with-icons .file-column { flex: 1 1 0; background: var(--ground); }
+.views-with-icons .preview-column { flex: 0 0 clamp(320px, 42%, 620px); }
+.views-alone .preview-column { display: none; }
+.views-alone .file-column { border-right: 0; }
+.views-with-icons .search-row { max-width: 420px; }
+.narrow .views-with-icons .preview-column, .narrow .views-with-icons .file-column { flex: 1 1 100%; }
+.file-list.views-icons { padding: var(--sp-2) var(--sp-3) var(--sp-4); }
+.views-grid { display: grid; grid-template-columns: repeat(var(--across, 1), minmax(0, 1fr)); column-gap: var(--sp-2); }
+.views-grid > .views-head, .views-grid > .views-room { grid-column: 1 / -1; }
+.views-icons .file-row.tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 0; box-sizing: border-box; height: calc(var(--tile) * .7 + 74px); min-height: 0; margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-15) var(--sp-15);
+  border-radius: var(--r-lg); text-align: center; content-visibility: visible;
+}
+.views-icons .file-row.tile.selected { background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); font-weight: var(--fw-regular); }
+.views-icons .file-row.tile.picked { background: color-mix(in srgb, var(--accent) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.tile-look { position: relative; display: grid; flex: none; place-items: center; width: min(100%, calc(var(--tile) * .94)); height: calc(var(--tile) * .7); }
+.tile-look > .start-peek { width: 100%; height: 100%; aspect-ratio: auto; border-radius: var(--r-md); }
+.tile-look > .start-peek.is-picture { width: auto; min-width: 36%; max-width: 100%; height: auto; min-height: 44%; border-radius: var(--r-sm); background: var(--fill2); box-shadow: none; }
+.tile-look > .start-peek.is-picture img { position: static; width: auto; max-width: 100%; height: auto; max-height: calc(var(--tile) * .7); border-radius: var(--r-sm); object-fit: contain; box-shadow: 0 0 0 .5px var(--hair2), 0 1px 4px rgba(0, 0, 0, .14); /* style-ok: a picture on paper */ }
+.tile-look .start-paper { inset: var(--sp-3) var(--sp-4) 0; padding: var(--sp-2) var(--sp-25); text-align: start; }
+.tile-look .is-table .start-paper { padding: 0; }
+.tile:hover .start-peek, .tile:active .start-peek { transform: none; }
+.tile-plain { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); }
+.tile.blocked .tile-plain { background: color-mix(in srgb, var(--warn-ink) 10%, transparent); color: var(--warn-ink); }
+.tile-folder { display: grid; place-items: center; width: 100%; height: 100%; }
+.tile-folder svg { width: auto; max-width: 100%; height: 94%; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .12)); /* style-ok: the folder stands on the page */ }
+.tile-folder .back { fill: color-mix(in oklab, var(--peer-1) 78%, var(--ground)); }
+.tile-folder .front { fill: color-mix(in oklab, var(--peer-1) 52%, var(--raised)); }
+.tile:hover .tile-folder .front { fill: color-mix(in oklab, var(--peer-1) 60%, var(--raised)); }
+.tile.add-over .tile-folder .front { fill: var(--peer-1); }
+.tile-name { display: -webkit-box; flex: none; width: 100%; max-height: 34px; margin-top: var(--sp-15); overflow: hidden; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 17px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tile-foot { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); width: 100%; min-width: 0; margin-top: var(--sp-05); overflow: hidden; font-weight: var(--fw-regular); white-space: nowrap; }
+.tile-foot .row-meta { overflow: hidden; margin: 0; text-overflow: ellipsis; }
+.views-icons .tile .pick-box { left: 0; top: 0; bottom: auto; width: 28px; height: 28px; }
+.views-icons.picking .file-row.tile { padding-left: var(--sp-15); }
+
+/* Columns: the way to the open folder, then the list, then what the row under the cursor is. */
+.views-columns { display: flex; flex: 0 1 auto; max-width: max(160px, min(46%, calc(100% - 640px))); min-width: 0; overflow: auto hidden; overscroll-behavior-x: contain; }
+.views-column { display: flex; flex: 0 0 200px; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--hair); background: var(--side); }
+.views-column-head { display: flex; flex: none; align-items: center; gap: var(--sp-15); height: 44px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
+.views-column-head button { flex: 0 1 auto; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.views-column-head button:hover { color: var(--ink); }
+.views-column-head.drop-over { background: var(--sel); }
+.views-column-list { flex: 1; min-height: 0; padding: var(--sp-1) var(--sp-15) var(--sp-2); overflow: hidden auto; }
+.views-column .on-way { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
+.views-more { display: grid; flex: none; margin-inline-start: auto; color: var(--faint); }
+.on-way .views-more { color: var(--ink2); }
+.views-name { display: flex; flex: 1; min-width: 0; font-size: var(--fs-body); }
+.views-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.views-name > span + span { flex: none; white-space: pre; }
+.views-column-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.views-with-columns .file-column { flex: 0 0 256px; }
+.views-with-columns .preview-column { flex: 1 1 0; min-width: 0; }
+/* The preview says when a file changed and how large it is; the column is for its name. */
+.views-with-columns .file-list .file-row > .row-meta { display: none; }
+.views-column.ahead { flex: 1 1 240px; border-inline-end: 0; background: var(--ground); }
+.views-ahead .preview-column { display: none; }
+
+@media (pointer: coarse) { .views-head { height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .views-turn { transition: none; } }
+@media (forced-colors: active) { .views-looks .mini-ib[aria-pressed="true"], .views-icons .file-row.tile.picked, .views-column .on-way { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* The heading at the top stands whole, where the list's edge would fade it. */
+.file-list.views-grouped { mask-image: none; -webkit-mask-image: none; }
+@media (max-width: 860px) { .views-column:not(.ahead) { flex-basis: 160px; } }
