@@ -1,0 +1,99 @@
+/* "Arrange Home" (frame/HomeArrange.tsx): a panel beside the page, or under it in a narrow pane. The page keeps the room that is left, so
+   nothing of it is covered. */
+.home-slot:has(> .harr) { --harr-w: 360px; container: home-slot / inline-size; }
+.home-slot:has(> .harr) > .home { width: calc(100% - var(--harr-w)); }
+.harr { position: absolute; inset-block: var(--sp-2); inset-inline-end: var(--sp-2); width: calc(var(--harr-w) - var(--sp-2)); box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--r-2xl); background: var(--pop); box-shadow: var(--card-lift); color: var(--ink); overflow: hidden; animation: harr-in var(--dur-settle) var(--ease-settle); }
+@keyframes harr-in { from { opacity: 0; transform: translateX(var(--sp-6)); } }
+@keyframes harr-up { from { opacity: 0; transform: translateY(var(--sp-6)); } }
+.harr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4); }
+.harr-head h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.harr-tabs { padding: 0 var(--sp-4) var(--sp-3); }
+.harr-note { margin: 0; padding: 0 var(--sp-4) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.harr-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--sp-1) var(--sp-2) var(--sp-4); border-top: var(--bw) solid var(--hair-0); }
+.harr-foot { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-25) var(--sp-3); border-top: var(--bw) solid var(--hair-0); }
+.harr-foot > :last-child { margin-inline-start: auto; }
+
+/* A part, or an app: the grip, a drawing, the words, and what can be done with it. */
+.harr-list { list-style: none; margin: 0; padding: 0; }
+.harr-row { position: relative; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(var(--sp-12) + var(--sp-3)); box-sizing: border-box; padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; border-radius: var(--r-lg); background: var(--pop); }
+.harr-row:hover, .harr-row:focus-within { background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
+.harr-row[data-dragging] { z-index: 1; /* style-ok: over the rows it passes, inside the list */ background: var(--pop); box-shadow: var(--card-lift); cursor: grabbing; }
+.harr-app { min-height: calc(var(--hit) + var(--sp-3)); }
+.harr-grip { flex: none; display: inline-flex; align-items: center; justify-content: center; align-self: stretch; width: var(--hit-sm); margin-inline-end: calc(-1 * var(--sp-15)); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--faint); cursor: grab; touch-action: none; }
+.harr-grip:hover { color: var(--ink); }
+.harr-row[data-dragging] .harr-grip { cursor: grabbing; color: var(--ink); }
+.harr-grip:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(var(--bw-strong) * -1); }
+.harr-grip:disabled { cursor: default; color: var(--faint); opacity: var(--op-disabled); }
+.harr-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.harr-name { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+.harr-line { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); }
+.harr-row[data-off] .harr-name { color: var(--muted); }
+.harr-row[data-off] .hpm { opacity: var(--op-dim); filter: grayscale(1); }
+.harr-stays { flex: none; display: inline-flex; justify-content: center; width: var(--sp-8); color: var(--muted); }
+/* The two buttons come over the end of the words while the row is in use, so the words have the whole width the rest of the time. */
+.harr-arrows { display: inline-flex; flex: none; border-radius: var(--r-md); }
+:root[data-pointer="fine"] .harr-arrows { position: absolute; inset-inline-end: calc(var(--sp-12) + var(--sp-05)); inset-block: 0; align-items: center; padding-inline-start: var(--sp-5); background: linear-gradient(to right, transparent, var(--pop) var(--sp-4)); }
+:root[data-pointer="fine"] .harr-app .harr-arrows { inset-inline-end: calc(var(--icon-hit) + var(--sp-25)); }
+[dir="rtl"][data-pointer="fine"] .harr-arrows { background: linear-gradient(to left, transparent, var(--pop) var(--sp-4)); }
+
+/* The small drawings */
+.hpm { flex: none; width: calc(var(--sp-12) + var(--sp-2)); height: var(--sp-10); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 var(--bw) var(--hair-0); }
+.hpm-plate { fill: var(--raised); stroke: var(--hair2); stroke-width: .75; }
+.hpm-ink { fill: color-mix(in srgb, var(--ink) 38%, var(--raised)); }
+.hpm-soft { fill: color-mix(in srgb, var(--ink) 16%, var(--raised)); }
+.hpm-accent { fill: var(--sys-accent); }
+.hpm-agent { fill: var(--agent); }
+.hpm-warn { fill: var(--warn); }
+.hpm-ok { fill: var(--ok); }
+.hpm-c1 { fill: color-mix(in srgb, var(--peer-1) 72%, var(--raised)); }
+.hpm-c2 { fill: color-mix(in srgb, var(--peer-2) 68%, var(--raised)); }
+.hpm-c3 { fill: color-mix(in srgb, var(--peer-6) 70%, var(--raised)); }
+.hpm-c4 { fill: color-mix(in srgb, var(--peer-0) 72%, var(--raised)); }
+.hpm-now { stroke: var(--danger); stroke-width: 1; }
+.hpm-edge { stroke: color-mix(in srgb, var(--ink) 38%, var(--raised)); stroke-width: 2; stroke-linecap: round; }
+
+/* Covers */
+.harr-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--sp-12) * 3), 1fr)); gap: var(--sp-3) var(--sp-25); padding: var(--sp-3) var(--sp-2) var(--sp-2); }
+.harr-cover { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: 0; border: 0; background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.harr-art { position: relative; display: block; height: calc(var(--sp-12) * 1.5); border-radius: var(--r-xl); overflow: hidden; box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease); }
+.harr-art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.harr-cover:hover { color: var(--ink); }
+.harr-cover:hover .harr-art { box-shadow: var(--hover-shadow); }
+.harr-cover[aria-checked="true"] { color: var(--ink); font-weight: var(--fw-medium); }
+.harr-cover[aria-checked="true"] .harr-art::after { box-shadow: inset 0 0 0 var(--bw-strong) var(--ink); }
+.harr-cover:focus-visible { outline: none; }
+.harr-cover:focus-visible .harr-art { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
+.harr-none { display: flex; align-items: center; justify-content: center; height: 100%; background: var(--wash); color: var(--muted); }
+.harr-tick { position: absolute; inset-block-start: var(--sp-15); inset-inline-end: var(--sp-15); display: inline-flex; align-items: center; justify-content: center; width: var(--sp-5); height: var(--sp-5); border-radius: var(--r-round); background: var(--ink-fill); color: var(--on-ink); }
+
+.harr-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-2); font-size: var(--fs-body); }
+.harr-sub { margin: var(--sp-2) 0 var(--sp-1); padding-inline: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.harr-add { padding: var(--sp-2); }
+
+/* The part a row is about, on the page */
+.home [data-lit] { border-radius: var(--r-xl); outline: var(--bw-strong) solid color-mix(in srgb, var(--focus-ring) 60%, transparent); outline-offset: var(--sp-15); }
+
+/* The quiet button at the end of Home's head, and a part's own menu, which waits for the pointer or the keyboard. */
+.home-tune { flex: none; align-self: flex-start; }
+.home-tune .ib { color: var(--muted); }
+.home-tune .ib:hover, .home-tune .ib[aria-expanded="true"] { color: var(--ink); }
+.home-covered .home-tune { position: absolute; inset-block-start: var(--sp-25); inset-inline-end: var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.home-sec-menu { flex: none; margin-block: calc((var(--hit-sm) - var(--icon-hit)) / 2); margin-inline: var(--sp-1) auto; }
+/* With a finger there is no pointer to wait for: the button in the head is the way, and the page stays calm. */
+:root:not([data-pointer="fine"]) .home-sec-menu { display: none; }
+
+/* Lists that the person set after "Pick up" stand under it, in the second column. */
+@container home (min-width: 880px) {
+  .home-main:has(> .home-side:first-child > .home-sec):has(> .home-side[data-second] > .home-sec) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+@container home-slot (max-width: 720px) {
+  .home-slot > .home { width: 100%; height: 46%; }
+  .harr { inset: 46% var(--sp-15) var(--sp-15); width: auto; animation-name: harr-up; }
+}
+@container home (max-width: 460px) {
+  .home-head { position: relative; }
+  .home-tune { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+}
+:root[data-motion="reduced"] .harr { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .harr { animation-name: mini-fade; } }
+@media (forced-colors: active) { .harr, .harr-art { border: var(--bw) solid ButtonText; } .harr-cover[aria-checked="true"] .harr-art { outline: var(--bw-strong) solid Highlight; } .home [data-lit] { outline-color: Highlight; } }

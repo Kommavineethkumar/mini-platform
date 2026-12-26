@@ -1,14 +1,22 @@
 // A titled group of rows on the home page (frame/Home.tsx, frame/HomeProject.tsx, frame/DeskHour.tsx), and the menu such a row has.
-import type { ComponentChildren } from "preact";
-import { useId } from "preact/hooks";
+import { IconButton } from "@mini/kit";
+import { createContext, type ComponentChildren } from "preact";
+import { useContext, useId } from "preact/hooks";
 import type { SbEntry } from "../state/sidebarModel";
 import type { MenuAt } from "./sidebar/rows";
 
+/** Opens the menu of a part of Home (HomePartMenu.tsx). Null where the parts have a fixed place: a project's page, or somebody else may be looking. */
+export const PartMenu = createContext<{ on: string | null; open: (part: string, title: string, x: number, y: number) => void } | null>(null);
+
 export function HomeSection({ title, name, children, more, attrs }: { title: string; /** For styles and tests, not shown. */ name: string; children: ComponentChildren; /** A quiet control at the end of the title's line. */ more?: ComponentChildren; /** For a section that is a place to drop things. */ attrs?: Record<string, string | undefined> | null }) {
-  const id = useId();
+  const id = useId(), menu = useContext(PartMenu);
   return (
-    <section class="home-sec" data-home={name} aria-labelledby={id} {...attrs}>
-      <div class="home-sec-head"><h3 class="home-sec-title" id={id}>{title}</h3>{more}</div>
+    <section class="home-sec" data-home={name} data-flip-key={menu ? `part:${name}` : undefined} aria-labelledby={id} {...attrs}>
+      <div class="home-sec-head" data-rest-scope={menu ? "" : undefined} onContextMenu={menu ? (ev) => { ev.preventDefault(); menu.open(name, title, ev.clientX, ev.clientY); } : undefined}>
+        <h3 class="home-sec-title" id={id}>{title}</h3>
+        {menu && <span class="home-sec-menu" data-rest="hover"><IconButton icon="more" size={14} label={`Arrange ${title}`} title="Move or hide" haspopup="menu" expanded={menu.on === name} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu.open(name, title, b.left, b.bottom); }} /></span>}
+        {more}
+      </div>
       {children}
     </section>
   );

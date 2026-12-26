@@ -1,0 +1,58 @@
+/* The covers of Home (frame/HomeCover.tsx). Every colour is a kit token laid thinly over the theme's ground, so light, dark, theme packs
+   and the accent all carry them. `--hc-*` are the colours of one drawing, `--hc-k` how strong they are. */
+.hcv { --hc-g: var(--ground-solid, var(--ground)); --hc-k: 1; display: block; width: 100%; height: 100%; }
+.dark .hcv { --hc-k: 1.15; }
+.hcv-ground { fill: color-mix(in srgb, var(--hc-a) calc(12% * var(--hc-k)), var(--hc-g)); }
+.hcv[data-art="glow"] { --hc-a: var(--sys-accent); --hc-b: var(--peer-6); --hc-c: var(--peer-5); }
+.hcv[data-art="sunrise"] { --hc-a: var(--peer-7); --hc-b: var(--peer-0); --hc-c: var(--peer-4); }
+.hcv[data-art="waves"] { --hc-a: var(--peer-5); --hc-b: var(--peer-1); --hc-c: var(--peer-5); }
+.hcv[data-art="hills"] { --hc-a: var(--peer-5); --hc-b: var(--peer-2); --hc-c: var(--peer-4); }
+.hcv[data-art="night"] { --hc-a: var(--peer-6); --hc-b: var(--peer-1); --hc-c: var(--peer-4); }
+.hcv[data-art="lines"] { --hc-a: var(--sys-accent); --hc-b: var(--sys-accent); --hc-c: var(--ink); }
+.hcv[data-art="tiles"] { --hc-a: var(--peer-4); --hc-b: var(--peer-5); --hc-c: var(--peer-7); }
+.hcv[data-art="paper"] { --hc-a: var(--peer-4); --hc-b: var(--peer-0); --hc-c: var(--ink); }
+
+/* Lights and skies */
+.hcv-s0 { stop-color: color-mix(in srgb, var(--hc-a) calc(46% * var(--hc-k)), var(--hc-g)); }
+.hcv-s1 { stop-color: color-mix(in srgb, var(--hc-b) calc(34% * var(--hc-k)), var(--hc-g)); }
+.hcv-s2 { stop-color: color-mix(in srgb, var(--hc-c) calc(26% * var(--hc-k)), var(--hc-g)); }
+.hcv-s3 { stop-color: color-mix(in srgb, var(--hc-c) 24%, var(--hc-g)); }
+.hcv[data-art="night"] .hcv-s0 { stop-color: color-mix(in srgb, var(--hc-a) calc(54% * var(--hc-k)), var(--hc-g)); }
+.hcv-halo { fill: color-mix(in srgb, var(--hc-c) 42%, transparent); opacity: .34; }
+.hcv-sun { fill: color-mix(in srgb, var(--hc-c) 62%, var(--hc-g)); }
+.hcv-star { fill: color-mix(in srgb, var(--ink) 20%, var(--raised)); }
+.dark .hcv-star { fill: var(--ink); }
+
+/* Layers, from the farthest to the nearest */
+.hcv-l0 { fill: color-mix(in srgb, var(--hc-b) calc(18% * var(--hc-k)), var(--hc-g)); }
+.hcv-l1 { fill: color-mix(in srgb, color-mix(in srgb, var(--hc-a) 45%, var(--hc-b)) calc(27% * var(--hc-k)), var(--hc-g)); }
+.hcv-l2 { fill: color-mix(in srgb, var(--hc-b) calc(36% * var(--hc-k)), var(--hc-g)); }
+.hcv-l3 { fill: color-mix(in srgb, color-mix(in srgb, var(--hc-a) 55%, var(--hc-b)) calc(45% * var(--hc-k)), var(--hc-g)); }
+.hcv-l4 { fill: color-mix(in srgb, var(--hc-b) calc(56% * var(--hc-k)), var(--hc-g)); }
+.hcv[data-art="tiles"] .hcv-l0 { fill: color-mix(in srgb, var(--hc-a) calc(34% * var(--hc-k)), var(--hc-g)); }
+.hcv[data-art="tiles"] .hcv-l1 { fill: color-mix(in srgb, var(--hc-b) calc(32% * var(--hc-k)), var(--hc-g)); }
+.hcv[data-art="tiles"] .hcv-l2 { fill: color-mix(in srgb, var(--hc-c) calc(28% * var(--hc-k)), var(--hc-g)); }
+.hcv[data-art="tiles"] .hcv-l3 { fill: color-mix(in srgb, var(--peer-1) calc(30% * var(--hc-k)), var(--hc-g)); }
+.hcv[data-art="tiles"] .hcv-l4 { fill: color-mix(in srgb, var(--hc-a) calc(20% * var(--hc-k)), var(--hc-g)); }
+
+.hcv-line { fill: none; stroke: color-mix(in srgb, var(--hc-a) calc(34% * var(--hc-k)), var(--hc-g)); stroke-width: 1.5; }
+.hcv-line-on { stroke: color-mix(in srgb, var(--hc-a) calc(62% * var(--hc-k)), var(--hc-g)); stroke-width: 2; }
+
+/* Paper: one sheet, lit from the left */
+.hcv-f0 { fill: color-mix(in srgb, var(--hc-a) calc(7% * var(--hc-k)), var(--hc-g)); }
+.hcv-f1 { fill: color-mix(in srgb, var(--hc-a) calc(13% * var(--hc-k)), var(--hc-g)); }
+.hcv-f2 { fill: color-mix(in srgb, var(--hc-a) calc(20% * var(--hc-k)), var(--hc-g)); }
+.hcv-f3 { fill: color-mix(in srgb, var(--hc-b) calc(17% * var(--hc-k)), var(--hc-g)); }
+.hcv-f4 { fill: color-mix(in srgb, var(--hc-b) calc(25% * var(--hc-k)), var(--hc-g)); }
+.hcv-f5 { fill: color-mix(in srgb, var(--hc-c) 10%, color-mix(in srgb, var(--hc-a) 16%, var(--hc-g))); }
+
+/* On the page: the greeting stands at the foot of the cover, on the theme's own ground, which rises behind the words so they read as
+   they do without a cover, whatever is drawn there. */
+.home-head.home-covered { position: relative; isolation: isolate; box-sizing: border-box; overflow: hidden; min-height: calc(var(--sp-12) * 2.75); padding: var(--sp-5); border-radius: var(--r-3xl); box-shadow: var(--home-edge); }
+.home-head.home-covered[data-cover-size="tall"] { min-height: calc(var(--sp-12) * 4.75); }
+.home-cover { position: absolute; inset: 0; z-index: -1; /* style-ok: behind the words, inside the head's own isolation */ }
+.home-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--ground-solid, var(--ground)), color-mix(in srgb, var(--ground-solid, var(--ground)) 86%, transparent) calc(var(--sp-12) * 1.5 * var(--text-scale)), transparent calc(var(--sp-12) * 3 * var(--text-scale))); }
+.home-covered .home-date { color: var(--ink2); }
+@media (forced-colors: active) { .home-cover { display: none; } .home-head.home-covered { border: var(--bw) solid ButtonText; min-height: 0; } }
+@media (prefers-contrast: more) { .home-cover::after { background: linear-gradient(to top, var(--ground-solid, var(--ground)) calc(var(--sp-12) * 1.75 * var(--text-scale)), transparent calc(var(--sp-12) * 3 * var(--text-scale))); } }
+:root[data-contrast="more"] .home-cover::after { background: linear-gradient(to top, var(--ground-solid, var(--ground)) calc(var(--sp-12) * 1.75 * var(--text-scale)), transparent calc(var(--sp-12) * 3 * var(--text-scale))); }
