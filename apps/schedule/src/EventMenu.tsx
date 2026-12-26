@@ -76,7 +76,7 @@ export interface EventMenuProps {
   onMove?: ((to: ScheduleEvent) => void) | undefined;
   onDelete?: (() => void) | undefined;
   /** The person's own labels (labels.ts): on any event they see, also one they cannot change. Left out while they are not read. */
-  label?: { labels: Labels; now: Label | undefined; onPick: (label: string | null) => Promise<unknown> | void; onManage: () => void } | undefined;
+  label?: { labels: Labels; now: Label | undefined; onPick: (label: string | null) => unknown; onManage: () => void } | undefined;
   onClose: () => void;
 }
 

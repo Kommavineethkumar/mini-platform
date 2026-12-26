@@ -2733,8 +2733,8 @@ export function App() {
   const copiesWeek = stored.length > 0;
   const fitRow = fitShown && !moreAt?.fitOnLine;
   const moreGroups = useMenuGroups("schedule-more");
-  /** The line of labels has the way to edit them, so the menu has it only while that line is not there. */
-  const labelRow = view === "river" || !(byLabel || drawn.some((o) => labels.of(o.eventId)));
+  /** The line of labels has the way to edit them, so the menu has it only while that line is not there. Before the first label, which is made on an event, there is nothing to edit. */
+  const labelRow = labels.kept.labels.length > 0 && (view === "river" || !(byLabel || drawn.some((o) => labels.of(o.eventId))));
   const moreRows = offered.length + 1 + [labelRow, labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
   /** The person's own switch for reminders, also in Schedule's settings. */

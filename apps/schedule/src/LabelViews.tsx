@@ -80,7 +80,7 @@ export function LabelRows({ labels: { kept }, now, onPick, onNew, onManage }: La
 }
 const FORM_WIDTH = 340;
 /** The form for a new label where the menu stood. `onMade` hears its id once it is kept. */
-export function NewLabel({ at, labels, does = "Add label", onMade, onClose }: { at: { x: number; y: number }; labels: Labels; does?: string; onMade: (id: string) => Promise<unknown> | void; onClose: () => void }) {
+export function NewLabel({ at, labels, does = "Add label", onMade, onClose }: { at: { x: number; y: number }; labels: Labels; does?: string; onMade: (id: string) => unknown; onClose: () => void }) {
   return (
     <Popover x={at.x} y={at.y} width={FORM_WIDTH} role="dialog" label="New label" onClose={onClose}>
       <LabelForm kept={labels.kept} does={does} onCancel={onClose} onSave={async (name, color) => {
@@ -95,7 +95,7 @@ export function NewLabel({ at, labels, does = "Add label", onMade, onClose }: { 
 }
 
 /** The line of the event form. What is pressed is kept at once: a label is not a part of the event, so it never waits for Save. */
-export function LabelField({ labels, now, onPick }: { labels: Labels; now: Label | undefined; onPick: (label: string | null) => Promise<unknown> | void }) {
+export function LabelField({ labels, now, onPick }: { labels: Labels; now: Label | undefined; onPick: (label: string | null) => unknown }) {
   const [at, setAt] = useState<{ x: number; y: number; form?: true } | null>(null), [failure, setFailure] = useState<string | null>(null);
   const button = useRef<HTMLSpanElement>(null), name = useId();
   const close = () => { setAt(null); button.current?.querySelector("button")?.focus({ preventScroll: true }); };

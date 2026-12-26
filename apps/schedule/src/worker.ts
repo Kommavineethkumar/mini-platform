@@ -489,10 +489,11 @@ export default defineWorker<ScheduleActions>({
     const includePrivate = mayReadPrivate(ctx, input);
     const onlyMe = byRecipes(ctx) ? { onlyMe: includePrivate ? "shown" as const : "hidden" as const } : {};
     try {
-      const [{ events, capped, keys }, told, self, last] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null, isPersonalContext(ctx.context) ? null : readKv(ctx, liveKey(sharedKey(ctx))).catch(() => null)]);
+      const lastLive = isPersonalContext(ctx.context) ? "" : liveKey(sharedKey(ctx)), tellsLabels = mayTellLabels(ctx, input);
+      const [{ events, capped, keys }, told, self, beside] = await Promise.all([readEvents(ctx), readMe(ctx).catch((): string[] => []), ctx.actor?.kind === "user" && !ctx.task && !byRecipes(ctx, input) ? personHere(ctx).catch(() => null) : null, readKvMany(ctx, [...(lastLive ? [lastLive] : []), ...(tellsLabels ? [LABELS_KEY] : [])]).catch(() => new Map<string, unknown>())]);
       // Reminders remember who the person is only while they are on. The person themselves is told which events are theirs without them; the Agent hears what it did.
       const me = self && !told.includes(self.id) ? [...told, self.id] : told;
-      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), live: readLive(last, Date.now()), me, labels: mayTellLabels(ctx, input) ? labelNames(await readKv(ctx, LABELS_KEY).catch(() => null)) : undefined }];
+      const [now, opts] = [Date.now(), { includePrivate, incomplete: capped, unopened: neverOpened(keys, ctx.context), live: readLive(beside.get(lastLive) ?? null, Date.now()), me, labels: tellsLabels ? labelNames(beside.get(LABELS_KEY)) : undefined }];
       const list = listEvents(events, input, now, opts);
       // Only the answers to what is listed are read. An unreadable room beside the schedule never takes the events with it.
       const shared = new Set(events.filter((s) => !s.private).map((s) => s.id));

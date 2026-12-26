@@ -127,7 +127,7 @@ export function putBack(k: Kept, l: Label, at: number): Kept {
   if (labelById(k, l.id)) return k;
   // Its name was given to another one meanwhile: both stay, told apart.
   let name = l.name;
-  for (let n = 2; nameProblem(k, name); n++) name = cut(l.name, LABEL_NAME_MAX - 3) + ` ${n}`;
+  for (let n = 2; nameProblem(k, name); n++) name = `${cut(l.name, LABEL_NAME_MAX - 3)} ${n}`;
   return { ...k, labels: [...k.labels.slice(0, at), { ...l, name }, ...k.labels.slice(at)] };
 }
 /** Puts a label on events, or with null takes theirs off. */
