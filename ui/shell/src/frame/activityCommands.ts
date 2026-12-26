@@ -1,10 +1,16 @@
-// "What changed" in the command bar (frame/TeamActivity.tsx). Always a command, so a person can give it a key of their own in Settings.
-import { paletteOpen } from "../state/store";
+// "In progress" (pages/progress) and "What changed" (frame/TeamActivity.tsx) in the command bar. Always commands, so a person can give it a key of their own in Settings.
+import { navigate, paletteOpen } from "../state/store";
 import { openActivity } from "../state/teamActivity";
 import { sharedPlace } from "../state/teamSize";
 
-export const ACTIVITY_COMMANDS: Record<string, () => void> = { openWhatChanged: () => { paletteOpen.value = false; openActivity(); } };
-export const ACTIVITY_PALETTE_COMMANDS = [{
+export const ACTIVITY_COMMANDS: Record<string, () => void> = {
+  openInProgress: () => { paletteOpen.value = false; navigate("progress"); },
+  openWhatChanged: () => { paletteOpen.value = false; openActivity(); },
+};
+export const ACTIVITY_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [{
+  name: "openInProgress", title: "In progress", sub: "Everything that is running now, and what ended lately",
+  keywords: ["in", "progress", "live", "activities", "activity", "running", "now", "working", "download", "downloads", "timer", "countdown", "background", "tasks", "ended", "finished"], icon: "layers", available: () => true,
+}, {
   name: "openWhatChanged", title: "What changed", sub: "What your teammates did in this workspace, in every app",
   keywords: ["what", "changed", "changes", "activity", "news", "team", "teammates", "away", "history", "since"], icon: "history", available: () => !!sharedPlace.value,
 }];

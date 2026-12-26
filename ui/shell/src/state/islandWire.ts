@@ -5,10 +5,11 @@ import type { BrokerApp, BrokerFrame } from "./islandLink";
 import { heartbeat, LinkBroker } from "./islandLink";
 import { api } from "../api/client";
 import { CLOSED_KEY } from "./islandKept";
-import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, sweepEnded, sweepNow } from "./islandActivities";
+import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, shellActivities, sweepEnded, sweepNow } from "./islandActivities";
+import { wireInProgress } from "./inProgress";
 import { ISLAND_ID } from "./island";
 import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
-import { apps, eventTaps, toast } from "./store";
+import { apps, eventTaps, navigate, toast } from "./store";
 import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../frame/bridge";
 import type { AppMessage } from "./bridgeMsg";
 import { wireTalkPoint } from "./talkPointLive";
@@ -18,6 +19,9 @@ import { wireStopwatch } from "./stopwatch";
 import { wireHanded } from "./handed";
 import { wireTheyFinished } from "./theyFinished";
 import { wireWithYou } from "./withYou";
+
+/** Whose "entry" the presenter opens for the page with everything in progress (`ISLAND_PLACE` in @mini/sdk/island). */
+const PLACE_OWNER = "core.progress";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
 export const BUILTIN_PRESENTER = { link: "island.activities", version: "1.0.0", features: ["actions", "compact", "expanded"] };
@@ -70,12 +74,14 @@ export function wireIsland() {
     if (ev.type === "island.activity") receiveActivity(ev as unknown as Record<string, unknown>);
     // The stream is open (the first time, or again), or events were lost: what is up now comes from the host. `hello` is sent once the
     // host listens for this window, so nothing falls between the two.
-    else if (ev.type === "hello" || ev.type === "events.lagged") void catchUp(api.liveActivities);
+    else if (ev.type === "hello" || ev.type === "events.lagged" || ev.type === "island.ended") void catchUp(api.liveActivities);
     else if (ev.type === "apps.changed" && ev.appId && ["stopped", "disabled", "uninstalled"].includes(String(ev.change))) forgetApp(String(ev.appId));
   });
   if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === CLOSED_KEY) closedElsewhere(e.newValue); });
   // The stream may have said hello before anyone here listened.
   void catchUp(api.liveActivities);
+  shellActivities.set(PLACE_OWNER, () => navigate("progress"));
+  wireInProgress(); // What the person pinned goes with its entry
   // What ended goes in its time in any case; heartbeat and housekeeping are once a second, and rest while the window is hidden. Shown
   // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first.
   // Each has its usual time for that (`awake`), since its next word may be a few seconds away.

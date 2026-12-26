@@ -209,7 +209,7 @@ export interface GlanceInput {
  * `{ request }` opens that request's full card in Mini (the review dialog). `{ library }` opens that app's own page in the Library,
  * and only from a widget row that offers it (`GlanceWidget.library`).
  */
-export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | { appId: string } | /** A row of the unfolded widget: the thing it names. */ { appId: string; widget: string; row: string } | { request: string } | { library: string; areas?: string[] }
+export type GlanceTarget = "mini" | "requests" | "customize" | "apps" | "progress" | { appId: string } | /** A row of the unfolded widget: the thing it names. */ { appId: string; widget: string; row: string } | { request: string } | { library: string; areas?: string[] }
   | "chat" | "made" | /** Where a talk's problem is put right (`GlanceTalk.error.fix`). */ "fix" | { work: string } | { recent: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
@@ -543,7 +543,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     }
     case "open": {
       const t = raw.target;
-      if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "chat" || t === "made" || t === "fix") return { kind: "open", target: t };
+      if (t === "mini" || t === "requests" || t === "customize" || t === "apps" || t === "progress" || t === "chat" || t === "made" || t === "fix") return { kind: "open", target: t };
       if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
       if (isRec(t) && id(t.work)) return { kind: "open", target: { work: t.work } };
       if (isRec(t) && id(t.recent)) return { kind: "open", target: { recent: t.recent } };

@@ -32,6 +32,8 @@ export function parseActivityEvent(ev: Record<string, unknown>): { appId: string
 
 /** The start of each entry that came from the host, by its event's time. Entries Mini made itself have none. */
 let known = new Map<string, number>();
+/** When an entry that came from the host started, by the host's clock: the same in every window, and after a restart. */
+export const startOf = (key: string): number | undefined => known.get(key);
 /** What was heard since a read of the host's list began, or null while none is out. */
 let heard: { appId: string; body: ActivityEventBody }[] | null = null;
 /** The host process whose list was read last. */
@@ -141,6 +143,9 @@ function endMark(e: IslandEntry): { icon: string; tint: "danger" | "accent" } | 
   return how === "done" ? null : how === "failed" ? { icon: "warn", tint: "danger" } : { icon: "stop", tint: "accent" };
 }
 
+/** One as it is shown, with what the registry knows of it: when it was first seen here and last heard of. */
+export type ShownEntry = PresentedActivity & Pick<LiveActivity, "seq" | "startedSeenAt" | "updatedAt" | "resumedAt">;
+
 /** Everything the person can see, in presentation order: live activities, then the old-style `notify/island` states as basic ones. */
 export function buildPresented(
   st: ActivityState,
@@ -148,10 +153,10 @@ export function buildPresented(
   nameOf: (appId: string) => string,
   now: number,
   ctx: AudienceContext = CALM,
-): PresentedActivity[] {
+): ShownEntry[] {
   const live: LiveActivity[] = Object.values(st.items).flatMap((a) => { const p = forAudience(a, ctx); return p ? [p] : []; });
   const old = legacy.filter((e) => e.kind !== "rest").map((e, i) => ({ ...legacyActivity({ appId: e.appId, kind: e.kind, text: e.text, progress: e.progress, at: e.at, requestId: e.requestId }, -1 - i, nameOf(e.appId)), ...endMark(e) }));
-  return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as PresentedActivity[];
+  return orderActivities([...live, ...old]).map((a) => ({ ...a, appName: nameOf(a.appId), stale: isStale(a, now) })) as ShownEntry[];
 }
 
 // ------------------------------------------------------------ routing what the person does
