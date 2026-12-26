@@ -11,6 +11,9 @@ export interface Box { l: number; t: number; r: number; b: number }
 export const LENGTH = 560;
 /** From here on the shape is the window, to the pixel, and what is under it may show. */
 export const LANDED = 300;
+/** Closing is the same motion backwards, this many times as fast: under a fifth of a second, since the window keeps the keyboard until
+ *  it is gone. */
+export const FOLD_RATE = 3;
 /** How many pictures a second are worked out; between two of them the browser goes in a straight line. */
 const RATE = 60;
 /** The face as it is drawn, and how much of the drop it fills. */

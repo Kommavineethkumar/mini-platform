@@ -7,6 +7,7 @@
 // which ones and for how long. A planned block is an ordinary "Only me" event with nobody else on it: it never leaves this
 // device, invites nobody, and the river never changes an event that is already there.
 import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, isAbout, minuteOfDay, spanInDay, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { projectIn } from "./about";
 import { isTimed, type OverlayItem } from "./overlays";
 
 /** Schedule's own Labs switch (manifest setting `labsRiver`). */
@@ -74,7 +75,7 @@ export function reachesOf(stones: Stone[], win: Reach): { open: Stretch[]; narro
   const open: Stretch[] = [];
   const narrows: Narrow[] = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
-    const a = cuts[i]!, b = cuts[i + 1]!;
+    const a = cuts[i], b = cuts[i + 1];
     const here = inWin.filter((s) => s.from < b && s.to > a);
     if (here.length === 0) {
       const last = open[open.length - 1];
@@ -160,12 +161,12 @@ export function planSpan(s: Reach, minute: number, nowMinute: number | null): Re
 }
 
 /** What a block planned in the River says in its notes, so the River can tell its own blocks from other events. */
-export const PLANNED_NOTE = "Planned from a Team board task.";
+export const PLANNED_NOTE = "Planned from a Board task.";
 
 /** The ordinary event a planned task becomes: an hour of build time with nobody else on it. It says which task it is for, so Board can show the time. */
-export function taskBlock(task: { title: string; open?: OverlayItem["open"] }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
+export function taskBlock(task: { title: string; open?: OverlayItem["open"]; project?: string }, me: Person, dayStart: number, span: Reach): ScheduleEvent {
   const title = task.title.trim().slice(0, 120) || "Planned task";
-  const about = { app: task.open?.app, task: task.open?.params?.task, title };
+  const about = { app: task.open?.app, task: task.open?.params?.task, title, ...projectIn(task.project) };
   return {
     title,
     kind: "build",
@@ -201,6 +202,8 @@ export interface RiverTask {
   /** The minute of its day the task is due at, when the board gave a time; left out for a date alone. */
   at?: number;
   open: OverlayItem["open"];
+  /** The project whose board it is on, when the Board says so. */
+  project?: string;
 }
 
 /** Open Team board tasks with a due date: due on the day, then overdue (oldest first), then due within `aheadDays`. */
@@ -210,7 +213,7 @@ export function riverTasks(items: OverlayItem[], dayStart: number, aheadDays = 7
   const rank = { due: 0, overdue: 1, soon: 2 } as const;
   return items
     .filter((i) => i.source === "board" && !isTimed(i) && dayFromKey(i.day) !== null && i.day <= last)
-    .map((i): RiverTask => ({ id: i.id, title: i.title, due: i.day, when: i.day === today ? "due" : i.day < today ? "overdue" : "soon", ...(i.dueMinute !== undefined ? { at: i.dueMinute } : {}), open: i.open }))
+    .map((i): RiverTask => ({ id: i.id, title: i.title, due: i.day, when: i.day === today ? "due" : i.day < today ? "overdue" : "soon", ...(i.dueMinute !== undefined ? { at: i.dueMinute } : {}), open: i.open, ...(i.project !== undefined ? { project: i.project } : {}) }))
     .sort((a, b) => rank[a.when] - rank[b.when] || (a.due < b.due ? -1 : a.due > b.due ? 1 : a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
     .slice(0, limit);
 }

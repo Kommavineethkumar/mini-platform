@@ -81,7 +81,7 @@ it.each([["the full chat", Chat], ["the side panel", Panel]] as const)("in %s, o
   await press(button("Put in Terminal"));
   expect(sent).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { ...RAN, reply: { chat: "conv_1" } } });
   await press(button("See what changed"));
-  expect(sent).toHaveBeenLastCalledWith({ intent: "show.changes", data: { paths: [`${WORKSPACE}/src/cart.ts`, "/w/shop/a.ts"], title: "Fix the total" } });
+  expect(sent).toHaveBeenLastCalledWith({ intent: "show.changes", data: { paths: [`${WORKSPACE}/src/cart.ts`, "/w/shop/a.ts"], title: "Fix the total", run: { chat: "conv_1", run: "r1" } } });
   expect(sent).toHaveBeenCalledTimes(2);
 });
 

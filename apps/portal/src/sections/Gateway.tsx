@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field, textPx } from "@mini/kit";
+import { Button, Card, IconButton, Pill, Section, Select, SettingRow, TextArea, Toggle, Field, textPx } from "@mini/kit";
 import * as api from "../portal";
+import { FitTable } from "../fitTable";
 import { Async, EmptyState, Note, Page, SaidWith, run, useBusy, useResource, PageHead } from "../kitx";
 import { Fold } from "../fold";
 import { can } from "../perms";
@@ -40,7 +41,7 @@ function GatewayScope({ account, org, operator }: { account: string; org: string
         )}
       </Async>
       <Fold id="gateway.requests" title="Past requests" sub="Recent AI requests and usage holds.">
-        <GatewayRequests org={org} />
+        <div class="portal-fold-stack"><GatewayRequests org={org} /></div>
       </Fold>
     </Page>
   );
@@ -182,13 +183,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         right={guarded ? <Button kind="primary" disabled={busy || !dirty || stale || !!recovery} onClick={save}>Save changes</Button> : <Pill kind={saved.enabled ? "ok" : "neutral"} dot>{saved.enabled ? "On" : "Off"}</Pill>} />
       {!canEdit && <Note icon="lock">Only owners and admins can change the gateway. You can see the budget and your own spend.</Note>}
       {canEdit && !view.supportsConditionalSave && <Note icon="lock">Update Portal to edit AI budget settings without overwriting another administrator’s changes.</Note>}
-      {canEdit && (stale || recovery) && <Note icon="warn">
-        {recovery === "unknown" ? "Portal did not confirm the save. Your draft was kept. Check the current settings before making another change."
-          : "The saved AI budget settings changed. Your draft was kept. Review the current settings before making another change."}
-        <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+      {canEdit && (stale || recovery) && <Note icon="warn"
+        action={<div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
           <Button size="sm" disabled={busy || !view.supportsConditionalSave} onClick={compareCurrent}>Compare with current settings</Button>
           <Button size="sm" disabled={busy} onClick={loadCurrent}>Discard draft and load current settings</Button>
-        </div>
+        </div>}>
+        {recovery === "unknown" ? "Portal did not confirm the save. Your draft was kept. Check the current settings before making another change."
+          : "The saved AI budget settings changed. Your draft was kept. Review the current settings before making another change."}
         {compared !== undefined && compared !== savedVersion && <p>The comparison is out of date. Compare again to see the current budgets.</p>}
       </Note>}
       {guarded && edit && (stale || recovery) && compared !== undefined && compared === savedVersion &&
@@ -284,12 +285,12 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         {rows.list.length === 0 && !rows.none && u.byWorkspace.length === 0 ? (
           <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use AI models." />
         ) : (
-          <Table label="Usage by workspace" rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
-            { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
-            { key: "s", title: "AI spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
+          <FitTable at={800} label="Usage by workspace" rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
+            { key: "n", title: "Workspace", render: (r) => <b style={{ display: "block", minWidth: 160, fontWeight: "var(--fw-semibold)", whiteSpace: "normal" }}>{r.name}</b> },
+            { key: "s", title: "AI spend", width: 128, narrow: "keep", align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
             { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (r) => <span class="num muted">{formatTokens(r.w?.inputTokens ?? 0)} / {formatTokens(r.w?.outputTokens ?? 0)}</span> },
             { key: "r", title: "Requests", width: 90, align: "right", render: (r) => <span class="num muted">{r.w?.requests ?? 0}</span> },
-            { key: "b", title: "Budget (USD)", width: 170, render: (r) => {
+            { key: "b", title: "Budget (USD)", width: 280, blank: (r) => r.id === null, render: (r) => {
               if (r.id === null) return <span class="muted">—</span>;
               const id = r.id;
               const limit = r.capacity ? (r.capacity.limitMicros ?? 0) : (saved.workspaceBudgetsMicros[id] ?? 0);

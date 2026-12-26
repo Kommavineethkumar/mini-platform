@@ -34,7 +34,7 @@ export interface QrCode {
 
 /** Data codewords available at a version (level L). */
 export function dataCapacity(version: number): number {
-  const [, groups] = ECC_L[version]!;
+  const [, groups] = ECC_L[version];
   return groups.reduce((n, [blocks, data]) => n + blocks * data, 0);
 }
 
@@ -68,8 +68,8 @@ export function rsDivisor(degree: number): number[] {
   let root = 1;
   for (let i = 0; i < degree; i++) {
     for (let j = 0; j < result.length; j++) {
-      result[j] = gfMul(result[j]!, root);
-      if (j + 1 < result.length) result[j]! ^= result[j + 1]!;
+      result[j] = gfMul(result[j], root);
+      if (j + 1 < result.length) result[j] ^= result[j + 1];
     }
     root = gfMul(root, 0x02);
   }
@@ -82,7 +82,7 @@ export function rsRemainder(data: readonly number[], divisor: readonly number[])
   for (const b of data) {
     const factor = b ^ result.shift()!;
     result.push(0);
-    divisor.forEach((coef, i) => { result[i]! ^= gfMul(coef, factor); });
+    divisor.forEach((coef, i) => { result[i] ^= gfMul(coef, factor); });
   }
   return result;
 }
@@ -111,7 +111,7 @@ export function dataCodewords(bytes: readonly number[], version: number): number
 
 /** Splits data into blocks, adds error correction and interleaves, as the symbol stores them. */
 export function interleave(data: readonly number[], version: number): number[] {
-  const [ecLen, groups] = ECC_L[version]!;
+  const [ecLen, groups] = ECC_L[version];
   const divisor = rsDivisor(ecLen);
   const blocks: { data: number[]; ec: number[] }[] = [];
   let k = 0;
@@ -124,8 +124,8 @@ export function interleave(data: readonly number[], version: number): number[] {
   }
   const out: number[] = [];
   const maxData = Math.max(...blocks.map((b) => b.data.length));
-  for (let i = 0; i < maxData; i++) for (const b of blocks) if (i < b.data.length) out.push(b.data[i]!);
-  for (let i = 0; i < ecLen; i++) for (const b of blocks) out.push(b.ec[i]!);
+  for (let i = 0; i < maxData; i++) for (const b of blocks) if (i < b.data.length) out.push(b.data[i]);
+  for (let i = 0; i < ecLen; i++) for (const b of blocks) out.push(b.ec[i]);
   return out;
 }
 
@@ -158,7 +158,7 @@ const MASKS: ((x: number, y: number) => boolean)[] = [
   (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0,
   (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
 ];
-export const maskAt = (mask: number, x: number, y: number) => MASKS[mask]!(x, y);
+export const maskAt = (mask: number, x: number, y: number) => MASKS[mask](x, y);
 
 class Grid {
   readonly size: number;
@@ -169,18 +169,18 @@ class Grid {
     this.modules = Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
     this.fn = Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
   }
-  set(x: number, y: number, dark: boolean) { this.modules[y]![x] = dark; this.fn[y]![x] = true; }
+  set(x: number, y: number, dark: boolean) { this.modules[y][x] = dark; this.fn[y][x] = true; }
 
   drawFunctionPatterns() {
     const { size } = this;
     for (let i = 0; i < size; i++) { this.set(6, i, i % 2 === 0); this.set(i, 6, i % 2 === 0); }
     this.finder(3, 3); this.finder(size - 4, 3); this.finder(3, size - 4);
-    const pos = ALIGNMENT[this.version]!;
+    const pos = ALIGNMENT[this.version];
     const last = pos.length - 1;
     for (let i = 0; i < pos.length; i++) {
       for (let j = 0; j < pos.length; j++) {
         if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) continue;
-        this.alignment(pos[i]!, pos[j]!);
+        this.alignment(pos[i], pos[j]);
       }
     }
     this.drawFormat(0); // reserve the area; redrawn with the chosen mask
@@ -230,8 +230,8 @@ class Grid {
           const x = right - j;
           const upward = ((right + 1) & 2) === 0;
           const y = upward ? size - 1 - vert : vert;
-          if (!this.fn[y]![x] && i < data.length * 8) {
-            this.modules[y]![x] = bit(data[i >>> 3]!, 7 - (i & 7));
+          if (!this.fn[y][x] && i < data.length * 8) {
+            this.modules[y][x] = bit(data[i >>> 3], 7 - (i & 7));
             i++;
           }
         }
@@ -239,7 +239,7 @@ class Grid {
     }
   }
   applyMask(mask: number) {
-    for (let y = 0; y < this.size; y++) for (let x = 0; x < this.size; x++) if (!this.fn[y]![x] && maskAt(mask, x, y)) this.modules[y]![x] = !this.modules[y]![x];
+    for (let y = 0; y < this.size; y++) for (let x = 0; x < this.size; x++) if (!this.fn[y][x] && maskAt(mask, x, y)) this.modules[y][x] = !this.modules[y][x];
   }
 }
 
@@ -261,12 +261,12 @@ export function penalty(m: readonly (readonly boolean[])[]): number {
       if (lightBefore || lightAfter) score += 40;
     }
   };
-  for (let y = 0; y < size; y++) line((i) => m[y]![i]!);
-  for (let x = 0; x < size; x++) line((i) => m[i]![x]!);
+  for (let y = 0; y < size; y++) line((i) => m[y][i]);
+  for (let x = 0; x < size; x++) line((i) => m[i][x]);
   for (let y = 0; y + 1 < size; y++) {
     for (let x = 0; x + 1 < size; x++) {
-      const c = m[y]![x];
-      if (c === m[y]![x + 1] && c === m[y + 1]![x] && c === m[y + 1]![x + 1]) score += 3;
+      const c = m[y][x];
+      if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3;
     }
   }
   let dark = 0;

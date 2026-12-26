@@ -13,7 +13,7 @@ import { useLabSwitch } from "../labSwitch";
 import { showSpot } from "../placeView";
 import type { NotesRefs, Sel } from "../ui/types";
 import { DayRow, DayStrip } from "./DayParts";
-import { DAY_KEY, addTodos, dayBook, dayName, dayNotes, dayOf, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type Moved } from "./model";
+import { DAY_KEY, addTodos, dayBook, dayBookOver, dayName, dayNotes, dayOf, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type Moved } from "./model";
 
 export const TODAY_LAB = "labsToday";
 
@@ -54,8 +54,8 @@ export function useToday(
   }, [on, ws]);
   /** Change what is kept, on top of what storage holds now (another pane may have written it). A failed read writes nothing. */
   const keep = async (at: string | undefined, change: (b: DayBook) => DayBook) => {
-    const next = change(dayBook(await mini.kv.get(DAY_KEY, at)));
-    await mini.kv.set(DAY_KEY, next, at);
+    const stored = await mini.kv.get(DAY_KEY, at), next = change(dayBook(stored));
+    await mini.kv.set(DAY_KEY, dayBookOver(stored, next), at);
     if (at === workspace.current) setBook({ ws: at, book: next });
   };
 

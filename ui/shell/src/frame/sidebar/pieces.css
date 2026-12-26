@@ -1,0 +1,6 @@
+/* The sidebar's live pieces (Labs). Their pages lie over the frame, so nothing here scrolls: the Browser keeps them low enough. */
+.sb-pieces { flex: none; margin: 0 var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }
+.sp-frame { position: relative; overflow: hidden; }
+.sp-frame > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.sp-frame[data-away] { display: none; }
+.sp-away { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); color: var(--sb-label3); }

@@ -2,6 +2,7 @@
 // at one scale. Each runs in its own copy of the preview sandbox with the same start data and no channel back but the fit it
 // measured. A caption under each picks that size; a line under it says whether it fits; a Fix button puts a change request in
 // the box when something does not.
+import { drawFrame } from "./repaint";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { buildAppDoc } from "../core/preview";
@@ -70,7 +71,7 @@ export function AllSizes({ html, theme, kv, sandbox, onPick, onFix }: {
             <figure key={s.id} class="bd-size" style={{ width: `${Math.round(s.px * scale)}px` }}>
               <div class="bd-size-frame" style={{ height: `${Math.round(tall * scale)}px` }}>
                 {/* Opaque origin, scripts and the app's dialogs only, as on the stage: no copy can reach Builder or Mini. */}
-                <iframe title={`Your app at ${s.label.toLowerCase()} size`} sandbox={sandbox} srcDoc={docs[i]?.doc}
+                <iframe title={`Your app at ${s.label.toLowerCase()} size`} sandbox={sandbox} srcDoc={docs[i]?.doc} onLoad={(e) => drawFrame(e.currentTarget)}
                   referrerpolicy="no-referrer"
                   style={{ width: `${s.px}px`, height: `${tall}px`, transform: `scale(${scale})` }} />
               </div>

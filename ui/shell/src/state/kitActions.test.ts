@@ -215,7 +215,7 @@ describe("a newer version for an existing workspace", () => {
     const u = (await checkKitUpdate("local:ws_1"))!;
     expect(u.available).toBe(true);
     expect(u.latest.version).toBe(2);
-    expect(u.diff!.summary.join("\n")).toMatch(/Adds dev\.mini\.notes[\s\S]*Drops[\s\S]*Layout changes[\s\S]*Board/);
+    expect(u.diff!.summary.join("\n")).toMatch(/Adds Notes[\s\S]*Drops[\s\S]*Layout changes[\s\S]*Board/);
     expect(u.diff!.host).toEqual({ from: "1.2.0", to: "1.3.0" });
     expect(u.plan!.declinedApps).toEqual([]); // the v1 choice to leave the agent out is not in v2's apps, so nothing is declined
     // nothing moved: not the stored layout, not the pointer, not the live layout, nothing written, no switch

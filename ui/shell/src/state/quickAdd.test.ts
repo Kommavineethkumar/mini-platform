@@ -62,6 +62,24 @@ describe("an event", () => {
   it("makes nothing of a day that is over, does not exist or is more than a year away", () => {
     for (const s of ["pay rent 1/1/2025 9am", "yoga 30/2 6pm", "trip 14 jan 2025 9am", "trip 29 feb 9am", "party 2026-01-05 9pm"]) expect(read(s), s).toBeNull();
   });
+  it("puts nothing on today for a day in words or figures it cannot use", () => {
+    for (const s of ["yoga 31 feb 6pm", "yoga feb 30 at 6pm", "yoga 31 april 6pm", "yoga 25.12.26 6pm", "yoga 25.12. 6pm", "we met yesterday 3pm", "we met last friday 3pm", "remind me to pay rent 31 feb 9am"]) expect(read(s), s).toBeNull();
+    // Without a time, the row still asks when.
+    expect(short(read("remind me to pay rent 31 feb"))).toBe("reminder Pay rent 31 feb | ?");
+    expect(short(read("test version 1.10.2 at 3pm"))).toContain("2026-12-24 15:00");
+  });
+  it("counts months ahead, to the last day of a shorter one", () => {
+    expect(say(event("dentist in 2 months 3pm").start)).toBe("2027-02-24 15:00");
+    expect(say(event("dentist in a month at 3pm", at(2027, 1, 31, 9)).start)).toBe("2027-02-28 15:00");
+  });
+  it("puts the hours after midnight of a night on the next day", () => {
+    expect(say(event("drinks tomorrow night at 1").start)).toBe("2026-12-26 01:00");
+    expect(say(event("drinks saturday night at 12:30").start)).toBe("2026-12-27 00:30");
+    expect(say(event("drinks saturday night at 1am").start)).toBe("2026-12-27 01:00");
+    // Said after midnight, tonight is the night that is going on.
+    expect(say(event("drinks tonight at 1", at(2027, 1, 1, 0, 20)).start)).toBe("2027-01-01 01:00");
+    expect(say(event("drinks saturday night at 9").start)).toBe("2026-12-26 21:00");
+  });
   it("says when the weekday and the date do not match, and which next Friday it took", () => {
     expect(event("dentist fri 14 jan 9am").notes[0]).toMatch(/do not match/);
     expect(event("dentist thu 14 jan 9am").notes).toEqual([]);
@@ -100,6 +118,11 @@ describe("a reminder", () => {
     ["remind me in 20 minutes to check the oven", "reminder Check the oven | 2026-12-24 11:41"],
     ["remind me in half an hour to stretch", "reminder Stretch | 2026-12-24 11:51"],
     ["remind me in 2 hours to stretch", "reminder Stretch | 2026-12-24 13:21"],
+    ["remind me in 1 hour 30 minutes to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in 1h30 to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in 1.5 hours to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in an hour and a half to stretch", "reminder Stretch | 2026-12-24 12:51"],
+    ["remind me in 2 months to renew the pass", "reminder Renew the pass | 2027-02-24 09:00"],
     ["remind me at 8 to take the bins out", "reminder Take the bins out | 2026-12-24 20:00"],
     ["remind me at 8am to take the bins out", "reminder Take the bins out | 2026-12-25 08:00"],
     ["remind me tomorrow to pay rent", "reminder Pay rent | 2026-12-25 09:00"],

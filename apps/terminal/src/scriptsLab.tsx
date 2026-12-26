@@ -57,7 +57,7 @@ export interface ScriptsLab {
 }
 
 /** It waits for a command, with nothing typed. */
-const idle = (s: LiveSession | undefined, agent: boolean): s is LiveSession => {
+export const idle = (s: LiveSession | undefined, agent: boolean): s is LiveSession => {
   if (!s || s.ended || !atPrompt(s)) return false;
   const now = s.rerunNow(agent);
   return now.accepting && !now.agent && !now.running && !now.fullscreen && !now.secret && !now.typed;
@@ -165,7 +165,7 @@ export function useScripts(d: ScriptsDeps): ScriptsLab {
   // From Mini's bar. Only the person's press: it opens the list, and what runs is what they pick there.
   useEffect(() => mini.handle(SCRIPTS_ACTION, async (_input: unknown, ctx) => {
     if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
-    if (!now.current.settings().labsScripts) throw new Error("Turn on “Run a project's scripts” in Settings › Labs first");
+    if (!now.current.settings().labsScripts) throw new Error("Turn on “Run a project's scripts” in Settings › Advanced › Labs first");
     if (mini.visible === false || !now.current.activeId) throw new Error("Open a terminal first");
     await showNow.current();
     return { ok: true };

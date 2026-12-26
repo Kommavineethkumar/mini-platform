@@ -9,17 +9,22 @@
 //
 // Two ways in: the kit's Disclosure (useUnfold), and every native <details> in the document, through one listener that is
 // installed when the kit is imported (package.json names this file under sideEffects for that). An app has nothing to add.
+// For a part of a page that a press shows, takes away or replaces with no heading of its own (a form behind a button, a field
+// that a choice asks for), there is useMakesRoom.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
-import { carry, further, land, play, pushedSince, slide, slidesBegun, toMs } from "./flight";
+import { leaveRow } from "./exit";
+import { carry, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
+import { lift, namedGround } from "./lift";
+import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
 
 /** A place read longer ago than this is no longer where a thing stands (a save that took its time, a scroll in between). */
 const FRESH_MS = 400;
 /** Where the things around a fold stood when its heading was pressed. */
-export interface Unfold { fold: HTMLElement; open: boolean; at: number; stood: Map<HTMLElement, { x: number; y: number }>; read?: number }
+export interface Unfold { fold: HTMLElement; open: boolean; at: number; stood: Map<HTMLElement, Place>; read?: number }
 
 const now = () => (typeof performance === "undefined" ? Date.now() : performance.now());
 
@@ -82,7 +87,8 @@ export function afterUnfold(was: Unfold, content: readonly HTMLElement[]): void 
     const by = dy > 0 ? dy - over : dy;
     if (Math.abs(by) < 0.5) continue;
     carry(el, top, by, was.read);
-    slide(el, 0, by, { duration, easing });
+    // In a list that names its ground, a heading on its way down covers the words that come up where it still stands.
+    slide(el, 0, by, { duration, easing }, by < 0 && shown.length && namedGround(el) ? lift(el) : undefined);
   }
   // What opened waits a beat when something has to leave its place first, so words do not cross.
   const delay = slides.length ? toMs(token("--dur-fast", ""), 70) : 0;
@@ -111,6 +117,65 @@ export function useUnfold(ref: RefObject<HTMLElement | null>, open: boolean): ()
     if (from && fold && from.open !== open) afterUnfold({ ...from, open }, [...fold.children].slice(1).filter(isEl));
   }, [open]);
   return () => { if (ref.current) was.current = beforeUnfold(ref.current, last.current); };
+}
+
+/**
+ * For a part of a page that a press shows, takes away or replaces: a form behind a button, a panel above a text, a field that a
+ * choice asks for, the rest of a short list. `shows` names what the part holds now ("" is nothing), and `ref` is the box around it,
+ * which stays on the page while it is empty; what is in the box beside the part may be there too. `opened` finds the part in it: a
+ * selector, everything in the box when left out.
+ *
+ * What the press put there fades in and drops as an opened fold does, and what stands around it slides the distance it was
+ * pushed. The places are read while the old content is still there, in the render that changes `shows`, so nothing has to be called
+ * at the press. It answers a press and nothing else: a change that comes by itself, or while the person types, is simply there.
+ */
+export function useMakesRoom(ref: RefObject<HTMLElement | null>, shows: string, opened = ":scope > *"): void {
+  const last = useRef(shows);
+  const was = useRef<Unfold | null>(null);
+  if (shows !== last.current && !was.current && ref.current) {
+    was.current = beforeUnfold(ref.current, !shows);
+    // What is beside the part inside the box: moved when the part stands before it, or when the whole is centred.
+    if (was.current?.stood.size) places([...ref.current.children], was.current.stood);
+  }
+  useLayoutEffect(() => {
+    last.current = shows;
+    const from = was.current, box = ref.current;
+    was.current = null;
+    if (!from || !box) return;
+    const part = shows ? [...box.querySelectorAll(opened)].filter(isEl) : [];
+    // The page keeps an element it can use again: what now belongs to the part arrives, and does not travel from what it was.
+    for (const el of [...from.stood.keys()]) if (part.some((p) => p.contains(el))) from.stood.delete(el);
+    afterUnfold({ ...from, open: !!shows }, part);
+  }, [shows]);
+}
+
+/**
+ * For a part of the page that goes with a press on one of its own buttons (a note put away with its cross). Call what this returns at
+ * the press. If the part has left the page soon after, a copy of it fades where it stood and what was beside it slides into the room.
+ * One that goes later, or by itself, is simply gone.
+ */
+export function useClosesUp(ref: RefObject<HTMLElement | null>): () => void {
+  const was = useRef<{ from: Unfold; place: { x: number; y: number; w: number; h: number } } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      const last = was.current, parent = el?.parentElement ?? null;
+      was.current = null;
+      if (!el || !parent || !last || now() - last.from.at > FRESH_MS) return;
+      // The render that takes it away is still going: its place is empty once that ends, before a paint.
+      queueMicrotask(() => {
+        if (el.isConnected || !parent.isConnected) return;
+        leaveRow(el, parent, last.place);
+        afterUnfold({ ...last.from, fold: parent, open: false }, []);
+      });
+    };
+  }, []);
+  return () => {
+    const el = ref.current;
+    if (!el || typeof el.animate !== "function") return;
+    const from = beforeUnfold(el, true), r = el.getBoundingClientRect();
+    if (from && r.width > 0 && r.height > 0) { from.stood.delete(el.firstElementChild as HTMLElement); was.current = { from, place: { x: r.left, y: r.top, w: r.width, h: r.height } }; }
+  };
 }
 
 /** A native <details>: read at the press, and answered in the same frame, once the browser has opened or closed it. */

@@ -2,7 +2,7 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, Button, Icon, IconButton, Sheet, Spinner } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, Sheet, Spinner, useListMotion, Waiting } from "@mini/kit";
 import { api, explain } from "../api";
 import { MoreMenu } from "../MoreMenu";
 import { fileIcon, formatBytes } from "../core";
@@ -75,6 +75,12 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
   // A folder with no folders in it has just listed its biggest files.
   const deeper = parts.some((part) => part.kind === "dir");
 
+  // An item moved to Trash leaves its lists, an Undo brings it back, and what is under it follows. Another folder is another page.
+  const inside = useRef<HTMLUListElement>(null), big = useRef<HTMLUListElement>(null), copies = useRef<HTMLElement>(null);
+  useListMotion(inside, shown.map((part) => part.path), { view: at });
+  useListMotion(big, biggest.map((file) => file.path), { view: at });
+  useListMotion(copies, sets.flatMap((set) => set.paths), { view: at });
+
   const trash = (path: string) => {
     setWrong("");
     host.trash(path, (id) => {
@@ -100,7 +106,7 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
   ]]} />;
   const bar = (part: Part) => {
     const share = shareWords(part.size, whole);
-    return <li key={part.path} class="space-row">
+    return <li key={part.path} data-flip-key={part.path} class="space-row">
       <button type="button" class="space-main" title={part.path} aria-label={`${part.kind === "dir" ? "Go into" : "Open"} ${part.name}, ${sizeWords(part)}${share ? `, ${share} of ${placeName(at)}` : ""}`}
         onClick={() => { if (part.kind === "dir") go(part.path); else host.open(part.path, "file"); }}>
         <Icon name={fileIcon(part)} size={14} />
@@ -119,10 +125,10 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
     <Button size="sm" disabled={host.busy} onClick={undo}>Undo</Button><IconButton icon="x" label="Dismiss" onClick={() => setTrashed(undefined)} /></div>}>
     <span class="sr-only" role="status">{said || (walked ? `${totalWords(parts)} in ${placeName(at)}` : "")}</span>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
-    {!walked && !failed && <div class="space-wait">
+    {!walked && !failed && <Waiting class="space-wait">
       <Spinner /><p>Looking through {placeName(folder)}…{seen > 0 && <span class="muted"> {plural(seen, "item")} so far</span>}</p>
       <Button size="sm" onClick={() => { stop.current = true; }}>Stop and show what was found</Button>
-    </div>}
+    </Waiting>}
     {wrong && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setWrong("")}>{wrong}</Banner>}
     {walked && <>
       <section aria-label={`What is in ${placeName(at)}`}>
@@ -130,26 +136,26 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
           {trail.slice(0, -1).map((path) => <Fragment key={path}><button type="button" onClick={() => go(path)}>{placeName(path)}</button><span aria-hidden="true">/</span></Fragment>)}</nav>}
         <h3 ref={heading} tabIndex={-1} class="space-h">{placeName(at)}<span>{totalWords(parts)}</span></h3>
         {ended && <p class="space-note warn"><Icon name="warn" size={13} /> {ended}</p>}
-        {parts.length ? <ul class="space-list">{shown.map(bar)}</ul> : <p class="space-note">{walked.unread.includes(at) ? "This folder was not looked into." : "Nothing to show in this folder."}</p>}
+        {parts.length ? <ul ref={inside} class="space-list">{shown.map(bar)}</ul> : <p class="space-note">{walked.unread.includes(at) ? "This folder was not looked into." : "Nothing to show in this folder."}</p>}
         {parts.length > ROWS && <Button size="sm" expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show ${parts.length - ROWS} more`}</Button>}
         {leftOut && <p class="space-note">{leftOut}</p>}
       </section>
       {deeper && biggest.length > 0 && <section aria-label="Biggest files">
         <h3 class="space-h">Biggest files</h3>
-        <ul class="space-list">{biggest.map((file) => <li key={file.path} class="space-row">
+        <ul ref={big} class="space-list">{biggest.map((file) => <li key={file.path} data-flip-key={file.path} class="space-row">
           <button type="button" class="space-main two" title={file.path} onClick={() => host.open(file.path, "file")}>
             <Icon name={fileIcon({ kind: "file", name: nameOf(file.path) })} size={14} /><span class="space-name">{nameOf(file.path)}</span><span class="space-size">{formatBytes(file.size)}</span>
             <span class="space-where">{whereWords(file.path)}</span>
           </button>{rowMenu(file.path, "file")}
         </li>)}</ul>
       </section>}
-      <section aria-label="The same file more than once">
+      <section ref={copies} aria-label="The same file more than once">
         <h3 class="space-h">The same file more than once{host.copies && setsHere.length > 0 && <Button size="sm" disabled={host.busy} onClick={() => host.copies?.(at)}>Clear out copies…</Button>}</h3>
         {!same && <p class="space-note" role="status"><Spinner /> Comparing files of the same size…</p>}
         {same && !setsHere.length && <p class="space-note">No copies found. Files under 1 KB are not compared.</p>}
         {sets.map((set) => <div key={set.paths.join("\n")} class="space-same">
           <p><strong>{nameOf(set.paths[0] ?? "")}</strong><span>{plural(set.paths.length, "copy", "copies")}, {formatBytes(set.size)} each</span></p>
-          <ul class="space-list">{set.paths.map((path) => <li key={path} class="space-row">
+          <ul class="space-list">{set.paths.map((path) => <li key={path} data-flip-key={path} class="space-row">
             <button type="button" class="space-main" title={path} onClick={() => host.open(path, "file")}><Icon name={fileIcon({ kind: "file", name: nameOf(path) })} size={14} /><span class="space-name path">{path}</span></button>
             {rowMenu(path, "file")}
           </li>)}</ul>

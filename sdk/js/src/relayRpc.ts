@@ -122,10 +122,10 @@ export class RelayRpc {
   }
 
   /** Direct parsed-JSON variant: avoids stringify -> Response -> text() -> JSON.parse round-trip on Relay WS frames. */
-  async requestJson(method: string, path: string, body: unknown, init: RequestInit | undefined, http: () => Promise<Response>): Promise<RelayJsonResult> {
+  async requestJson(method: string, path: string, body: unknown, init: RequestInit | undefined, http: (preSerializedJson?: string) => Promise<Response>): Promise<RelayJsonResult> {
     const signal = init?.signal;
     if (signal?.aborted) throw signal.reason;
-    const viaHttp = async (): Promise<RelayJsonResult> => ({ kind: "response", response: await http() });
+    const viaHttp = async (preSerializedJson?: string): Promise<RelayJsonResult> => ({ kind: "response", response: await http(preSerializedJson) });
     // Fast path for local loopback / disabled RelayRpc: skip URL parsing, Reflect.ownKeys, and regex checks on every request.
     if (this.state.kind === "disabled") return viaHttp();
     // Any extra fetch semantics (headers, credentials, redirect, body, etc.) belong to HTTP.
@@ -141,13 +141,13 @@ export class RelayRpc {
     if (state.kind !== "ready") return viaHttp();
     if (state.socket.readyState !== 1) { this.failed(state.socket); return viaHttp(); }
 
-    const resolveResult = async (result: Result): Promise<RelayJsonResult> => {
+    const resolveResult = async (result: Result, preSerializedJson?: string): Promise<RelayJsonResult> => {
       if (result.kind === "disconnected") {
-        if (method === "GET" || method === "HEAD") return viaHttp();
+        if (method === "GET" || method === "HEAD") return viaHttp(preSerializedJson);
         throw this.networkError();
       }
       if (result.kind === "error") throw result.error;
-      if (result.kind === "http") return viaHttp();
+      if (result.kind === "http") return viaHttp(preSerializedJson);
       return { kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body };
     };
 
@@ -160,20 +160,21 @@ export class RelayRpc {
 
     if (this.pending.size >= state.maxInFlight) return viaHttp();
     const id = String(++this.nextId);
+    let json: string | undefined;
     let wire: string | undefined;
     try {
       // Serialize the body as fetch does, including toJSON's root key and omitted undefined fields.
-      const json = body === undefined ? undefined : wireJson(body);
+      json = body === undefined ? undefined : wireJson(body);
       if (body === undefined || json !== undefined) {
         // `path` is already validated by `rpcPath` (no quotes, backslashes, or control chars).
         const bodyPart = json === undefined ? "" : `,"body":${json}`;
         wire = `{"id":"${id}","method":"${method}","path":"${path}"${this.instanceJson}${bodyPart}}`;
       }
     } catch { return viaHttp(); }
-    if (wire === undefined || wireExceedsMax(wire, state.maxBody)) return viaHttp();
+    if (wire === undefined || wireExceedsMax(wire, state.maxBody)) return viaHttp(json);
     // A user-supplied toJSON can abort, renew a token, or make another request.
     if (signal?.aborted) throw signal.reason;
-    if (this.state !== state || this.pending.size >= state.maxInFlight) return viaHttp();
+    if (this.state !== state || this.pending.size >= state.maxInFlight) return viaHttp(json);
 
     const rawPromise = new Promise<Result>((resolve) => {
       let settled = false;
@@ -197,7 +198,7 @@ export class RelayRpc {
       );
     }
 
-    return await resolveResult(await raceWithSignal(rawPromise, signal));
+    return await resolveResult(await raceWithSignal(rawPromise, signal), json);
   }
 
   private connect(): void {

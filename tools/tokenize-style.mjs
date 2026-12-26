@@ -183,7 +183,7 @@ function makeLineOf(text) {
 
 const NUM = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const FS_VALUE = new RegExp(String.raw`^calc\(\s*(${NUM})px\s*\*\s*var\(--text-scale\)\s*\)$|^(${NUM})px$`);
-const PX_VALUE = new RegExp(String.raw`^(${NUM})px$`);
+const PX_VALUE = new RegExp(`^(${NUM})px$`);
 
 /**
  * Reads the scales from the top-level `:root` rule(s) of tokens.css:
@@ -403,7 +403,7 @@ function styleRegions(masked) {
   const regions = [];
   const starts = [];
   for (const m of masked.matchAll(/\bstyle=\{\s*\{/g)) starts.push(m.index + m[0].length - 1);
-  for (const m of masked.matchAll(/\bCSSProperties\b[\s>\]\[]*(?:=>?)\s*\(?\s*\{/g)) starts.push(m.index + m[0].length - 1);
+  for (const m of masked.matchAll(/\bCSSProperties\b[\s>\][]*(?:=>?)\s*\(?\s*\{/g)) starts.push(m.index + m[0].length - 1);
   for (const open of starts.sort((a, b) => a - b)) {
     if (regions.some(([a, b]) => open > a && open < b)) continue;
     const close = closeBrace(masked, open);

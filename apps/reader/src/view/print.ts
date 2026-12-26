@@ -4,6 +4,8 @@ import { outputScale } from "./renderQueue";
 
 export type PrintChoice = { kind: "all" } | { kind: "current" } | { kind: "range"; text: string };
 export const PRINT_DPI = 150, PRINT_WARN_PAGES = 100, PRINT_CHECK_MS = 1500;
+/** On Linux: this long back in the page without a print, the print window was cancelled. */
+export const CANCELLED_MS = 5000;
 
 const LOCAL_PAGE_DIGITS = /[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\uff10-\uff19]/g;
 const PAGE_ZEROES = [0x660, 0x6f0, 0x966, 0xff10];
@@ -25,12 +27,22 @@ export function parseRange(text: string, pages: number): { from: number; to: num
   return { from, to };
 }
 
+/** Pages and ranges with commas between them ("1, 3-5, 9"), each page once and in the order of the document; null when any part names none. */
+export function parsePages(text: string, pages: number): number[] | null {
+  const all = new Set<number>();
+  for (const part of text.replace(/[,;،、，]\s*$/, "").split(/[,;،、，]/)) {
+    const r = parseRange(part, pages);
+    if (!r) return null;
+    for (let n = r.from; n <= r.to; n++) all.add(n);
+  }
+  return [...all].sort((a, b) => a - b);
+}
+
 /** The page numbers a choice stands for, or null when it names none. Never an empty array. */
 export function pagesFor(choice: PrintChoice, current: number, pages: number): number[] | null {
   if (!Number.isSafeInteger(pages) || pages < 1) return null;
   if (choice.kind === "current") return Number.isInteger(current) && current >= 1 && current <= pages ? [current] : null;
-  const r = choice.kind === "all" ? { from: 1, to: pages } : parseRange(choice.text, pages);
-  return r && Array.from({ length: r.to - r.from + 1 }, (_, i) => r.from + i);
+  return choice.kind === "all" ? Array.from({ length: pages }, (_, i) => i + 1) : parsePages(choice.text, pages);
 }
 
 /** One print job: the container it put in the page, and everything that must be undone when it ends. */
@@ -101,7 +113,7 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
     o.onProgress(0, pages.length);
     for (let i = 0; i < pages.length; i++) {
       check();
-      const page = await wait(doc.getPage(pages[i]!));
+      const page = await wait(doc.getPage(pages[i]));
       let canvas: HTMLCanvasElement | null = null;
       try {
         check();
@@ -143,7 +155,7 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
       o.onProgress(i + 1, pages.length);
     }
 
-    const [w0, h0] = sizes[0]!;
+    const [w0, h0] = sizes[0];
     const alike = sizes.every(([w, h]) => Math.abs(w - w0) <= 0.5 && Math.abs(h - h0) <= 0.5);
     const style = document.createElement("style");
     style.textContent = `@page { ${alike ? `size: ${Math.round(w0 * 100) / 100}pt ${Math.round(h0 * 100) / 100}pt; ` : ""}margin: 0 }`;
@@ -151,22 +163,32 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
 
     check();
 
-    let before = false, after = false, wake: (() => void) | null = null;
-    const onBefore = () => { before = true; wake?.(); };
+    let before = false, after = false, open = false, wake: (() => void) | null = null;
+    const onBefore = () => { before = open = true; wake?.(); };
     const onAfter = () => { if (!before) return; after = true; if (waiting === job) job.clean(); };
     window.addEventListener("beforeprint", onBefore);
     window.addEventListener("afterprint", onAfter);
     undo.push(() => { window.removeEventListener("beforeprint", onBefore); window.removeEventListener("afterprint", onAfter); });
+    // On Linux the page hears of a print only once Print is pressed: until then, the page losing the focus says that the print
+    // window is open. Back for a while without a print, it was cancelled, and the pages made for it go.
+    if (navigator.userAgent.includes("X11")) {
+      let back: ReturnType<typeof setTimeout> | undefined;
+      const onBlur = () => { open = true; clearTimeout(back); wake?.(); };
+      const onFocus = () => { if (open && !before) { clearTimeout(back); back = setTimeout(() => { if (!before && waiting === job) job.clean(); }, CANCELLED_MS); } };
+      window.addEventListener("blur", onBlur);
+      window.addEventListener("focus", onFocus);
+      undo.push(() => { clearTimeout(back); window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus); });
+    }
 
     if (typeof window.print !== "function") { job.clean(); return "unavailable"; }
     try { window.print(); } catch { job.clean(); return "unavailable"; }
-    if (!before) {
+    if (!open) {
       await wait(new Promise<void>((res) => { wake = res; timer = setTimeout(res, PRINT_CHECK_MS); }));
       clearTimeout(timer);
       // Once the dialog is reading the pages, only being stopped from outside ends the job.
-      if (before) { if (job.stopped) throw CANCEL; } else check();
+      if (open) { if (job.stopped) throw CANCEL; } else check();
     }
-    if (!before) { job.clean(); return "unavailable"; }
+    if (!open) { job.clean(); return "unavailable"; }
     if (after) { job.clean(); return "printed"; }
     // The dialog may still be reading the pages: they stay until `afterprint`, `clearPrint()` or the next job.
     if (job.stopped) throw CANCEL;

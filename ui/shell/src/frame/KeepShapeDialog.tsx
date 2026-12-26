@@ -1,7 +1,7 @@
 // Save the shape of a workspace or project as a set for the next one (docs/design/project-starters.md). Every item is listed with
 // exactly what is kept of it, and can be left out; where the project's name stands, the next one's will. Nothing here is changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Icon, Skeleton } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Icon, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { AppIcon } from "../pages/common/ui";
 import { newSetId, readShape, removeSet, saveSet, savedSets } from "../state/savedSets";
@@ -9,7 +9,7 @@ import { SET_NAME_MAX, SHAPE_KINDS, lastDay, nameParts, setFrom, shapeLine, type
 import { STARTER_APPS } from "../state/starterApps";
 import { NAME_MAX, dayFromKey, dayKey } from "../state/starterSets";
 import { closeShape, placeName, placeWord, shapeSheet } from "../state/starters";
-import { appById, toast } from "../state/store";
+import { toast } from "../state/store";
 import "./starters.css";
 
 export function KeepShapeDialog() {
@@ -66,7 +66,7 @@ function Keep({ scope }: { scope: CollabScope }) {
       {failed ? (
         <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
       ) : !shape ? (
-        <div class="starter-sets" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        <Waiting class="starter-sets" role="status" aria-label={`Reading what is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : !items.length ? (
         <Empty icon="bookmark" title={`Nothing is in ${place} yet`} sub="A set is made from tasks, notes, events, named frames on the canvas, first steps and who to ask." />
       ) : <>
@@ -82,9 +82,9 @@ function Keep({ scope }: { scope: CollabScope }) {
             if (!mine.length) return null;
             return (
               <fieldset key={kind} disabled={busy}>
-                <legend>{app ? <AppIcon icon={appById.value.get(app.id)?.manifest.icon} name={app.name} size={18} /> : <Icon name={list?.icon ?? "check"} size={18} />}<span>{(app ?? list)?.name}</span></legend>
+                <legend>{app ? <AppIcon appId={app.id} name={app.name} size={18} /> : <Icon name={list?.icon ?? "check"} size={18} />}<span>{(app ?? list)?.name}</span></legend>
                 {kind === "topic" && <p class="starter-more">Names of people are not kept. Whoever starts from the set chooses who looks after each.</p>}
-                {mine.length > 3 && <div><Button size="sm" kind="ghost" onClick={() => flip(mine.map((i) => i.id), !all)}>{all ? `Leave out all ${MORE[kind][1]}` : `Keep all ${MORE[kind][1]}`}</Button></div>}
+                {mine.length > 3 && <div><Button class="flush" size="sm" kind="ghost" onClick={() => flip(mine.map((i) => i.id), !all)}>{all ? `Leave out all ${MORE[kind][1]}` : `Keep all ${MORE[kind][1]}`}</Button></div>}
                 {mine.map((i) => (
                   <Checkbox key={i.id} checked={!off.has(i.id)} disabled={busy} sub={shapeLine(i, date) || undefined} onChange={(on) => flip([i.id], on)}
                     label={(titles.get(i.id) ?? [i.title]).flatMap((part, n) => (n ? [<em class="starter-name" key={n}>name</em>, part] : [part]))} />

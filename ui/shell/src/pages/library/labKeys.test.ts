@@ -50,7 +50,17 @@ describe("lab switches in an app's Library settings form", () => {
       else expect(isAppLabKey(AGENT_APP, l.switch.key), l.id).toBe(false);
     }
   });
-  it("hides each lab key the bundled apps' manifests declare, so a lab is listed once (in Settings › Labs)", () => {
+  it("says a lab comes on only when its app's manifest does, so Settings › Advanced › Labs never lists one as the person's own choice", () => {
+    const wrong = LABS.flatMap((l) => {
+      if (l.switch.kind !== "app") return [];
+      const { app, key } = l.switch, file = join(__dirname, "../../../../../apps", app.slice(app.lastIndexOf(".") + 1), "manifest.json");
+      if (!existsSync(file)) return [];
+      const m = JSON.parse(readFileSync(file, "utf8")) as { settings?: { key: string; default?: unknown }[] };
+      return (m.settings?.find((d) => d.key === key)?.default === true) === (l.defaultOn === true) ? [] : [l.id];
+    });
+    expect(wrong).toEqual([]);
+  });
+  it("hides each lab key the bundled apps' manifests declare, so a lab is listed once (in Settings › Advanced › Labs)", () => {
     const appsDir = join(__dirname, "../../../../../apps");
     if (!existsSync(appsDir)) return;
     let seen = 0;
@@ -59,7 +69,7 @@ describe("lab switches in an app's Library settings form", () => {
       if (!existsSync(file)) continue;
       const m = JSON.parse(readFileSync(file, "utf8")) as { id?: string; settings?: { key: string }[] };
       if (!m.id || !Array.isArray(m.settings)) continue;
-      const labKeys = LABS.flatMap((l) => (l.switch.kind === "app" && l.switch.app === m.id ? [l.switch.key] : []));
+      const labKeys = LABS.flatMap((l) => (l.switch.kind === "app" && l.switch.app === m.id ? [l.switch.key, ...(l.was ?? [])] : []));
       const listed = libraryFormDefs(m.id, m.settings).map((d) => d.key);
       for (const k of labKeys) { expect(listed, `${m.id}: ${k}`).not.toContain(k); seen++; }
       const owned: readonly string[] = m.id === BROWSER_APP ? TAB_KEYS : m.id === AGENT_APP ? RUN_COST_KEYS : [];

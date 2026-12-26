@@ -6,6 +6,7 @@ import type { RemoteCommandResult, RemotePendingRequest, RemoteRequestDecision }
 import { AGENT_APP_ID, fmtCountdown } from "../model";
 import { OFFER_LABEL, needsPresence, phoneForm, presenceReason, type PhoneForm } from "../approval";
 import { FeedbackIcon, riskKind, sentence, useNow } from "./bits";
+import { useCame } from "./motion";
 import type { RemoteCtl } from "./state";
 
 const RISK_RANK = { low: 0, medium: 1, high: 2 } as const;
@@ -180,8 +181,6 @@ export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boole
   const reqs = ctl.snapshot.requests;
   // A request that was answered leaves, and the ones under it close up. One that arrives by itself does not move anything.
   const list = useRef<HTMLDivElement>(null);
-  useListMotion(list, reqs.map((r) => r.id), { selector: ":scope > article", view: kind });
-  if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now." /> : null;
   const focused = ctl.target.app?.id;
   const questions = reqs.filter((r) => r.kind === "question").length;
   const approvals = reqs.length - questions;
@@ -190,6 +189,11 @@ export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boole
   const active = both ? kind : "all";
   const shown = reqs.filter((r) => active === "all" || (active === "questions") === (r.kind === "question"));
   const sorted = inAskedOrder(shown).sort((a, b) => Number(b.appId === focused) - Number(a.appId === focused));
+  // The cards take their keys by order, so the keys are those of the cards as drawn.
+  const keys = sorted.map((r) => r.id);
+  useListMotion(list, keys, { selector: ":scope > article", view: active });
+  useCame(list, keys, ":scope > article", active);
+  if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now" /> : null;
   return (
     <>
       {both && (

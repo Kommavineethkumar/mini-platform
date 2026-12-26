@@ -2,7 +2,7 @@
 // so `host.webview` is answered here by a second page of the same Chrome: its scripts, presses and pictures are real, the site is made up.
 // `--binary <mini>` or MINI_E2E_BINARY; pictures go to MINI_SHOTS.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
 const APP = "dev.mini.browser", URL_ = "https://hall.example/?session=abc";
@@ -31,7 +31,7 @@ try {
     return v;
   };
   const record = async (frame) => {
-    await frame.getByRole("menuitem", { name: "Make a how-to guide…" }).click();
+    await (await browserMenuRow(frame, "Make a how-to guide…")).click();
     await frame.getByRole("region", { name: "Making a how-to guide" }).waitFor(); await site.waitForTimeout(900);
     await site.getByRole("link", { name: "Book" }).first().click(); await site.waitForTimeout(900);
     await site.getByLabel("Your name").pressSequentially("Rosa Marsh"); await site.waitForTimeout(700);
@@ -41,8 +41,8 @@ try {
 
   await check("switch off: no row in the menu", async () => {
     const { page, frame } = await open({ settings: {} });
-    await frame.getByRole("menuitem", { name: "Select part of the page…" }).waitFor();
-    assert.equal(await frame.getByRole("menuitem", { name: "Make a how-to guide…" }).count(), 0);
+    assert.ok(await browserMenuRow(frame, "Select part of the page…"));
+    assert.equal(await browserMenuRow(frame, "Make a how-to guide…"), undefined);
     await page.close();
   });
 
@@ -55,7 +55,8 @@ try {
     await editor.waitFor();
     const says = await editor.getByRole("textbox").evaluateAll((all) => all.map((x) => x.value));
     assert.deepEqual(says, ["How to book a room", "Open hall.example", "Press “Book” for “Garden room”", "Type your name in “Your name”", "Type your password in “Password”", "Press “Request this booking”"]);
-    assert.doesNotMatch(await frame.evaluate(() => document.documentElement.innerHTML), /Rosa Marsh|hunter2|session=abc/);
+    // The address field has the open page's own address, as it should; nothing else may.
+    assert.doesNotMatch(await frame.evaluate(() => { const all = document.documentElement.cloneNode(true); for (const x of all.querySelectorAll("[aria-label='Address and search']")) x.remove(); return all.innerHTML; }), /Rosa Marsh|hunter2|session=abc/);
     await snap(page, "guide-editor-light");
     await page.close();
   });

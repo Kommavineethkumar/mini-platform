@@ -2,9 +2,11 @@
 // Notes is asked only while Plan today is open or a picked to-do is on the board's line, and only when it is here: when the view
 // opens, when it is shown again and when it takes focus, never on a timer. Without an answer nothing is said and nothing is shown.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { explain } from "./core";
 import { TICK, askNotes, tickInput } from "./noteTodos";
+import { onBack } from "./onBack";
 import type { NotesRead, NotesSaid, OpenTodo, PickedTodo } from "./noteTodos";
 import type { Planned } from "./todayPicks";
 
@@ -31,16 +33,14 @@ export function useNoteTodos({ on, open, day, workspace, picks }: { on: boolean;
     let turn = 0, live = true;
     const ask = async () => {
       const mine = ++turn, still = () => live && mine === turn;
-      const got = await askNotes({ list: () => mini.cap("actions.invoke", "list", {}), call: (action, input) => mini.call(action, input), day, picks: () => now.current.picks, still });
+      const got = await askNotes({ list: () => actionsHere(mini), call: (action, input) => mini.call(action, input), day, picks: () => now.current.picks, still });
       // An answer that fails does not take away what was read a moment ago.
       if (got) setRead(got === "none" ? null : { at, ...got });
     };
     again.current = ask;
     void ask();
-    const offShown = mini.on("visibility", (visible) => { if (visible) void ask(); });
-    const onFocus = () => void ask();
-    window.addEventListener("focus", onFocus);
-    return () => { live = false; again.current = async () => {}; offShown(); window.removeEventListener("focus", onFocus); };
+    const off = onBack(() => void ask());
+    return () => { live = false; again.current = async () => {}; off(); };
   }, [on, open, day, workspace]);
 
   const tick = async (id: string, todo: PickedTodo, done: boolean): Promise<string> => {

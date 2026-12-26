@@ -185,7 +185,7 @@ describe("FailureCard tones and variants", () => {
     const toggle = vi.fn();
     mount(<FailureCard {...base} staged={{
       change: "Two changes.",
-      diff: [{ text: "− A: old", then: "+ A: new", result: "pass", note: "A works." }, { text: "− B: old", then: "+ B: new", checked: false }],
+      diff: [{ text: "− A: old", to: "+ A: new", result: "pass", note: "A works." }, { text: "− B: old", to: "+ B: new", checked: false }],
       onToggleLine: toggle, status: "Tried on a copy.",
     }} />);
     const lis = [...root.querySelectorAll(".mini-fail-diff li")];
@@ -302,7 +302,7 @@ describe("FailureCard aria and keyboard", () => {
     click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
     const region = root.querySelector(".mini-fail-details")!;
-    expect(region.getAttribute("role")).toBe("region");
+    expect(region.localName).toBe("section");
     expect(region.getAttribute("aria-label")).toBe("Details");
     expect(region.querySelector("pre.mono")!.textContent).toBe("ECONNRESET at 15:12:04");
     click(more);
@@ -320,7 +320,7 @@ describe("FailureCard aria and keyboard", () => {
   it("Escape closes open details, gives focus back to their button and does not reach the pane", () => {
     const paneEscape = vi.fn();
     root.addEventListener("keydown", paneEscape);
-    mount(<FailureCard {...base} details={<button id="copy">Copy</button>} />);
+    mount(<FailureCard {...base} details={<button type="button" id="copy">Copy</button>} />);
     click(byText("Details"));
     const inner = root.querySelector<HTMLButtonElement>("#copy")!;
     inner.focus();

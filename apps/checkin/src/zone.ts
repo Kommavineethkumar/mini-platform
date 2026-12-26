@@ -38,5 +38,5 @@ export function zonedInstant(y: number, m: number, d: number, hh: number, mm: nu
   const candidates = [...new Set(offsets)].map(o => guess - o * 60_000).filter(t => { const w = wallClock(t, timeZone); return w.y === y && w.m === m && w.d === d && w.hh === hh && w.mm === mm; });
   if (candidates.length) return Math.min(...candidates);
   // Skipped: use the offset in force before the jump, which lands just after it.
-  return guess - offsets[0]! * 60_000;
+  return guess - offsets[0] * 60_000;
 }

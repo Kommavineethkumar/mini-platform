@@ -1,5 +1,6 @@
 // `platform.git.log.v1`: which commits are asked for, and the same ones in words, by day. Pure: the host reads the repository.
 // A commit's subject is someone else's words: one line, cut short, and never the start of a heading or a list.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { bounded, coded } from "./core";
 
 type Json = Record<string, unknown>;
@@ -11,8 +12,14 @@ const LOOKED_AT = 500;
 const SUBJECT_MAX = 160;
 const invalid = (message: string) => coded("invalid_input", message);
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const dayOf = (at: number): string => { const d = new Date(at); return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+const dayOf = (at: number): string => { const d = new Date(at); return sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", undefined, WEEKDAYS[d.getDay()]); };
+
+export const NO_PROJECT = "This workspace’s folder is not a Git project, so there are no commits to list.";
+/** What to say when the folder has no commits because it is no Git project. Any other problem stays as the host says it. */
+export function noProject(e: unknown): unknown {
+  const reason = (e as { detail?: { reason?: unknown } | null } | null)?.detail?.reason;
+  return reason === "not_a_repository" ? coded("not_found", NO_PROJECT) : e;
+}
 
 /** What to ask the host for, and which of its commits to keep. With no filter it asks exactly what it always did. */
 export function logPlan(input: LogAsk, now: number): { ask: number; limit: number; since: number | null; author: string } {

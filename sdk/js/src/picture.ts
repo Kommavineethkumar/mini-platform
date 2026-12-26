@@ -9,6 +9,7 @@
 //   const sent = readSentPicture(params);     // null: not a picture. The receiver draws its own copy again with `smallPicture`.
 //
 // Everything but `smallPicture` is pure.
+import * as MINI from "@mini/types/appIds";
 import { type IntentRequest, parseIntentBack } from "./intents";
 import { parseSource, type SourceRef, sourceUrl } from "./source";
 import { type SendBack, sendBack, sendTitle } from "./sendTo";
@@ -151,8 +152,8 @@ export function readSentPicture(params: unknown): SentPicture | "unreadable" | n
 export function pictureSource(p: Pick<SentPicture, "from" | "title" | "url" | "back">): SourceRef | null {
   if (p.url) return parseSource({ kind: "page", url: p.url, title: p.title });
   const at = p.back?.params;
-  if (p.from === "dev.mini.files" && at?.path) return parseSource({ kind: "file", path: at.path, title: p.title });
-  if (p.from === "dev.mini.reader" && at?.path) return parseSource({ kind: "document", path: at.path, page: at.page });
+  if (p.from === MINI.files && at?.path) return parseSource({ kind: "file", path: at.path, title: p.title });
+  if (p.from === MINI.reader && at?.path) return parseSource({ kind: "document", path: at.path, page: at.page });
   return null;
 }
 

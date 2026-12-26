@@ -4,6 +4,7 @@
 // Several picked together come as `{ kind: "several", things, more, left }` and become `params.forThings` (../forThings.ts).
 // With `recipeId`, a recipe that comes with Mini and takes such a thing, it opens as a routine to save, that thing filled in
 // ("Do this every week?" after a folder was tidied in Files). Anything else in `recipeId` counts for nothing.
+// `{ kind: "recipe", recipeId, inputs?, routine }` names a recipe of Mini's that needs no such thing.
 import { BUILTIN } from "../core";
 import { inputsWith, readForThing } from "../forThing";
 import { type RoutineStart, readInputs, readRoutineStart } from "../offer";
@@ -43,12 +44,25 @@ function routineFor(thing: IntentThing, data: unknown): { recipeId: string; inpu
   return recipe && into && start ? { recipeId: recipe.id, inputs: { ...readInputs(inputs), ...into }, routine: start } : undefined;
 }
 
+/** A recipe of Mini's handed over by itself, to set up as a routine ("Tell me when Mini takes too much…" in System Monitor): nothing it runs on comes along. */
+function recipeOf(data: unknown): { recipeId: string; inputs: Record<string, string>; routine: RoutineStart } | undefined {
+  const { kind, recipeId, inputs, routine } = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const recipe = kind === "recipe" ? BUILTIN.find((r) => r.id === recipeId) : undefined, start = readRoutineStart(routine);
+  if (!recipe || !start) return undefined;
+  const given = readInputs(inputs) ?? {};
+  // Only a choice the recipe has: text for a box could come from anywhere.
+  const chosen = Object.fromEntries(recipe.inputs.flatMap((i) => { const v = given[i.name]; return v !== undefined && i.type === "choice" && i.options?.includes(v) ? [[i.name, v]] : []; }));
+  return { recipeId: recipe.id, inputs: chosen, routine: start };
+}
+
 /** View params with a handed-over thing as `forThing`; any others as they came. An intent never brings params of its own. */
 export function withIntentThing<T extends object>(params: T): T {
   const p = params as { intent?: unknown; data?: unknown };
   if (p.intent !== RUN_ON_INTENT) return params;
   const forThings = severalOf(p.data);
   if (forThings) return { forThings } as T;
+  const alone = recipeOf(p.data);
+  if (alone) return alone as T;
   const forThing = thingOf(p.data);
   return (forThing ? routineFor(forThing, p.data) ?? { forThing } : {}) as T;
 }

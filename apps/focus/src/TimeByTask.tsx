@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { saveCsv } from "@mini/bring/save";
 import { dayStamp } from "@mini/bring/text";
 import { blocksCsv } from "./blocksCsv";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { countsOf, countWords, pausesSaid, type Pause } from "./pauses";
 import { blocksSaid, DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./spentTime";
 

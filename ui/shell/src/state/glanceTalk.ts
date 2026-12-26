@@ -68,7 +68,7 @@ export function talkError(e: { kind: string; message: string; steps?: string[] }
     case "mic_denied": return { title: "Mini can't use the microphone", text, ...(e.steps?.length ? { steps: e.steps } : {}), fix: "microphone" };
     case "mic_grant": return { title: "Voice needs your microphone", text, fix: "library" };
     case "mic_missing": return { title: "No microphone", text, ...(e.steps?.length ? { steps: e.steps } : {}) };
-    case "transcribe": return { title: "Your words were not understood", text, ...(/Settings › Models/.test(text) ? { fix: "models" as const } : {}) };
+    case "transcribe": return { title: "Your words were not understood", text, ...(/Settings › Agent › Models/.test(text) ? { fix: "models" as const } : {}) };
     default: return { title: "That did not work", text };
   }
 }

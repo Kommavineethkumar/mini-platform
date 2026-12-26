@@ -109,6 +109,16 @@ describe("beginMolt", () => {
     expect(moltNotes.peek()).toEqual([]);
   });
 
+  it("does not wait for a pane that was put away meanwhile", async () => {
+    let on = [{ itemId: "a", box: A }, { itemId: "b", box: B }];
+    const { d, log } = deps({ panesOf: () => on });
+    const h = beginMolt("notes", { name: "Notes", kind: "update" }, d);
+    on = [on[1]];
+    await h?.swap();
+    expect(log).toContain("ready b");
+    expect(log).not.toContain("ready a");
+  });
+
   it("lets go of the panes when the update does not go through", () => {
     const h = beginMolt("notes", { name: "Notes", kind: "update" }, deps().d);
     h?.cancel();

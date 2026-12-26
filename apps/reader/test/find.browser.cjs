@@ -174,7 +174,7 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   await counts('1 of 1');
   await until('a mark in structured.pdf', () => !!document.querySelector('.mark.current'));
   assert.ok(await count());
-  await page.getByRole('button', { name: 'Reading view (reflow)' }).click();
+  await page.getByRole('button', { name: 'Reading view', exact: true }).click();
   await until('the reading view to mark the query', () => !!document.querySelector('.reflow mark.hit'));
   assert.equal(await page.locator('.mark').count(), 0, 'no page mark left in the document in the reading view');
   assert.equal(await page.getByRole('switch', { name: 'Match case' }).count(), 0, 'no Match case in the reading view');
@@ -183,7 +183,7 @@ run('find', async ({ page, openDoc, until, zoomMenu, rotateMenu }) => {
   // ---- a reader's move drops a centring still waiting for its mark --------------------------------------------
   // long.pdf reads "Page N" on page N, so "Page 2" has hits on pages 2, 20–29 and 200–299: stepping on reaches far pages
   // not drawn yet. Move the view a short way while the hit's page has no mark; once it is drawn the view must stay put.
-  await page.getByRole('button', { name: 'Reading view (reflow)' }).click();
+  await page.getByRole('button', { name: 'Reading view', exact: true }).click();
   await until('the page view again', () => !document.querySelector('.reflow') && !!document.querySelector('.stage'));
   await openDoc('docs/long.pdf', 1);
   await until('long.pdf drawn', () => /of 300/.test(document.querySelector('input[aria-label^="Page, of"]')?.getAttribute('aria-label') ?? '') && window.__v.sharp(1));

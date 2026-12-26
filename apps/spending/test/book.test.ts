@@ -163,9 +163,9 @@ describe("CSV in", () => {
   it("says what is wrong with a file it cannot read", () => {
     const help = (t: string): string => { const f = readFile(t, INR.cash); return "help" in f ? f.help : "read"; };
     expect(help("")).toBe("This file is empty.");
-    expect(help("PK\u0003\u0004\u0000")).toContain("not a CSV file");
+    expect(help("PK\u0003\u0004\u0000")).toContain("can’t be read");
     expect(help("hello\nworld")).toContain("No columns for a date and an amount");
-    expect(help("x".repeat(1_000_001))).toContain("too large");
+    expect(help("x".repeat(3_000_001))).toContain("too large");
     expect(help(`date,what,amount\n${"2026-11-02,a,1\n".repeat(10_001)}`)).toContain("10001 rows");
   });
 });

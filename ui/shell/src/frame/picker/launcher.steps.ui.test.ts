@@ -186,7 +186,7 @@ describe("from the floating launcher", () => {
   it("says so when they are too much to hand over", async () => {
     await start(true); await own([add("x".repeat(3900)), add("y".repeat(3900))]);
     await press();
-    expect(asked()).toBe("That is too much to send from here. Open Mini and run it from the launcher there.");
+    expect(asked()).toBe("That is too much to send from here. Open Mini and run it from the command bar there.");
     expect(handed).toEqual([]);
   });
 });

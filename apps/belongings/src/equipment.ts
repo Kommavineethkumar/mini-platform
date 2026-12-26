@@ -4,15 +4,18 @@
 // is that thing's own, so the app knows it is shared without writing that down. Who would like to have it is one entry each,
 // `a:<thing>~<person>`, so two people who ask at the same moment never write over each other. Its small picture is one more, `p:<thing>`,
 // so handing a thing over does not send it again. When it was last seen is `s:<thing>` (check.ts), and that it needs
-// somebody else to look after it is `o:<thing>` (keeper.ts), its regular care is `r:<thing>` (care.ts), and that it is asked back is `b:<thing>` (recall.ts). The room lets everyone who may write change every entry: "Ask first" and
+// somebody else to look after it is `o:<thing>` (keeper.ts), its regular care is `r:<thing>` (care.ts), and that it is asked back is `b:<thing>` (recall.ts).
+// Things that go together are one entry, `g:<id>` (together.ts), and what somebody looks for is `w:<id>` (wanted.ts). The room lets everyone who may write change every entry: "Ask first" and
 // "looks after it" are the team's agreement, shown and kept to here, not a lock.
 import { CARE_DUE, CARE_MAX, type Care, careDue, caresNow, isOften, nextCare } from "./care";
 import { CHECK_KEY, type Check, checkOf, lastSeen, looker, lostText, type Seen, toLook } from "./check";
-import { addDays, dateText, daysBetween, isDay } from "./days";
+import { addDays, dateSpan, dateText, daysBetween, isDay } from "./days";
 import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
 import { isThumb } from "./photos";
 import { askedBack, askedBackText, type Recall, recallIsOver, recallOf } from "./recall";
 import { fold, NAME_MAX, PLACE_MAX } from "./thing";
+import { type Goes, type Group, groupIsOver, groupsOf, isGroup } from "./together";
+import { type Want, wantIsOver } from "./wanted";
 
 export const ROOM = "equipment";
 export const ABOUT_MAX = 300;
@@ -54,14 +57,14 @@ export interface Item {
 export interface Ask { kind: "ask"; name: string; note?: string; no?: string }
 /** A small square picture of a thing. */
 export interface Picture { kind: "picture"; url: string }
-export type Value = Item | Ask | Picture | Seen | Check | Offer | Care | Recall;
+export type Value = Item | Ask | Picture | Seen | Check | Offer | Care | Recall | Group | Want;
 /** What the app needs of an entry of the room. */
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export interface AskRow extends Person { key: string; seq: number; at: number; note?: string; no?: string }
 export interface Row { key: string; seq: number; item: Item; picture?: string; /** Oldest first, those that wait for an answer. */ asks: AskRow[]; /** My own, answered or not. */ mine?: AskRow;
   /** Who said where it is last, and when. */ last?: ReturnType<typeof lastSeen>; /** Everyone was asked to look, and nobody has looked for this one since. */ look?: true;
-  /** Somebody else is wanted to look after it. */ offer?: Offer; /** What it needs every so often. */ care?: Care; /** Whoever has it is asked to bring it back. */ recall?: Recall }
+  /** Somebody else is wanted to look after it. */ offer?: Offer; /** What it needs every so often. */ care?: Care; /** Whoever has it is asked to bring it back. */ recall?: Recall; /** What it goes together with. */ goes?: Goes }
 
 export const itemKey = (id: string): string => `i:${id}`;
 export const askKey = (item: string, person: string): string => `a:${item.slice(2)}~${person}`;
@@ -99,6 +102,9 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (id.startsWith("s:")) return value.kind === "seen" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "not"]) && person(value) && isDay(value.on) && maybe(value.not, (v) => v === true) ? null : "Not when it was seen";
   if (id.startsWith("o:")) return value.kind === "offer" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "of"]) && person(value) && isDay(value.on) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not a thing to look after";
   if (id.startsWith("b:")) return value.kind === "recall" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "by", "of"]) && person(value) && isDay(value.on) && isDay(value.by) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not a thing asked back";
+  if (id.startsWith("g:")) return value.kind === "group" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "of"]) && person(value) && isGroup(value.of, ID_MAX - 2) ? null : "Not things that go together";
+  if (id.startsWith("w:")) return value.kind === "want" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "what", "on", "by", "have"]) && person(value) && line(value.what, NAME_MAX) && isDay(value.on) && isDay(value.by)
+    && maybe(value.have, (v) => person(v) && only(v as unknown as Record<string, unknown>, ["id", "name", "thing"]) && typeof (v as { thing?: unknown }).thing === "string" && (v as unknown as { thing: string }).thing !== "" && (v as unknown as { thing: string }).thing.length <= ID_MAX - 2) ? null : "Not what somebody looks for";
   if (id.startsWith("r:")) return value.kind === "care" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "what", "every", "on", "done"]) && person(value) && line(value.what, CARE_MAX) && isOften(value.every) && isDay(value.on) && maybe(value.done, (v) => v === true) ? null : "Not its regular care";
   if (!/^a:[^~]+~.+$/.test(id) || value.kind !== "ask") return "Not an ask";
   if (!only(value, ["kind", "name", "note", "no"])) return "More than an ask has";
@@ -111,7 +117,7 @@ export function rowsOf(entries: readonly Entry[], me: string, today: string): Ro
   const offers = new Map<string, Offer>(entries.flatMap((e) => (e.value.kind === "offer" ? [[itemKey(e.id.slice(2)), e.value]] : [])));
   const cares = new Map<string, Care>(entries.flatMap((e) => (e.value.kind === "care" ? [[itemKey(e.id.slice(2)), e.value]] : [])));
   const recalls = new Map<string, Recall>(entries.flatMap((e) => (e.value.kind === "recall" ? [[itemKey(e.id.slice(2)), e.value]] : [])));
-  const asks = new Map<string, AskRow[]>(), pictures = new Map<string, string>(entries.flatMap((e) => (e.value.kind === "picture" ? [[itemKey(e.id.slice(2)), e.value.url]] : [])));
+  const groups = groupsOf(entries), asks = new Map<string, AskRow[]>(), pictures = new Map<string, string>(entries.flatMap((e) => (e.value.kind === "picture" ? [[itemKey(e.id.slice(2)), e.value.url]] : [])));
   for (const e of entries) {
     if (e.value.kind !== "ask") continue;
     const at = e.id.indexOf("~"), thing = `i:${e.id.slice(2, at)}`, id = e.id.slice(at + 1);
@@ -122,16 +128,18 @@ export function rowsOf(entries: readonly Entry[], me: string, today: string): Ro
   return entries.flatMap((e): Row[] => {
     if (e.value.kind !== "item") return [];
     const all = (asks.get(e.id) ?? []).filter((a) => a.id !== (e.value as Item).holder?.id), mine = all.find((a) => a.id === me), picture = pictures.get(e.id);
-    const last = lastSeen(e.value, seen.get(e.id)), look = toLook(e.value, seen.get(e.id), check), offer = offerOf(e.value, offers.get(e.id)), care = cares.get(e.id), recall = recallOf(e.value, recalls.get(e.id));
-    return [{ key: e.id, seq: e.seq, item: e.value, ...(picture ? { picture } : {}), asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}), ...(last ? { last } : {}), ...(look ? { look } : {}), ...(offer ? { offer } : {}), ...(care ? { care } : {}), ...(recall ? { recall } : {}) }];
+    const last = lastSeen(e.value, seen.get(e.id)), look = toLook(e.value, seen.get(e.id), check), offer = offerOf(e.value, offers.get(e.id)), care = cares.get(e.id), recall = recallOf(e.value, recalls.get(e.id)), goes = groups.get(e.id);
+    return [{ key: e.id, seq: e.seq, item: e.value, ...(picture ? { picture } : {}), asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}), ...(last ? { last } : {}), ...(look ? { look } : {}), ...(offer ? { offer } : {}), ...(care ? { care } : {}), ...(recall ? { recall } : {}), ...(goes ? { goes } : {}) }];
   }).sort((a, b) => fold(a.item.name).localeCompare(fold(b.item.name)) || a.key.localeCompare(b.key));
 }
-/** My pictures of what is no longer shared, when I last saw such a thing or what care it needed, what I wanted somebody else to look after and somebody does, what I asked back and is, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
-export const leftOver = (entries: readonly Entry[], me: string): Entry[] =>
+/** My pictures of what is no longer shared, when I last saw such a thing or what care it needed, what I wanted somebody else to look after and somebody does, what I asked back and is, what I looked for and have, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
+export const leftOver = (entries: readonly Entry[], me: string, today: string): Entry[] =>
   entries.filter((e) => {
+    if (e.value.kind === "want") return e.value.id === me && wantIsOver(e, entries, today);
     if (e.value.kind === "picture" || e.value.kind === "seen" || e.value.kind === "care") return e.by === me && !entries.some((i) => i.id === `i:${e.id.slice(2)}`);
     if (e.value.kind === "offer") return e.by === me && offerIsOver(e, entries);
     if (e.value.kind === "recall") return e.by === me && recallIsOver(e, entries);
+    if (e.value.kind === "group") return e.by === me && groupIsOver(e, entries);
     if (e.value.kind !== "ask" || !e.id.endsWith(`~${me}`)) return false;
     const thing = entries.find((i) => i.id === `i:${e.id.slice(2, e.id.indexOf("~"))}`)?.value;
     return thing?.kind !== "item" || thing.holder?.id === me;
@@ -265,8 +273,8 @@ export const sameItem = (a: Item, b: Item): boolean => JSON.stringify(inOrder(a)
 const SOON_DAYS = 14;
 /** "3 Jan", "3 to 5 Jan", "30 Dec to 2 Jan". */
 export function spanText({ from, to }: Pick<Booking, "from" | "to">, today: string): string {
-  const last = dateText(to, today);
-  return from === to ? last : `${from.slice(0, 7) === to.slice(0, 7) ? Number(from.slice(8)) : dateText(from, today)} to ${last}`;
+  if (from === to) return dateText(to, today);
+  return from.slice(0, 7) === to.slice(0, 7) ? dateSpan(from, to, today) : `${dateText(from, today)} to ${dateText(to, today)}`;
 }
 /** What is wrong with it and who said so: "Ben, 3 Dec: The lamp is gone". Empty while it works. */
 export const faultText = (item: Item, me: Pick<Person, "id">, today: string): string =>
@@ -281,13 +289,16 @@ export function stateText(item: Item, me: Me, today: string): string {
     return next && daysBetween(today, next.from) <= SOON_DAYS ? `Free until ${dateText(next.from, today)}, then booked by ${next.id === me.id ? "you" : next.name}` : "Free";
   }
   const who = h.id === me.id ? "You have" : `${h.name} has`, since = h.since >= today ? "since today" : `since ${dateText(h.since, today)}`;
-  return `${who} it ${since}${!h.back ? "" : h.back < today ? `, due back ${dateText(h.back, today)}` : h.back === today ? ", back today" : `, back by ${dateText(h.back, today)}`}`;
+  return `${who} it ${since}${!h.back ? "" : h.back < today ? `, was due back ${dateText(h.back, today)}` : h.back === today ? ", back today" : `, back by ${dateText(h.back, today)}`}`;
 }
 export const asksText = (asks: readonly AskRow[]): string =>
   asks.length === 0 ? "" : asks.length === 1 ? `${asks[0]?.name} asks for it` : `${asks[0]?.name} and ${asks.length === 2 ? asks[1]?.name : `${asks.length - 1} others`} ask for it`;
+/** A free thing that somebody hands out themselves says so where it says it is free. */
+const asksFirst = ({ item, last }: Row, me: Me, today: string): string =>
+  item.ask && item.owner.id !== me.id && !item.holder && !item.fault && !last?.not && !bookedOn(item, today) ? `ask ${item.owner.name} first` : "";
 /** The second line of a row in the list. */
 export const rowText = (row: Row, me: Me, today: string): string =>
-  [(!row.item.holder && lostText(row, me, today)) || stateText(row.item, me, today), row.item.holder ? "" : row.item.place, asksText(row.asks.filter((a) => a.id !== me.id)), askedBackText(row, today), row.offer ? NEEDS : "", !row.item.fault && careDue(row.care, today) ? CARE_DUE : ""].filter(Boolean).join(" · ");
+  [(!row.item.holder && lostText(row, me, today)) || stateText(row.item, me, today), asksFirst(row, me, today), row.item.holder ? "" : row.item.place, asksText(row.asks.filter((a) => a.id !== me.id)), askedBackText(row, today), row.offer ? NEEDS : "", !row.item.fault && careDue(row.care, today) ? CARE_DUE : ""].filter(Boolean).join(" · ");
 export function sumText(rows: readonly Row[]): string {
   const out = rows.filter((r) => r.item.holder).length;
   return `${rows.length} ${rows.length === 1 ? "thing" : "things"}${out ? `, ${out} in use` : ""}`;

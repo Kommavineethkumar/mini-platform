@@ -15,6 +15,7 @@ const HELPS: Readonly<Record<string, readonly string[]>> = {
   checkin: ["standup", "status updates", "team"],
   chores: ["cleaning", "laundry", "housework", "maintenance", "reminders", "changing a filter", "bins", "vacuuming", "dusting", "repairs", "car service", "watering plants", "household jobs", "jobs around the house"],
   cookbook: ["recipes", "food", "meals", "groceries", "cooking", "dinner", "lunch", "breakfast", "baking", "ingredients", "the kitchen"],
+  countdowns: ["days until", "days left", "days since", "anniversary", "an exam date", "a wedding date", "events", "how long until"],
   creative: ["brainstorming", "ideas", "voting", "workshop"],
   dashboard: ["home screen", "widgets", "overview"],
   editor: ["programming", "source code", "text files"],
@@ -22,9 +23,11 @@ const HELPS: Readonly<Record<string, readonly string[]>> = {
   flashcards: ["words to learn", "vocabulary", "languages", "studying", "exams", "memory", "school", "revision", "a quiz", "memorising"],
   focus: ["pomodoro", "concentration", "timer", "breaks"],
   habits: ["exercise", "routines", "streaks", "health", "water", "goals", "a morning routine", "daily routines", "workouts", "the gym", "meditation", "yoga", "drinking water", "resolutions", "quitting smoking"],
+  invoices: ["billing clients", "freelancing", "getting paid", "self-employed", "GST", "VAT", "quotes", "customers", "small business", "money", "a bill for a client"],
   keepintouch: ["birthdays", "friends", "family", "contacts", "gifts", "anniversaries", "gift ideas", "relatives", "an address book", "a phone book"],
   notes: ["writing", "to-do list", "journal", "diary", "lists"],
   people: ["contacts", "an address book", "phone numbers", "email addresses"],
+  qrcodes: ["qr", "a qr code", "wi-fi password", "share wi-fi", "guest wi-fi", "upi", "a payment code", "a contact card"],
   reader: ["books", "documents", "ebooks", "articles"],
   recipes: ["automation", "routines", "shortcuts"],
   remote: ["phone", "mobile", "remote control"],
@@ -35,9 +38,13 @@ const HELPS: Readonly<Record<string, readonly string[]>> = {
   tables: ["spreadsheet", "excel", "csv", "figures", "totals"],
   teamboard: ["to-do list", "projects", "kanban", "tickets"],
   terminal: ["command line", "shell", "ssh"],
+  texttools: ["count words", "word count", "find and replace", "sort lines", "remove duplicates", "compare text", "clean up text", "capital letters", "uppercase", "text"],
   trips: ["travel", "flights", "hotels", "holidays", "vacation", "packing list", "itinerary", "a weekend away", "visas", "passports", "tours", "journeys", "sightseeing"],
   vault: ["passwords", "logins", "two-step codes", "security"],
+  vehicles: ["car", "bike", "scooter", "motorcycle", "fuel", "petrol", "diesel", "mileage", "car insurance", "car service", "a pollution check", "road tax", "electric car"],
   voice: ["dictation", "speaking", "microphone", "read aloud"],
+  watchread: ["movies", "films", "tv shows", "series", "books to read", "a reading list", "a watchlist", "podcasts", "video games", "what to watch", "what to read"],
+  workouts: ["the gym", "exercise", "fitness", "weights", "lifting", "strength training", "running", "cycling", "sets and reps", "training", "yoga"],
 };
 const ownKey = (id: string | undefined): string => /^dev\.mini\.([a-z0-9-]+)$/.exec(id ?? "")?.[1] ?? "";
 
@@ -54,7 +61,7 @@ const SAME: Readonly<Record<string, string>> = {
   spanish: "languages", french: "languages", german: "languages", hindi: "languages", italian: "languages", japanese: "languages", anki: "vocabulary", duolingo: "languages", vocab: "vocabulary",
   hoover: "vacuuming", hoovering: "vacuuming", rubbish: "bins", garbage: "bins", trash: "bins", stuff: "possessions", gadgets: "appliances",
   bday: "birthdays", bdays: "birthdays", mum: "family", mom: "family", dad: "family", parents: "family", crm: "contacts",
-  trek: "journeys", yatra: "journeys", workout: "exercise",
+  trek: "journeys", yatra: "journeys", workout: "exercise", kasrat: "exercise", jogging: "running", goodreads: "books to read", letterboxd: "films", strava: "running",
 };
 /** Words about keeping something, not about the thing: a search that finds nothing with them is made again without them. */
 const KEEPING = new Set("add buy build call cancel change changed changing check keep keeping list log make manage manager need new note organise organiser organize organizer pay plan planner planning record remember remind reminder save start track tracker tracking want write writing down".split(" "));

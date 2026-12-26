@@ -137,6 +137,24 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(panel()).toBeNull();
   });
 
+  it("asks Mini for its window on what an added app can do, and not before it is added", async () => {
+    const settleIn = vi.fn();
+    let rows: InstalledApp[] = [];
+    await mount({ settle: settleIn, installed: async () => rows }, { ...(await appDraft()), id: "com.acme.tally-a1b2c3" });
+    const has = () => buttons(panel() ?? undefined).some((b) => b.textContent === "Make it part of your day");
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(has()).toBe(false);
+    await act(async () => { publishButton()?.click(); });
+    rows = [{ id: "com.acme.tally-a1b2c3", version: "1.0.3" }];
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(has()).toBe(true);
+    await press("Make it part of your day");
+    expect(settleIn).toHaveBeenCalledWith("com.acme.tally-a1b2c3");
+    expect(panel()).toBeNull();
+  });
+
   it("says which of the chat's versions is in this Mini, by the change it was made from", async () => {
     const one = await appDraft();
     const app = await commit(one.app, { html: page.replace("<main>", "<main><p>Two</p>"), header, ask: "Add two", status: "done", reply: "@@SAY done", at: 2 });
@@ -201,7 +219,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await mount({ smoke, installed: async () => accepted });
     await addToMini();
     await until(() => sent.length === 1, "the first package");
-    expect(page$()).toContain("Sent to Mini's install review.");
+    expect(page$()).toContain("Adding Tally to your Mini.");
     accepted = sent.map((s) => s.manifest);
     await act(async () => { publishButton()?.click(); });
     await until(() => page$().includes("This version is in your Mini"), "the panel to say so");
@@ -234,11 +252,11 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await mount({ openView, installed: async () => listed });
     await addToMini();
     await until(() => sent.length === 1, "the package");
-    expect(page$()).toContain("Sent to Mini's install review.");
+    expect(page$()).toContain("Adding Tally to your Mini.");
     const m = sent[0]?.manifest;
     listed = [{ id: m?.id ?? "", version: m?.version ?? "" }];
     await act(async () => { await new Promise((r) => setTimeout(r, POLL_MS + 50)); });
-    await until(() => !page$().includes("Sent to Mini's install review."), "the message to go");
+    await until(() => !page$().includes("Adding Tally to your Mini."), "the message to go");
     await act(async () => { publishButton()?.click(); });
     expect(panel()?.textContent).toContain("This version is in your Mini");
     // The version on screen is the one installed, so opening it is the main thing to do.

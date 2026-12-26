@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { detectDelim } from "../src/grid/csv";
 import { allFixes, type Change, problemsLabel } from "../src/problems/list";
 import { frontProblems, jsonProblems, kindOf, problemsIn, tableProblems, yamlProblems } from "../src/problems/model";
+import { worked } from "./cpu";
 
 const put = (text: string, changes: readonly Change[]) => { let out = text; for (const c of [...changes].reverse()) out = out.slice(0, c.from) + c.insert + out.slice(c.to); return out; };
 const words = (text: string, loose = false) => jsonProblems(text, loose).map((p) => p.words);
@@ -71,9 +72,9 @@ describe("JSON", () => {
     }
   });
   it("stays quick on a large file on one line", () => {
-    const t = `[${Array.from({ length: 60_000 }, (_, i) => `{"id":${i},"at":[1,2]}`).join(",")}]`, at = performance.now();
+    const t = `[${Array.from({ length: 60_000 }, (_, i) => `{"id":${i},"at":[1,2]}`).join(",")}]`, at = worked();
     expect(jsonProblems(t)).toEqual([]);
-    expect(performance.now() - at).toBeLessThan(1500);
+    expect(worked() - at).toBeLessThan(1500);
   });
 });
 

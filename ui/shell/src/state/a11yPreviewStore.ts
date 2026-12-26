@@ -93,7 +93,7 @@ function paintVision(v: Vision, doc: Document | undefined) {
   const root = doc?.documentElement;
   if (!root || typeof root.setAttribute !== "function") return;
   if (v === "none") root.removeAttribute("data-vision");
-  else { ensureVisionFilters(doc!); root.setAttribute("data-vision", v); }
+  else { ensureVisionFilters(doc); root.setAttribute("data-vision", v); }
 }
 
 /** Paint the fields that differ between what is on screen (`shown`) and `next`, and only those. */

@@ -73,14 +73,14 @@ describe("Canvas widget shaping", () => {
   it("one board: counts only, never a shape's text; several: newest first, truncated", () => {
     const one = boardsWidget([summarizeBoard("personal", [entry("rect", 5)], 1)], 10);
     expect(one.title).toBe("Canvas");
-    expect(one.items![0]!.subtitle).toBe("1 shape");
+    expect(one.items![0].subtitle).toBe("1 shape");
     expect(one.glance.text).toBe("1 shape");
     expect(JSON.stringify(one)).not.toContain("secret plan");
     const boards = Array.from({ length: 9 }, (_, i) => ({ kind: "workspace" as const, shapes: i + 1, frames: i === 2 ? 2 : 0, texts: 0, capped: false, editedAt: i * 10 }));
     const many = boardsWidget(boards, 10);
     expect(many.title).toBe("Recent boards");
     expect(many.items).toHaveLength(MAX_ROWS);
-    expect(many.items![0]!.time).toBe(80);
+    expect(many.items![0].time).toBe(80);
     expect(many.footer!.text).toBe("3 more");
     expect(checkWidgetData(many)).toBeNull();
     expect(describeBoard({ kind: "personal", shapes: 5, frames: 1, texts: 0, capped: true, editedAt: 1 })).toBe("5+ shapes · 1 frame");
@@ -122,7 +122,7 @@ describe("Canvas widget worker", () => {
     const { ctx, calls } = fakeKv(big);
     const w = await worker["canvas.widget.boards.v1"](undefined, ctx);
     expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP + 1);
-    expect(w.items![0]!.subtitle).toBe(`${READ_CAP}+ shapes`);
+    expect(w.items![0].subtitle).toBe(`${READ_CAP}+ shapes`);
   });
 });
 

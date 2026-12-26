@@ -3,7 +3,7 @@
 
 /** C0 controls except tab, line feed and carriage return, plus DEL and the C1 range. ESC could end a bracketed paste early. */
 // eslint-disable-next-line no-control-regex
-const UNSAFE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0080-\u009f]/g;
+const UNSAFE = /(?![\t\n\r])\p{Cc}/gu;
 
 export function sanitizePaste(text: string): string {
   return text.replace(UNSAFE, "");

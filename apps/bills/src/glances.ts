@@ -2,7 +2,7 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem, LauncherSection, WidgetData, WidgetItem } from "@mini/types";
 import { daysBetween } from "./days";
 import { type BillOut, billsWord, capital, groups, type Overview, rowAmount, type Say, toComeText } from "./outlook";
-import { type TeamCopy, teamSection, teamWaiting } from "./teamGlance";
+import { type TeamCopy, teamHas, teamSection, teamWaiting } from "./teamGlance";
 
 const APP = "dev.mini.bills";
 const WIDGET_ROWS = 10;
@@ -19,8 +19,8 @@ export function upcomingWidget(o: Overview, say: Say, team?: TeamCopy | null): W
   const waits = team ? teamWaiting(team, new Set(o.bills.map((b) => b.id)), o.today).slice(0, TEAM_ROWS) : [];
   const rows = groups(o.bills).flatMap((g) => g.bills), pay = rows.filter((b) => b.group === "to-pay").length, week = pay + rows.filter((b) => b.group === "soon").length;
   // No amount and no name here: it may stand in the menu bar or on a locked screen.
-  const glance = { text: pay ? `${pay} to pay` : week ? `${billsWord(week)} this week` : "No bills this week", icon: "cal" };
-  if (!rows.length && !waits.length) return { kind: "empty", title: "Bills", empty: { text: o.bills.length ? "No bills are running now." : "No bills yet. Open Bills to add the first one." }, glance };
+  const glance = { text: pay ? `${pay} to pay` : week ? `${billsWord(week)} this week` : waits.length ? `${waits.length} waiting for you` : "No bills this week", icon: "cal" };
+  if (!rows.length && !waits.length) return { kind: "empty", title: "Bills", empty: { text: o.bills.length ? "No bills are running now." : team && teamHas(team, o.today) ? "None of the team's subscriptions wait for you." : "No bills yet. Open Bills to add the first one." }, glance };
   const room = WIDGET_ROWS - waits.length, more = rows.length - room, count = rows.length + waits.length;
   return {
     kind: "list", title: "Bills", unit: count === 1 ? "bill" : "bills", glance,

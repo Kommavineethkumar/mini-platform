@@ -1,9 +1,11 @@
 // What runs on the computer, on the phone's first screen: timers counting down, downloads, anything an app shows in the top bar, each
 // with its own buttons. And a timer started from here: it rings on the computer and counts down in both places.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useListMotion } from "@mini/kit";
 import { REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_MINUTES, actionProvided, HOW_OFTEN, fieldTime, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength, type HowOften, type PhoneReminder } from "../model";
-import { FeedbackIcon } from "./bits";
+import { FeedbackOver } from "./bits";
+import { useCame } from "./motion";
+import { useKept } from "./kept";
 import { ActivityRow } from "./Topbar";
 import type { RemoteCtl } from "./state";
 
@@ -11,20 +13,15 @@ import type { RemoteCtl } from "./state";
 const KEPT_ROWS = 6;
 
 export function RunningNow({ ctl, runCards }: { ctl: RemoteCtl; runCards: boolean }) {
-  const list = ctl.settings.showTopbarActivities ? runningNow(ctl.snapshot, runCards) : [];
-  // The phone may be the one within reach when a timer ends, so it says so as well as the computer.
-  const due = JSON.stringify(list.filter((a) => a.kind === "timer" && a.endsAt).map((a) => [a.endsAt, a.title]));
-  useEffect(() => {
-    const now = Date.now();
-    const waits = (JSON.parse(due) as [number, string][]).filter(([at]) => at > now && at - now < 2 ** 31).map(([at, title]) => setTimeout(() => {
-      if (ctl.settings.hapticFeedback) { try { globalThis.navigator?.vibrate?.([200, 120, 200]); } catch { /* unsupported */ } }
-      ctl.say(title === "Timer" ? "Time is up" : `Time is up: ${title}`, "ok");
-    }, at - now));
-    return () => { for (const w of waits) clearTimeout(w); };
-  }, [due, ctl.say, ctl.settings.hapticFeedback]);
+  // The computer shows a timer that ended for a moment more. Here it is not running: WentOff.tsx says that its time came.
+  const list = ctl.settings.showTopbarActivities ? runningNow(ctl.snapshot, runCards).filter((a) => !(a.key.startsWith("core.timer/") && a.endsAt && a.endsAt <= Date.now())) : [];
+  const box = useRef<HTMLElement>(null);
+  const keys = list.map((a) => a.key);
+  useListMotion(box, keys, { selector: ":scope > :not(h2)" });
+  useCame(box, keys, ":scope > :not(h2)");
   if (!list.length) return null;
   return (
-    <section class="running" aria-labelledby="running-h">
+    <section ref={box} class="running" aria-labelledby="running-h">
       <h2 class="m-h" id="running-h">Running now</h2>
       {list.map((a) => <ActivityRow key={a.key} ctl={ctl} a={a} />)}
     </section>
@@ -33,9 +30,11 @@ export function RunningNow({ ctl, runCards }: { ctl: RemoteCtl; runCards: boolea
 
 /** Timers and reminders from the phone: start one, or see and take off those already set on the computer. */
 export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) {
-  const [name, setName] = useState("");
-  const [when, setWhen] = useState("");
-  const [often, setOften] = useState<HowOften>("once");
+  // Kept while another tab is on show, or this is closed by a slip; gone once it was used.
+  const [name, setName] = useKept("timer:what", "");
+  const [when, setWhen] = useKept("timer:when", "");
+  const [often, setOften] = useKept<HowOften>("timer:often", "once");
+  const used = () => { setName(""); setWhen(""); setOften("once"); onClose(); };
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState<PhoneReminder[]>([]);
   const [off, setOff] = useState<readonly string[]>([]);
@@ -54,7 +53,7 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
   const start = async (minutes: number) => {
     if (!(await ask(REMINDER_SET, timerInput(minutes, name), `timer:${minutes}`))) return;
     ctl.say(`Timer set for ${timerLength(minutes)}. It rings on your computer.`, "ok");
-    onClose();
+    used();
   };
   const remind = async (at: number, key: string, how: HowOften = "once") => {
     const text = name.replace(/\s+/g, " ").trim();
@@ -63,7 +62,7 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
     const { input, said } = reminderInput(text, at, how);
     if (!(await ask(REMINDER_SET, input, key))) return;
     ctl.say(`Reminder set for ${said}. It shows on your computer.`, "ok");
-    onClose();
+    used();
   };
   const takeOff = async (r: PhoneReminder) => { if (await ask(REMINDER_REMOVE, { id: r.id }, `off:${r.id}`)) setOff((x) => [...x, r.id]); };
   const putBack = async (r: PhoneReminder) => { const input = putBackInput(r); if (input && await ask(REMINDER_SET, input, `off:${r.id}`)) setOff((x) => x.filter((id) => id !== r.id)); };
@@ -77,16 +76,16 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
       <input ref={what} type="text" class="inp" aria-label="What it is for" placeholder="What it is for" maxLength={80} value={name} onInput={(e) => setName(e.currentTarget.value)} />
       <h3 class="timer-h">In a while</h3>
       <div class="timer-lengths" role="group" aria-label="In a while">
-        {TIMER_MINUTES.map((m) => <button key={m} type="button" class="tb-btn" disabled={busy} onClick={() => void start(m)}><FeedbackIcon state={ctl.feedback[`timer:${m}`]} />{timerLength(m)}</button>)}
+        {TIMER_MINUTES.map((m) => <button key={m} type="button" class="tb-btn" disabled={busy} onClick={() => void start(m)}><FeedbackOver state={ctl.feedback[`timer:${m}`]} />{timerLength(m)}</button>)}
       </div>
       <h3 class="timer-h">At a time</h3>
       <div class="timer-moments" role="group" aria-label="At a time">
-        {moments().map((m) => <button key={m.label} type="button" class="tb-btn" disabled={busy} onClick={() => void remind(m.at, `at:${m.label}`)}><FeedbackIcon state={ctl.feedback[`at:${m.label}`]} />{m.label}</button>)}
+        {moments().map((m) => <button key={m.label} type="button" class="tb-btn" disabled={busy} onClick={() => void remind(m.at, `at:${m.label}`)}><FeedbackOver state={ctl.feedback[`at:${m.label}`]} />{m.label}</button>)}
       </div>
       <div class="timer-pick">
         <input type="datetime-local" class="inp" aria-label="Another time" min={fieldTime(Date.now())} value={when} onInput={(e) => setWhen(e.currentTarget.value)} />
         <select class="inp" aria-label="How often" value={often} onChange={(e) => setOften(e.currentTarget.value as HowOften)}>{HOW_OFTEN.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select>
-        <button type="button" class="tb-btn" disabled={busy || !Number.isFinite(picked)} onClick={() => void remind(picked, "at:picked", often)}><FeedbackIcon state={ctl.feedback["at:picked"]} />Remind me</button>
+        <button type="button" class="tb-btn" disabled={busy || !Number.isFinite(picked)} onClick={() => void remind(picked, "at:picked", often)}><FeedbackOver state={ctl.feedback["at:picked"]} />Remind me</button>
       </div>
       {rows.length > 0 && <h3 class="timer-h" id="kept-h">Already set</h3>}
       {rows.length > 0 && (

@@ -13,9 +13,9 @@ const docOf = (entries: [ShapeId, Shape][]): Doc => new Map(entries);
 describe("fractional index", () => {
   it("puts a key strictly between its neighbours, and before or after the ends", () => {
     const keys = ["V"];
-    for (let i = 0; i < 200; i++) keys.push(between(keys[keys.length - 1]!, null));
-    for (let i = 0; i < 200; i++) keys.unshift(between(null, keys[0]!));
-    for (let i = 0; i < 200; i++) { const at = (i * 7) % (keys.length - 1); keys.splice(at + 1, 0, between(keys[at]!, keys[at + 1]!)); }
+    for (let i = 0; i < 200; i++) keys.push(between(keys[keys.length - 1], null));
+    for (let i = 0; i < 200; i++) keys.unshift(between(null, keys[0]));
+    for (let i = 0; i < 200; i++) { const at = (i * 7) % (keys.length - 1); keys.splice(at + 1, 0, between(keys[at], keys[at + 1])); }
     expect([...keys].sort()).toEqual(keys);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.every(validPos)).toBe(true);

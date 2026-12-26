@@ -1,7 +1,7 @@
 // Reading a plan (plan first): its DONE WHEN statements for the review turn, and the parts a person can judge, in plain
 // words, for "See the plan" in the chat, and its STYLE line, which only code reads. Kept apart from plan.ts so the chat can
 // read a plan without loading the prompts. Pure; it imports only the style table (look.ts).
-import { parseStyle, type Style } from "./look";
+import { DEFAULT_STYLE, parseStyle, type Style } from "./look";
 
 /** How a later change's plan is marked where it is folded into the brief (plan.ts `storedBrief`). */
 export const CHANGE_MARK = "LATER CHANGE";
@@ -140,11 +140,11 @@ const STYLE_LINE = /^\s*(?:#+\s*)?\**STYLE\**\s*:.*(?:\n|$)/gm;
 
 /**
  * The style a plan settles on: its last STYLE line (a later change's plan comes after the brief), read against the fixed
- * table by `parseStyle`, so unknown or missing words fall back per field. A plan saved before STYLE gets the default style.
+ * table by `parseStyle`, so unknown or missing words fall back per field, to `base`. A plan saved before STYLE gets the default style.
  */
-export function styleOf(plan: string | undefined): Style {
+export function styleOf(plan: string | undefined, base: Style = DEFAULT_STYLE): Style {
   const lines = sections(plan ?? "").filter((s) => s.heading === "STYLE");
-  return parseStyle(lines.length > 0 ? lines[lines.length - 1].text.split("\n")[0] : undefined);
+  return parseStyle(lines.length > 0 ? lines[lines.length - 1].text.split("\n")[0] : undefined, base);
 }
 
 /** Whether a plan has a STYLE line at all. */

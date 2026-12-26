@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ComponentChildren, JSX } from "preact";
 import { Button, Checkbox, Dialog, Empty, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, ago } from "@mini/kit";
 import {
-  MAX_OWN_ROWS, MAX_PAGES, MAX_ROW_NAME, MAX_NOTE, MIN_PAGES, NOT_STATED, addOwnRow, alikeTabs, asMarkdown, asTabbed, comparisonIn, comparisonTitle, compareUrl, hideRow, kindWord, moveRow, obviousPicks, setOwnCell, sheetOf, showRows, withoutPage,
+  MAX_OWN_ROWS, MAX_PAGES, MAX_ROW_NAME, MAX_NOTE, MIN_PAGES, NOT_STATED, addOwnRow, alikeTabs, asCells, asMarkdown, asTabbed, comparisonIn, comparisonTitle, compareUrl, hideRow, kindWord, moveRow, obviousPicks, setOwnCell, sheetOf, showRows, withoutPage,
   type Alike, type Cell, type ComparePage, type Comparison, type Row,
 } from "../core/compare";
 import type { Tab } from "../core/types";
@@ -16,29 +16,51 @@ import {
 } from "../comparePages";
 import { quietToast } from "../live";
 import { mini } from "../mini";
+import { bare, openInTables } from "../openInTables";
 import { navigate } from "../pages";
 import { tabs, uid } from "../state";
 import { copyAndToast, openToolTab } from "../tabActions";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
+import { focusFell } from "./focusFell";
 import "./ComparePages.css";
 
 const fail = (e: unknown) => quietToast((e as Error).message || "That didn't work.");
 
 export function ComparePages({ tab }: { tab: Tab }) {
   const on = compareOn.value;
+  const had = useRef<string | undefined>();
   useEffect(() => (on ? watchComparisons() : undefined), [on]);
   if (!on) {
     return (
-      <Inside><Empty icon="columns" level={1} title="Comparing pages is off" sub="Turn on “Compare pages” in Settings › Labs to use it. What you compared before is still here."
-        action={<Button onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-comparepages" } })}>Open Settings › Labs</Button>} /></Inside>
+      <Inside><Empty icon="columns" level={1} title="Comparing pages is off" sub="Turn on “Compare pages” in Settings › Advanced › Labs to use it. What you compared before is still here."
+        action={<Button onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-comparepages" } })}>Open Labs</Button>} /></Inside>
     );
   }
   if (!compareLoaded.value) return <Inside><span role="status" class="muted">Opening…</span></Inside>;
   const id = comparisonIn(tab.url), c = id ? comparisons.value.items.find((x) => x.id === id) : undefined;
   if (id && !c) {
-    return <Inside><Empty icon="columns" level={1} title="This comparison is gone" sub="It was deleted, or cleared with your browsing data." action={<Button kind="primary" onClick={() => void navigate(tab.id, compareUrl("").slice(0, -1)).catch(fail)}>Compare other pages</Button>} /></Inside>;
+    return <Inside><Gone had={had.current === id} onOther={() => void navigate(tab.id, compareUrl("").slice(0, -1)).catch(fail)} /></Inside>;
   }
+  had.current = c?.id;
   return c ? <Table key={c.id} c={c} tabId={tab.id} /> : <Start tabId={tab.id} />;
+}
+type Place = () => HTMLElement | null | undefined;
+/** `onceGone(to)`: where the keyboard goes once the control it is on now has been removed. Left alone when it is elsewhere by then. */
+function useOnceGone(): (to: Place) => void {
+  const wait = useRef<{ from: Element | null; to: Place } | null>(null);
+  useLayoutEffect(() => {
+    const w = wait.current;
+    if (!w || w.from?.isConnected) return;
+    wait.current = null;
+    if (focusFell()) w.to()?.focus({ preventScroll: true });
+  });
+  return (to) => { wait.current = { from: document.activeElement, to }; };
+}
+/** `had`: it was on screen until now, so the keyboard was in it. */
+function Gone({ had, onOther }: { had: boolean; onOther(): void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (had && focusFell()) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, []);
+  return <div ref={box} style={{ display: "contents" }}><Empty icon="columns" level={1} title="This comparison is gone" sub="It was deleted, or cleared with your browsing data." action={<Button kind="primary" onClick={onOther}>Compare other pages</Button>} /></div>;
 }
 const Inside = ({ children }: { children: ComponentChildren }) => <div class="int"><div class="int-in">{children}</div></div>;
 
@@ -80,9 +102,15 @@ function Start({ tabId }: { tabId: string }) {
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
   const kept = comparisons.value.items;
+  const heading = useRef<HTMLSpanElement>(null), earlier = useRef<HTMLUListElement>(null);
+  const onceGone = useOnceGone();
+  const drop = (id: string, i: number) => {
+    onceGone(() => { const left = earlier.current?.querySelectorAll<HTMLElement>("[data-drop-kept] button"); return left?.[Math.min(i, left.length - 1)] ?? heading.current; });
+    void removeComparison(id);
+  };
   return (
     <Inside>
-      <PageHead icon="columns" title="Compare pages" sub={`Tick ${MIN_PAGES} to ${MAX_PAGES} open tabs to see what they say side by side. Mini reads them on this device.`} />
+      <PageHead icon="columns" title={<span ref={heading} tabIndex={-1}>Compare pages</span>} sub={`Tick ${MIN_PAGES} to ${MAX_PAGES} open tabs to see what they say side by side. Mini reads them on this device.`} />
       {list.length < MIN_PAGES
         ? <Empty icon="columns" title="Open two pages first" sub="Open the pages you want to compare in tabs, then come back here." />
         : <div class="cmp-pick">
@@ -94,13 +122,13 @@ function Start({ tabId }: { tabId: string }) {
           </div>}
       {kept.length > 0 && <>
         <div class="sec-title">Earlier comparisons</div>
-        <ul class="cmp-kept">
-          {kept.map((c) => (
+        <ul ref={earlier} class="cmp-kept">
+          {kept.map((c, i) => (
             <li key={c.id}>
               <button type="button" class="cmp-press" onClick={() => void navigate(tabId, compareUrl(c.id)).catch(fail)}>
                 {c.pages.map((p) => p.name).join(", ")}<span class="cmp-sub">{comparisonTitle(c.pages).replace(/^Compare /, "").replace(/^pages$/, "1 page")} · {ago(c.used)}</span>
               </button>
-              <IconButton icon="trash" label={`Delete the comparison of ${c.pages.map((p) => p.name).join(", ")}`.slice(0, 200)} onClick={() => void removeComparison(c.id)} />
+              <span data-drop-kept="" style={{ display: "contents" }}><IconButton icon="trash" label={`Delete the comparison of ${c.pages.map((p) => p.name).join(", ")}`.slice(0, 200)} onClick={() => drop(c.id, i)} /></span>
             </li>
           ))}
         </ul>
@@ -153,12 +181,26 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
     for (const el of all) el.tabIndex = el === now ? 0 : -1;
   });
   const shown = sheet.main.map((r) => r.key), change = (fn: (x: Comparison) => Comparison | null) => void edit(c.id, fn);
+  const onceGone = useOnceGone();
   const openMenu = (m: MenuFor, el: HTMLElement) => setMenu({ ...m, ...anchorBelow(el, 230), opener: el });
   const closeMenu = () => { const el = menu?.opener; setMenu(null); if (el?.isConnected) el.focus({ preventScroll: true }); };
   const run = (fn: () => unknown) => () => { closeMenu(); fn(); };
   /** Move a row and keep the keyboard on it. */
   const move = (key: string, to: number) => { void edit(c.id, (x) => moveRow(x, shown, key, to)).then(() => requestAnimationFrame(() => { const el = table.current?.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(key)}"] .cmp-more [data-stop]`); if (el && table.current) focusStop(table.current, el); })); };
+  /** Take a row or a page out, and give the keyboard to the options button that stands in its place now. */
+  const takeOut = (el: HTMLElement | undefined, fn: (x: Comparison) => Comparison | null) => {
+    const which = el?.closest("thead") ? "thead .mini-ib" : ".cmp-more [data-stop]";
+    const buttons = () => [...(table.current?.querySelectorAll<HTMLElement>(which) ?? [])], at = el ? buttons().indexOf(el) : -1;
+    onceGone(() => {
+      const left = buttons(), next = left[Math.min(Math.max(at, 0), left.length - 1)];
+      if (next?.matches("[data-stop]") && table.current) focusStop(table.current, next);
+      return next;
+    });
+    change(fn);
+  };
   const fold = (k: string) => { const next = { ...open, [k]: !open[k] }; setOpen(next); try { localStorage.setItem(FOLDS, JSON.stringify(next)); } catch { /* it is only less remembered */ } };
+
+  const openTable = async () => { const failed = await openInTables({ name: title, cut: { rows: false, cols: false, cells: false } }, { header: true, ...asCells(c, bare) }); if (failed) quietToast(failed); };
 
   const cellBody = (r: Row, x: Cell, p: ComparePage): JSX.Element => {
     if (r.own) {
@@ -241,6 +283,7 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
           {menu.kind === "all" && <>
             <MenuItem icon="refresh" onClick={run(() => void readAllAgain(c.id).catch(fail))}>Read the pages again</MenuItem>
             <MenuItem icon="copy" onClick={run(() => void copyAndToast(asTabbed(c), "Table copied", "Couldn't copy the table"))}>Copy for a spreadsheet</MenuItem>
+            {facts > 0 && <MenuItem icon="grid" onClick={run(() => void openTable())}>Open in Tables</MenuItem>}
             <MenuItem icon="copy" onClick={run(() => void copyAndToast(asMarkdown(c), "Table copied", "Couldn't copy the table"))}>Copy as Markdown</MenuItem>
             {sheet.hidden > 0 && <MenuItem icon="eye" onClick={run(() => change(showRows))}>Show {sheet.hidden} removed {sheet.hidden === 1 ? "row" : "rows"}</MenuItem>}
             <MenuSep />
@@ -251,14 +294,14 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
             <MenuItem icon="globe" onClick={run(() => void goToValue(c.id, menu.page.id).catch(fail))}>Go to this page</MenuItem>
             {tabFor(menu.page) && <MenuItem icon="refresh" onClick={run(() => void readAgain(c.id, menu.page.id, true).catch(fail))}>Read it again</MenuItem>}
             <MenuSep />
-            <MenuItem icon="trash" onClick={run(() => change((x) => withoutPage(x, menu.page.id)))}>Remove from the table</MenuItem>
+            <MenuItem icon="trash" onClick={run(() => takeOut(menu.opener, (x) => withoutPage(x, menu.page.id)))}>Remove from the table</MenuItem>
           </>}
           {menu.kind === "row" && <>
             {menu.at !== 0 && <MenuItem icon="move" onClick={run(() => move(menu.row.key, 0))}>Move to the top</MenuItem>}
             {menu.at > 0 && <MenuItem icon="up" onClick={run(() => move(menu.row.key, menu.at - 1))}>Move up</MenuItem>}
             {menu.at >= 0 && menu.at < shown.length - 1 && <MenuItem icon="down" onClick={run(() => move(menu.row.key, menu.at + 1))}>Move down</MenuItem>}
             <MenuSep />
-            <MenuItem icon="trash" danger={!!menu.row.own} onClick={run(() => change((x) => hideRow(x, menu.row.key)))}>{menu.row.own ? "Delete this row and its notes" : "Remove row"}</MenuItem>
+            <MenuItem icon="trash" danger={!!menu.row.own} onClick={run(() => takeOut(menu.opener, (x) => hideRow(x, menu.row.key)))}>{menu.row.own ? "Delete this row and its notes" : "Remove row"}</MenuItem>
           </>}
         </Popup>
       )}
@@ -321,7 +364,7 @@ function PageDialog({ c, onClose }: { c: Comparison; onClose(): void }) {
   return (
     <Dialog title="Add a page" sub={any ? (room === 1 ? "One more page fits." : `Up to ${room} more pages fit.`) : undefined} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!n} onClick={() => { onClose(); void addPages(c.id, picked); }}>{n > 1 ? `Add ${n} pages` : "Add page"}</Button></>}>
-      {any ? <div class="cmp-pick"><TabPicker picked={picked} onPick={setPicked} max={room} without={without} /></div> : <p class="muted">Every open page is in this table already. Open another one first.</p>}
+      {any ? <div class="cmp-pick"><TabPicker picked={picked} onPick={setPicked} max={room} without={without} /><p class="sr-only" role="status">{n >= room ? (room === 1 ? "The table is full with this page." : `The table is full with these ${room} pages.`) : ""}</p></div> : <p class="muted">Every open page is in this table already. Open another one first.</p>}
     </Dialog>
   );
 }

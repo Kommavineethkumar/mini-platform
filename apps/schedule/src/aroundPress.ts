@@ -23,7 +23,7 @@ export function watchCardNotes(m: Host, say: (text: string) => void, waitMs = 40
     try {
       const got = await waitForScreen(() => (bound ? bound(press) : Promise.resolve(null)), waitMs, pollMs);
       if (!("answer" in got)) say("failed" in got ? "Could not open the notes. Try again." : "Schedule is still opening. Try again in a moment.");
-      else if ("open" in got.answer) m.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: got.answer.open } });
+      else if ("open" in got.answer) m.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: got.answer.open, write: true } });
       else say(got.answer.message);
     } catch { say("Could not open the notes. Try again."); }
     finally { working = false; }

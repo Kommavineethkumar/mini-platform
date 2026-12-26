@@ -26,7 +26,7 @@ import {
   codeOnly, jobFunction, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
-import { type AppRecord, FIELD_TYPES, fieldSchema, kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, FIELD_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
 
 export { TOOL_TYPE };
 
@@ -68,7 +68,7 @@ export interface ToolProblem {
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const ID_RE = /^[a-z][a-z0-9-]{0,23}$/;
 /** Ids of actions other parts of an app make (surfaces.ts, jobs.ts). */
-const TAKEN = /^(?:widget|add|reminders|job-.*)$/;
+const TAKEN = /^(?:widget|add|reminders|agent-setup|job-.*)$/;
 
 /** The tools an app's page declares, and what is wrong with the ones that cannot run (each written for the model). */
 export function readTools(html: string): { tools: AppTool[]; problems: ToolProblem[] } {
@@ -218,7 +218,7 @@ export function toolKit(limits: { answer: number }, records: ReturnType<typeof r
     for (const f of t.input) {
       const v = from[f.name];
       if (records.blank(v)) {
-        if (f.required && f.type !== "yesno") throw new Error(`Give the ${records.say(f.name)}.`);
+        if (f.required && f.type !== "yesno") throw new Error(`Give the ${records.say(f)}.`);
         out[f.name] = records.empty(f);
       } else out[f.name] = records.value(tables, f, v, rowsOf);
     }

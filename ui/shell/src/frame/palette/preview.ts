@@ -61,7 +61,7 @@ export const PREVIEW_COMMANDS: readonly string[] = [
 
 /** The shell command a palette row runs, when it is one (rows built from `paletteCommands()`). */
 export function rowCommand(item: PaletteItem | undefined): string | null {
-  if (!item || item.kind !== "view" || !item.id.startsWith("command:")) return null;
+  if (item?.kind !== "view" || !item.id.startsWith("command:")) return null;
   const c = (item.data as { command?: unknown } | undefined)?.command;
   return typeof c === "string" ? c : null;
 }

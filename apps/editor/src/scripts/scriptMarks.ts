@@ -56,6 +56,7 @@ class RunMark extends WidgetType {
     const el = document.createElement("button");
     el.type = "button";
     el.className = "cm-run";
+    if (this.what.what !== "file" && !this.what.needs) el.dataset.one = ""; // Run and fix has a mark of its own for these (scripts.css)
     // Part of the text's own line to a screen reader, on every line that has one: it reads the code, and More has the same thing.
     el.tabIndex = -1;
     el.setAttribute("aria-hidden", "true");

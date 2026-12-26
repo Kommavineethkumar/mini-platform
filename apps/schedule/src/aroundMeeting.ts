@@ -25,7 +25,7 @@ const ASKED_KEEP_MS = 24 * 60 * MINUTE;
 const ASKED_MAX = 200;
 
 /** Time set aside for a task of another app is not a meeting: it has no notes to offer or ask about. */
-const isBlock = (o: Occurrence): boolean => o.private && o.value.about !== undefined;
+const isBlock = (o: Occurrence): boolean => o.private && (o.value.about !== undefined || o.value.plan !== undefined);
 
 /**
  * An occurrence as Notes knows it; the same key `meetingId` gives on the screen. `onlyMe` is the room it is in: a personal

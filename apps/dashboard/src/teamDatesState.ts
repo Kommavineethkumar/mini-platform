@@ -104,8 +104,7 @@ export class TeamDates extends TeamRoom<DateValue> {
         if (r.get(id)) return `Someone just changed ${was.title}, so it was not removed.`;
         return; // someone else removed it first
       }
-      this.offerUndo(`${was.title} is removed for everyone.${this.later({ pending: r.status === "offline" })}`, (back, me) => back.update(id, newDate(value, me.name, "back"), { ifSeq: 0 })
-        .catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }), `${was.title} is back.`, "The workspace changed, so the date was not put back.");
+      this.offerUndo(`${was.title} is removed for everyone.${this.later({ pending: r.status === "offline" })}`, (back, me) => this.putBack(back, id, newDate(value, me.name, "back")), `${was.title} is back.`, "The workspace changed, so the date was not put back.");
     });
   }
 

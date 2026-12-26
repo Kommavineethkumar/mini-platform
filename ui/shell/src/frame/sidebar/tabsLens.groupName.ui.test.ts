@@ -24,11 +24,13 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
-it("shows the group's name beside each grouped tab, and nothing on a loose tab", () => {
+it("names a group on the first of its tabs in a row, marks each of them, and puts nothing on a loose tab", () => {
   act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
   const names = [...root.querySelectorAll(".th-gname")].map((n) => n.textContent);
-  expect(names).toEqual(["Alpha", "Alpha"]);
-  expect(root.querySelectorAll(".th-dot")).toHaveLength(2);
+  expect(names).toEqual(["Alpha"]);
+  // A square, so it is not taken for the round dot of something new. Each row still says its group to a screen reader.
+  expect(root.querySelectorAll(".th-dot.sq")).toHaveLength(2);
+  expect(root.querySelectorAll('button[aria-label*="in Alpha"]')).toHaveLength(2);
 });
 
 it("keeps the tab title first in a narrow sidebar: the name steps aside, the dot and the spoken group stay", () => {
@@ -38,5 +40,5 @@ it("keeps the tab title first in a narrow sidebar: the name steps aside, the dot
   expect(root.querySelectorAll(".th-dot")).toHaveLength(2);
   expect(root.querySelector('button[aria-label*="in Alpha"]')).not.toBeNull();
   act(() => { sidebarWidth.value = 274; });
-  expect(root.querySelectorAll(".th-gname")).toHaveLength(2);
+  expect(root.querySelectorAll(".th-gname")).toHaveLength(1);
 });

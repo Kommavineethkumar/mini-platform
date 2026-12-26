@@ -39,13 +39,15 @@ const MIN: Size = { w: 80, h: 40 };
  * The size of a node from its label and shape: the text wrapped to a comfortable
  * width, plus the room each outline takes from its bounding box (a diamond holds
  * half its box, an ellipse about 70%). Whole numbers, never under 80 by 40.
+ * `px` is the font size of its words when it is not the usual one, which `measure` is for.
  */
-export function nodeSize(label: string, shape: NodeShape = "rect", measure: Measure = approxMeasure): Size {
-  const lines = wrapText(label, shape === "sticky" ? 160 : WRAP, measure);
+export function nodeSize(label: string, shape: NodeShape = "rect", measure: Measure = approxMeasure, px = TEXT_SIZE): Size {
+  const wide = px === TEXT_SIZE ? measure : (text: string) => (measure(text) * px) / TEXT_SIZE;
+  const lines = wrapText(label, shape === "sticky" ? 160 : WRAP, wide);
   let tw = 0;
-  for (const l of lines) tw = Math.max(tw, measure(l));
+  for (const l of lines) tw = Math.max(tw, wide(l));
   tw = Math.min(tw, WIDEST);
-  const th = lines.length * TEXT_SIZE * LINE;
+  const th = lines.length * px * LINE;
   let w = tw + 32, h = th + 24;
   if (shape === "pill") w = tw + 48;
   else if (shape === "hexagon") w = tw + 64;

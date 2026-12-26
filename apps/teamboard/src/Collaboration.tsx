@@ -51,13 +51,13 @@ type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "stat
 
 type OpenFollowedTask = (id: string) => boolean;
 
-export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
+export function BoardCollaboration({ room, onOpen, offlineSaid = false }: { room: BoardRoom | null; onOpen: OpenFollowedTask; /** The board says so itself. */ offlineSaid?: boolean }) {
   if (!room) return null;
   const { account, orgId, workspaceId, projectId, key } = room.scope;
-  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
+  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} offlineSaid={offlineSaid} />;
 }
 
-function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
+function ScopedBoardCollaboration({ room, onOpen, offlineSaid }: { room: BoardRoom; onOpen: OpenFollowedTask; offlineSaid: boolean }) {
   const activeRoom = useRef<BoardRoom>();
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
@@ -144,7 +144,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
   // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
   // It stands in the board's head line and keeps to it: the list of activity opens over the board.
-  const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
+  const pill = (state.status === "offline" && !offlineSaid) || state.status === "access-removed" || state.status === "closed";
   const canFollow = state.peers.length > 0 || !!following || followEnded;
   if (!pill && !canFollow && !activity.length) return null;
   return (
@@ -184,7 +184,8 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
         onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) e.currentTarget.open = false; }}>
         <summary title="Recent activity"><Icon name="history" size={13} /> <span>Recent activity</span></summary>
         {activity.length ? (
-          <ul class="tb-team-log" tabIndex={-1}>
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+          <ul class="tb-team-log" aria-label="Recent activity" tabIndex={0}>
             {activity.map((text, i) => (
               <li key={i}>{text}</li>
             ))}
@@ -290,13 +291,13 @@ export function BoardMentions({
       {items?.map((item) => (
         <p key={item.id} class="tb-mention-row">
           <span aria-hidden="true"><Avatar name={notificationWords(item).who || "?"} size={20} /></span>
-          <span class="tb-mention-text">
+          <span class="tb-mention-text" id={`tb-mention-${item.id}`}>
             <b>{notificationWords(item).who}</b>
             {item.kind === "message" ? ` ${notificationWords(item).action} a message: ` : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
             <MentionText text={item.body ?? ""} people={people} />
             {!item.readAt && <span class="tb-mention-new">{readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread"}</span>}
           </span>
-          {item.kind !== "message" && <button type="button" class="btn sm" onClick={() => void openTask(item)}>Open task</button>}
+          {item.kind !== "message" && <button type="button" class="btn sm" aria-describedby={`tb-mention-${item.id}`} onClick={() => void openTask(item)}>Open task</button>}
         </p>
       ))}
     </details>

@@ -2,6 +2,7 @@
 // the recipes that use it. Recipes works out which they are and draws them (apps/recipes/src/launcherScreen.ts), and is asked
 // only when the row is pressed: until then nothing is read, and Recipes is not told which app is in front. Starting one is
 // Recipes' own open or run. With the switch off there is no row.
+import { headOf } from "../../state/headOf";
 import { RECIPES_HERE_ID } from "./recipesHereId";
 import { effect, signal } from "@preact/signals";
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -63,7 +64,7 @@ export function resetRecipesHereForTest(): void {
 /** The row for the app in front, or null: Recipes itself, or an app with nothing a recipe could use. */
 export function recipesHereRow(front: { appId: string; name: string } | null, actions: readonly Pick<ActionInfo, "appId" | "id">[]): PaletteItem | null {
   if (!front || front.appId === RECIPES_APP || !actions.some((a) => a.appId === front.appId) || !actions.some((a) => a.id === SCREEN)) return null;
-  const name = front.name.length > NAME_MAX ? `${front.name.slice(0, NAME_MAX - 1)}…` : front.name;
+  const name = front.name.length > NAME_MAX ? `${headOf(front.name, NAME_MAX - 1)}…` : front.name;
   const title = `Recipes for ${name}`;
   return {
     id: RECIPES_HERE_ID, kind: "launch", title, sub: `Recipes · Yours and ready-made ones that use ${name}`, keywords: ["automation", "workflow"], icon: "wand",

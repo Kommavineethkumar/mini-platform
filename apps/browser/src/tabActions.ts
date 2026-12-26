@@ -4,8 +4,10 @@ import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId,
 import { projectTabOf, withOpenNeighbour, type ProjectTab } from "./core/projectTabs";
 import { projectTabIds, rememberProjectTabs } from "./projectTabs";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
+import { stillGiven } from "./core/across";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
 import { uniqueGroupName } from "./core/groupName";
+import { withPages, type GroupFrom } from "./core/groupFrom";
 import { knownTitle } from "./core/knownTitle";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
@@ -16,9 +18,11 @@ import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
 import { startCloseTimer } from "./closeTiming";
 import { canPlace } from "./core/ownership";
+import { keepsTime, nextReturn } from "./core/snooze";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab, waitingScroll } from "./pages";
-import { allHistory, bookmarks, dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
+import { ensureWakeSchedule } from "./snoozeRuns";
+import { allHistory, bookmarks, dispatch, homeUrl, noteSnoozed, refreshTabs, tabs, uid } from "./state";
 import { pickClosedWindow } from "./core/windows";
 import { dropWindowRecords, listWindowRecords, putWindowRecordBack, takeWindowRecord } from "./windowMemory";
 import { storedOwners } from "./handoffClaim";
@@ -97,7 +101,7 @@ export function switchableTabs() {
 
 /**
  * What "Close unpinned tabs" would close now: this pane's unpinned ordinary tabs, least recently used first, at most what recently
- * closed tabs can hold (`left` is how many more qualify). Pinned, private, agent, Peek, snoozed, start page and blank tabs stay. From a
+ * closed tabs can hold (`left` is how many more qualify). Pinned, private, agent, Peek, snoozed (or coming back again and again), start page and blank tabs stay. From a
  * private tab nothing qualifies: the other mode's tabs are off screen.
  */
 export function unpinnedToClose(): { ids: string[]; left: number } {
@@ -110,7 +114,7 @@ export function unpinnedToClose(): { ids: string[]; left: number } {
 function closableHere(): (t: Tab) => boolean {
   const { groups } = tabs.peek();
   const held = owners.peek(), me = viewInstance(), now = Date.now();
-  return t => !t.pinned && !t.private && !t.agent && !t.peek && !t.snoozedUntil && !pagesClosing.has(t.id)
+  return t => !t.pinned && !t.private && !t.agent && !t.peek && !keepsTime(t) && !pagesClosing.has(t.id)
     && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null;
 }
 
@@ -149,7 +153,7 @@ export function canCloseUnpinned(): boolean {
   const held = owners.peek(), me = viewInstance(), now = Date.now();
   let n = 0;
   for (const t of list) {
-    if (t.pinned || t.private || t.agent || t.peek || t.snoozedUntil || pagesClosing.has(t.id)) continue;
+    if (t.pinned || t.private || t.agent || t.peek || keepsTime(t) || pagesClosing.has(t.id)) continue;
     if (!t.url || t.url === "about:blank" || t.url === `${INTERNAL_SCHEME}newtab`) continue; // `closedEntry` keeps no record of these
     if (canPlace(held, t.id, me, now) && ++n > 1) return true;
   }
@@ -294,10 +298,21 @@ export async function closeTab(id: string): Promise<boolean> {
   return await closeTabOutcome(id) === "remembered";
 }
 
-/** Keep an unavailable history distinct for the initiating UI; private, Agent, and blank tabs need no history notice. */
-export async function closeTabOutcome(id: string): Promise<"remembered" | "history-unconfirmed" | "no-undo"> {
+/**
+ * Keep an unavailable history distinct for the initiating UI; private, Agent, and blank tabs need no history notice. An open tab that
+ * comes back again and again is put away until its next time instead of closing ("put-away"): the caller says when that is
+ * (snoozeRuns.ts `sayPutAway`). Closing it while it is away closes it for good.
+ */
+export async function closeTabOutcome(id: string): Promise<"remembered" | "history-unconfirmed" | "no-undo" | "put-away"> {
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t || pagesClosing.has(id)) return "no-undo";
+  const now = Date.now(), until = nextReturn(t, now);
+  if (until !== null) {
+    await dispatch(...closeActions(t).filter((a) => a.type !== "close"), { type: "snooze", id, until, now });
+    noteSnoozed();
+    void ensureWakeSchedule();
+    return "put-away";
+  }
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
   // The next tab does not wait for the scroll read: it is shown now, and the close itself finishes after the read.
@@ -397,7 +412,7 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
 
 /** Tidy inactive tabs: also keep tabs the person just grouped or scheduled to reopen while the batch was saving. */
 export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, activeId) =>
-  cur.id !== activeId && !cur.pinned && !cur.group && !cur.snoozedUntil && cur.lastActive === was.lastActive);
+  cur.id !== activeId && !cur.pinned && !cur.group && !keepsTime(cur) && cur.lastActive === was.lastActive);
 
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
 /**
@@ -418,40 +433,59 @@ export async function openImportedTabs(candidates: readonly { url: string; title
 }
 
 /**
- * Open a saved folder's pages as one new group named after the folder: one write, in order, asleep (nothing loads until a
- * tab is visited), at the end of the strip, the current tab left in front. The pages open in the profile of the tab the
- * Bookmarks page is shown in (`viewerId`), else the one new tabs use. Only web addresses count, each page once, at most
- * `OPEN_ALL_CAP`; fewer than two pages is not a group, so nothing is written. A taken name becomes "Trip 2"; the name used is returned.
+ * Open web pages together as one tab group: one write, in order. Only web addresses count, each page once, at most `OPEN_ALL_CAP`. The pages
+ * open in the profile of the tab `viewerId`, else the one new tabs use; never private. They are asleep (nothing loads until a
+ * tab is visited), except that with `front` the first one loads and comes forward. A new group is named `name` ("Trip 2" when that is taken) and
+ * goes to the end of the strip; with `into`, the pages join that group at its end instead. `from`: where the pages came from, kept on the group with the tab
+ * opened for each (core/groupFrom.ts). Fewer than `least` pages writes nothing. Answers the tabs that really appeared.
  */
-export async function openFolderAsGroup(opts: { name: string; urls: readonly string[]; viewerId?: string }): Promise<{ opened: number; name: string }> {
+export async function openPagesAsGroup(opts: {
+  name: string; pages: readonly { url: string; title?: string }[]; viewerId?: string; least?: number; front?: boolean; into?: string; from?: GroupFrom;
+}): Promise<{ ids: string[]; groupId: string; name: string }> {
   const seen = new Set<string>();
-  const urls: string[] = [];
-  for (const url of opts.urls) {
-    if (!isWebUrl(url) || seen.has(bookmarkUrlKey(url))) continue;
-    seen.add(bookmarkUrlKey(url));
-    urls.push(url);
-    if (urls.length === OPEN_ALL_CAP) break;
+  const pages: { url: string; title?: string }[] = [];
+  for (const p of opts.pages) {
+    if (!isWebUrl(p.url) || seen.has(bookmarkUrlKey(p.url))) continue;
+    seen.add(bookmarkUrlKey(p.url));
+    pages.push(p);
+    if (pages.length === OPEN_ALL_CAP) break;
   }
-  if (urls.length < 2) return { opened: 0, name: "" };
-  const viewer = opts.viewerId ? findTab(tabs.peek().tabs, opts.viewerId) : undefined;
+  const first = pages[0];
+  if (!first || pages.length < (opts.least ?? 1)) return { ids: [], groupId: "", name: "" };
+  const state = tabs.peek();
+  const viewer = opts.viewerId ? findTab(state.tabs, opts.viewerId) : undefined;
   const profile = viewer && !viewer.private && !viewer.agent ? viewer.profile : profileField(newTabIdentity.value);
-  const groupId = uid("g");
-  const name = uniqueGroupName(tabName(opts.name), tabs.peek().groups.map((g) => g.name));
+  const into = opts.into ? state.groups.find((g) => g.id === opts.into) : undefined;
+  const groupId = into?.id ?? uid("g");
+  const name = into?.name ?? uniqueGroupName(tabName(opts.name), state.groups.map((g) => g.name));
   const now = Date.now();
-  const items = urls.map((url) => ({ id: uid("t"), url, title: titleKnownFor(url, profile), group: groupId, sleeping: true, now, ...(profile ? { profile } : {}) }));
-  await dispatch({ type: "createGroup", id: groupId, name }, { type: "openMany", items, activateLast: false });
+  if (opts.front) preconnectUrl(first.url);
+  const items = pages.map((p, i) => ({ id: uid("t"), url: p.url, title: titleKnownFor(p.url, profile) || p.title || "", group: groupId, ...(opts.front && i === 0 ? {} : { sleeping: true }), now, ...(profile ? { profile } : {}) }));
+  const from = opts.from && withPages(opts.from, items), tail = into && groupTail(state, into.id);
+  await dispatch(
+    into ? { type: "createGroup", id: groupId, name, color: into.color, ifMissing: true, ...(from ? { from } : {}) } : { type: "createGroup", id: groupId, name, ...(from ? { from } : {}) },
+    ...(into && from ? [{ type: "setGroupFrom" as const, id: groupId, from }] : []),
+    { type: "openMany", items, activateLast: false, ...(tail ? { after: tail.id } : {}) },
+    ...(opts.front && items[0] ? [{ type: "activate" as const, id: items[0].id, now }] : []),
+  );
   const wanted = new Set(items.map((i) => i.id));
-  return { opened: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).length, name };
+  return { ids: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).map((t) => t.id), groupId, name };
+}
+
+/** A saved folder's pages as one new group named after the folder, all asleep, the current tab left in front. Fewer than two pages is not a group. */
+export async function openFolderAsGroup(opts: { name: string; urls: readonly string[]; viewerId?: string }): Promise<{ opened: number; name: string }> {
+  const { ids, name } = await openPagesAsGroup({ name: opts.name, pages: opts.urls.map((url) => ({ url })), least: 2, ...(opts.viewerId ? { viewerId: opts.viewerId } : {}) });
+  return { opened: ids.length, name };
 }
 
 /** Undo for `openImportedTabs`: imported tabs may be pinned, so the pinned rule of the other batch closers does not apply. */
 export const closeImportedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.private && !cur.agent);
 
-export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
+export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !keepsTime(cur) && !cur.private && !cur.agent);
 
 /** Close group: as above, and a tab moved out of the group since it was picked stays open. */
 export const closeGroupTabs = (groupId: string) => (ids: readonly string[]) =>
-  closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent && cur.group === groupId);
+  closeBatch(ids, (cur) => !cur.pinned && !keepsTime(cur) && !cur.private && !cur.agent && cur.group === groupId);
 
 /**
  * Which tabs may count as copies of a page for "Close duplicate tabs": the ones this pane could close and the ring can keep. A pinned tab
@@ -481,11 +515,23 @@ export function canCloseDuplicateTabs(): boolean {
  */
 export const closeDuplicateTabs = (ids: readonly string[]) => {
   const mine = new Set(ids);
-  return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent
+  return closeBatch(ids, (cur, was, activeId) => cur.id !== activeId && !cur.pinned && !keepsTime(cur) && !cur.private && !cur.agent
     && !(typeof cur.name === "string" && cur.name.trim() !== "") && cur.url === was.url && cur.lastActive === was.lastActive
     && (cur.group ?? null) === (was.group ?? null)
     && duplicatesToClose(tabs.peek().tabs, activeId, dupEligible(mine)).ids.includes(cur.id));
 };
+
+/** Tabs that now live in another workspace (Labs, across.ts): one that went to another page meanwhile stays open. */
+export const closeMovedTabs = (urls: ReadonlyMap<string, string>) =>
+  closeBatch([...urls.keys()], (cur) => stillGiven(cur, urls.get(cur.id) ?? ""));
+
+/** Undo of the above: these very tabs come back from recently closed tabs, by their own ids. */
+export const reopenMovedTabs = (tabIds: readonly string[]) => reopenFromHistory((list) => {
+  const ids = closedIds(list), open = new Set(tabs.peek().tabs.map((t) => t.id));
+  // The newest record of each: an older one of the same tab is from an earlier close.
+  const at = tabIds.filter((id) => !open.has(id)).map((id) => list.findIndex((e) => e.tabId === id)).filter((i) => i >= 0);
+  return takeClosedById(list, at.map((i) => ids[i] ?? ""));
+}, true);
 
 /** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
 export const UNDO_CLOSE_ACTION = "undoClose";
@@ -588,7 +634,7 @@ async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeo
       // Use the saved id, not a display name. The reducer reuses a current group even on a storage retry.
       if (!restoringGroups.has(group)) {
         restoringGroups.add(group);
-        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true, ...(eg.autoNamed ? { autoNamed: true as const } : {}) });
+        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true, ...(eg.autoNamed ? { autoNamed: true as const } : {}), ...(eg.from ? { from: eg.from } : {}) });
       }
     }
     const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;

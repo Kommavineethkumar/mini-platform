@@ -76,7 +76,7 @@ describe("what you sent on", () => {
   it("keeps nothing of a send that was called off", async () => {
     fx.send.mockResolvedValue({ ok: false, handler: null, status: "cancelled" });
     await open();
-    await press(button("What next", root));
+    await press(button("Send or save", root));
     await press(button("Send to…"));
     expect(root.querySelector(".recap-sent")).toBeNull();
   });

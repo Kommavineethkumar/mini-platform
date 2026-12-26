@@ -114,6 +114,15 @@ describe("when the session ends", () => {
     expect(dialog()).toBeTruthy();
   });
 
+  it("tells it in the recap's order: what happens next, the open questions, the most votes, then the credits", async () => {
+    await open("wu-order", [...board(), { id: "q", value: { t: "card", text: "Which budget?", label: "question", lane: "ideas", by: ana, at: T0 + 3000 } }]);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await setPhase("ended");
+    const d = must(dialog());
+    expect([...d.querySelectorAll(".wu-sec")].map((x) => x.getAttribute("aria-label"))).toEqual(["What happens next", "Open questions", "Most votes", "Credits", "How it filled up"]);
+    expect([...d.querySelectorAll('[aria-label="Open questions"] .wu-step-text')].map((x) => x.textContent)).toEqual(["Which budget?"]);
+  });
+
   it("stays closed with the lab off, and has no Wrap-up in the recap", async () => {
     fx.settings = {};
     await open("wu-2");

@@ -76,6 +76,10 @@ fn fallback_open_views(state: &HostState, workspace: &str) -> (Option<String>, V
 
 fn read_app_icon_svg(app: &InstalledApp) -> Option<String> {
     if apps::is_first_party(app) {
+        // The picture the sidebar has, as `/apps/{id}/icon` serves it.
+        if let Some(svg) = crate::icon_pack::icon(&app.id) {
+            return Some(svg.to_string());
+        }
         if let Some(svg) = apps::local_icon(&app.id).filter(|s| s.len() <= 16_384) {
             return Some(svg);
         }

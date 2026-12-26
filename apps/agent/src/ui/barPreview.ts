@@ -257,7 +257,7 @@ function fork(ctx: AgentDryContext, input: DryAsk["input"]): Out {
   if (itemId) {
     const p = forkPreview(conv, itemId);
     if (!p.ok) {
-      const why = p.reason === "item_not_found" ? "that chat has no such item" : p.reason === "compacted" ? "that part of the chat was summarized" : "the chat can't be forked there";
+      const why = p.reason === "item_not_found" ? "that chat has no such item" : p.reason === "compacted" ? "that part of the chat was summarised" : "the chat can't be forked there";
       return refuse("fork", `The Agent would refuse this: ${why}`, [p.reason === "compacted" ? "Fork from a later message instead." : kept], `The Agent would refuse this: ${why}`);
     }
     counts = { messages: p.messages, answers: p.answers, branches: p.onlyOpenBranch };

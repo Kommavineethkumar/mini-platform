@@ -63,6 +63,19 @@ describe("Listbox", () => {
     expect(rows().map((r) => r.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false"]);
   });
 
+  it("in a panel, opens over it: a choice closes the list and the panel stays", () => {
+    const closed = vi.fn();
+    act(() => { render(<Popover role="dialog" x={10} y={10} label="Panel" onClose={closed}><Host /></Popover>, root); });
+    const b = document.querySelector<HTMLButtonElement>('[role="dialog"] button.mini-listbox');
+    click(b);
+    expect(rows()).toHaveLength(4);
+    click(rows()[2]);
+    expect(list()).toBeNull();
+    expect(closed).not.toHaveBeenCalled();
+    expect(picked).toHaveBeenLastCalledWith("b2");
+    expect(document.activeElement).toBe(b);
+  });
+
   it("puts focus on the chosen row when it opens", () => {
     mount();
     click(field());
@@ -170,5 +183,16 @@ describe("Popover with a role", () => {
     act(() => { render(<Popover x={1} y={1}><MenuItem>One</MenuItem></Popover>, root); });
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
     expect(document.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it("opens no narrower than its rows were said to need", () => {
+    const width = (menuWidth?: number) => {
+      act(() => { render(<Listbox ariaLabel="Hand to" value="" options={OPTIONS} onChange={() => {}} width={150} menuWidth={menuWidth} />, root); });
+      click(field());
+      const w = list()?.style.width;
+      act(() => { render(null, root); });
+      return w;
+    };
+    expect([width(), width(380), width(100)]).toEqual(["220px", "380px", "220px"]);
   });
 });

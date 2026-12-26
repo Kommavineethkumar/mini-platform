@@ -47,7 +47,7 @@ describe("the row", () => {
     expect(ul.getAttribute("title")).toBe("Asha Rao, Ben, Cleo, Dev and Eli");
     expect(faces().map((li) => li.textContent)).toEqual(["●AR", "■B", "▲C", "◆D"]);
     // Colour is not the only mark: each face has a shape and a name.
-    expect(faces()[0]!.querySelector(".peer-chip")!.getAttribute("aria-label")).toBe("Asha Rao (member)");
+    expect(faces()[0].querySelector(".peer-chip")!.getAttribute("aria-label")).toBe("Asha Rao (member)");
     const btn = ul.querySelector("button")!;
     expect(btn.textContent).toBe("+1");
     expect(btn.getAttribute("aria-label")).toBe("1 more person, show everyone here");
@@ -68,7 +68,7 @@ describe("the row", () => {
     draw([asha, ben, cleo]);
     draw([asha, cleo]);
     expect(faces().map((li) => li.getAttribute("data-here"))).toEqual([null, "leaving", null]);
-    expect(faces()[1]!.getAttribute("aria-hidden")).toBe("true");
+    expect(faces()[1].getAttribute("aria-hidden")).toBe("true");
     expect(row()!.getAttribute("aria-label")).toBe("2 people here");
     act(() => { vi.advanceTimersByTime(LEAVE_MS); });
     expect(faces()).toHaveLength(2);

@@ -166,16 +166,19 @@ it("says nothing of a meeting that was there first, one that was declined, or on
   expect(line()).toBeNull();
 });
 
-it("never puts it after the task is due, and does not ask the Board when nothing landed on a task", async () => {
+it("never puts it after the task is due, and asks the Board once for all there is to say of such time", async () => {
   lab.actions = [{ id: TASKS }];
   const board = (due: string, columnId = "todo") => ({ board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the launch post", due, columnId }] });
   lab.call.mockImplementation(async (action) => (action === TASKS ? board("2024-02-07") : {}));
   lab.mine.rows = [plan("p")];
   await start();
-  expect(lab.call.mock.calls.filter(([a]) => a === TASKS)).toHaveLength(0);
+  // Whether the task is done (spent.ts): in a team, the board and the person's own.
+  const asked = () => lab.call.mock.calls.filter(([a]) => a === TASKS).length;
+  expect(asked()).toBe(2);
   lab.shared.rows = [review("r", { start: on(7, 9), end: on(7, 18) })];
   await tell(); await settle();
   expect(said()).toBe("Design review now covers your time for Write the launch post. No open time left before it is due today.");
+  expect(asked()).toBe(2);
   expect(button("Leave it")).toBeTruthy();
   expect([...need(line(), "the line").querySelectorAll("button")]).toHaveLength(1);
 });

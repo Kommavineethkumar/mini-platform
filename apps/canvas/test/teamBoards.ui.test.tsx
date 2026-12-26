@@ -35,9 +35,10 @@ vi.mock("@mini/sdk", async (actual) => {
   };
 });
 import type { SidebarEntry } from "@mini/sdk";
+import { BOARD_MADE } from "@mini/types/projectBoard";
 import { App } from "../src/App";
 import { type Note, validNote } from "../src/feedback";
-import { type BoxShape, validShape } from "../src/model";
+import { type BoxShape, type Shape, validShape } from "../src/model";
 import { besideBoard, MAX_TEAM_BOARDS, TEAM_BOARD_ELSEWHERE, TEAM_BOARD_MISSING, TEAM_FULL, TEAM_LIST_ROOM, TEAM_OFFLINE, type TeamBoardEntry } from "../src/teamBoards";
 import { closeMenus, moreRow } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
@@ -133,6 +134,24 @@ it("lets the sidebar's New board choose between the team and only this person", 
   await press(button("Make board"));
   expect(listed()).toEqual([]);
   expect(rows().map((r) => [r.title, r.subtitle])).toEqual([["Design", "Team board"], ["My sketches", "Board on this device"]]);
+});
+
+it("tells Mini of a board of the person's own made here, for the project the window is in, and never of a team's", async () => {
+  const posted: { type?: string; board?: string }[] = [];
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string }) => { posted.push(m); } } });
+  try {
+    await mount();
+    await press(await moreRow("New team board", host));
+    await nameIt("Launch plan");
+    await press(button("Make board"));
+    expect(posted.filter((m) => m.type === BOARD_MADE)).toEqual([]);
+    await command("create", { id: "" });
+    await nameIt("My sketches");
+    await press(button("Make board"));
+    const own = rows().find((r) => r.title === "My sketches")?.id;
+    expect(own).toMatch(/^canvas\.copy\./);
+    expect(posted.filter((m) => m.type === BOARD_MADE)).toEqual([{ mini: 1, type: BOARD_MADE, board: own }]);
+  } finally { Object.defineProperty(window, "parent", { configurable: true, value: window }); }
 });
 
 it("shows a teammate's new board without a reload, follows its new name, and opens it with her shapes", async () => {
@@ -323,7 +342,7 @@ it("makes none while offline, or when the team has as many as it can keep", asyn
 it("shares a board of the person's own as a copy, and keeps theirs", async () => {
   const device = fakeCollab(teamScope("member" as CollabRole), net);
   const own = await device.collab.room("canvas.copy.mine", { validate: validShape, scope: "personal" });
-  await own.batch([{ op: "set", id: "me:1", value: box(50) }, { op: "set", id: "me:2", value: box(250) }]);
+  await own.batch([{ op: "set", id: "me:1", value: box(50) }, { op: "set", id: "me:2", value: { ...box(250), kind: "frame", notes: "Say it slowly" } as Shape }]);
   own.close();
   mocks.collab = device.collab;
   mocks.params = { board: "canvas.copy.mine" };
@@ -335,6 +354,7 @@ it("shares a board of the person's own as a copy, and keeps theirs", async () =>
   expect(menu).toEqual(expect.arrayContaining(["New private board", "New team board", "Share with the team"]));
   await closeMenus();
   await press(await moreRow("Share with the team", host));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Yours stays on this device. Its speaker notes go along.");
   await nameIt("For everyone");
   await press(button("Share board"));
   const [board] = listed();

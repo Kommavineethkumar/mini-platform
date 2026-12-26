@@ -82,7 +82,7 @@ describe("the way in", () => {
   });
   it("a bar of its own, or in the format bar with what is used least behind More: never two bars", async () => {
     await start(); await drag(LINE);
-    expect([...document.querySelectorAll(".format-bar")].map((b) => b.textContent)).toEqual(["Reword"]);
+    expect([...document.querySelectorAll(".format-bar")].map((b) => b.textContent)).toEqual(["RewordFind support for this"]);
     await flip({ labsReword: true, labsFormat: true }); await drag("keys");
     expect(document.querySelectorAll(".format-bar")).toHaveLength(1);
     expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Bold", "Italic", "Link", "Turn into", "Reword", "More"]);
@@ -147,7 +147,7 @@ describe("the new words", () => {
     await key("b", { ctrlKey: true }); expect(box().value).toContain("**Call**"); expect($(".reword-card")).not.toBeNull();
     await flip({ ...all, labsFormat: false }); await drag("Call"); await wait(250); expect($(".format-bar")).toBeNull();
     await press("Leave as it was"); await drag("Call"); await wait(250);
-    expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Reword"]);
+    expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Reword", "Find support for this"]);
   });
   it("corrections: each kept or left out, with the arrows between them", async () => {
     mocks.answer = () => say("We receive the keys on 3 May, and the rent is $1,200.");

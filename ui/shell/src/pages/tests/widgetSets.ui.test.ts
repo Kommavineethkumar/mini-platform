@@ -105,10 +105,23 @@ describe("ready-made sets", () => {
   });
 
   it("offers no press while the sidebar is full, and says so", async () => {
-    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, app: "dev.other", widget: `w${i}` }));
+    sidebarWidgets.value = Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, app: "dev.mini.notes", widget: `w${i}` }));
     await open();
     expect(set().textContent).toContain("Your sidebar is full.");
-    expect(set().querySelectorAll("button")).toHaveLength(0);
+    expect(set().querySelectorAll('button:not([aria-haspopup="menu"])')).toHaveLength(0);
+  });
+
+  it("goes above the widget Mini put in the sidebar itself, unless the person has put one under it", async () => {
+    const own = { id: "sysmon-summary", app: "dev.mini.notes", widget: "own" }, mine = { id: "m", app: "dev.mini.notes", widget: "mine" };
+    sidebarWidgets.value = [mine, own];
+    await open();
+    await press(set(), "Add 3 widgets");
+    expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["mine", "next", "my-open", "todos", "own"]);
+    await act(async () => { toast.mock.calls.at(-1)?.[1]?.run(); });
+    expect(sidebarWidgets.value).toEqual([mine, own]);
+    await act(async () => { sidebarWidgets.value = [own, mine]; });
+    await press(set(), "Add 3 widgets");
+    expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["own", "mine", "next", "my-open", "todos"]);
   });
 
   it("stands above the sidebar's list only while the person has chosen no widget", async () => {
@@ -122,6 +135,12 @@ describe("ready-made sets", () => {
     await open();
     expect(setsFirst()).toBe(false);
   });
+});
+
+it("has one main button on the page: the first set with something to add", async () => {
+  await open();
+  const main = [...root.querySelectorAll<HTMLElement>("[data-widget-set] .btn")].filter((b) => b.classList.contains("primary"));
+  expect(main).toHaveLength(1);
 });
 
 describe("finding a widget", () => {
@@ -144,7 +163,7 @@ describe("finding a widget", () => {
 
   it("keeps the widgets with buttons when asked, and says what the filters hid", async () => {
     await open();
-    await press(root, "With buttons");
+    await press(root, "Do things in the widget");
     expect(cards()).not.toContain("dev.mini.focus/active");
     expect(cards()).toHaveLength(3);
     await type("focus");
@@ -153,7 +172,7 @@ describe("finding a widget", () => {
     expect(cards()).toEqual(["dev.mini.focus/active"]);
   });
 
-  it("says on a card what it does in place and that it is in the sidebar, with Remove there", async () => {
+  it("says on a card what it does in place and that it is in the sidebar, with Remove in its menu", async () => {
     await open();
     const card = () => must(root.querySelector<HTMLElement>('.wg-card[data-widget="dev.mini.schedule/next"]'));
     expect(card().querySelector(".wg-does")?.textContent).toContain("Tick off");
@@ -162,7 +181,8 @@ describe("finding a widget", () => {
     await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Add to sidebar")).click(); });
     expect(card().textContent).toContain("In your sidebar");
     expect(button(card(), "Add to sidebar")).toBeUndefined();
-    await press(card(), "Remove from sidebar");
+    await act(async () => { must(card().querySelector<HTMLButtonElement>('button[aria-label="More for Up next"]')).click(); });
+    await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove from sidebar")).click(); });
     expect(keys()).toEqual([]);
   });
 });

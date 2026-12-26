@@ -17,12 +17,12 @@ export function sourceWords(source: string | undefined, level: ConfigLevel, scop
 }
 
 export function isSetHere(cfg: AppConfig, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(cfg.layers?.[cfg.level] ?? {}, key);
+  return  Object.hasOwn(cfg.layers?.[cfg.level] ?? {}, key);
 }
 
 /** The value to show in a control: an unsaved edit, else the effective value. */
 export function shownValue(cfg: AppConfig, edits: Record<string, unknown>, key: string): unknown {
-  return Object.prototype.hasOwnProperty.call(edits, key) ? edits[key] : cfg.values[key];
+  return  Object.hasOwn(edits, key) ? edits[key] : cfg.values[key];
 }
 
 /** Edits that differ from what the scope shows now. */

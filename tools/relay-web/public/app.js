@@ -250,7 +250,7 @@ function takeDevice() {
   const key = parseDeviceParam(location.hash);
   if (!key) return false;
   const t = parseTarget(location.href.slice(location.href.indexOf("#")));
-  if (!t || t.kind !== "k") return false;
+  if (t?.kind !== "k") return false;
   remember(t, { device: key, deviceAt: Date.now(), lastUsedAt: Date.now() });
   history.replaceState(null, "", location.pathname + location.search + hashOf(t));
   return true;

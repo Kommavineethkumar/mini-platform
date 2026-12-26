@@ -13,13 +13,15 @@ export const runsDown = (line: Pick<Box, "w" | "h">, page: { w: number; h: numbe
 /**
  * The middle of the mark, in px from the page's corner. `line` is turned as the page is drawn; `slot` (a teammate's only) is how
  * many others stand at the end of the same line. On a page turned by 90 or 270 degrees the next line is where the side margin
- * would be, so the mark goes past the line's top or bottom instead: at 90 the words run down, at 270 up.
+ * would be, so the mark goes past the line's top or bottom instead: at 90 the words run down, at 270 up. `lines`: the whole passage.
+ * One that starts in the middle of a line has its mark in the margin its other lines show, not on the word before it.
  */
-export function dotAt(line: Box, page: { w: number; h: number }, rot: Rotation, slot?: number): { x: number; y: number } {
+export function dotAt(line: Box, page: { w: number; h: number }, rot: Rotation, slot?: number, lines: readonly Box[] = []): { x: number; y: number } {
   const down = runsDown(line, page, rot), length = down ? page.h : page.w;
   const from = (down ? line.y : line.x) * length, to = from + (down ? line.h : line.w) * length;
   const across = down ? (line.x + line.w / 2) * page.w : (line.y + line.h / 2) * page.h;
-  const before = Math.max(0, from - GAP), after = Math.min(length - EDGE, to + GAP);
+  const edge = Math.min(from, ...lines.map((l) => (down ? l.y : l.x) * length));
+  const before = Math.max(0, edge - GAP), after = Math.min(length - EDGE, to + GAP);
   const along = slot === undefined ? (down && rot === 90) || !down ? before : after
     : down && rot === 270 ? Math.max(EDGE, from - GAP) + slot * STEP : after - slot * STEP;
   return down ? { x: across, y: along } : { x: along, y: across };

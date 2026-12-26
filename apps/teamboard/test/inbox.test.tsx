@@ -596,10 +596,85 @@ describe("the list", () => {
     await click(tab("Mail"));
     expect(rowTitles()).toEqual(["Launch"]);
     await click(tab("All"));
+    // Said once the typing rests, in a line that was there before it had words.
+    const said = need(document.querySelector('.tb-in-list > [role="status"]'));
+    await vi.waitFor(() => expect(said.textContent).toBe(""));
     await type(need(document.querySelector<HTMLInputElement>('input[type="search"]')), "desi");
     expect(rowTitles()).toEqual(["# design"]);
+    await vi.waitFor(() => expect(said.textContent).toBe("1 conversation found"));
     await type(need(document.querySelector<HTMLInputElement>('input[type="search"]')), "nothing like this");
     expect(document.body.textContent).toContain("Nothing matches");
+    await vi.waitFor(() => expect(said.textContent).toBe("Nothing matches."));
+  });
+
+  it("says who was picked for a mail, and who was taken off", async () => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    await click([...need(document.querySelector('[role="dialog"]')).querySelectorAll('[role="radio"]')].find((b) => b.textContent === "Mail"));
+    const to = need(document.querySelector<HTMLInputElement>("#tb-in-new-to"));
+    const said = need(to.closest(".tb-in-field")?.querySelector('[role="status"]'));
+    expect(said.textContent).toBe("");
+    await focus(to);
+    await type(to, "pri");
+    await key(to, "Enter");
+    await vi.waitFor(() => expect(said.textContent).toBe("Priya Raman added"));
+    await key(to, "Backspace");
+    await vi.waitFor(() => expect(said.textContent).toBe("Priya Raman removed"));
+  });
+
+  it("keeps the keyboard in the list when Try again worked and left", async () => {
+    seedTeam();
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const read = vi.spyOn(sdk.mini.messages, "conversations").mockRejectedValueOnce(new Error("The portal did not answer"));
+    try {
+      await mount(TEAM);
+      const again = need(btn("Try again"));
+      await focus(again);
+      await click(again);
+      await vi.waitFor(() => expect(btn("Try again")).toBeUndefined());
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('input[type="search"]')));
+    } finally { read.mockRestore(); foreground.mockRestore(); }
+  });
+});
+
+describe("somebody who may only read", () => {
+  const who = (org: string, ws: string) => ({ user: { id: "usr_me", name: "Vinny Kumar" }, orgs: [{ id: "org1", name: "Acme", role: org, workspaces: [{ id: "ws1", name: "Eng", role: ws, projects: [] }] }] });
+  const box = () => document.querySelector("textarea");
+  const row = (title: string) => rows().find((r) => r.querySelector(".tb-in-title")?.textContent === title)?.querySelector("button") ?? rows().find((r) => r.querySelector(".tb-in-title")?.textContent === title);
+
+  it("lets a guest of the organisation read, and offers nothing to write or start", async () => {
+    seedTeam(); fake.portal["/me"] = who("guest", "viewer");
+    await mount(TEAM);
+    expect(btn("New")).toBeUndefined();
+    await click(row("# design"));
+    expect(document.querySelector(".tb-in-items")?.textContent).toContain("Thoughts?");
+    expect(box()).toBeNull();
+    expect(document.querySelector(".tb-in-readonly")?.textContent).toBe("You can read this conversation, but not write in it.");
+    expect(fake.read.length).toBeGreaterThan(0);
+  });
+  it("tells a guest with no conversation what would be here, with nothing to press", async () => {
+    seedTeam(); fake.convs = []; fake.portal["/me"] = who("guest", "viewer");
+    await mount(TEAM);
+    expect(document.body.textContent).toContain("You can read them as a guest, but not write.");
+    expect(btn("New")).toBeUndefined();
+  });
+  it("lets a viewer of the workspace write to a person and only read its channel", async () => {
+    seedTeam(); fake.portal["/me"] = who("member", "viewer");
+    fake.convs[0] = { ...fake.convs[0], scope: { kind: "workspace", id: "ws1" } } as never;
+    await mount(TEAM);
+    expect(btn("New")).toBeDefined();
+    await click(row("# design"));
+    expect(box()).toBeNull();
+    await click(row("Priya Raman"));
+    expect(box()).not.toBeNull();
+  });
+  it("offers everything when the Portal does not say who they are", async () => {
+    seedTeam(); fake.portal["/me"] = { orgs: "?" };
+    await mount(TEAM);
+    expect(btn("New")).toBeDefined();
+    await click(row("# design"));
+    expect(box()).not.toBeNull();
   });
 });
 

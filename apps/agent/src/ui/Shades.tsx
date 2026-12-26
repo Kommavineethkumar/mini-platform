@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
 import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
+import { glide } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { crewColor, crewOn } from "../core/crew";
 import { DICTATE_CHORD, afterword, crewLine, dictationEndNote, dictationError, elapsed, endLine, joinDictation, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, tidyDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
@@ -28,7 +29,7 @@ export function useShades(c: Controller): boolean {
 function showInThread(sel: string): void {
   const all = document.querySelectorAll<HTMLElement>(`.ag-thread ${sel}`);
   const el = all[all.length - 1];
-  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el?.scrollIntoView?.({ block: "center", behavior: glide() });
   el?.focus?.();
 }
 
@@ -99,7 +100,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   if (after) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
+        <Icon name={after.startsWith("Not allowed") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
         <span class="ag-shade-t" title={after}>{after}</span>
       </div>
     );
@@ -189,22 +190,22 @@ function CrewStrip({ crew }: { crew: CrewLine }) {
 function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
   const runId = latestRunId(s.conv?.items);
   const run = runId ? s.runs[runId] : undefined;
-  const end = endLine(run);
+  const end = endLine(run, s.foreignStop);
   const [fresh, setFresh] = useState<string | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!end || end.kind === "failed" || watched.current !== end.runId) return;
+    if (!end || end.kind === "failed" || end.kind === "stopped" || watched.current !== end.runId) return;
     watched.current = undefined;
     setFresh(end.runId);
     const t = setTimeout(() => setFresh(undefined), AFTERWORD_MS);
     return () => clearTimeout(t);
   }, [end?.runId, end?.kind]);
   if (!end || dismissed === end.runId) return null;
-  if (end.kind === "failed") {
+  if (end.kind === "failed" || end.kind === "stopped") {
     return (
       <section class="ag-shade-now ended" role="status" aria-label={end.text}>
-        <Icon name="warn" size={14} color="var(--warn-ink)" />
+        <Icon name={end.kind === "stopped" ? "stop" : "warn"} size={14} color={end.kind === "stopped" ? "var(--muted)" : "var(--warn-ink)"} />
         <span class="ag-shade-t" title={end.text}>{end.text}</span>
         <span style={{ flex: 1 }} />
         {end.retry && (

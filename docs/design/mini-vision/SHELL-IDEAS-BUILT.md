@@ -362,23 +362,23 @@ shell test suite.
 ## Ambient rim (`command.html#ambient`)
 - Switch: Settings › Labs › Ambient rim (`labs.rim`), off by default. Display only: it reads state the shell already has and changes
   nothing the Agent may do; nothing is sent.
-- A soft light on the edge of the pane where something is happening, so you can tell which pane is busy without reading. One colour,
-  pace and glyph per kind: working (the agent's orange, slow breath, the agent mark), waiting on you (blue, steady, a hand), listening
-  (green, quick breath, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
+- A thin, still line in the header of the pane where something is happening, so you can tell which pane is busy without reading. One
+  colour and glyph per kind: working (the agent's orange, the agent mark), waiting on you (blue, a hand), listening (green, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
   several, waiting on you wins, then listening, then working. The focused pane of several is dimmed.
 - What lights which pane (state/rim.ts `rimByPane`): an app's island state (needs, listening, working) lights every pane of that app;
   live activities of kind agent, progress and download light it as working, recording as listening (ended ones, timers, media and
   calls do not); the Browser pane whose tab the Agent holds (`toolbar.state.agent`, Visible hands' pane) is working; each pending
   request lights one pane, the app it is about (for the Agent's own requests, the Browser tab its hands are in), else the asker's;
   the app the microphone bridge records for, and the Agent pane Voice's words go to (Talk and point's target) while Voice listens.
-- Drawn in shell chrome only: a ring on the pane box under the frame layer (z 1), so it shows along the pane header's top edge and
-  corners and never lands on a page, native or not. A view alone on the stage has no header, so the top bar's bottom edge carries its
-  light, drawn inside the bar, with the glyph beside the view's name.
+- Drawn in shell chrome only: a flat line along the bottom edge of the pane's own header, so it is whole at any width and never lands on a
+  page, native or not, with the glyph after the header's words (in a theme frame's own head the glyph stands on the line). A view alone
+  on the stage has no header, so the top bar's bottom edge carries its line, with the glyph beside the view's name. Until December 24,
+  2026 it was a pulsing ring with an inner glow; the page covered all of it but the header, so a split showed a glowing half frame.
 - Only ever quieter: out while Mini is locked, Presenting is on, Glance-safe says sharing or away, or Voice holds the whole stage;
   someone beside you gets Whisper whatever you chose. Strength is Whisper (default) or Clear, from the palette ("Ambient rim: clear"),
-  kept in `localStorage["mini.rim.v1"]`. Reduced motion draws it still; forced colours draw a solid system-colour ring with the glyph.
+  kept in `localStorage["mini.rim.v1"]`. Nothing moves; forced colours draw a solid system-colour line with the glyph.
 - Missing: the light does not reach the pane body (the frame layer and native pages sit above the shell, and the seams are 1 px), so
-  a very short header shows little; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
+  the header is all there is to draw on; the Agent's side column has the app's own header, which says Working itself, and no line; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
   window full screen does not put it out (the hub lists it as a trade-off; it would hide the feature for people who live in full
   screen); the strength has no Settings row, only the palette; two panes of one app both light for an app-level state, because the
   island says only which app; the Tide's ranking is not shared yet (CRITIQUE.md asks for one glance model). Not yet looked at in a
@@ -2399,6 +2399,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/sidebar/rooms.drift.ui.test.ts, state/labs.ui.test.ts.
 
 ## The extension-shaped hole (`browse.html#extensions`, v1 only; PRODUCT.md BRW-19: "no extension engine in v1, but ship the designed v1 answer")
+- Retired on 2026-12-24 (the owner's choice): the dashed piece, its panel and the switch `labsExtHole` are gone. The Extensions page keeps the list.
 - Switch: Browser app setting `labsExtHole` (Settings › Labs › The extension-shaped hole), off by default. It lives entirely in the
   Browser; no host change, no new capability. Mini still runs no extension code: nothing is installed, loaded or run, and v2 (an
   extension as a guest under the four-cell card) is not built.
@@ -3949,6 +3950,11 @@ back, Saved point. Never rewind, turn, checkpoint or run.
   run and its chat to the top of a flat list and `tree` lifts a node that waits to the top of its list and of its siblings,
   stable, everything else in its order. Kit tokens only (`--agent`, `--agent-ink`, `--agent-wash`, `--agent-line`,
   `--dur-loop-slow`).
+- Changed on 2026-12-24, at the person's ask (the sign took too much room): the second line, the wash and ring round a waiting
+  row, the Agent's badge on the icon and the run card above the footer are gone. A run is one 16 px mark at the end of its
+  chat's row (frame/sidebar/RunMark.tsx): a turning ring, a raised hand, or a warning sign for one that was interrupted or
+  failed out of sight. The step is in the row's tooltip and spoken name, and in the top bar's activity. Lists that do not nest
+  (Tabs, Day, Groups, To do, Rooms) no longer give the run a row beside its chat (`presentFlat`).
 - On by default: it reads only what apps already publish, needs nothing from the Rust host, sends nothing and gives the
   agent nothing new.
 - Code: ui/shell/src/state/agentRow.ts (`isLiveRun`, `isWaitingRun`, `liveRunOf`, `runAlone`, `liveLineOf`, `waitsOnYou`,
@@ -5227,18 +5233,22 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
 - Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
 
-### SET-39: "This site does not allow embedding" (behind the new Browser lab of that name, off)
-- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`, or preview mode), a site that refuses
-  to be embedded gets a note in place of the blank frame, naming the site, with Open in a new tab (a new tab of the browser Mini is
-  shown in, `noopener`). After a frame loads, the Browser reads only the frame's own address; nothing is fetched or sent.
-- Why a lab: a refusal can be seen only where the refused frame stays readable (WebKit, Firefox). Chromium's error page for it can't
-  be read, so there the note never shows; the flow does not fully work everywhere.
-- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (switch, per-tab state), ui/FrameRefusedNote.tsx, pages.ts
-  (`onFrameLoad`), ui/Main.tsx; setting `labsFrameRefused` (manifest.json, core/types.ts, state.ts); the lab is last in
-  ui/shell/src/state/labs.ts with its Settings search words.
-- Tests: apps/browser/src/core/frameRefused.test.ts, settings.frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts;
-  ui/shell/src/state/labs.ui.test.ts.
-- Left: Chromium detection (it needs the host to say a frame was refused); the once-printed token link of `mini serve` (not looked at).
+### SET-39: "This site can't be shown here" (on by default; out of the Browser lab "This site does not allow embedding")
+- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`), a site that refuses to be shown inside
+  another page gets a note in place of the blank frame, naming the site, with Open in a new tab and, where the host has one, the engine
+  that shows it here (Switch to Chromium, Download Chromium). The refusal is the site's own and is never worked around.
+- How it knows: a refused frame can't be read in Mini's panes. Once the frame has loaded, the Browser asks that address for its headers
+  through the host (`net.fetch`: `HEAD`, no cookies, public addresses only) and reads `X-Frame-Options` and `frame-ancestors` as a browser
+  does for an ancestor with an opaque origin (Chromium refuses `frame-ancestors *` there too). It keeps to the organisation's blocked sites at
+  every address it is sent on to, and never asks for a private or an agent's tab. Only yes, no or unsure is kept, in memory. No clear answer claims nothing: the banner under
+  the page then offers Open in a new tab.
+- Open in a new tab goes through the shell (`open.outside`, CONTRACT § 5), so the new tab is free of the pane's sandbox.
+- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (per-tab state, the question), ui/FrameRefusedNote.tsx, pages.ts
+  (`onFrameLoad`), ui/Main.tsx; ui/shell/src/state/openOutside.ts; setting `labsFrameRefused`, whose key stays, so off stays off.
+- Tests: apps/browser/src/core/frameRefused.test.ts, frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts, ui/Main.toolbar.test.ts;
+  ui/shell/src/state/openOutside.ui.test.ts; sdk/js/test/openOutside.test.ts; tools/e2e/browser-frame-refused.e2e.mjs.
+- Left: a link followed inside the frame to a site that refuses (nobody knows its address), sites on the person's own network, and the
+  once-printed token link of `mini serve` (not looked at).
 
 ### SYN-09: "· on <environment>" in the pane header (on by default)
 - What: in a window bound to a remote environment, each pane header carries "· on studio-mac" with a link glyph, in the warning tone

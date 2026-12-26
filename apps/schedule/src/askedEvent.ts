@@ -2,20 +2,25 @@
 // press that arrives before the screen is ready is answered. The room write needs the open screen (its collab room keeps
 // the sequence numbers and the sync right), so App.tsx binds the creator, like Join; the decisions here are plain functions.
 //
-// What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session, nothing changed or deleted.
+// What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session. Moving one or taking it off is
+// askedChange.ts. `until` makes it whole days (a trip), and `from` says which thing in another app it is there for: the same way
+// back an event keeps when that app sent it (origin.ts), so whoever changes that thing finds its event again (originEvents.ts).
 //
 // An app that sets time aside for a task of its own (Board's "Plan time") also says which one (`about`, model.ts), and may take
 // that one event back with schedule.event.undo.v1, only while it is exactly as it was added. The person who had an event added here
 // (from Mini's bar, from their phone) may take it back the same way: the answer tells them how.
-import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, eventProblem, isAbout, type EventAbout, type Person, type ScheduleEvent } from "./model";
+import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isAbout, type EventAbout, type Person, type ScheduleEvent } from "./model";
 import { localStamp } from "./agentEvents";
 import { waitForScreen } from "./joinAction";
+import { appId, readOrigin, type Origin } from "./origin";
 import { planTarget } from "./river";
 import { clean } from "./reminders";
 import { TypedLine, eventFromLine } from "./typedAsk";
 import { projectIn, type Asker } from "./about";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 import { undoIs, undoOffered } from "./whoseUndo";
+import { idsFor } from "./weekdays";
+import { isWholeDays, lastDayOf, wholeSpan } from "./wholeDays";
 
 export const CREATE_ACTION = "schedule.event.create.v1";
 export const UNDO_ACTION = "schedule.event.undo.v1";
@@ -27,6 +32,8 @@ export interface CreateAnswer {
   title?: string;
   start?: string;
   end?: string;
+  /** For whole days: the last of them, `YYYY-MM-DD`. */
+  until?: string;
   where?: "Only me";
   /** "off" when no card will appear before the event, because the reminders setting is off. */
   reminders?: "off";
@@ -45,9 +52,26 @@ const NO_ROOM_UNDO = "Your Only me events are not available right now, so nothin
 const QUEUED = "It will finish saving when Mini is back online.";
 const REMINDERS_OFF = "Turn on Remind me before my events in Schedule's settings to get a card.";
 
+export const NOT_FROM = "Say which app the event is for, what the thing is called there, and the view and ids that open it.";
+
+/** The thing in another app an ask says the event is for: undefined when it says nothing, null when it cannot be used. */
+export function askedFrom(input: Record<string, unknown>): Origin | null | undefined {
+  if (input.from === undefined || input.from === null) return undefined;
+  if (!isRecord(input.from)) return null;
+  const { app, title, view, params } = input.from, from = readOrigin({ app, title, back: { view, params } });
+  // Without ids to open it with, nothing could find the event again.
+  return from?.back && Object.keys(from.back.params).length ? from : null;
+}
+
+/** An app says so of its own things alone. The person, and an assistant at work for them, may name any. */
+export function fromRefused(input: unknown, actor: Asker | undefined): string | null {
+  const from = isRecord(input) && isRecord(input.from) ? appId(input.from.app) : null;
+  return from && actor?.kind === "app" && actor.appId !== from ? "An app can only say that an event is for its own things." : null;
+}
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 /** Notes keep their line breaks; control and direction-changing characters are out. */
-const cleanNotes = (s: string): string => s.replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ").trim();
+export const cleanNotes = (s: string): string => s.replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ").trim();
 
 const NOT_ABOUT = "Only an app can say which of its own tasks an event is for.";
 
@@ -69,6 +93,46 @@ export function aboutRefused(input: unknown, actor: Asker | undefined): string |
   return about && actor?.kind === "app" && actor.appId === about.app ? null : NOT_ABOUT;
 }
 
+const NOT_A_DAY = "That day is not a real day. Give it as YYYY-MM-DD.";
+const YEAR = "Pick a day within the next year.", PASSED = "That time has already passed.";
+type When = Pick<ScheduleEvent, "start" | "end">;
+
+/** A day as an ask gives it, or one plain sentence for why not. */
+function dayOf(v: unknown): { day: number } | { message: string } {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { message: "Give the day as YYYY-MM-DD, for example 2026-03-14." };
+  const day = dayFromKey(v);
+  return day === null ? { message: NOT_A_DAY } : { day };
+}
+
+/** Whole days, from `date` to `until`, both of them on it. Ones that are on now can still be written down. */
+export function daysAsked(date: unknown, until: unknown, now: number): When | { message: string } {
+  const first = dayOf(date), last = dayOf(until);
+  if ("message" in first) return first;
+  if ("message" in last) return last;
+  if (last.day < first.day) return { message: "The last day is before the first day. Give the first day, then the last." };
+  if (daysBetween(first.day, last.day) >= LIMITS.maxDays) return { message: `An event lasts at most ${LIMITS.maxDays} days. For a longer time, add the rest as an event of its own.` };
+  const span = wholeSpan(first.day, last.day);
+  return span.end <= now ? { message: "Those days have already passed." } : span.start - now > YEAR_MS ? { message: YEAR } : span;
+}
+
+/** A start on the clock and a length. */
+export function timeAsked(date: unknown, time: unknown, minutes: unknown, now: number): When | { message: string } {
+  const at = dayOf(date);
+  if ("message" in at) return at;
+  const clock = typeof time === "string" ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time) : null;
+  if (!clock) return { message: "Give the time as HH:mm on a 24-hour clock, for example 14:30. For whole days, leave it out and give the last day as until." };
+  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < LIMITS.minMinutes) return { message: `An event lasts at least ${LIMITS.minMinutes} minutes.` };
+  if (minutes > DAY_MINUTES) return { message: "An event added from Chat lasts at most a day." };
+  const [hour, minute] = [Number(clock[1]), Number(clock[2])];
+  const start = atMinute(at.day, hour * 60 + minute);
+  // The clock skips an hour when it springs forward: that wall time never happens, and the date would roll to another one.
+  const there = new Date(start);
+  if (there.getHours() !== hour || there.getMinutes() !== minute) return { message: "That time does not exist that day because the clocks change. Pick another time." };
+  if (start < now - (now % MINUTE)) return { message: PASSED };
+  if (start - now > YEAR_MS) return { message: YEAR };
+  return { start, end: start + minutes * MINUTE };
+}
+
 /**
  * The event a request becomes, or one plain sentence for why it cannot. Dates and times are local fields, never instants, so
  * the model cannot get the time zone wrong. Where the form has a sentence for the problem, this uses it.
@@ -76,39 +140,30 @@ export function aboutRefused(input: unknown, actor: Asker | undefined): string |
 export function eventFromAsk(input: unknown, now: number, me: Person): { value: ScheduleEvent } | { message: string } {
   if (!isRecord(input)) return { message: NOTHING };
   const title = typeof input.title === "string" ? clean(input.title, LIMITS.title + 1) : "";
-  const day = typeof input.date === "string" ? dayFromKey(input.date) : null;
-  if (typeof input.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { message: "Give the day as YYYY-MM-DD, for example 2026-03-14." };
-  if (day === null) return { message: "That day is not a real day. Give it as YYYY-MM-DD." };
-  const clock = typeof input.time === "string" ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(input.time) : null;
-  if (!clock) return { message: "Give the time as HH:mm on a 24-hour clock, for example 14:30." };
-  const minutes = input.minutes === undefined || input.minutes === null ? DEFAULT_MINUTES : input.minutes;
-  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < LIMITS.minMinutes) return { message: `An event lasts at least ${LIMITS.minMinutes} minutes.` };
-  if (minutes > DAY_MINUTES) return { message: "An event added from Chat lasts at most a day." };
-  const [hour, minute] = [Number(clock[1]), Number(clock[2])];
-  const start = atMinute(day, hour * 60 + minute);
-  // The clock skips an hour when it springs forward: that wall time never happens, and the date would roll to another one.
-  const there = new Date(start);
-  if (there.getHours() !== hour || there.getMinutes() !== minute) return { message: "That time does not exist that day because the clocks change. Pick another time." };
-  if (start < now - (now % MINUTE)) return { message: "That time has already passed." };
-  if (start - now > YEAR_MS) return { message: "Pick a day within the next year." };
+  const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
+  if (given(input.until) && (given(input.time) || given(input.minutes))) return { message: "Give a time, or the last of its whole days as until, not both." };
+  const when = given(input.until) ? daysAsked(input.date, input.until, now) : timeAsked(input.date, input.time, input.minutes ?? DEFAULT_MINUTES, now);
+  if ("message" in when) return when;
   const notes = typeof input.notes === "string" ? cleanNotes(input.notes) : input.notes === undefined || input.notes === null ? "" : null;
   if (notes === null) return { message: `Keep the notes under ${LIMITS.notes} characters.` };
   const link = input.link === undefined || input.link === null || input.link === "" ? "" : input.link;
-  const about = askedAbout(input);
+  const about = askedAbout(input), from = askedFrom(input);
   if (about === null) return { message: NOT_ABOUT };
+  if (from === null) return { message: NOT_FROM };
   const value: ScheduleEvent = {
     // Time set aside for a task is time to make something, as the River's planned blocks are.
-    title, kind: about ? "build" : "meeting", start, end: start + minutes * MINUTE, host: me, attendees: [],
+    title, kind: about ? "build" : "meeting", ...when, host: me, attendees: [],
     ...(notes ? { notes } : {}),
     ...(link ? { link: link as string } : {}),
     ...(about ? { about } : {}),
+    ...(from ? { from } : {}),
   };
   const problem = eventProblem(value);
   return problem ? { message: problem } : { value };
 }
 
 /** The event of an ask from Chat (fields) or of a line the person typed. */
-const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent } | { message: string } =>
+const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[] } | { message: string } =>
   input instanceof TypedLine ? eventFromLine(input, now, me) : eventFromAsk(input, now, me);
 
 /** The part of a collab room the write needs, so a test can stand in for it. */
@@ -140,17 +195,18 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
   const where = planTarget(d.plan);
   const room = where ? d.roomFor(where === "private") : null;
   if (!room) return { created: false, message: NO_ROOM };
-  const { value } = asked;
+  const { value, others = [] } = asked;
   // An event the person made themselves with the same words is not the time set aside for a task, so it does not stand in for it.
   const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end
     && (!value.about || (e.value.about?.app === value.about.app && e.value.about.task === value.about.task)));
   if (same) return { created: false, id: same.id, message: "That is already on your schedule." };
+  if (others.some((o) => room.entries().some((e) => e.value.title === o.title && e.value.start === o.start && e.value.end === o.end))) return { created: false, message: "One of those days is already on your schedule. Add the other days to it there." };
   // Two asks that arrive together (a retry while the first is still being saved) have not reached `entries` yet: keep a key for each write in progress.
   const key = `${value.title}\u0000${value.start}\u0000${value.end}\u0000${value.about?.task ?? ""}`;
   if (writing.has(key)) return { created: false, message: "That is already on your schedule." };
   writing.add(key);
   try {
-    return await write(room, value, d);
+    return await write(room, value, others, d);
   } finally {
     writing.delete(key);
   }
@@ -159,18 +215,38 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
 const writing = new Set<string>();
 
 /** The last event written here, for the notice that says so. An undo removes only the version this wrote. */
-interface Added { id: string; value: ScheduleEvent; version?: number; takeBack: () => Promise<void> }
+interface Added { id: string; value: ScheduleEvent; /** Its other weekdays, when it is on several. */ others: ScheduleEvent[]; version?: number; takeBack: () => Promise<void> }
 let last: Added | null = null;
 /** The one the typed line's notice is about. Events other apps add are never taken back by that Undo. */
 let typed: Added | null = null;
 
-async function write(room: AskRoom, value: ScheduleEvent, d: AskDeps): Promise<CreateAnswer> {
+async function write(room: AskRoom, value: ScheduleEvent, others: ScheduleEvent[], d: AskDeps): Promise<CreateAnswer> {
   const id = d.newId();
   const saved = await room.update(id, value, { ifSeq: 0 });
-  last = { id, value, ...(saved.pending ? {} : { version: saved.seq }), takeBack: async () => { await room.remove?.(id, { ifSeq: saved.seq }); } };
+  const rows = [{ id, seq: saved.seq }];
+  const remove = async () => { for (const r of rows) await room.remove?.(r.id, { ifSeq: r.seq }); };
+  if (others.length) {
+    const ids = idsFor(id, [value, ...others], (x) => room.entries().some((e) => e.id === x));
+    try {
+      for (const [i, other] of others.entries()) {
+        const at = ids[i + 1] ?? d.newId();
+        rows.push({ id: at, seq: (await room.update(at, other, { ifSeq: 0 })).seq });
+      }
+    } catch (e) {
+      // All of its days or none: a class on half of them would look as if it had been added.
+      await remove().catch(() => undefined);
+      throw e;
+    }
+  }
+  // Only this window's own Undo knows of the other days, so an event on several has no version for anyone else to take back by.
+  last = { id, value, others, ...(saved.pending || others.length ? {} : { version: saved.seq }), takeBack: async () => {
+    const now = new Map(room.entries().map((e) => [e.id, e.seq]));
+    if (others.length && rows.some((r) => now.get(r.id) !== r.seq)) throw new Error("changed since");
+    await remove();
+  } };
   const said = [saved.pending ? QUEUED : "", d.remindersOn ? "" : REMINDERS_OFF].filter(Boolean);
   return {
-    created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), where: "Only me",
+    created: true, id, title: value.title, start: localStamp(value.start), end: localStamp(value.end), ...(isWholeDays(value) ? { until: dayKey(lastDayOf(value)) } : {}), where: "Only me",
     ...(value.about && !saved.pending ? { version: saved.seq } : {}),
     ...(d.remindersOn ? {} : { reminders: "off" as const }),
     ...(said.length ? { message: `Added. ${said.join(" ")}` } : {}),
@@ -188,7 +264,12 @@ export function withWayBack(answer: CreateAnswer, typed = false): CreateAnswer {
   return { ...answer, version: last.version, ...(typed ? {} : { undo: { action: UNDO_ACTION, input: { id: last.id, version: last.version }, title: "Take it off your schedule" } }) };
 }
 
-export interface UndoAnswer { removed: boolean; message?: string }
+/** The event an answer says was added, while it is the last one and its write is through. */
+export const addedNow = (answer: CreateAnswer): { id: string; version: number; value: ScheduleEvent } | null =>
+  answer.created && last && last.id === answer.id && last.version !== undefined ? { id: last.id, version: last.version, value: last.value } : null;
+
+/** `leftCount`, `text`: of a day plan, what was changed since and stayed. `undo`: how to make the change again. */
+export interface UndoAnswer { removed: boolean; message?: string; leftCount?: number; text?: string; undo?: { action: string; input: Record<string, unknown>; title: string } }
 /** The part of a collab room it needs. */
 export type UndoRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "remove">;
 
@@ -212,14 +293,16 @@ export async function undoAsked(input: unknown, app: string | null, room: UndoRo
   return { removed: true };
 }
 
-export type Undoer = (input: unknown, app: string | null) => Promise<UndoAnswer | null>;
+/** `app`: undefined for an assistant, who takes back what an ask added, changed or took off (askedChange.ts) and nothing else. */
+export type Undoer = (input: unknown, app: string | null | undefined) => Promise<UndoAnswer | null>;
+export const NOT_YOURS = "Only you, or the app that added an event, can take it back.";
 let undoer: Undoer | null = null;
 export const bindUndoer = (fn: Undoer | null): void => { undoer = fn; };
 
-/** Answers the action, waiting for the screen like `runCreate`. An app asks about its own events, the person about those added for them. */
+/** Answers the action, waiting for the screen like `runCreate`. An app asks about its own events, the person about those added for
+ *  them, and an assistant only about a change it was just told how to take back. */
 export async function runUndo(input: unknown, actor: Asker | undefined, waitMs = 4000, pollMs = 50, task?: string): Promise<UndoAnswer> {
-  const app = isPerson(actor, task) ? null : actor?.kind === "app" && !task ? actor.appId : undefined;
-  if (app === undefined) return { removed: false, message: "Only you, or the app that added an event, can take it back." };
+  const app = isPerson(actor, task) ? null : actor?.kind === "app" && !task ? actor.appId ?? "" : undefined;
   const waited = await waitForScreen(() => (undoer ? undoer(input, app) : Promise.resolve(null)), waitMs, pollMs);
   if ("answer" in waited) return waited.answer;
   return { removed: false, message: "failed" in waited ? NOT_UNDONE : "Schedule is still opening. Try again in a moment." };
@@ -255,10 +338,10 @@ export type Say = (text: string, undo?: boolean) => void;
  * shows nothing of the answer; a line that could not become one is thrown as its plain sentence, so the widget says that and
  * keeps the words in the box.
  */
-export async function addTyped(line: TypedLine, words: (e: ScheduleEvent) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
+export async function addTyped(line: TypedLine, words: (e: ScheduleEvent, others: ScheduleEvent[]) => string, say: Say, waitMs?: number, pollMs?: number): Promise<CreateAnswer> {
   const answer = await runCreate(line, waitMs, pollMs);
   if (!answer.created) throw Object.assign(new Error(answer.message ?? "Could not add that event. Try again."), { code: "invalid_input" });
-  if (last && last.id === answer.id) { typed = last; undoOffered("typed"); say(words(last.value), true); }
+  if (last && last.id === answer.id) { typed = last; undoOffered("typed"); say(words(last.value, last.others), true); }
   return answer;
 }
 

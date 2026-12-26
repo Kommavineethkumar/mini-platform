@@ -4,7 +4,7 @@
 // way to open it. Nothing here sends anything anywhere.
 import { api, type RetentionView } from "../api/client";
 import { AGENT_APP, BROWSER_APP, labById, labCairn, readLab } from "./labs";
-import { clearBrowsingHistory } from "./historyCleared";
+import { clearBrowsingHistory, lookAgainKeeps } from "./historyCleared";
 import { keptLayouts, forgetLayoutHistory } from "./layoutRecallStore";
 import { RECALL_DAYS } from "./layoutRecall";
 import { daysWord, deviceWord, forgetJournal, journal, journalPrefs } from "./journalStore";
@@ -85,9 +85,9 @@ export const openedSource: ReceiptSource = {
     if (!all.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "opened", label: "Things opened from the launcher", count: all.length, unit: ["thing", "things"],
+      id: "opened", label: "Things opened from the command bar", count: all.length, unit: ["thing", "things"],
       today: all.filter((o) => o.at >= since).length,
-      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the launcher",
+      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the command bar",
       note: "Names of notes, files, pages, chats and tasks. Nothing of what is in them.",
       forget: async () => { clearOpened(); return { forgot: true }; },
     };
@@ -191,20 +191,33 @@ export const activitySource: ReceiptSource = {
     return {
       id: "activity", label: "Activity log today", count: rows.length, capped: rows.length >= HOST_PAGE, unit: ["entry", "entries"], today: rows.length,
       where: onDevice(ctx), keepsFor: keepsForDays(info?.days, "for as long as How long Mini keeps things says"),
-      note: held ? "Your organization sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
+      note: held ? "Your organisation sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
     };
   },
 };
 
-/** Look again (Browser lab): page text the Browser keeps. Counted and forgotten inside the Browser. */
+/** Look again (the Browser's Watched pages): page text the Browser keeps. Counted and forgotten inside the Browser. */
 export const lookAgainSource: ReceiptSource = {
   id: "lookagain", order: 70,
   async read(ctx) {
-    const lab = labById("lookagain");
-    if (!installed(BROWSER_APP) || !lab || !(await readLab(lab))) return null;
+    if (!installed(BROWSER_APP) || !(await lookAgainKeeps())) return null;
     const name = appName(BROWSER_APP, "Browser");
     return {
       id: "lookagain", label: "Page text kept to show what changed", where: onDevice(ctx), keepsFor: "for 30 days",
+      keptBy: { appId: BROWSER_APP, name }, note: `${capital(name)} counts and forgets these on its History page. Never from private tabs.`,
+    };
+  },
+};
+
+/** Find pages by what they said (Browser lab): the words of pages read. Counted and forgotten inside the Browser. */
+export const pageWordsSource: ReceiptSource = {
+  id: "pagewords", order: 70.5,
+  async read(ctx) {
+    const lab = labById("pagewords");
+    if (!installed(BROWSER_APP) || !lab || !(await readLab(lab))) return null;
+    const name = appName(BROWSER_APP, "Browser");
+    return {
+      id: "pagewords", label: "Words of pages you read", where: onDevice(ctx), keepsFor: "for as long as their history",
       keptBy: { appId: BROWSER_APP, name }, note: `${capital(name)} counts and forgets these on its History page. Never from private tabs.`,
     };
   },
@@ -248,7 +261,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, openedSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, openedSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, pageWordsSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

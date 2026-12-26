@@ -23,6 +23,19 @@ export type Block =
   | { t: "img"; src: string; alt: string; caption?: string; w?: number; h?: number; pic?: number }
   | { t: "rule" };
 
+/** What a post is when it is something to watch or to hear, not an article (core/playsIn.ts). */
+export interface Plays {
+  kind: "watch" | "hear";
+  /** Where it plays: the page of a video, the file of an episode. An absolute http(s) address, already checked. */
+  url: string;
+  /** How long it is, when its site says so. */
+  seconds?: number;
+  /** Its own picture, or that of the show. A checked address. */
+  picture?: string;
+  episode?: number;
+  season?: number;
+}
+
 export interface Site {
   id: string;
   title: string;
@@ -72,6 +85,8 @@ export interface Post {
   savedId?: string;
   /** What the site says it is about, in the site's own words. */
   topics?: string[];
+  /** Something to watch or to hear: `summary` and its text are then the description or the notes. Absent for an article, and for posts kept by older versions. */
+  plays?: Plays;
   /** The words the person watches for that it mentions (core/chosen.ts): it comes first under New. Never kept, worked out when asked. */
   watched?: string[];
   /** The words that keep it out of New. Empty when its site only sends what the person chose, and this has none of it. Never kept either. */
@@ -116,8 +131,12 @@ export interface SavedPage {
   finishedAt?: number;
   /** Set while the pictures are still being fetched. */
   pending?: true;
+  /** A copy of a post to watch or to hear: what is kept is its description and its picture. */
+  plays?: Plays;
   /** Articles kept it by itself, for a site that is ready offline. It is not under Saved, and goes after LIMITS.autoDays. */
   auto?: true;
+  /** Kept from a note, so that a quote can still be checked (core/copies.ts). Nobody put it aside to read. */
+  cited?: true;
 }
 
 export interface SavedBody { blocks: Block[] }
@@ -131,6 +150,8 @@ export interface FeedPreview {
   title: string;
   perWeek?: number;
   latest: { title: string; at?: number; url: string }[];
+  /** Most of its posts are videos, or episodes to hear. */
+  plays?: Plays["kind"];
   /** The id of the site when it is followed already. */
   following?: string;
 }
@@ -159,6 +180,8 @@ export interface Found {
   by?: string;
   /** Its site sent only its first lines. */
   short?: true;
+  /** It is something to watch or to hear. */
+  plays?: Plays["kind"];
 }
 /** Where a search goes on. Handed back as it came. */
 export interface SearchMore { packs: string[]; texts: string[]; read: [string, number][]; shown: number }
@@ -215,9 +238,16 @@ export const KEYS = {
 
 // ------------------------------------------------------------------ actions (all `handler: "worker"`)
 
+/** Why there is no copy of a page, or why it cannot be read now. Notes puts it in words (apps/notes/src/sources/copies.ts). */
+export type PageStop = "sign_in" | "gone" | "no_answer" | "busy" | "pdf" | "file" | "empty" | "not_public" | "full" | "not_allowed";
+/** A web page a note quotes, and the words it quotes from it. */
+export interface QuotedPage { url: string; quotes: string[] }
+/** The kept copy of a page. `missing`: how many of the quotes are not in it. */
+export interface CopyOf { id: string; at: number; missing: number }
+
 export interface Actions {
   /** Finds the feeds behind an address: the address itself, or the ones its page names. Reads the site, changes nothing. */
-  "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string } };
+  "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string; /** The page behind the address cannot be read at all, so it cannot be saved either. */ closed?: true } };
   /** `quiet`: one of many at once, so at most its newest post goes under New, and only when it is from the last two days. */
   "articles.site.follow.v1": { input: { feed: string; home?: string; title?: string; quiet?: boolean }; output: { site: Site; undo?: unknown } };
   "articles.site.unfollow.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
@@ -253,6 +283,12 @@ export interface Actions {
   "articles.saved.picture.v1": { input: { id: string; n: number; src: string }; output: { kept: boolean } };
   /** `fetch`: first get the pictures the caller could not hand over, from their own addresses. Those still missing leave the page `pending`. */
   "articles.saved.done.v1": { input: { id: string; fetch?: boolean }; output: { page: SavedPage } };
+  /** The copies there are of the pages a note quotes. For Notes: no text of a copy is answered. */
+  "articles.copies.list.v1": { input: { pages: QuotedPage[] }; output: { copies: (CopyOf & { url: string })[] } };
+  /** Keeps a readable copy of one page. One that is there already is left as it is, unless `newer` asks for the page as it is now. */
+  "articles.copies.keep.v1": { input: QuotedPage & { newer?: boolean }; output: { copy: CopyOf | null; stop?: PageStop } };
+  /** Whether the page still has the quotes and, where it does not or cannot be read, whether the copy has them. */
+  "articles.copies.check.v1": { input: QuotedPage; output: { page: { has: boolean[] } | { stop: PageStop }; copy?: { id: string; at: number; has: boolean[] } } };
   "articles.saved.list.v1": { input: Record<string, never>; output: { pages: SavedPage[]; bytes: number } };
   "articles.saved.get.v1": { input: { id: string }; output: { page: SavedPage; body: SavedBody } };
   "articles.saved.progress.v1": { input: { id: string; progress: number; finished?: boolean; /** The person wants it: a copy made by itself moves to Saved. */ keep?: boolean }; output: { page: SavedPage } };

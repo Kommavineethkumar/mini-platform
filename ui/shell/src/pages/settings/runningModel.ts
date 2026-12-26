@@ -108,7 +108,7 @@ export function rowButtons(r: RunningRow, globalPause: boolean): { id: "enable" 
 
 /** Why the row is off, for the line under its name. */
 export function offNote(r: RunningRow): string | undefined {
-  if (r.blocked) return "Your organization does not allow services from outside Mini.";
+  if (r.blocked) return "Your organisation does not allow services from outside Mini.";
   if (r.appOff) return "The app is turned off in the Library.";
   if (!r.enabled && !r.firstParty) return "Does nothing until you turn it on.";
   return undefined;

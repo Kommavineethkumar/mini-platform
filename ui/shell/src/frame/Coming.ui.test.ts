@@ -8,6 +8,7 @@ import { comingId, comingValue, mailKey } from "../state/coming";
 import { comingSheet, inviteCame, openComing, resetComingForTests } from "../state/comingStore";
 import { helpSheet, resetFirstDayForTests } from "../state/firstDayStore";
 import { resetNewHereForTests } from "../state/newHereStore";
+import * as store from "../state/store";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
 import { ComingCard } from "./ComingCard";
@@ -48,6 +49,13 @@ vi.mock("../api/client", async (orig) => {
       t.assignee = body?.assignee ?? null; t.updatedAt++;
       return { task: { ...t } };
     }
+    const tasks = (portal.answers["workspaces/ws/board"] as { tasks: { id: string; updatedAt: number }[] } | undefined)?.tasks ?? [];
+    if (method === "POST" && path.endsWith("/tasks")) {
+      const made = { id: "t_new", column: "todo", due: null, updatedAt: 1, ...body };
+      portal.calls.push({ method, path, body }); tasks.push(made);
+      return { task: { ...made } };
+    }
+    if (method === "DELETE") { portal.calls.push({ method, path }); tasks.splice(tasks.findIndex((t) => path === `tasks/${t.id}`), 1); return {}; }
     return structuredClone(portal.answers[path.split("?")[0]] ?? {});
   };
   return { ...m, req, api: { ...m.api, portal: api } };
@@ -140,6 +148,28 @@ describe("getting it ready", () => {
     await act(async () => { must(toasts.value.find((t) => t.text === "Ready for Priya. They find it on Home here")).onAction?.(); }); await flush(20);
     expect([portal.rooms.starters, toasts.value.some((t) => t.text === "It is as it was"), !!card()]).toEqual([{}, true, true]);
   });
+  it("offers the invite for somebody who has none yet, with their address, to whoever may invite", async () => {
+    const opened = vi.spyOn(store, "openView").mockReturnValue(null as never);
+    const ready = async (name: string, mail: string) => {
+      await act(async () => { openComing(); }); await flush(20);
+      const who = must(dialog()).querySelector("select");
+      if (who) await fill(field("Who is coming"), "-");
+      await fill(field("Their name"), name); await fill(field("The email address"), mail); await fill(field("A few words"), "Hi");
+      await click(button("Keep it ready")); await flush(20);
+      return must(toasts.value.find((t) => t.text.startsWith(`Ready for ${name}.`)));
+    };
+    apps.value = [...apps.value, { id: "dev.mini.portal", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.portal", name: "Portal", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
+    await show();
+    const drew = await ready("Drew", " Drew@A.test ");
+    expect([drew.text, drew.action, drew.second?.label]).toEqual(["Ready for Drew. They find it on Home once they join", "Undo", "Invite them…"]);
+    must(drew.second).run();
+    expect(opened).toHaveBeenCalledWith(expect.objectContaining({ appId: "dev.mini.portal", params: { section: "members", workspace: "ws", invite: expect.stringMatching(/^\d{13}$/), mail: "drew@a.test" } }));
+    // Invited already, and for somebody who may not invite: only Undo.
+    expect((await ready("Priya", "priya@a.test")).second).toBeUndefined();
+    contexts.value = tree("admin", "member"); await flush();
+    expect((await ready("Sam", "sam@a.test")).second).toBeUndefined();
+    opened.mockRestore();
+  });
   it("takes any address, says which one is wrong, and turns to somebody who is here already", async () => {
     contexts.value = tree("admin", "member");
     people(["u_me", "Asha", "asha@a.test"], ["u_ben", "Ben", "Ben@a.test"]);
@@ -170,6 +200,24 @@ describe("getting it ready", () => {
     await act(async () => { openComing(); }); await flush(20);
     await click(must(dialog()).querySelector<HTMLElement>("[aria-label='Take out what is ready for Priya']")); await flush(20);
     expect([rows().length, toasts.value.some((t) => t.text === "Nothing is kept for Priya any more")]).toEqual([1, true]);
+  });
+  it("lets a task be written for them, which goes off the board again when it is not kept or is taken back", async () => {
+    portal.answers["workspaces/ws/board"] = { board: { id: "b", columns: [{ id: "todo" }, { id: "done" }] }, tasks: [task("t3", "Hers", "user:u_me")] };
+    const board = () => (portal.answers["workspaces/ws/board"] as { tasks: { id: string }[] }).tasks.map((t) => t.id);
+    await open("priya@a.test");
+    expect(said()).toContain("The board has no free task. This one goes on it, and stays free until they take it.");
+    await fill(field("Their name"), "Priya");
+    const box = () => must(must(dialog()).querySelector<HTMLInputElement>("[aria-label='What is the task']"));
+    await fill(box(), " Read  the brief");
+    portal.refuse = "starters";
+    await click(button("Keep it ready")); await flush(20);
+    expect([!!must(dialog()).querySelector("[role=alert]"), box().value, board()]).toEqual([true, " Read  the brief", ["t3"]]);
+    portal.refuse = ""; portal.calls = [];
+    await click(button("Keep it ready")); await flush(20);
+    expect(portal.calls[0]).toEqual({ method: "POST", path: "workspaces/ws/tasks", body: { title: "Read the brief" } });
+    expect(Object.values(portal.rooms.starters)).toMatchObject([{ value: { name: "Priya", task: { id: "t_new", title: "Read the brief" } } }]);
+    await act(async () => { must(toasts.value.at(-1)).onAction?.(); }); await flush(20);
+    expect([portal.rooms.starters, board(), toasts.value.at(-1)?.text]).toEqual([{}, ["t3"], "It is as it was"]);
   });
   it("says when it did not go through and keeps what was typed", async () => {
     await open("priya@a.test");

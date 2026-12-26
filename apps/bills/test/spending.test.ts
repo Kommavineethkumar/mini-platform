@@ -20,7 +20,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   expect(misfit(JSON.parse(JSON.stringify(out)), (manifest.actions.find((a) => a.id === action)?.output ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: { action: string; input: Record<string, unknown> } | undefined) => host.run<{ message: string; spending?: string }>(worker, u?.action ?? "", u?.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null | undefined) => host.run<{ message: string; spending?: string }>(worker, u?.action ?? "", u?.input);
 const add = async (name: string, amount: number, x: Actions["bills.add.v1"]["input"] = {}) => (await run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-20", ...x })).bill.id;
 const rent = () => add("Rent", 25_000, { payMyself: true });
 const at = (month: number, day: number, year = 2026) => host.clock.set(new Date(year, month - 1, day, 10));
@@ -243,4 +243,35 @@ it("reads the bills of 0.1.0 as they were, and asks Spending nothing for them", 
   expect([bill.waiting, bill.intoSpending, payments[0]]).toEqual([2, undefined, { date: "2026-12-01", amount: 25_000, estimated: false, paid: true, paidOn: "2026-12-02" }]);
   await run("bills.paid.v1", { id: "a" }); await run("bills.spending.write.v1", {});
   expect(host.invoked).toEqual([]);
+});
+
+describe("the marks of what was written there, when they cannot be read", () => {
+  const setUp = async () => {
+    const id = await add("Music", 499, { next: "2026-12-24", intoSpending: true });
+    at(2, 25, 2027);
+    await write();
+    expect(await spending.rows()).toHaveLength(3);
+    return id;
+  };
+  it("a payment the person took out of Spending does not come back, and the marks stay as they are", async () => {
+    const id = await setUp(), newer = { v: 2, written: [["2026-12-24", "499"], ["2027-01-24", "499"]] };
+    const [entry] = await spending.entries();
+    await spending.run("spending.delete.v1", { id: entry?.id });
+    host.kv.set(`spent:${id}`, newer);
+    await write();
+    expect(await spending.rows()).toHaveLength(2);
+    expect(host.kv.get(`spent:${id}`)).toEqual(newer);
+    await expect(put(id)).rejects.toThrow("could not be read. Nothing was changed");
+    expect(host.kv.get(`spent:${id}`)).toEqual(newer);
+  });
+  it("one of them stays with the others, and its payment counts as written", async () => {
+    const id = await setUp(), key = `spent:${id}`, was = host.kv.get(key) as { done: Record<string, unknown> }, odd = { sum: "499.00" };
+    const entry = (await spending.entries()).find((e) => e.date === "2027-01-24");
+    await spending.run("spending.delete.v1", { id: entry?.id });
+    host.kv.set(key, { ...was, done: { ...was.done, "2027-01-24": odd } });
+    at(3, 25, 2027);
+    await write();
+    expect(await spending.rows()).toHaveLength(3);
+    expect((host.kv.get(key) as typeof was).done).toMatchObject({ "2027-01-24": odd, "2027-03-24": 499 });
+  });
 });

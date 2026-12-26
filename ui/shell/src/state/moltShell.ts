@@ -4,8 +4,10 @@
 import { getMotion } from "@mini/kit";
 import { framesOf, onFrameReady } from "../frame/bridge";
 import { tellToSave } from "../frame/tellToSave";
+import { ISLAND_ITEM_ID, SESSION_ITEM_ID } from "../frame/voice/hostState";
 import { announce } from "./announce";
 import { findItem } from "./layout";
+import { painted } from "./painted";
 import { appById, layout, refreshApps } from "./store";
 import {
   beginMolt, closeWindow, MINI_PENDING_LS, noteShown, openWindowAfterRestart, readMiniPending, revealPane,
@@ -30,16 +32,22 @@ export function paneFrame(itemId: string): HTMLIFrameElement | null {
   return document.querySelector<HTMLIFrameElement>(`iframe[data-item="${esc}"]`);
 }
 
-/** A pane's box in window px, or null when it is not on screen. */
+/** A pane's box in window px, or null when it is not on screen. A frame that is kept alive while something else is shown
+ * in its place still has a box there, so being laid out is not enough: a veil or a note at that box would cover what the
+ * person is looking at. */
 export function paneBox(itemId: string): Box | null {
   const el = paneFrame(itemId);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   const vw = typeof innerWidth === "number" ? innerWidth : r.right;
   const vh = typeof innerHeight === "number" ? innerHeight : r.bottom;
-  if (r.width < 2 || r.height < 2 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) return null;
+  if (r.width < 2 || r.height < 2 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh || !painted(el)) return null;
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
+
+/** The shell's own frames for the Island and Voice. They are not panes: the Island is a pill cut out of a bigger frame, so
+ * a veil over that frame's box would be a black block around the pill. An update of theirs changes them at once. */
+const NOT_PANES: ReadonlySet<string> = new Set([ISLAND_ITEM_ID, SESSION_ITEM_ID]);
 
 export const shellMoltDeps: MoltDeps = {
   now: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
@@ -47,7 +55,7 @@ export const shellMoltDeps: MoltDeps = {
   panesOf: (appId) => {
     const out: { itemId: string; box: Box }[] = [];
     for (const ctx of framesOf(appId)) {
-      const box = paneBox(ctx.itemId);
+      const box = NOT_PANES.has(ctx.itemId) ? null : paneBox(ctx.itemId);
       if (box) out.push({ itemId: ctx.itemId, box });
     }
     return out;

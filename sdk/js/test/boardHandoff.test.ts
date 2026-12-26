@@ -1,7 +1,7 @@
 // "Put on a board" from research apps: what the shared builder makes is inside Canvas's limits, whole where it can be, and says
 // what did not fit. Canvas's own reader is run on it in apps/canvas/test/researchArrival.test.ts.
 import { describe, expect, it, vi } from "vitest";
-import { BOARD_PUT_LIMITS as L, CANVAS_OFF, NO_CANVAS, boardHandoff, boardPutId, boardQuote, cutWords, putOnBoard, type BoardGroup } from "../src/boardHandoff";
+import { BOARD_PUT_LIMITS as L, CANVAS_OFF, NO_CANVAS, boardHandoff, boardThing, boardPutId, boardQuote, cutWords, putOnBoard, type BoardGroup } from "../src/boardHandoff";
 import { boardSections, plainWords } from "../src/boardMarkdown";
 
 const many = (n: number, title = "Group"): BoardGroup => ({ title, items: Array.from({ length: n }, (_, i) => ({ text: `${title} ${i + 1}` })) });
@@ -18,6 +18,19 @@ describe("boardHandoff", () => {
     const put = boardHandoff({ from: "notes", title: "", groups: [{ title: "", items: [{ text: "x" }, { text: " " }] }, { title: "B", items: [] }] }, at);
     expect(put?.params.handoff.title).toBe("Notes");
     expect(put?.params.handoff.groups).toEqual([{ title: "Notes", items: [{ text: "x" }] }]);
+  });
+  it("names the one whole thing it is, beside the words an older Canvas puts down", () => {
+    const thing = { kind: "note", id: "n_1", title: "Quay walls" } as const;
+    const put = boardHandoff({ from: "notes", title: "Quay walls", groups: [{ title: "Walls", items: [{ text: "One" }] }], thing: { ...thing, extra: 1 } as never }, at);
+    expect(put?.params.handoff).toMatchObject({ groups: [{ title: "Walls", items: [{ text: "One" }] }], thing });
+    expect(put?.params.handoff.thing).toEqual(thing);
+    // Without words of its own its title is the one note.
+    expect(boardHandoff({ from: "reader", title: "a.pdf", groups: [], thing: { kind: "file", path: "papers/a.pdf", title: "a.pdf" } }, at)?.params.handoff.groups).toEqual([{ title: "a.pdf", items: [{ text: "a.pdf" }] }]);
+    expect(boardHandoff({ from: "notes", title: "x", groups: [{ title: "", items: [{ text: "x" }] }], thing: { kind: "poster" } as never }, at)?.params.handoff).not.toHaveProperty("thing");
+  });
+  it("reads a thing strictly, whoever sent it", () => {
+    for (const t of [{ kind: "task", id: "t1", title: "A" }, { kind: "event", id: "e1", day: "2026-12-28", title: "A" }, { kind: "file", path: "a/b.md", title: "A" }]) expect(boardThing({ ...t, place: { workspace: "w" } })).toEqual(t);
+    for (const bad of [null, "x", {}, { kind: "item", app: "a.b", id: "x", title: "A" }, { kind: "note", id: "n" }, { kind: "note", id: " ", title: "A" }, { kind: "note", id: "a\nb", title: "A" }, { kind: "event", id: "e", title: "A" }, { kind: "event", id: "e", day: "2026-13-40", title: "A" }, { kind: "file", path: "../a", title: "A" }]) expect(boardThing(bad), JSON.stringify(bad)).toBeNull();
   });
   it("makes a new id for every press", () => {
     expect(boardPutId()).toMatch(/^[a-z0-9]{16}$/);

@@ -1,6 +1,6 @@
 /* Keep a widget on screen (labs.keepwidget, KeptWidgets.tsx): the floating card. What is in it is the kit's card, without its slab. */
 .kw { position: fixed; left: 0; top: 0; z-index: 29; /* style-ok: over the panes (1), the occlusion pictures (20) and the island (26); under hints (30), sheets, menus, dialogs and notices */
-  box-sizing: border-box; width: min(300px, var(--kw-w, 100vw)); max-height: var(--kw-h, 100dvh); display: flex; flex-direction: column; overflow: hidden; visibility: hidden;
+  box-sizing: border-box; width: min(300px, var(--kw-w, 100vw)); max-height: var(--kw-h, calc(100 * var(--dvh))); display: flex; flex-direction: column; overflow: hidden; visibility: hidden;
   border-radius: var(--wg-radius-s); background: var(--wg-fill-solid); color: var(--wg-ink); box-shadow: var(--pop-shadow); transition: transform var(--dur-base) var(--ease); }
 .kw[data-size="s"] { width: min(252px, var(--kw-w, 100vw)); }
 .kw[data-size="l"] { width: min(400px, var(--kw-w, 100vw)); }

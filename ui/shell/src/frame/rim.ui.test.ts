@@ -3,6 +3,7 @@
 // chrome (working, waiting on you, listening, each with its glyph and its word in the pane's name), the focused pane of several is
 // dimmed, the one view alone on the stage lights the top bar's edge instead, Presenting and Glance-safe put it out or quieten it, and
 // the palette switches between Whisper and Clear on this device.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -50,7 +51,7 @@ beforeEach(() => {
     if (id) {
       const cols = columns(layout.value), w = weights(cols), sum = w.reduce((a, b) => a + b, 0) || 1;
       const k = cols.findIndex((c) => c.id === id);
-      return box(k < 0 ? ROW : (w[k]! / sum) * ROW, 600);
+      return box(k < 0 ? ROW : (w[k] / sum) * ROW, 600);
     }
     return this.classList?.contains("panes") ? box(ROW, 800) : box(0, 0);
   });
@@ -96,7 +97,8 @@ describe("with the switch on", () => {
     expect(kinds()).toEqual(["a:working", "b:working"]);
     expect(rimOn("n")).toBeNull();
     // The light carries its glyph and its word, and is never in the way of a press.
-    expect(rimOn("a")!.querySelector(".rim-glyph")?.getAttribute("title")).toBe("Working");
+    expect(root.querySelector('[data-pane="a"] > .phead .rim-glyph')?.getAttribute("title")).toBe("Working");
+    expect(root.querySelectorAll('[data-pane="a"] .rim-glyph')).toHaveLength(1);
     expect(rimOn("a")!.getAttribute("aria-hidden")).toBe("true");
     expect(root.querySelector('[data-pane="a"]')!.getAttribute("aria-label")).toBe("Agent, Working");
   });
@@ -125,12 +127,21 @@ describe("with the switch on", () => {
     expect(rimOn("b")!.hasAttribute("data-here")).toBe(false);
   });
 
-  it("is drawn inside the pane box, before its header, so the frame layer and native pages stay above it", () => {
+  it("is a line between the pane's header and its page, so it is never on a page, native or not", () => {
     islands.value = { [B]: { appId: B, kind: "working", text: "", at: 1 } };
     show(three());
-    const pane = root.querySelector('[data-pane="b"]')!;
-    expect(pane.firstElementChild?.classList.contains("pane-rim")).toBe(true);
-    expect(pane.querySelector(".pbody .pane-rim")).toBeNull();
+    const line = rimOn("b")!;
+    expect(line.previousElementSibling?.classList.contains("phead")).toBe(true);
+    expect(line.nextElementSibling?.classList.contains("pbody")).toBe(true);
+    expect(line.children).toHaveLength(0);
+  });
+
+  it("is a still, flat line: no ring round the pane, no wash and no pulse", () => {
+    const css = readFileSync("src/frame/rim.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/animation|@keyframes|gradient|inset 0/);
+    // The one shadow left is the mark's own outline.
+    expect(css.match(/box-shadow/g)).toHaveLength(2);
+    expect(css).toMatch(/\.pane-rim \{[^}]*height: 0/);
   });
 
   it("goes out while Presenting, and Glance-safe only ever makes it quieter", () => {
@@ -161,7 +172,7 @@ describe("with the switch on", () => {
     layout.value = { mode: 1, items: [{ id: "n", appId: N, viewId: "main", slot: "pane" }] };
     act(() => render(h(BandRim, { id: "n" }), root));
     expect(root.querySelector<HTMLElement>(".band-rim")?.dataset.rim).toBe("working");
-    expect(root.querySelector(".band-rim-glyph")?.textContent).toContain("Working");
+    expect(root.querySelector(".rim-mark")?.textContent).toContain("Working");
     act(() => { islands.value = {}; });
     expect(root.querySelector(".band-rim")).toBeNull();
   });
@@ -180,11 +191,11 @@ describe("the palette", () => {
   it("offers the strength it is not at, only with the lab on, and keeps the choice on this device", () => {
     const listed = () => RIM_PALETTE_COMMANDS.filter((c) => c.available()).map((c) => c.name);
     expect(listed()).toEqual([]);
-    RIM_COMMANDS[rimCommandName("clear")]!();
+    RIM_COMMANDS[rimCommandName("clear")]();
     expect(rimPrefs.value.strength).toBe("whisper"); // off: does nothing
     labRim.value = true;
     expect(listed()).toEqual([rimCommandName("clear")]);
-    RIM_COMMANDS[rimCommandName("clear")]!();
+    RIM_COMMANDS[rimCommandName("clear")]();
     expect(rimPrefs.value.strength).toBe("clear");
     expect(JSON.parse(localStorage.getItem(RIM_PREFS_KEY)!)).toEqual({ strength: "clear" });
     expect(listed()).toEqual([rimCommandName("whisper")]);

@@ -99,7 +99,7 @@ async function setAside(words = "fix rounding") {
 it("sets everything aside with a few words, shows it, lets it be read, and brings it back", async () => {
   await setAside();
   expect(kept()[0]).toMatch(/^Set aside: fix rounding, 3 files, today \d+:\d\d/);
-  await soon(() => expect(said()).toContain("Set 3 files aside. The folder reads as it did at the last commit."));
+  await soon(() => expect(said()).toContain("Set 3 files aside. The folder reads as it did at your last commit."));
   expect(h().text("a.txt")).toBe("one\ntwo\n"); expect(existsSync(join(h().dir, "new.txt"))).toBe(false);
   await act(async () => { root.querySelector<HTMLButtonElement>(".sa-what")?.click(); });
   await soon(() => expect(dialog()?.querySelector(".dr.add")?.textContent).toContain("TWO"));
@@ -176,4 +176,15 @@ it("with the labs off, or where git can't do it, there is nothing", async () => 
   await mount({}); await wait(300); expect(mocks.stash).toEqual([]); unmount();
   mocks.git = { ...mocks.git, stashList: async () => { throw refusal("invalid_input", "unknown op"); } };
   await mount(); await changesOpen(); await wait(200); expect(find("Set these aside…")).toBeUndefined();
+});
+
+it("asks git for the list again when something was set aside, not with every save", async () => {
+  await setAside(); await wait(300);
+  const asked = () => mocks.stash.filter((x) => x === "list").length, before = asked();
+  for (const text of ["one\n2\n", "one\n3\n"]) { h().put("a.txt", text); await back(); await soon(() => expect(root.querySelector(".ed-branch")?.textContent).toContain("1 changed")); await wait(200); }
+  expect(asked()).toBe(before); expect(kept()).toHaveLength(1);
+  h().run("stash", "push", "-q", "-m", "from Terminal"); await back();
+  await soon(() => expect(kept()).toHaveLength(2)); expect(kept()[0]).toContain("from Terminal");
+  h().run("stash", "drop", "-q", "stash@{1}"); await back();
+  await soon(() => expect(kept()).toHaveLength(1)); expect(kept()[0]).toContain("from Terminal");
 });

@@ -1,0 +1,43 @@
+/* The project's name in front of the tabs (DeskViews.tsx): it stays where it is while the tabs beside it scroll, and while none is open. */
+.ed .desk-row {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  min-height: calc(34px * var(--text-scale));
+  background: linear-gradient(var(--hair), var(--hair)) bottom / 100% var(--bw) no-repeat, var(--wash);
+}
+.ed .desk-row > .mini-project-chip { align-self: center; margin: 0 var(--sp-1) 0 var(--sp-15); }
+.ed.compact .desk-row > .mini-project-chip { max-width: 40%; }
+.ed .desk-row > .tabs { flex: 1 1 auto; min-width: 0; background-color: transparent; border-left: 1px solid var(--hair); }
+
+/* The project a found file is in (FindViews.tsx): its tile and, in quiet text, its name, on one line. When both do not fit the name goes
+   to a second line that is not drawn, so it is there whole or not at all. The folder gives way before it, and it before the file's name. */
+.ed .desk-of { position: relative; --of-h: calc(20px * var(--text-scale)); flex: 0 100000 auto; min-width: 11px; height: var(--of-h); display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: flex-end; column-gap: var(--sp-15); overflow: hidden; margin-left: auto; }
+.ed .desk-of > :not(.sr-only) { height: var(--of-h); display: inline-flex; align-items: center; }
+.ed .desk-of-n { white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.ed .desk-of > span.desk-of-n { display: block; max-width: 160px; line-height: var(--of-h); overflow: hidden; text-overflow: ellipsis; }
+.ed .desk-of ~ .at { margin-left: 0; }
+.ed .qo :is(.res, .fif-file):has(.desk-of) .d { flex-shrink: 10000000000; }
+.ed .desk-of-go { gap: var(--sp-1); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); cursor: default; }
+.ed .desk-of-go > span:first-child { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+.ed .desk-of-go:is(:hover, :active) { background: var(--press); }
+/* The key goes before the words do. */
+.ed .qo-list:has(.desk-of-go) { container-type: inline-size; }
+@container (max-width: 420px) { .ed .desk-of-go > .kbd { display: none; } }
+
+/* Where a search looks, and the way on when the project has nothing. */
+.ed .find-where { flex: none; min-width: 0; margin: 0; padding: var(--sp-2) var(--sp-3) 0; border: 0; }
+.ed .find-where:disabled { opacity: var(--op-disabled); }
+.ed .find-where .mini-seg { max-width: 100%; }
+.ed .find-where-n { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .find-else { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-35) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
+
+/* The file list of a project (TreeHomeViews.tsx): its name where "Files" stands gives way before the control beside it does. */
+.ed .tree-head .tree-home { min-width: 0; display: flex; align-items: center; gap: var(--sp-15); color: var(--ink); }
+.ed .tree-home-n, .ed .tree-other-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .tree-head .tree-other { flex: 0 1 auto; min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
+.ed .tree-head .tree-other:hover { color: var(--ink); }
+.ed .tree-head .tree-home + .tree-other { flex-shrink: 0; }
+.ed .tree-gone .tree-note { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ed .tree-gone p { flex: 1 0 100%; margin: 0 0 var(--sp-1); }
+.ed .tree-gone b { display: block; color: var(--ink); font-weight: var(--fw-semibold); }

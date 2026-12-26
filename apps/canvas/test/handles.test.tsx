@@ -200,7 +200,7 @@ describe("the draw loop around handles", () => {
   const later = (ms: number) => { clock += ms; flush(); };
   let api: ReturnType<typeof useDrawLoop>;
   function Probe() { api = useDrawLoop(host); return null; }
-  const last = () => drawn[drawn.length - 1]!.calls;
+  const last = () => drawn[drawn.length - 1].calls;
   const texts = () => last().filter((c) => c.op === "fillText").map((c) => c.args[0]);
   const sides = () => last().filter((c) => c.op === "fillRect" && (c.args[2] as number) < 20).map((c) => c.args[2] as number);
   const paint = () => { act(() => api.invalidate()); flush(); };
@@ -320,10 +320,10 @@ describe("the draw loop around handles", () => {
     paint();
     later(SELECT_BOX_MS / 2);
     const mid = groupBox()!;
-    expect(mid[3]).toBeGreaterThan(before[3]!);
+    expect(mid[3]).toBeGreaterThan(before[3]);
     later(SELECT_BOX_MS);
     const after = groupBox()!;
-    expect(after[3]).toBeGreaterThan(mid[3]!);
+    expect(after[3]).toBeGreaterThan(mid[3]);
     expect(frames.size).toBe(0);
   });
 
@@ -350,7 +350,7 @@ describe("the draw loop around handles", () => {
     const before = groupBox()!;
     host.selRef.current = [A, B, C];
     paint();
-    expect(groupBox()![3]).toBeGreaterThan(before[3]!);
+    expect(groupBox()![3]).toBeGreaterThan(before[3]);
     expect(frames.size).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 // The shell's activity registry (docs/INTEGRATION.md, CONTRACT § 3.11). The host validates `notify/activity` calls and emits
 // `island.activity` events; this module is the single owner of what is live. A presenter (the Island app, or the shell's built-in
 // one when it is absent) is only told what to show and reports what the person did; the shell routes that to the owning app.
-import { batch, computed, signal } from "@preact/signals";
+import { batch, computed, effect, signal } from "@preact/signals";
 import {
   activityKey, applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
   type ActivityAction, type ActivityEventBody, type ActivityState, type LiveActivity,
@@ -200,7 +200,7 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
     if (a.proactive) {
       // A redacted card, or any card while Mini is locked, has inactive buttons (the same function that drew them says so).
       const shown = forAudience(a, ctx) as (LiveActivity & { interactive?: boolean }) | null;
-      if (!shown || shown.interactive !== true) return "ignored";
+      if (shown?.interactive !== true) return "ignored";
       // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
       if (def.action && env.invoke) { runButton(env, a, { ...def, action: def.action }); return "ok"; }
     } else if (def.action) {
@@ -246,6 +246,19 @@ export function sweepNow(now = Date.now()): boolean {
     if (changed || Object.values(next.items).some((a) => showsTime(a, before) !== showsTime(a, now))) activityNow.value = now;
   });
   return changed;
+}
+/**
+ * Drop each entry when its time is up: one that ended, or that says itself when it is over. The sweep of once a second rests while this window is hidden, but the notch island and the
+ * menu bar are shown from here all the same, and a finished one would stay on them. One timer, and only while there is such a time.
+ */
+export function sweepEnded(): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const stop = effect(() => {
+    clearTimeout(t);
+    const due = Object.values(activityState.value.items).flatMap((a) => a.dismissAt ?? (a.endedAt ? [] : a.expiresAt ?? []));
+    if (due.length) t = setTimeout(() => sweepNow(), Math.max(0, Math.min(...due) - Date.now()) + 20);
+  });
+  return () => { stop(); clearTimeout(t); };
 }
 export function forgetApp(appId: string) {
   activityState.value = dropApp(activityState.value, appId);

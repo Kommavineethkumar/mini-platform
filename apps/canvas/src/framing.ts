@@ -5,9 +5,10 @@ import { boundsOfAll } from "./fit";
 import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
 import {
-  attached, connectorsOf, edgePos, isBox, isConnector, isPlaceholderBox, placeIn, topLevel, withContents,
+  attached, connectorsOf, edgePos, isBox, isConnector, isPlaceholderBox, placeIn, removeOps, topLevel, withContents,
   type BoxShape, type Connector, type DocOp, type End, type ParentId, type Shape, type ShapeId,
 } from "./model";
+import { isLocked } from "./layerFlags";
 import type { Layout } from "./spatial";
 import { IDENTITY, apply, invert, localMatrix, multiply, type Mat } from "./transform";
 
@@ -85,4 +86,32 @@ export function unframeOps(layout: Layout, id: ShapeId): { ops: DocOp[]; kept: S
   }
   for (const x of [...gone, id]) ops.push({ op: "delete", id: x });
   return { ops, kept };
+}
+
+/**
+ * Deleting `ids` with what their frames hold, but for the locked shapes in them: those stay where they are on the board, a
+ * locked frame with all it holds, and take the deleted frame's place and order. A locked line stays while what it joins does.
+ * `kept` is what stayed. Without a locked shape inside, exactly what `removeOps` deletes.
+ */
+export function removeUnlockedOps(layout: Layout, ids: ShapeId[]): { ops: DocOp[]; kept: ShapeId[] } {
+  const { doc, tree } = layout, all = new Set(withContents(tree, ids)), found: { id: ShapeId; under: ShapeId }[] = [];
+  const look = (id: ShapeId, under: ShapeId) => { for (const c of tree.children.get(id) ?? []) { if (isLocked(doc.get(c))) found.push({ id: c, under }); else look(c, under); } };
+  for (const id of topLevel(tree, ids)) look(id, id);
+  const stays = new Set(withContents(tree, found.flatMap(({ id }) => (isConnector(doc.get(id)) ? [] : [id]))));
+  const kept = found.filter(({ id }) => { const s = doc.get(id); return !isConnector(s) || [s.from, s.to].every((e) => !attached(e) || !all.has(e.shape) || stays.has(e.shape)); });
+  if (!kept.length) return { ops: removeOps(doc, tree, ids), kept: [] };
+  for (const { id } of kept) stays.add(id);
+  const ops: DocOp[] = [], last = new Map<ShapeId, string>();
+  for (const { id, under } of kept) {
+    const s = doc.get(id), m = layout.transform(id), home = tree.parents.get(under) ?? "root", space = layout.space(home), prev = last.get(under) ?? doc.get(under)?.parent.pos;
+    if (!s || prev === undefined) continue;
+    const siblings = tree.children.get(home) ?? [], next = siblings[siblings.indexOf(under) + 1], above = next === undefined ? null : doc.get(next)?.parent.pos ?? null;
+    const pos = between(prev, above !== null && above > prev ? above : null);
+    last.set(under, pos);
+    const at: Partial<Shape> = isConnector(s) ? endsIn(s, layout.space(tree.parents.get(id) ?? "root"), space) : m && (isBox(s) || isPlaceholderBox(s)) ? placeIn(space, m, { ...s, rot: (s as Partial<BoxShape>).rot ?? 0 } as BoxShape) : {};
+    ops.push({ op: "update", id, patch: { ...at, parent: { id: home, pos } } as Partial<Shape> });
+  }
+  const gone = [...all].filter((id) => !stays.has(id)), going = new Set(gone);
+  const lines = connectorsOf(doc, gone).filter((id) => !going.has(id));
+  return { ops: [...ops, ...[...lines, ...gone.reverse()].map((id): DocOp => ({ op: "delete", id }))], kept: kept.map((k) => k.id) };
 }

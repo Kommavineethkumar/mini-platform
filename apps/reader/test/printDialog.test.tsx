@@ -69,7 +69,7 @@ describe("PrintDialog: choosing", () => {
   });
 
   it("has a range field with a label and a placeholder", () => {
-    expect(field().placeholder).toBe("e.g. 3-7");
+    expect(field().placeholder).toBe("e.g. 1, 3-7");
   });
 
   it("uses the latest page range rather than all or stale pages before repaint", async () => {
@@ -85,6 +85,14 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).not.toHaveBeenCalled();
   });
 
+  it("prints the choice the keyboard is on with Enter, once, and not a range without pages", async () => {
+    await click(radios()[1]);
+    await key("Enter", must(radios()[1]));
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+    await click(radios()[2]);
+    await key("Enter", must(radios()[2]));
+    expect(onPrint).toHaveBeenCalledTimes(1);
+  });
   it("ignores a retained field Enter when the page choice has already changed", async () => {
     await type("2-3");
     const current = radios()[1];
@@ -115,7 +123,7 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).toHaveBeenCalledWith([4]);
   });
 
-  it.each([["3-7", [3, 4, 5, 6, 7]], ["5", [5]], [" 2 – 4 ", [2, 3, 4]]])("a valid range %j prints its pages", async (t, want) => {
+  it.each([["3-7", [3, 4, 5, 6, 7]], ["5", [5]], [" 2 – 4 ", [2, 3, 4]], ["9, 1, 3-5, 4", [1, 3, 4, 5, 9]]])("a valid range %j prints its pages", async (t, want) => {
     await type(t);
     expect(printBtn().disabled).toBe(false);
     expect(dialog().querySelector('[role="alert"]')).toBeNull();
@@ -123,9 +131,9 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).toHaveBeenCalledWith(want);
   });
 
-  it.each(["7-3", "0-2", "3-11", "abc"])("an invalid range %j shows the error and disables Print", async (t) => {
+  it.each(["7-3", "0-2", "3-11", "abc", "1, 12", "1,,3"])("an invalid range %j shows the error and disables Print", async (t) => {
     await type(t);
-    expect(text()).toContain("Enter a page or a range like 3-7, from 1 to 10.");
+    expect(text()).toContain("Enter pages like 1, 3-7, from 1 to 10.");
     expect(printBtn().disabled).toBe(true);
     await click(printBtn());
     expect(onPrint).not.toHaveBeenCalled();
@@ -134,14 +142,14 @@ describe("PrintDialog: choosing", () => {
   it("a blank range shows no error and disables Print", async () => {
     await type("3");
     await type("   ");
-    expect(text()).not.toContain("Enter a page or a range");
+    expect(text()).not.toContain("Enter pages like");
     expect(printBtn().disabled).toBe(true);
   });
 
   it("an invalid range shows no error while another choice is picked", async () => {
     await type("abc");
     await click(radios()[0]);
-    expect(text()).not.toContain("Enter a page or a range");
+    expect(text()).not.toContain("Enter pages like");
     expect(printBtn().disabled).toBe(false);
   });
 
@@ -286,8 +294,10 @@ describe("PrintDialog: choosing", () => {
     await show({ pages: 200 });
     await type("1-100");
     expect(text()).not.toContain("can take a while");
+    const said = dialog().querySelector('[role="status"]'); // there already, so what comes into it is said
     await type("1-101");
     expect(text()).toContain("Printing 101 pages can take a while");
+    expect(said?.textContent).toBe(warn);
     await click(radios()[1]);
     expect(text()).not.toContain("can take a while");
   });

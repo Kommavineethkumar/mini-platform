@@ -1,6 +1,6 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, SaidWith, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -26,9 +26,9 @@ export function AppSettings() {
         isEmpty={(apps) => apps.length === 0}
         empty={<Empty icon="puzzle" title="No app has settings yet" sub="Some apps have settings an organisation can choose. Install one from the catalog and it shows up here." />}>
         {(apps) => {
-          const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
+          const current = apps.find((a) => a.appId === appId) ?? apps[0];
           return (
-            <div style={{ display: "grid", gridTemplateColumns: "230px minmax(0,1fr)", gap: 26, alignItems: "start" }}>
+            <div class="adm-list-detail">
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
               </nav>
@@ -44,8 +44,7 @@ export function AppSettings() {
 function AppRow({ app, selected, onPick }: { app: AppWithSettings; selected: boolean; onPick: () => void }) {
   const n = app.configured.org + app.configured.workspaces + app.configured.projects;
   return (
-    <button type="button" onClick={onPick} aria-current={selected ? "true" : undefined}
-      style={{ display: "flex", flexDirection: "column", gap: 3, textAlign: "left", border: 0, borderRadius: "var(--r-lg)", padding: "9px var(--sp-3)", background: selected ? "var(--raised)" : "transparent", color: "var(--ink)", boxShadow: selected ? "0 0 0 1px var(--hair2)" : "none", cursor: "pointer" }}>
+    <button type="button" class="adm-pick" onClick={onPick} aria-current={selected ? "true" : undefined}>
       <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{app.name}</span>
       <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{app.schema.length} {app.schema.length === 1 ? "setting" : "settings"}{n > 0 ? ` · ${n} ${n === 1 ? "level" : "levels"} customised` : " · defaults only"}</span>
     </button>
@@ -91,6 +90,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
         <Segmented<ConfigLevel> kind="choice" label="Level to edit" value={level} onChange={v => { if (v !== level) selectScope(() => setLevel(v)); }}
           items={(["org", "workspace", "project"] as const).map((l) => ({ value: l, label: LEVEL_LABEL[l] }))} />
       </div>
+      {app.appId === "dev.mini.builder" && <Note icon="sliders">These are easier to set in Builder: open it in the workspace or project they are for, press the style under the box, then Styles and checks.</Note>}
       {level !== "org" && (
         <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Select<string> label="Workspace" value={ws ? wsId : ""} onChange={v => { if (v !== wsId) selectScope(() => { setWsId(v); setProjectId(""); }); }} width={240}
@@ -262,7 +262,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.hasOwn(edits, def.key);
           return (
-            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i ? "1px solid var(--hair)" : undefined, alignItems: "start" }}>
+            <div key={def.key} class="adm-setting" style={{ borderTop: i ? "1px solid var(--hair)" : undefined }}>
               <div style={{ minWidth: 0 }}>
                 <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{def.title}</label>
                 {def.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{def.description}</div>}
@@ -295,7 +295,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
       </div>
 
       {writable && (
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
           <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this place"}`}</Button>
           <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
           {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
@@ -388,14 +388,14 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
   const current = typeof cfg.values.template === "string" ? cfg.values.template : "simple";
   const where = level === "org" ? "the whole organisation (the default for every board)" : level === "workspace" ? `the ${scopeName ?? "chosen"} workspace` : `the ${scopeName ?? "chosen"} project board`;
 
-  const body = (tpl: BoardTemplate, moveTasks: boolean) => ({
+  const body = (moveTasks: boolean) => ({
     level, moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined,
     ...(level === "workspace" ? { workspaceId: targetId } : level === "project" ? { projectId: targetId } : {}),
   });
   const apply = async (tpl: BoardTemplate, moveTasks = false) => {
     setBusy(tpl.id); setProblem(null);
     try {
-      await api.applyBoardTemplate(org, tpl.id, body(tpl, moveTasks));
+      await api.applyBoardTemplate(org, tpl.id, body(moveTasks));
       setAsk(null);
       toast(`${tpl.name} applied to ${scopeName ?? "the organisation"}`);
       await onApplied();
@@ -427,7 +427,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
           {writable && level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
           <Async res={res} rows={2}>
             {(list) => (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "var(--sp-25)" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 220px), 1fr))", gap: "var(--sp-25)" }}>
                 {list.map((t) => (
                   <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--wash)", boxShadow: current === t.id ? "inset 0 0 0 2px var(--ink)" : "inset 0 0 0 1px var(--hair)", minWidth: 0 }}>
                     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><b style={{ fontSize: "var(--fs-body)" }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>

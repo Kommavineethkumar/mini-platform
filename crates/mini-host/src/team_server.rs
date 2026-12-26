@@ -41,7 +41,11 @@ pub async fn start(state: &S, app: &str, version: &str, id: &str, slot: &str, ct
     let theirs = match tokio::time::timeout(ASK, portal::call(state, &acct, "GET", &path, None)).await {
         Ok(Ok(r)) if r.ok() => r.json()["servers"].as_array().into_iter().flatten().find(|s| s["appId"] == app).and_then(|s| s["version"].as_str().map(String::from)),
         // A Portal that does not run apps' servers, or an older one.
-        Ok(Ok(r)) if r.status == 404 => None,
+        Ok(Ok(r)) if r.status == 404 && (!was || r.json()["error"]["detail"]["code"] == "app_servers_off") => None,
+        // The workspace is not theirs any more. Started here, the app would be empty and its team would never see what is written in it.
+        Ok(Ok(r)) if r.status == 404 => {
+            return Err(MiniError::new(ErrorCode::Forbidden, "This app's data is on your team's Portal, and you are no longer in this workspace.").with_detail(json!({ "reason": "team_left" })));
+        }
         _ if was => {
             return Err(MiniError::new(ErrorCode::UpstreamError, "This app's data is on your team's Portal, which cannot be reached right now.").with_detail(json!({ "reason": "team_offline" })));
         }

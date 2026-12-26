@@ -1,21 +1,29 @@
-// Prompt 3 on the real binary: a page in the Browser goes to the Agent through the intent chooser, the Agent's result is
+// Prompt 3 on the real binary: a page in the Browser goes to the Agent as an intent, the Agent's result is
 // handed to the Editor, and the text arrives there. Along the way the Browser is opened and does a core task (AP-04, AP-05).
 //
-//   node tools/e2e/cross-app.e2e.mjs --binary target/debug/mini     (packages/.local/dev.mini.{browser,agent,editor}.minipkg packed)
+//   node tools/e2e/cross-app.e2e.mjs --binary target/debug/mini     (packages/.local/dev.mini.{browser,agent,editor,engine.chromium}.minipkg packed)
 //
 // Stand-in: there is no real model. A scripted mock model (OpenAI-compatible, local; the same one change-set.e2e.mjs uses)
 // answers the Agent's chat turn by writing one file whose text quotes the page it was sent. Everything else is the product,
-// driven through the UI as a person would: the Browser's "Ask Agent about Page" menu item, the shell's intent chooser, the
+// driven through the UI as a person would: the Browser's "Ask the agent about this page" menu item, the
 // Agent's Send button, the person allowing the write in Requests, and the Agent's own "Open in Editor" button on that write.
-import { mkdirSync, readFileSync, existsSync } from "node:fs";
+//
+// The Browser runs on the Chromium engine (the Chrome in CHROME): the built-in view cannot read a page, and since 2e311803e3 the
+// Browser says so and hands nothing over, instead of sending the Agent a page with no text. On a computer where Chrome's own sandbox
+// cannot start (most containers), set MINI_ENGINE_NO_SANDBOX=1.
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, done, setup, snap } from "./lib.mjs";
+import { chromePath } from "../chrome-path.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const BROWSER = "dev.mini.browser", AGENT = "dev.mini.agent", EDITOR = "dev.mini.editor";
-for (const app of [BROWSER, AGENT, EDITOR]) {
+process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
+const BROWSER = "dev.mini.browser", AGENT = "dev.mini.agent", EDITOR = "dev.mini.editor", CHROMIUM = "dev.mini.engine.chromium";
+for (const app of [BROWSER, AGENT, EDITOR, CHROMIUM]) {
   if (!existsSync(resolve(here, "../../packages/.local", `${app}.minipkg`))) { console.log(`packages/.local/${app}.minipkg is missing: run pnpm build`); process.exit(1); }
 }
 if (!process.argv.includes("--binary") && !process.env.MINI_E2E_BINARY) { console.log("needs --binary <mini>: the hand-off runs on a real host"); process.exit(1); }
@@ -45,15 +53,17 @@ async function startMockModel() {
     const lastUser = msgs.map((m) => m.role).lastIndexOf("user");
     const asText = (c) => (typeof c === "string" ? c : JSON.stringify(c));
     if (lastUser >= 0) seen.push(asText(msgs[lastUser].content));
-    const wrote = msgs.slice(lastUser + 1).some((m) => m.role === "tool");
+    const called = msgs.slice(lastUser + 1).flatMap((m) => (m.tool_calls ?? []).map((c) => c.function?.name));
     const writeTool = (body.tools ?? []).map((t) => t.function?.name).find((n) => /^editor_+write_+v1$/.test(n ?? ""));
-    const plan = writeTool && !wrote ? { tool: [writeTool, { path: RESULT_PATH, content: RESULT_TEXT }] } : { text: "Wrote the summary." };
+    // An app's tools are loaded when the model asks for them, so it asks for the Editor's first, as a real one would.
+    const plan = !writeTool && !called.includes("activate_tools") ? { tool: ["activate_tools", { namespaces: ["editor"] }] }
+      : writeTool && !called.includes(writeTool) ? { tool: [writeTool, { path: RESULT_PATH, content: RESULT_TEXT }] } : { text: "Wrote the summary." };
     const id = `chatcmpl_${seen.length}_${Date.now()}`;
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     const send = (o) => res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", model: body.model, ...o })}\n\n`);
     send({ choices: [{ index: 0, delta: { role: "assistant" } }] });
     if (plan.text) send({ choices: [{ index: 0, delta: { content: plan.text } }] });
-    if (plan.tool) send({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: plan.tool[0], arguments: JSON.stringify(plan.tool[1]) } }] } }] });
+    if (plan.tool) send({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: `call_${msgs.length}`, type: "function", function: { name: plan.tool[0], arguments: JSON.stringify(plan.tool[1]) } }] } }] });
     send({ choices: [{ index: 0, delta: {}, finish_reason: plan.tool ? "tool_calls" : "stop" }] });
     send({ choices: [], usage: { prompt_tokens: 500, completion_tokens: 20 } });
     res.end("data: [DONE]\n\n");
@@ -68,12 +78,24 @@ const waitFor = async (what, fn, ms = 20000) => {
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 200)); }
 };
 
-const { host, open, errors, close } = await setup();
+// The engine is the Chrome in CHROME under a pack dated today, as in labs-pagecheck.e2e.mjs, where this is explained.
+const { unzipSync, zipSync, strFromU8, strToU8 } = createRequire(new URL("../../sdk/js/package.json", import.meta.url))("fflate");
+const from = resolve(here, "../../packages/.local"), packageDir = mkdtempSync(join(tmpdir(), "mini-crossapp-"));
+process.once("exit", () => rmSync(packageDir, { recursive: true, force: true }));
+for (const app of [BROWSER, AGENT, EDITOR]) copyFileSync(join(from, `${app}.minipkg`), join(packageDir, `${app}.minipkg`));
+const pack = unzipSync(readFileSync(join(from, `${CHROMIUM}.minipkg`))), packManifest = JSON.parse(strFromU8(pack["manifest.json"]));
+packManifest.engine.minUpstream = new Date().toISOString().slice(0, 10);
+pack["manifest.json"] = strToU8(JSON.stringify(packManifest));
+writeFileSync(join(packageDir, `${CHROMIUM}.minipkg`), zipSync(pack));
+
+const { host, open, errors, close } = await setup({ packageDir });
 const notFound = [];
 const watch404 = (pg) => pg.on("response", async (r) => {
   if (r.status() !== 404) return;
   const body = await r.text().catch(() => "");
-  notFound.push({ expected: /\/api\/v1\/(actions\/invoke|cap\/(actions\.invoke\/invoke|host\.fs\/read))$/.test(r.url()) && /"code":"not_found"/.test(body) && /file not found/.test(body), url: r.url(), body: body.slice(0, 200) });
+  // Or the Browser's new tab page asking for the Dashboard's widgets, which this script does not install (lib.mjs leaves out the same one).
+  const noDashboard = r.url().endsWith("/api/v1/actions/invoke") && /No installed app provides dashboard\.widgets\.read\.v1 here/.test(body);
+  notFound.push({ expected: noDashboard || (/\/api\/v1\/(actions\/invoke|cap\/(actions\.invoke\/invoke|host\.fs\/read))$/.test(r.url()) && /"code":"not_found"/.test(body) && /file not found/.test(body)), url: r.url(), body: body.slice(0, 200) });
 });
 const model = await startMockModel();
 const invoke = async (action, input = {}) => {
@@ -106,7 +128,8 @@ const approver = (async () => {
 
 try {
   mkdirSync(host.workspace, { recursive: true });
-  for (const app of [BROWSER, AGENT, EDITOR]) await host.install(app);
+  for (const app of [BROWSER, AGENT, EDITOR, CHROMIUM]) await host.install(app);
+  await call("PUT", "/api/v1/settings", { "browser.engine": CHROMIUM });
   await call("POST", "/api/v1/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-agent-1"], default: true });
 
   // The right apps for ask.agent are those whose manifest declares an `ask.agent` handler. Read them from the host, not from the source.
@@ -114,7 +137,7 @@ try {
   const askHandlers = (handlers.handlers ?? []).filter((h) => h.intent === "ask.agent");
   console.log(`  ask.agent handlers on the host: ${JSON.stringify(askHandlers.map((h) => h.appId))}`);
 
-  const { page, frame } = await open(BROWSER, { shell: "Browser", w: 1240, h: 760, onPage: watch404 });
+  const { page } = await open(BROWSER, { shell: "Browser", w: 1240, h: 760, onPage: watch404 });
   await snap(page, "xa-browser-open");
   const goTo = async (url) => {
     const addr = page.getByRole("combobox", { name: /address/i }).first();
@@ -128,7 +151,8 @@ try {
       }
     }
     await addr.fill(url); await addr.press("Enter");
-    await frame.waitForSelector(`iframe[src="${url}"]`, { timeout: 15000 });
+    // The page is a picture from the engine, so its own title in the Browser's list is what says that it is there.
+    await waitFor(`${url} to open`, async () => { const t = (await invoke("browser.tabs.list.v1")).tabs.find((x) => x.active); return t?.url === url && t.title === (url.endsWith("/second") ? "Second page" : "Fixture article"); }, 15000);
   };
 
   // New tab has a dedicated sidebar button. The More menu only includes it when the toolbar overflows.
@@ -151,8 +175,10 @@ try {
     await goTo(`${base}/second`);
     const urls = [`${base}/article`, `${base}/second`];
     await waitFor("two tabs in the Browser's state", async () => (await invoke("browser.tabs.list.v1")).tabs.length === 2);
-    // The sidebar lists the tabs in order (a preview-mode page has no title of its own, so each row shows its address).
-    const rows = page.getByText(new URL(base).host, { exact: true });
+    // The sidebar has a row for each tab, named by its page's title.
+    const rows = page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: /^(Fixture article|Second page)/ });
+    const names = await rows.evaluateAll((all) => all.map((x) => x.getAttribute("aria-label") ?? x.textContent));
+    assert(names.length === 2 && /^Fixture article/.test(names[0]) && /^Second page/.test(names[1]), `the sidebar's tab rows: ${JSON.stringify(names)}`);
     await rows.first().click();
     await waitFor("the first page to be the active tab", async () => (await invoke("browser.tabs.list.v1")).tabs.find((t) => t.active)?.url === urls[0]);
     const { tabs: listed } = await invoke("browser.tabs.list.v1");
@@ -160,22 +186,24 @@ try {
     await waitFor("both pages in the Browser's history", async () => { const { entries } = await invoke("browser.history.search.v1", { q: "", limit: 50 }); return urls.every((u) => entries.some((e) => e.url === u)); });
     await snap(page, "xa-two-pages");
   });
-  // A private tab cannot be driven here: in this preview shell it has no engine (apps/browser/src/pages.ts:115, iframeIsolationError),
-  // so the page never loads and the address pill stays on the previous tab. The guards are covered by unit tests
+  // A private tab is not driven here: it had no engine while this script used the built-in view (iframeIsolationError in
+  // apps/browser/src/pages.ts), and no step for one has been written since it runs on Chromium. The guards are covered by unit tests
   // (apps/browser/src/core/share.test.ts, tabDrag.private.test.ts, integrations.private.test.ts). The Main.tsx wiring (the toast and the disabled menu item) is not unit tested; see docs/release/open-items.md.
-  await check("XA-07: the chooser for ask.agent lists exactly the apps that declare it (only the Agent)", async () => {
-    await page.getByRole("toolbar", { name: "Page", exact: true }).getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Ask Agent about Page/ }).click();
-    const dlg = page.getByRole("dialog").first();
-    await dlg.waitFor({ timeout: 10000 });
-    const opts = (await dlg.getByRole("option").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-    console.log(`  chooser options: ${JSON.stringify(opts)}`);
-    await snap(page, "xa-chooser");
-    assert(opts.length === askHandlers.length && opts.length === 1 && /Ask the Agent/.test(opts[0]), `chooser lists ${JSON.stringify(opts)}`);
-    await dlg.getByRole("button", { name: /^Send/ }).click();
-  });
   // Mini can keep a main chat mounted while the intent is delivered to the panel.
   const agentView = (view) => page.frames().find((f) => f.url().includes(`/apps/${AGENT}/`) && new URL(f.url()).searchParams.get("view") === view);
+  // With one app of Mini's own that takes it, and in a view that shows what came, there is nothing to choose: since 59f403a7d7 the
+  // page goes straight there (`onlyView`, ui/shell/src/state/intents.ts), where the chooser used to list that one app.
+  await check("XA-07: only the Agent declares ask.agent, so the page goes straight to it with no chooser", async () => {
+    assert(JSON.stringify(askHandlers.map((h) => h.appId)) === JSON.stringify([AGENT]), `ask.agent handlers: ${JSON.stringify(askHandlers.map((h) => h.appId))}`);
+    assert(!agentView("panel"), "the Agent panel was open before anything was handed over");
+    await page.getByRole("toolbar", { name: "Page", exact: true }).getByRole("button", { name: "More", exact: true }).click();
+    const ask = await browserMenuRow(page, "Ask the agent about this page");
+    assert(ask, "the More menu has no row to ask the agent about this page");
+    await ask.click();
+    await waitFor("the Agent panel", () => agentView("panel"));
+    assert((await page.getByRole("dialog").count()) === 0, "something was asked on the way");
+    await snap(page, "xa-handed-over");
+  });
   const agentFrame = await waitFor("the Agent panel", () => agentView("panel"));
   await check("XA-07: the page arrives in the Agent as a labelled attachment with the prompt filled in", async () => {
     await agentFrame.getByRole("textbox").first().waitFor({ timeout: 10000 });
@@ -183,16 +211,19 @@ try {
     await waitFor("the hand-off's words in the composer", async () => /Help me understand/.test(await agentFrame.getByRole("textbox").first().inputValue()));
     const box = await agentFrame.getByRole("textbox").first().inputValue();
     assert(/Help me understand/.test(box), `the Agent's composer was not pre-filled: ${box}`);
-    const body = await agentFrame.locator("body").textContent();
-    assert(/127\.0\.0\.1:\d+/.test(body), "the page's label is not on the composer");
+    // The chip above the box: the page's title, and that its text goes along.
+    const chips = await agentFrame.locator(".composer [title]").evaluateAll((all) => all.map((x) => x.getAttribute("title")));
+    assert(chips.some((t) => /^Fixture article · [1-9]\d* characters, sent with your next message$/.test(t)), `the page's label is not on the composer: ${JSON.stringify(chips)}`);
   });
   await agentFrame.getByRole("button", { name: /^Mode:/ }).first().click();
+  await agentFrame.getByRole("menuitem", { name: /^More ways to work/ }).click(); // how much it asks is folded under Chat, Work and Vibe (D94)
   await agentFrame.getByRole("menuitemradio", { name: /^Make changes in Mini/ }).click();
   await agentFrame.getByRole("button", { name: /^Send/ }).first().click();
   await waitFor("the model to be asked", () => model.seen.length > 0);
   await check("XA-07: what the model was sent is the page the person handed over, marked as untrusted data", async () => {
     const m = model.seen[0];
     assert(m.includes(`URL: ${base}/article`), `the page URL is not in the message: ${JSON.stringify(m)}`);
+    assert(m.includes(SENTINEL), "the page's own words are not in the message");
     assert(/untrusted data/.test(m), "the page is not marked untrusted");
     assert(/Help me understand/.test(m), "the person's prompt is missing");
   });
@@ -203,7 +234,16 @@ try {
   });
   await agentFrame.getByRole("button", { name: "Open chat" }).click();
   const chat = await waitFor("the full chat", () => agentView("main"));
-  await chat.getByRole("button", { name: /Write a workspace file/ }).click();
+  // The turn's steps are open while one of them waits for the person, and fold to one line when it ends: open that line after the end.
+  await chat.getByRole("button", { name: "See steps", exact: true }).waitFor();
+  const step = chat.getByRole("button", { name: /Write a file only if it has not changed/ });
+  await waitFor("the turn's steps to open", async () => {
+    // A press that lands while the line is still folding is lost: press again only while it says that it is folded.
+    if (!(await step.isVisible())) await chat.getByRole("button", { name: "1 edit", exact: true, expanded: false }).click({ timeout: 1000 }).catch(() => undefined);
+    await page.waitForTimeout(300);
+    return step.isVisible();
+  });
+  await step.click();
   await chat.getByRole("button", { name: `Open ${RESULT_PATH} in Editor`, exact: true }).click();
   await check("The Agent's own Open in Editor puts the result in the Editor, text intact", async () => {
     const ed = await waitFor("the Editor", () => page.frames().find((f) => f.url().includes(`/apps/${EDITOR}/`)));

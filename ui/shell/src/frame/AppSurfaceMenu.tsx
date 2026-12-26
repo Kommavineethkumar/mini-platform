@@ -2,18 +2,18 @@
 // on). Right-click or the context-menu key. An app with no surfaces the shell draws gets "Open" and its settings only. With the
 // Pair lab on it also does what Pair's drag and tap do, from the keyboard: "Side by side with" the apps open now, and on a pair
 // member "Fill the window" or "Restore Pair split". Rows run in the shell's menu order (docs/dev/SIMPLE_FIRST.md): what acts on
-// the app first (an open one's plus and its Close, the same as on its row in the sidebar), then its settings and where it appears; when the menu would pass its budget, "Where it appears" waits behind
+// the app first (an open one's plus and its Close, the same as on its row in the sidebar), then its pin, its settings and where it appears; when the menu would pass its budget, "Where it appears" waits behind
 // More… (menuFold.ts).
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
-import { type ShellApp } from "../api/client";
-import { arrangeApp, arrangeOptionsFor, openApp, paneShowing } from "../state/launcher";
+import type { ShellApp } from "../api/client";
+import { arrangeApp, arrangeOptionsFor, isPinned, openApp, paneShowing, pinInSight, togglePin } from "../state/launcher";
 import { columns } from "../state/layout";
-import { layout, openCore, failToast, toast } from "../state/store";
+import { layout, openCore, failToast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { closeOpenApp, openRows } from "../state/openApps";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
+import { newLabel } from "../state/teamWrites";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
 import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
@@ -34,11 +34,12 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;
   const isOpen = openRows.value.some((r) => r.appId === a.id);
-  const create = isOpen ? sidebarCreateLabel(a.manifest) : undefined;
+  const create = isOpen ? newLabel(a) : undefined;
   const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
-  // Open, Open beside, Fill or Restore, the apps to pair with, and Settings stay; the surfaces' rows are the rest.
+  // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
-  const core = 2 + (mine ? 2 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const pinned = isPinned(a.id);
+  const core = 3 + (mine ? 2 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
   const where = rows.length > 0 && (
     <>
       <MenuSep />
@@ -59,6 +60,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       <MenuSep />
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
+      <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
       {isOpen && <><MenuSep /><MenuItem icon="x" onClick={() => { onClose(); closeOpenApp(a.id); }}>Close {a.manifest.name}</MenuItem></>}
       {where && (folds(core + ofOpen, rows.length) ? <MoreFold>{where}</MoreFold> : where)}

@@ -39,10 +39,10 @@ export function useMedia(query: string): boolean {
     let mq: MediaQueryList | undefined;
     try { mq = typeof matchMedia === "function" ? matchMedia(query) : undefined; } catch { mq = undefined; }
     if (!mq) return;
-    const change = () => setOn(mq!.matches);
+    const change = () => setOn(mq.matches);
     change();
     mq.addEventListener?.("change", change);
-    return () => mq!.removeEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
   }, [query]);
   return on;
 }

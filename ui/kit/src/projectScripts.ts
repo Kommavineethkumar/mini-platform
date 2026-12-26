@@ -5,6 +5,9 @@
 //
 // The files come from other people, so a name is data: one with a control or a misleading character is dropped, any other odd one is
 // quoted, and one that a tool would read as an option is left out.
+import { JUSTFILES, MAKEFILES, ODD, PROJECT_FILE_MAX, PROJECT_FILES, type Quote, quoteWord } from "./projectNames";
+
+export { foldersUp, PROJECT_FILE_MAX, PROJECT_FILES, type Quote, quoteWord } from "./projectNames";
 
 export interface ProjectScript {
   /** As the project calls it: "typecheck", "build", "cargo test". */
@@ -25,9 +28,6 @@ export interface ProjectScript {
   below: boolean;
 }
 
-/** One word for the shell, or null when it can't be written safely there. */
-export type Quote = (word: string) => string | null;
-
 /** A folder as far as this needs it: what it holds, and the text of the files worth reading (`PROJECT_FILES`), by name. */
 export interface ProjectFolder {
   /** Names in the folder. `src/main.rs` may be named too: it tells a program from a library. */
@@ -43,22 +43,9 @@ export interface ReadOptions {
   manager?: NodeManager;
 }
 
-const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"]; // the order make looks in: it reads the first one only
-const JUSTFILES = ["justfile", "Justfile", ".justfile"];
-export const PROJECT_FILES: readonly string[] = [
-  "package.json", "deno.json", "deno.jsonc", ...MAKEFILES, ...JUSTFILES, "Cargo.toml", ".cargo/config.toml", "pyproject.toml", "tox.ini", "noxfile.py",
-  "composer.json", "go.mod", "Rakefile",
-];
-/** Files longer than this are not a project's list of scripts. */
-export const PROJECT_FILE_MAX = 512 * 1024;
 const MAX_SCRIPTS = 300, MAX_NAME = 200, MAX_COMMAND = 2000, MAX_ABOUT = 200;
 
-/** Control characters, and those that make a line read as something else: direction overrides, zero-width and tag characters. */
-const ODD = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/u;
 const ODD_ALL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]+/gu;
-
-/** For sh, bash, zsh and ksh: in single quotes nothing is special, and a ' is closed, escaped and opened again. */
-export const quoteWord: Quote = (word) => (!word || ODD.test(word) ? null : /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) && !word.startsWith("=") ? word : `'${word.replace(/'/g, `'\\''`)}'`);
 
 const plain = (text: string): string | undefined => {
   const t = text.replace(ODD_ALL, " ").replace(/\s+/g, " ").trim();
@@ -167,12 +154,6 @@ export function nodeManagerOf(names: readonly string[], packageJson?: string): N
   const field = packageJson && packageJson.length <= PROJECT_FILE_MAX ? textOf(inside(readJson(packageJson), "packageManager")) : undefined;
   const named = /^(npm|pnpm|yarn|bun)(?:@|$)/.exec(field ?? "")?.[1] as NodeManager | undefined;
   return named ?? LOCKS.find(([file]) => names.includes(file))?.[1];
-}
-
-/** `rel` and the folders above it, up to the workspace folder (""): "a/b" gives "a/b", "a", "". */
-export function foldersUp(rel: string): string[] {
-  const parts = rel.split("/").filter(Boolean);
-  return parts.map((_, n) => parts.slice(0, parts.length - n).join("/")).concat("");
 }
 
 // ------------------------------------------------------------------ the files

@@ -5,9 +5,11 @@
 // and is only called for a new or edited one.
 import { countWords } from "./cadence";
 import { hash, sampleHash } from "./hash";
+import { countOf, decide, fileOf, secondsOf, type PlaysHint } from "./playsIn";
 import { cutAtWord, escapeHtml, fold, plainText, tagEnd, titleText } from "./text";
-import { LIMITS } from "./types";
+import { LIMITS, type Plays } from "./types";
 import { absolute, addressKey, originOf, siteOf, withoutHash, withoutTracking } from "./url";
+import { withoutAddresses } from "./words";
 import { elements, innerHtml, parseXml, textOf, type XmlNode } from "./xml";
 
 export interface ParsedPost {
@@ -29,6 +31,8 @@ export interface ParsedPost {
   topics?: string[];
   /** The feed says that `html` is the whole post, not a description of it. */
   whole: boolean;
+  /** Something to watch or to hear: `html` is then its description, and its picture is here and not in it. */
+  plays?: Plays;
 }
 
 export interface ParsedFeed { title: string; home: string; posts: ParsedPost[] }
@@ -108,17 +112,30 @@ function authorName(raw: string): string | undefined {
 const withPicture = (html: string, picture: string | undefined): string =>
   picture && !/<img[\s>]/i.test(html) ? `<p><img src="${escapeHtml(picture)}" alt=""></p>${html}` : html;
 
-function mediaOf(item: XmlNode, base: string): { picture?: string; text: string } {
-  const groups = [item, ...kidsOf(item, "group", "media")];
+function mediaOf(item: XmlNode, base: string): { picture?: string; text: string; hint?: PlaysHint } {
+  const groups = kidsOf(item, "group", "media"), beside = kidsOf(item, "content", "media");
   let picture: string | undefined, text = "";
-  for (const g of groups) {
+  for (const g of [item, ...groups]) {
     for (const m of kidsOf(g, "content", "media")) if (m.attrs.medium === "image" || m.attrs.type?.startsWith("image/")) picture ??= absolute(m.attrs.url, base);
     picture ??= absolute(kid(g, "thumbnail", "media")?.attrs.url, base);
     const d = kid(g, "description", "media");
     if (d && !text) text = d.attrs.type === "html" ? htmlOf(d) : paragraphs(textOf(d));
   }
-  for (const e of kidsOf(item, "enclosure", "")) if (e.attrs.type?.startsWith("image/")) picture ??= absolute(e.attrs.url, base);
-  return { ...(picture ? { picture } : {}), text };
+  const attached = [...kidsOf(item, "enclosure", ""), ...kidsOf(item, "link", "atom", "").filter((l) => l.attrs.rel === "enclosure").map((l) => ({ ...l, attrs: { ...l.attrs, url: l.attrs.href ?? "" } as Record<string, string> }))].slice(0, 20);
+  for (const e of attached) if (e.attrs.type?.startsWith("image/")) picture ??= absolute(e.attrs.url, base);
+  // Vimeo puts the picture of a video inside its `media:content`.
+  for (const m of beside) if (kid(m, "player", "media")) picture ??= absolute(kid(m, "thumbnail", "media")?.attrs.url, base);
+  const own = (name: string) => textOf(kid(item, name, "itunes")).trim();
+  const player = [item, ...groups, ...beside].some((n) => kid(n, "player", "media") ?? kid(n, "embed", "media"));
+  const files = [
+    ...attached.flatMap((e) => { const f = fileOf({ url: e.attrs.url, type: e.attrs.type }, base); return f ? [{ ...f, own: true as const }] : []; }),
+    ...groups.flatMap((g) => kidsOf(g, "content", "media").slice(0, 20)).flatMap((m) => fileOf({ url: m.attrs.url, type: m.attrs.type, medium: m.attrs.medium, lasts: m.attrs.duration }, base) ?? []),
+  ];
+  const page = textOf(kid(item, "videoid", "yt")).trim() ? "video" : player ? "player" : undefined;
+  if (!page && !files.length) return { ...(picture ? { picture } : {}), text };
+  const seconds = secondsOf(own("duration")) ?? secondsOf(beside.find((m) => m.attrs.duration)?.attrs.duration), episode = countOf(own("episode")), season = countOf(own("season"));
+  const face = absolute(kid(item, "image", "itunes")?.attrs.href || undefined, base) ?? picture;
+  return { ...(picture ? { picture } : {}), text, hint: { files, ...(page ? { page } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(episode !== undefined ? { episode } : {}), ...(season !== undefined ? { season } : {}), ...(face ? { picture: face } : {}) } };
 }
 
 /** Plain text as HTML, keeping its line breaks. */
@@ -136,7 +153,8 @@ function topicsOf(raw: readonly string[]): { topics?: string[] } {
   return out.size ? { topics: [...out.values()] } : {};
 }
 
-type Raw = Omit<ParsedPost, "id" | "stamp"> & { guid: string };
+/** Before it is decided what the post is: with its picture and what it says there is to play. */
+type Raw = Omit<ParsedPost, "id" | "stamp" | "plays"> & { guid: string; picture?: string | undefined; hint?: PlaysHint | undefined };
 
 function rssItem(item: XmlNode, base: string, now: number): Raw {
   const text = (name: string, ...ns: string[]) => textOf(kid(item, name, ...ns)).trim();
@@ -150,7 +168,7 @@ function rssItem(item: XmlNode, base: string, now: number): Raw {
   const author = authorName(text("creator", "dc") || text("author", "") || textOf(kid(kid(item, "author", "atom") ?? item, "name", "atom")) || text("author", "itunes"));
   const at = parseDate(text("pubdate", "") || text("date", "dc", "") || text("published", "atom") || text("updated", "atom") || text("created", "dc"), now);
   const topics = topicsOf([...kidsOf(item, "category", ""), ...kidsOf(item, "subject", "dc"), ...kidsOf(item, "category", "atom")].map((c) => textOf(c) || (c.attrs.label ?? c.attrs.term ?? "")));
-  return { ...topics, guid: guidText, title: line(titleText(htmlOf(kid(item, "title", ""))), LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || description || media.text, media.picture), short: full ? description : "", whole: !!full };
+  return { ...topics, guid: guidText, title: line(titleText(htmlOf(kid(item, "title", ""))), LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: full || description || media.text, short: full ? description : "", whole: !!full, picture: media.picture, hint: media.hint };
 }
 
 /** An Atom text element (title, summary, content) as HTML, by its `type`. */
@@ -182,10 +200,10 @@ function atomEntry(entry: XmlNode, feedBase: string, now: number): Raw {
   const author = authorName(textOf(kid(kid(entry, "author", "atom", "") ?? entry, "name", "atom", "")));
   const at = parseDate(text("published") || text("issued") || text("updated") || text("modified") || text("created"), now);
   const topics = topicsOf(kidsOf(entry, "category", "atom", "").map((c) => c.attrs.label || c.attrs.term || textOf(c)));
-  return { ...topics, guid: id, title: line(title, LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || atomText(summary) || media.text, media.picture), short: full ? atomText(summary) : "", whole: !!full };
+  return { ...topics, guid: id, title: line(title, LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: full || atomText(summary) || media.text, short: full ? atomText(summary) : "", whole: !!full, picture: media.picture, hint: media.hint };
 }
 
-function readXml(src: string, feedUrl: string, now: number): { title: string; home: string | undefined; raw: Raw[] } | null {
+function readXml(src: string, feedUrl: string, now: number): { title: string; home: string | undefined; raw: Raw[]; /** The picture of a show. */ face?: string | undefined } | null {
   // Some sites print a warning or blank lines before the feed. What counts is where it starts, and that it is not a web page.
   const start = /<(?:[a-z][\w-]*:)?(?:rss|feed|rdf)[\s>]/i.exec(src.slice(0, 20_000));
   if (!start || /<html[\s>]/i.test(src.slice(0, start.index))) return null;
@@ -201,7 +219,8 @@ function readXml(src: string, feedUrl: string, now: number): { title: string; ho
   const items = [...kidsOf(channel, "item", ""), ...(channel === root ? [] : kidsOf(root, "item", ""))].slice(0, ITEMS_MAX);
   const link = kidsOf(channel, "link", "").map((l) => textOf(l).trim()).find(Boolean) ?? kidsOf(channel, "link", "atom").find((l) => (l.attrs.rel ?? "alternate") === "alternate")?.attrs.href;
   const home = link ? absolute(link, inside) : undefined;
-  return { title: titleText(htmlOf(kid(channel, "title", ""))), home, raw: items.map((i) => rssItem(i, absolute(i.attrs["xml:base"], inside) ?? inside, now)) };
+  const face = absolute(kid(channel, "image", "itunes")?.attrs.href || undefined, inside) ?? absolute(textOf(kid(kid(channel, "image", "") ?? channel, "url", "")).trim() || undefined, inside);
+  return { title: titleText(htmlOf(kid(channel, "title", ""))), home, face, raw: items.map((i) => rssItem(i, absolute(i.attrs["xml:base"], inside) ?? inside, now)) };
 }
 
 // ------------------------------------------------------------------ JSON Feed
@@ -219,7 +238,8 @@ function readJson(src: string, feedUrl: string, now: number): ReturnType<typeof 
     const author = authorName(str(first.name)), at = parseDate(str(i.date_published) || str(i.date_modified), now);
     const full = str(i.content_html) || paragraphs(str(i.content_text)), short = paragraphs(str(i.summary));
     const picture = absolute(str(i.image) || str(i.banner_image) || undefined, feedUrl);
-    return { ...topicsOf(Array.isArray(i.tags) ? i.tags.slice(0, 60).map(str) : []), guid: str(i.id), title: line(str(i.title), LIMITS.title), url: absolute(str(i.url) || str(i.external_url) || str(i.id) || undefined, home ?? feedUrl) ?? "", ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || short, picture), short: full ? short : "", whole: !!full };
+    const files = (Array.isArray(i.attachments) ? i.attachments.slice(0, 20) : []).flatMap((v) => { const a = obj(v), f = fileOf({ url: str(a.url), type: str(a.mime_type), lasts: str(a.duration_in_seconds) }, feedUrl); return f ? [{ ...f, own: true as const }] : []; });
+    return { ...topicsOf(Array.isArray(i.tags) ? i.tags.slice(0, 60).map(str) : []), guid: str(i.id), title: line(str(i.title), LIMITS.title), url: absolute(str(i.url) || str(i.external_url) || str(i.id) || undefined, home ?? feedUrl) ?? "", ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: full || short, short: full ? short : "", whole: !!full, picture, ...(files.length ? { hint: { files, ...(picture ? { picture } : {}) } } : {}) };
   });
   return { title: str(doc.title), home, raw };
 }
@@ -240,7 +260,9 @@ export function parseFeed(text: string, feedUrl: string, now = Date.now()): Pars
   if (!read) return null;
   const home = withoutHash(read.home ?? `${originOf(feedUrl)}/`);
   const seen = new Map<string, string>();
-  const posts: ParsedPost[] = [];
+  const posts: (Omit<ParsedPost, "stamp"> & Pick<Raw, "picture" | "hint">)[] = [];
+  /** How many posts have this address: a show may give every episode its own page's. */
+  const at = new Map<string, number>([[addressKey(home), 2]]);
   for (const { guid, ...r } of read.raw) {
     if (!r.url && !r.title && !r.html) continue;
     const url = r.url ? withoutTracking(r.url) : home;
@@ -255,12 +277,22 @@ export function parseFeed(text: string, feedUrl: string, now = Date.now()): Pars
       if (seen.has(id)) continue;
     }
     seen.set(id, url + r.title);
-    posts.push({ ...r, id, url, stamp: sampleHash(`${r.title}\n${r.html}`) });
+    at.set(addressKey(url), (at.get(addressKey(url)) ?? 0) + 1);
+    posts.push({ ...r, id, url });
   }
   // The site's own order decides between posts without a date and posts with the same one.
   const order = new Map(posts.map((p, i) => [p, i]));
   if (posts.some((p) => p.at !== undefined)) posts.sort((a, b) => (b.at ?? now) - (a.at ?? now) || (order.get(a) ?? 0) - (order.get(b) ?? 0));
-  return { title: line(read.title, 120) || siteOf(home) || siteOf(feedUrl), home, posts: posts.slice(0, LIMITS.postsPerSite) };
+  /** What each of the newest is. A post to watch or to hear has its picture beside its text; an article has it in it. */
+  const whatItIs = ({ picture, hint, ...p }: (typeof posts)[number]): ParsedPost => {
+    const face = hint?.picture ?? (hint?.page || hint?.files[0]?.kind === "watch" ? undefined : read.face);
+    const plays = hint && decide({ ...hint, ...(face ? { picture: face } : {}) }, { url: p.url === home ? "" : p.url, words: () => countWords(plainText(p.html)) });
+    const html = plays ? p.html : withPicture(p.html, picture);
+    // Two episodes at one address would be one page to save and to mark.
+    const url = plays && (at.get(addressKey(p.url)) ?? 0) > 1 ? plays.url : p.url;
+    return { ...p, url, html, ...(plays ? { plays } : {}), stamp: sampleHash(`${p.title}\n${html}`) };
+  };
+  return { title: line(read.title, 120) || siteOf(home) || siteOf(feedUrl), home, posts: posts.slice(0, LIMITS.postsPerSite).map(whatItIs) };
 }
 
 /** Words that end a text that goes on at the site. */
@@ -271,13 +303,14 @@ const FOOTER = /\s*The post .{1,300}? (?:first )?appeared first on .{1,200}$/i;
 const WHOLE_FROM = 1500;
 
 /** One post's text: its summary, how long it is, whether the site sent only the start of it, and the HTML to keep. */
-export function describePost(p: Pick<ParsedPost, "title" | "html" | "short" | "whole">): PostText {
+export function describePost(p: Pick<ParsedPost, "title" | "html" | "short" | "whole" | "plays">): PostText {
   const text = plainText(p.html).replace(FOOTER, "");
   const short = p.short ? plainText(p.short).replace(FOOTER, "") : "";
   const from = (short.length >= 40 || !text ? short : text).slice(0, 4000);
-  const summary = cutAtWord(from.replace(GOES_ON, (m) => (/^(?:\[|\u2026|\.)/.test(m) ? "\u2026" : "")).trim(), LIMITS.summary);
+  // The description of a video is half links; a list has no use for them.
+  const summary = cutAtWord((p.plays ? withoutAddresses(from) : from).replace(GOES_ON, (m) => (/^(?:\[|\u2026|\.)/.test(m) ? "\u2026" : "")).trim(), LIMITS.summary);
   // A post without a title is a short note, and all of it is there. Otherwise a short description, or one that breaks off, is a start.
-  const partial = p.whole ? text.length < WHOLE_FROM && GOES_ON.test(text) : !!p.title && (text.length < WHOLE_FROM || GOES_ON.test(text));
+  const partial = p.plays ? false : p.whole ? text.length < WHOLE_FROM && GOES_ON.test(text) : !!p.title && (text.length < WHOLE_FROM || GOES_ON.test(text));
   let html = p.html, cut = false;
   if (html.length > LIMITS.body) {
     cut = true;

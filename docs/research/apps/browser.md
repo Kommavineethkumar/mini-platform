@@ -15,7 +15,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - Settings: `searchEngine`, `homePage`, `sleepAfterMinutes` (30), `blockThirdPartyCookies` (true), `tabStrip`, `askBeforeEngineSwitch`, `startWidgets` (true: show up to four Dashboard widgets in one row at the foot of the new tab page, never in a private tab; off hides the row and the Browser stops asking the Dashboard; the label reads "Show Dashboard widgets on new tabs"). When the Dashboard says it has widgets but none is fresh (`stale`), one quiet line in the row's place, "Open Dashboard to bring your widgets back here", opens the Dashboard instead; never in a private or agent tab.
 
 - The new tab page (`src/ui/Pages.tsx` `StartPage`) has one place to start and one list. From the top: the search, the only raised thing on the page (`/` puts the caret in it); **New for you** (`src/ui/StartUpdates.tsx`), drawn only while there is news; one list with a tab for each kind of page that has any, the project's, Recent, Bookmarks, Read later and Recently closed, opened on the one looked at last (`browser.startPick`); a line for each live walkthrough that can be joined now; and the Dashboard row. A private tab shows Bookmarks alone, and an agent's tab none of the project, Read later, Recently closed, news or Dashboard.
-- **New for you** takes its rows from `src/startUpdates.ts`. Whatever finds news calls `putStartUpdates("<its name>", rows)` with its whole list, and with an empty one when nothing is left; a row says the page, what is new in a few words and when, and has its own way to open and to clear it. The Browser itself puts pages back from Snooze there, and the team's news is the last row. Three rows, then "Show all". News that comes while the page is open waits behind "Show 1 update" under the search, so nothing moves under the pointer.
+- **New for you** takes its rows from `src/startUpdates.ts`. Whatever finds news calls `putStartUpdates("<its name>", rows)` with its whole list, and with an empty one when nothing is left; a row says the page, what is new in a few words and when, and has its own way to open and to clear it. The Browser itself puts pages back from Snooze there, and the watched pages that changed (`src/updatesView.ts`, the same news and the same "seen" as the sidebar and the Dashboard: `docs/design/page-updates.md`), and the team's news is the last row. Three rows, then "Show all". News that comes while the page is open waits behind "Show 1 update" under the search, so nothing moves under the pointer.
 
 ### 1.2 What works today
 
@@ -24,6 +24,8 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 | Tabs | open, close, activate, pin, group, move, sleep, snooze, private, agent tabs with a control state | `src/core/tabs.ts` (reducer), `src/core/types.ts` |
 | Sleep | idle tabs sleep after the setting; click wakes them | `tabsToSleep` in `src/core/tabs.ts`; `sleepTab` in `src/pages.ts` |
 | Snooze | Tonight, Tomorrow, Next week; a per-minute schedule wakes tabs even with the view closed | `src/core/snooze.ts`, `src/worker.ts` |
+| Pages at a set time | A tab group's pages open by themselves at a time, loaded just before ([page-sets.md](../../design/page-sets.md)) | `src/core/pageSets.ts`, `src/pageSets.ts`, `src/ui/PageSetDialog.tsx` |
+| A few pages ready to read | At a time the person sets, a few pages of Read later are chosen, each for a reason that is said, with their words on the device by then ([reading-ready.md](../../design/reading-ready.md)) | `src/core/laterReady.ts`, `src/laterReadyRun.ts`, `src/ui/LaterReady.tsx` |
 | Omnibox | suggestions from open tabs, bookmarks, history, search; Enter opens, Alt+Enter opens beside, Cmd/Ctrl+Enter asks the Agent | `src/ui/Omnibox.tsx`, `src/core/suggest.ts` |
 | Ask the Agent | opens the Agent panel with the page or article as params (a view open, not an intent) | `src/ui/Main.tsx` (`ask`) |
 | Find | Cmd+F with count and next/previous | `src/pages.ts` (`findIn`), `src/ui/Main.tsx` |
@@ -52,7 +54,7 @@ Priority: **P0** blocks daily use, or is a visible control that does nothing. **
 - The browser declares `roles: ["desktop"]`; the Chromium pack declares desktop and server.
 
 ### 1.4 Chromium engine pack (`apps/browser-chromium`)
-- `manifest.json`: id `dev.mini.engine.chromium` 0.2.0, Chrome for Testing 157.0.8103.38, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
+- `manifest.json`: id `dev.mini.engine.chromium` 0.3.1, Chrome for Testing 159.0.8154.112, artifacts for mac-arm64, mac-x64, linux64 and win64 with pinned sha256 and size. `features`: extensions null, widevine false, devtools `cdp`, codecs vp9, av1, opus.
 - `src/main.tsx` is a status and download view. `src/input.ts` converts DOM mouse, wheel, key and IME events into the contract's input shapes.
 - Downloads are denied in phase 1 (CONTRACT section 3.6). No extensions.
 
@@ -125,7 +127,7 @@ Aside's developer surface sits outside the Browser UI, so only the agent-facing 
 | G18 | No picture in picture | Original B9 | P2 | M | Ctrl+Cmd+P floats the page's video | Desktop |
 | G19 | Zoom is per tab only | Users expect per-site zoom | P2 | S | Zoom persists per host and applies on the next visit | none (kv map) |
 | G20 | ~~Agent cannot organise tabs~~ Closed in 1.3.0 | Original `tab_groups` tool | P2 | S | `browser.tabs.group.v1` adds tabs to a named group | none **Done:** `browser.tabs.group.v1` lists tabs by title and host and files or ungroups them (`src/worker.ts`). |
-| G21 | Omnibox has no background task | Original "Do it in the background" (Opt+Return) | P2 | S | Opt+Return starts `agent.ask.v1` headless; a toast says when done | Agent app (exists) |
+| ~~G21~~ | ~~Omnibox has no background task~~ Shipped in 1.73.0: "Let Mini do it" in the address field, or Shift+Cmd+Return (4.3) | Original "Do it in the background" (Opt+Return) | P2 | S | Opt+Return starts `agent.ask.v1` headless; a toast says when done | Agent app (exists) |
 | G22 | Multi-window | Original B5 | P2 | L | Drag a tab out to a new window; both windows restore | core: mini-desktop (decision) |
 | G23 | Sidebar drag to group, reorder and split | Original B2 | P2 | M | Drag a tab onto another to group it | core: shell-frame |
 | G24 | Chromium pack has no extensions or DRM | Limits the advanced engine | P2 | L | Decision only | CONTRACT 3.6; engine pack |
@@ -146,6 +148,16 @@ Added after this research; the rest of this page is as it was on 2026-11-07. A s
 - To see it: the page menu below Inspect Element, the toolbar menu, the command bar, Site information › Show, or ⌥⌘K (Ctrl+Alt+K). The view lists each entry with its scope, size, when it was saved and a preview, shows the room used, removes one entry, and clears a site after a confirmation. The Labs X-ray's "Kept on this device" block counts it as its own line (`agentStorageLine`).
 - To clear it everywhere: Settings › Privacy and data › Delete browsing data › **Also delete agent storage** (host `POST data/clear-browsing {agentStorage: true}`, accepted only with all browsing history over all time, `crates/mini-host/src/dataapi.rs`).
 - Not built: the Browser has no separate "clear this one site's data" action, so the per-site clear is the Agent storage view's own button.
+
+### 4.3 Jobs from the address field (Browser 1.73.0)
+Words that read as a job get a row "Let Mini do it: …" under the web search; Shift+Cmd+Return (Ctrl+Shift+Enter) does the same for any words. Plain Return keeps its meaning.
+
+- **The run.** A job is `agent.ask.v1` with `triggerSource: "addressbar:<job>"` and nobody looking. The Agent's own guard gives it tabs of its own, and the person's mode, rules and approvals decide what it may do: nothing is loosened. It is found again in `agent.runs.list.v1`, followed with `agent.run.get.v1` and stopped with `agent.run.cancel.v1`. At most three at once.
+- **While it runs.** A card under the page (`ui/Jobs.tsx`) says the step, leads to its tab, stops it, and says when it waits for the person's answer, which is given in its chat. The top band shows it from anywhere in Mini, without the words. The Browser is the one place that says all this: for a run the Browser itself started with that source, the Agent leaves the island and "Agent finished" out (`shownByBrowser` in `apps/agent/src/worker.ts`) and has the host hold a call that needs a yes for a second, not two minutes, so the card can say that it waits.
+- **The answer.** `browser.jobs` (`KV.jobs`, per workspace, the last 50) keeps the words, the answer and up to five pages. A page is listed only when the job itself opened it, so an address a page or the model made up is never a link. The answer is drawn as plain text. Its tabs close, except one the person looks at, took over, pinned or grouped; a failed job leaves them.
+- **Later.** More, then Answers (`mini://answers`), or "Answers" in Mini's search while the Browser is in front.
+- **Private.** A private tab offers no job and the keys say why: a job's words and answer are kept, here and in the Agent's chats. An agent's tab offers none either.
+- **For the next feature.** An answer brought back from one known page can be the same record and the same card.
 
 ## 5. Quick wins (each under a day)
 1. ~~Reopen closed tab (G4)~~ Done in 1.3.0.

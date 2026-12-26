@@ -2,8 +2,6 @@
 .shortcuts-sheet { width: min(360px, calc(100vw - 32px)); padding: var(--sp-4); border: 0; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); }
 .shortcuts-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
 .shortcuts-head h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
-.shortcuts-close { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.shortcuts-close:hover { background: var(--hover); color: var(--ink); }
 .shortcuts-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; }
 .shortcuts-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .shortcuts-row dt { color: var(--ink2); font-size: var(--fs-sm); }

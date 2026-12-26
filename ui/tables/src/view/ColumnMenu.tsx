@@ -22,6 +22,8 @@ export interface ColumnMenuProps {
   /** Left out: the column keeps its name, and stays. */
   onRename?: () => void;
   onRemove?: () => void;
+  /** A column worked out from this one was asked for or, where it works itself out, another way of doing so. */
+  onWork?: () => void;
   onClose: () => void;
 }
 
@@ -41,12 +43,14 @@ export function questionsAbout(sheet: Sheet, column: number): Question[] {
   return [...out.slice(0, 2), ...(c.kind === "date" ? few(true) : [])];
 }
 
-export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, onAsk, onRename, onRemove, onClose }: ColumnMenuProps) {
+export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, onAsk, onRename, onRemove, onWork, onClose }: ColumnMenuProps) {
   const [picking, setPicking] = useState(false), width = usePanelWidth(), col = sheet.columns[column];
   const [at, setAt] = useState({ x: 0, y: 0 });
   useLayoutEffect(() => { const r = anchor.getBoundingClientRect(); setAt({ x: Math.round(r.left + 4), y: Math.round(r.bottom + 2) }); }, [anchor, column]);
   const index = only.findIndex((f) => f.column === column), mine = index < 0 ? null : only[index] ?? null, others = useMemo(() => only.filter((_, i) => i !== index), [JSON.stringify(only), index]);
-  const asks = useMemo(() => questionsAbout(sheet, column).map((q) => ({ q, text: shortSay(sheet, q) })), [sheet, column]);
+  // Ten rows at most: a question gives way to what the column can already do.
+  const room = 10 - 3 - (sort?.column === column ? 1 : 0) - (mine ? 1 : 0) - [onRename, onRemove, onWork].filter(Boolean).length;
+  const asks = useMemo(() => questionsAbout(sheet, column).slice(0, room).map((q) => ({ q, text: shortSay(sheet, q) })), [sheet, column, room]);
   if (!col) return null;
   const set = (f: Filter | null): void => { const next = [...only]; if (index < 0) { if (f) next.push(f); } else if (f) next[index] = f; else next.splice(index, 1); onOnly(next); };
   const then = (fn: () => void) => () => { onClose(); fn(); };
@@ -60,7 +64,8 @@ export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, 
       <MenuSep />
       <MenuItem icon="filter" onClick={() => setPicking(true)}>{mine ? "Change what is kept…" : "Keep only some rows…"}</MenuItem>
       {mine && <MenuItem icon="x" onClick={then(() => set(null))}>Keep every row again</MenuItem>}
-      {(onRename || onRemove) && <MenuSep />}
+      {(onRename || onRemove || onWork) && <MenuSep />}
+      {onWork && <MenuItem icon="columns" onClick={then(onWork)}>{col.work ? "Change how it is worked out…" : "Work out a column…"}</MenuItem>}
       {onRename && <MenuItem icon="edit" onClick={then(onRename)}>Rename column</MenuItem>}
       {onRemove && <MenuItem icon="trash" onClick={then(onRemove)}>Remove column</MenuItem>}
       {asks.length > 0 && <MenuSep />}

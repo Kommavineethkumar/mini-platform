@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { pageStore, type PageStore } from "../src/teamRecordsPage";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 const KEY = "k3y9";
@@ -58,7 +59,7 @@ function office() {
     });
     const mine = privateStores(o.mine);
     people.push({ host, id });
-    const open = async (tables = ["deals"]) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store }); await t.checked; return t; };
+    const open = async (tables = ["deals"], version?: string) => { const t = await openTeamRecords(host.host, { key: KEY, tables, mine: mine.store, ...(version ? { version } : {}) }); await t.checked; return t; };
     return { host, mine, kv, open, scope };
   }
   const announce = (room: string, data: Record<string, unknown>) => {
@@ -267,6 +268,27 @@ describe("who uses the shared records", () => {
     await kim.join(); await settle(); await sam.stop({}); await settle();
     await sam.share({ copy: false }); await settle();
     expect(sam.people().map((p) => p.name)).toEqual(["Sam"]);
+  });
+  it("says which version of the app each of them has, the newer one for someone with two devices, and nothing that is no version", async () => {
+    const o = office(), sam = o.person("sam"), kim = o.person("kim"), s = await sam.open(["deals"], "1.0.1"), k = await kim.open();
+    await s.share({ copy: false }); await settle(); await k.join(); await settle();
+    // Kim's app is from before this: nobody can tell which version it is.
+    expect(s.people()).toEqual([{ id: "kim", name: "Kim" }, { id: "sam", name: "Sam", version: "1.0.1" }]);
+    k.close();
+    const newer = await kim.open(["deals"], "1.0.10"); await settle();
+    const said = () => s.people().find((p) => p.id === "kim")?.version;
+    expect(said()).toBe("1.0.10");
+    newer.close();
+    const writes = () => kim.host.requests.filter((r) => r.method === "POST" && r.path.includes("/ops")).length, before = writes();
+    const old = await kim.open(["deals"], "1.0.9"); await settle();
+    expect(said()).toBe("1.0.10");
+    expect(writes()).toBe(before);
+    await old.leave(); await settle();
+    expect(s.people().map((p) => p.name)).toEqual(["Sam"]);
+    const room = o.room("sharing");
+    if (room) room.entries["p-kim"] = { ...room.entries["p-sam"], value: { name: "Kim", version: "<b>9" } } as never;
+    const again = await sam.open(["deals"], "1.0.1"); await settle();
+    expect(again.people().find((p) => p.id === "kim")).toEqual({ id: "kim", name: "Kim" });
   });
   it("the app hears of someone new, and opening the app again writes nothing", async () => {
     const o = office(), sam = o.person("sam"), s = await sam.open();
@@ -673,6 +695,30 @@ describe("working together", () => {
     expect(again.state().offline).toBe(false);
   });
 
+  it("words written offline that do not hold go back to the person, with why", async () => {
+    for (const [code, why] of [["conflict", /changed this first/], ["forbidden", /look at these records but not change them/]] as const) {
+      const { o, sam, kim, kimP } = await both();
+      await sam.store("deals").set("a", { name: "Acme", note: "" });
+      await settle();
+      const lost = vi.fn(), own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost } as PageStore;
+      const page = pageStore(own, kim, ["deals"]);
+      page.watch(() => {});
+      await page.load("deals");
+      o.state.up = false;
+      page.put("deals", { id: "a", name: "Acme", note: "A long note from the train", createdAt: 1, updatedAt: 1 });
+      await settle();
+      expect(lost).not.toHaveBeenCalled();
+      const theirs = o.room("t-deals")?.set("a", { name: "Acme", note: "Sam was first" });
+      o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code, current: theirs } : null);
+      o.state.up = true;
+      kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+      await tick(900);
+      expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(why)]]);
+      expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
+      if (code === "forbidden") expect(kim.state().notice).not.toMatch(/changed this first/);
+    }
+  });
+
   it("someone removed from the workspace loses the shared records, and keeps their own", async () => {
     const { o, sam, kim, kimP } = await both();
     await kimP.mine.store("deals").set("k", { name: "Kim only" });
@@ -735,6 +781,13 @@ describe("what people say about a record", () => {
     expect(await rowsOf(kim)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
   });
 
+  it("keeps the name of whoever wrote it, for when they have left, and believes the Portal over it", async () => {
+    const { o, sam, kim } = await both();
+    await kim.comment("deals", "a", "I do."); await settle();
+    expect(JSON.stringify(o.room("comments")?.entries)).toContain('"by":"Kim"');
+    expect(lines(sam)).toEqual(["Kim: I do."]);
+  });
+
   it("goes out of sight with its record, and comes back with it", async () => {
     const { sam, kim } = await both();
     await kim.comment("deals", "a", "Keep this one"); await settle();
@@ -743,6 +796,21 @@ describe("what people say about a record", () => {
     await expect(kim.comment("deals", "a", "Why?")).rejects.toThrow("Someone removed this record.");
     await kim.store("deals").set("a", { name: "Acme" }); await settle();
     expect(lines(sam)).toEqual(["Kim: Keep this one"]);
+  });
+
+  it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {
+    const o = office(), boss = await o.person("bo", "admin", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
+    await boss.share({ copy: true }); await settle();
+    await boss.comment("deals", "a", "Do not call them"); await settle();
+    await boss.stop({}); await settle();
+    // What that app does: it empties the tables it knows, says the records are gone, and leaves the comments.
+    o.room("t-deals")?.drop();
+    const control = o.room("sharing")!, was = control.entries.sharing as { value: Record<string, unknown>; seq: number };
+    control.entries.sharing = { ...was, value: { ...was.value, on: false, gone: true } } as never;
+    expect(Object.keys(o.room("comments")?.entries ?? {})).toHaveLength(1);
+    await boss.share({ copy: true }); await settle();
+    expect(await rowsOf(boss)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    expect(lines(boss)).toEqual([]);
   });
 
   it("nothing empty, too long, by a viewer, or while offline", async () => {

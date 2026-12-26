@@ -14,6 +14,7 @@ const store: Store = {
   get: (key, ws) => mini.kv.get(key, ws),
   set: (key, value, ws) => mini.kv.set(key, value, ws),
   delete: (key, ws) => mini.kv.delete(key, ws),
+  compareExchange: async (key, expected, replacement, ws) => mini.kv.compareExchange?.(key, expected, replacement, ws),
   getPrefix: async (prefix, limit, ws) => {
     if (mini.kv.getPrefix) return mini.kv.getPrefix(prefix, limit, ws);
     const keys = (await mini.kv.list(prefix)).slice(0, limit);
@@ -35,7 +36,7 @@ export const listenToasts = (): (() => void) => mini.on("command", ({ name, args
   pressed.act();
 });
 
-export interface Place { workspace: string | undefined; desk: Desk; asker: Asker; disk: Disk; keep: Keep; gate: Gate; /** A line with an Undo on it. */ undo(text: string, act: () => void): void }
+export interface Place { workspace: string | undefined; desk: Desk; asker: Asker; disk: Disk; keep: Keep; gate: Gate; /** This workspace's storage, for the tables that follow a page (Followed.tsx). */ links: Store; /** A line with an Undo on it. */ undo(text: string, act: () => void): void }
 const door = hostModel();
 const places = new Map<string | undefined, Place>();
 
@@ -61,7 +62,7 @@ export function placeOf(workspace: string | undefined): Place {
     quiet: () => typeof document === "undefined" || !document.querySelector(".tb-field.open"),
   });
   gate.subscribe(() => { desk.folderTaken = gate.closed; });
-  const place = { workspace, desk, asker: new Asker({ desk, door }), disk, keep, gate, undo: (text: string, act: () => void) => toast(text, "Undo", act) };
+  const place = { workspace, desk, asker: new Asker({ desk, door }), disk, keep, gate, links: { ...store, getPrefix: (p: string, n?: number) => store.getPrefix(p, n, workspace) }, undo: (text: string, act: () => void) => toast(text, "Undo", act) };
   places.set(workspace, place);
   return place;
 }

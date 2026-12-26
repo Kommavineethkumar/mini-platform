@@ -2,13 +2,15 @@
 // past a save, because the file as it was opened stays the ground everything is worked out from. Three things follow from the steps:
 // what each sheet shows, what to hand `TableFile.save`, and what is not saved yet. Rows and columns go by the numbers they keep
 // (@mini/tables, SheetChanges); `rowAt` and `placeOf` go between those and the places on screen. Pure.
-import type { FileSheet, RowRun, SheetChanges } from "@mini/tables";
-import { countRows, cut, put, rowsIn, runsOf, within, type Filled } from "./parts";
+import type { FileSheet, RowRun, SheetChanges, Work } from "@mini/tables";
+import { countRows, cut, put, rowsIn, runsOf, within, type Filled, usesOf, workTo } from "./parts";
 
 export type Cells = ReadonlyMap<string, string>;
 export interface Typed { sheet: number; row: number; col: number; text: string }
+/** One column, by the number it keeps, and how it works itself out if it does. */
+export interface Named { col: number; name: string; work?: Work }
 /** The rows and columns of a sheet, where they are not the file's own. */
-export interface Shape { rows?: readonly RowRun[]; columns?: readonly { col: number; name: string }[] }
+export interface Shape { rows?: readonly RowRun[]; columns?: readonly Named[] }
 interface CellStep { sheet: number; key: string; before: string | undefined; after: string | undefined }
 interface Step { cells: CellStep[]; shapes: { sheet: number; before: Shape | undefined; after: Shape | undefined }[]; /** What to look at after it was taken back or put again. */ at: { sheet: number; row: number; col: number }; high: ReadonlyMap<number, number> }
 interface State { cells: ReadonlyMap<number, Cells>; shapes: ReadonlyMap<number, Shape> }
@@ -52,7 +54,7 @@ export class Edits {
   private kept = new Map<number, number>();
 
   /** `base` is the sheet as the file has it. It is asked only for sheets that were read. */
-  constructor(private readonly base: (sheet: number) => FileSheet | undefined) {}
+  constructor(private readonly base: (sheet: number) => FileSheet | undefined, /** The sheet as it reads now. */ private readonly shown?: (sheet: number) => FileSheet | undefined) {}
 
   /** What a sheet shows over the file, by `cellKey`. */
   cells(sheet: number): Cells { return this.now.get(sheet) ?? NONE; }
@@ -88,6 +90,10 @@ export class Edits {
   }
   get canUndo(): boolean { return this.done.length > 0; }
   get canRedo(): boolean { return this.undone.length > 0; }
+  /** The newest step, to ask about later. */
+  get last(): object | undefined { return this.done.at(-1); }
+  /** Was this step taken back, and not done again? */
+  tookBack(step: object | undefined): boolean { return !!step && this.undone.some((x) => x === step); }
 
   private standing(sheet: number, s: State): readonly RowRun[] {
     const rows = s.shapes.get(sheet)?.rows;
@@ -96,12 +102,12 @@ export class Edits {
     for (const key of (s.cells.get(sheet) ?? NONE).keys()) n = Math.max(n, cellAt(key).row + 1);
     return [[0, n]];
   }
-  private named(sheet: number, s: State): readonly { col: number; name: string }[] { return s.shapes.get(sheet)?.columns ?? (this.base(sheet)?.columns ?? []).map((c, col) => ({ col, name: c.unnamed ? "" : c.name })); }
+  private named(sheet: number, s: State): readonly Named[] { return s.shapes.get(sheet)?.columns ?? (this.base(sheet)?.columns ?? []).map((c, col) => ({ col, name: c.unnamed ? "" : c.name, ...(c.work ? { work: c.work } : {}) })); }
   private get state(): State { return { cells: this.now, shapes: this.shapes }; }
 
   /** The rows there are now, and the columns with their names. */
   rows(sheet: number): readonly RowRun[] { return this.standing(sheet, this.state); }
-  columns(sheet: number): readonly { col: number; name: string }[] { return this.named(sheet, this.state); }
+  columns(sheet: number): readonly Named[] { return this.named(sheet, this.state); }
   /** The number of the row that stands at a place, or -1. */
   rowAt(sheet: number, place: number): number {
     let at = 0;
@@ -201,6 +207,11 @@ export class Edits {
     const rows = this.rows(sheet), row = this.fresh(sheet), place = beside ? this.placeOf(sheet, beside.row) : -1;
     return { rows: put(rows, place < 0 || !beside ? countRows(rows) : place + (beside.below ? 1 : 0), row), row };
   }
+  /** What they would be with `count` new ones right under another, and the number of the first; the others follow it. */
+  under(sheet: number, row: number, count: number): { rows: RowRun[]; first: number } {
+    const all = rowsIn(this.rows(sheet)), first = this.fresh(sheet), place = this.placeOf(sheet, row) + 1;
+    return { rows: runsOf([...all.subarray(0, place), ...Array.from({ length: count }, (_, i) => first + i), ...all.subarray(place)]), first };
+  }
   /** A number for a new column. */
   newColumn(sheet: number): number { const n = Math.max(this.lastColumn.get(sheet) ?? 0, this.base(sheet)?.columns.length ?? 0, ...this.columns(sheet).map((c) => c.col + 1)); this.lastColumn.set(sheet, n + 1); return n; }
   private lastColumn = new Map<number, number>();
@@ -209,24 +220,27 @@ export class Edits {
   undo(): { sheet: number; row: number; col: number } | null {
     const step = this.done.pop();
     if (!step) return null;
+    const stood = this.placeOf(step.at.sheet, step.at.row);
     this.lay(step.cells, "before");
     for (const x of step.shapes) this.set(x.sheet, x.before);
     this.high = new Map(step.high);
     this.undone.push(step);
-    return this.where(step);
+    return this.where(step, stood);
   }
   redo(): { sheet: number; row: number; col: number } | null {
     const step = this.undone.pop();
     if (!step) return null;
+    const stood = this.placeOf(step.at.sheet, step.at.row);
     this.lay(step.cells, "after");
     for (const x of step.shapes) this.set(x.sheet, x.after);
     for (const sheet of new Set([...step.cells, ...step.shapes].map((x) => x.sheet))) this.high.set(sheet, this.fresh(sheet));
     this.done.push(step);
-    return this.where(step);
+    return this.where(step, stood);
   }
-  /** Where on screen a step was. A row that is gone again was where the one after it is now. */
-  private where({ at: { sheet, row, col } }: Step): { sheet: number; row: number; col: number } {
+  /** Where on screen a step was. A row that is gone again was where the one after it is now: at `stood`, the place it had until now. */
+  private where({ at: { sheet, row, col } }: Step, stood: number): { sheet: number; row: number; col: number } {
     let place = this.placeOf(sheet, row);
+    if (place < 0 && stood >= 0) place = Math.max(0, Math.min(stood, countRows(this.rows(sheet)) - 1));
     if (place < 0) { place = 0; let n = 0; for (const [first, count] of this.rows(sheet)) { if (first <= row) place = n + Math.min(count - 1, row - first); n += count; } }
     return { sheet, row: place, col: Math.max(0, this.columns(sheet).findIndex((c) => c.col === col)) };
   }
@@ -268,7 +282,7 @@ export class Edits {
         n += minus(was, now).filter((r) => r < own || !this.blank(sheet, r, this.saved)).length + minus(now, was).filter((r) => r < own).length;
       }
       if (this.shapes.get(sheet)?.columns !== this.saved.shapes.get(sheet)?.columns) {
-        const now = new Map(this.columns(sheet).map((c) => [c.col, c.name])), was = new Map(this.named(sheet, this.saved).map((c) => [c.col, c.name]));
+        const says = (c: Named): [number, string] => [c.col, `${c.name}\n${JSON.stringify(c.work)}`], now = new Map(this.columns(sheet).map(says)), was = new Map(this.named(sheet, this.saved).map(says));
         for (const col of new Set([...now.keys(), ...was.keys()])) if (now.get(col) !== was.get(col)) n++;
       }
     }
@@ -277,8 +291,13 @@ export class Edits {
 
   /** What a save writes of one sheet, its rows and columns as `shape` has them. New rows without a cell are not written, unless they are `asked` about. */
   change(sheet: number, shape = this.shapes.get(sheet), asked = false): SheetChanges | null {
-    const base = this.base(sheet), own = base?.rows ?? 0, all = this.cells(sheet), columns = shape?.columns && !same(shape.columns, this.named(sheet, NOTHING)) ? shape.columns : undefined, there = shape?.columns && new Set(shape.columns.map((c) => c.col));
+    const base = this.base(sheet), own = base?.rows ?? 0, all = this.cells(sheet), there = shape?.columns && new Set(shape.columns.map((c) => c.col));
+    // What was worked out from a column that is in no file and was taken out again is written as it reads: whoever writes the file never hears of that column.
+    const loose = there && shape?.columns ? shape.columns.flatMap((c, i) => (c.work && usesOf(c.work).some((x) => !there.has(x) && x >= (base?.columns.length ?? 0)) ? [i] : [])) : [];
+    const wanted = loose.length && shape?.columns ? shape.columns.map((c, i) => (loose.includes(i) ? { col: c.col, name: c.name } : c)) : shape?.columns, columns = wanted && !same(wanted, this.named(sheet, NOTHING)) ? wanted : undefined;
     const list = [...all].map(([key, text]) => ({ ...cellAt(key), text })).filter((c) => !there || there.has(c.col));
+    const now = loose.length && !asked ? this.shown?.(sheet) : undefined;
+    if (now) for (const [place, row] of rowsIn(this.rows(sheet)).entries()) for (const i of loose) { const text = now.text(place, i), col = shape?.columns?.[i].col; if (text && col !== undefined) list.push({ row, col, text }); }
     if (this.fills.has(sheet) && !asked) for (const { row, col, text } of this.filled(sheet, there ?? [], all)) list.push({ row, col, text });
     list.sort((a, b) => a.row - b.row || a.col - b.col);
     if (!shape?.rows) {
@@ -312,9 +331,12 @@ export class Edits {
         rows.push(rowOf.get(r) as number);
         if (r < own) for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
       }
-      const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name }));
+      const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name, ...(c.work && usesOf(c.work).every((x) => colOf.has(x)) ? { work: workTo(c.work, (x) => colOf.get(x) as number) } : {}) }));
+      // What was worked out from a column that is not in the file any more is brought back as it reads.
+      for (const [i, c] of columns.entries()) if (c.work && !next[i].work) for (const [place, r] of rowsIn(this.rows(sheet)).entries()) now.set(cellKey(r, c.col), { sheet, row: r, col: c.col, text: this.shown?.(sheet)?.text(place, i) ?? "" });
       const sheetCells = [...now.values()].map((c) => ({ ...c, row: rowOf.get(c.row) as number, col: colOf.get(c.col) as number })), made: Shape = {};
       if (!same(runs, row ? [[0, row]] : [])) made.rows = runs;
+      // A file that was saved here has the results in it, and need not know any more how they came about.
       if (!same(next, before.map((c, i) => ({ col: i, name: c.name })))) made.columns = next;
       if (!sheetCells.length && !made.rows && !made.columns) continue;
       out.cells = out.cells.concat(sheetCells); out.rows[sheet] = onDisk.length;

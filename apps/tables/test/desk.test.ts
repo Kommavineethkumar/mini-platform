@@ -144,6 +144,31 @@ describe("saving", () => {
 });
 
 describe("changes not saved yet", () => {
+  const leave = async () => { desk.type(0, 0, "plum"); desk.flush(); await settle(); desk = fresh(); };
+  it("come along when the file was moved or renamed meanwhile, once", async () => {
+    await desk.open("a.csv"); await leave();
+    host.files.delete("a.csv"); host.put("new/b.csv", CSV);
+    await desk.open("a.csv");
+    expect(desk.front?.problem).toBe("a.csv is not in the workspace any more. Your 1 unsaved change to it is kept. If it was moved or renamed, open it where it is now and it comes back.");
+    await desk.open("new/b.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["plum", { kind: "back", cells: 1 }]);
+    await desk.save();
+    expect(host.text("new/b.csv")).toBe(CSV.replace("pear", "plum"));
+    host.put("again.csv", CSV);
+    desk = fresh();
+    await desk.open("again.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["pear", null]);
+  });
+  it("stay with their file while it is there, and with one that has other rows by now", async () => {
+    await desk.open("a.csv"); await leave();
+    host.put("copy.csv", CSV);
+    await desk.open("copy.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["pear", null]);
+    host.files.delete("a.csv"); host.put("other.csv", `${CSV}kiwi,3\n`);
+    await desk.open("other.csv");
+    expect([cell(0, 0), desk.front?.notice]).toEqual(["pear", null]);
+  });
+
   it("come back when the file is opened again, as one step", async () => {
     await desk.open("a.csv");
     desk.type(0, 0, "plum"); desk.type(3, 1, "7");
@@ -202,6 +227,21 @@ describe("changes not saved yet", () => {
     expect([cell(0, 0), said()]).toEqual(["pear", "Took back 2 changes"]);
     act?.();
     expect(cell(0, 0)).toBe("plum");
+  });
+});
+
+describe("the Undo of a line that is still on screen", () => {
+  it("says so when the change was undone another way, and when its table is closed", async () => {
+    const f = await desk.open("a.csv");
+    await desk.removeRows([0]);
+    const undo = act;
+    await desk.undo();
+    expect(cell(0, 0)).toBe("pear");
+    undo?.();
+    expect([cell(0, 0), said()]).toEqual(["pear", "That is already undone."]);
+    if (f) desk.close(f, { drop: true });
+    undo?.();
+    expect(said()).toBe("a.csv is closed, so nothing was changed.");
   });
 });
 
@@ -372,6 +412,19 @@ describe("rows and columns of a file", () => {
     expect(rows()).toEqual(["apple", "pear", "new", "fig"]);
   });
 
+  it("come a second time right under the ones they were made from, in one step", async () => {
+    await desk.open("a.csv");
+    desk.setSort({ column: 1, down: true });
+    expect(rows()).toEqual(["apple", "pear", "fig"]);
+    const at = await desk.duplicateRows([2, 0]);
+    expect([cell(at as number, 0), cell(at as number, 1)]).toEqual(["apple", "100"]);
+    expect(rows()).toEqual(["apple", "pear", "apple", "pear", "fig"]);
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe("Item,Cost\npear,10\napple,100\npear,10\nfig,9\napple,100\n");
+    await desk.undo();
+    expect(rows()).toEqual(["apple", "pear", "fig"]);
+  });
+
   it("take the question, the conditions and the order along when a column goes", async () => {
     await desk.open("a.csv");
     desk.setSort({ column: 1, down: true });
@@ -452,5 +505,99 @@ describe("a table that is no file yet", () => {
     await desk.make({ name: "Prices", columns: ["Item", "Note"], rows: [["Tea", "=HYPERLINK(\"http://x\")"], ["-5", "+cmd|x"]] });
     await desk.saveMade("Prices.csv");
     expect(host.text("Prices.csv")).toBe("Item,Note\r\nTea,\"'=HYPERLINK(\"\"http://x\"\")\"\r\n-5,'+cmd|x\r\n");
+  });
+});
+
+describe("a closed file whose changes this device could not keep", () => {
+  it("is open again with them, and says so", async () => {
+    await desk.open("a.csv");
+    const real = { ...host.mini.kv }, full = async () => { throw Object.assign(new Error("database or disk is full"), { code: "internal" }); };
+    Object.assign(host.mini.kv, { set: full, compareExchange: full });
+    desk.type(0, 0, "plum");
+    desk.close();
+    await settle();
+    Object.assign(host.mini.kv, real);
+    expect(desk.files.map((f) => f.name)).toEqual(["a.csv"]);
+    desk.show(desk.files[0] ?? null);
+    expect([cell(0, 0), left()]).toEqual(["plum", 1]);
+    expect(said()).toMatch(/^Your 1 change to a\.csv could not be kept/);
+  });
+});
+
+describe("one file open in two windows", () => {
+  const wait = () => new Promise((r) => setTimeout(r, 25));
+  it("keeps the unsaved changes of both when Mini quits, and says so when the file is opened again", async () => {
+    const a = desk, b = fresh();
+    await a.open("a.csv"); await b.open("a.csv");
+    a.type(0, 0, "plum"); a.type(1, 0, "kiwi");
+    await wait();
+    b.type(2, 1, "120");
+    await wait();
+    a.flush(); b.flush();
+    await wait();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 2 });
+    expect(cell(2, 1)).toBe("120");
+    await desk.putBack();
+    expect([cell(0, 0), cell(1, 0), cell(2, 1), left()]).toEqual(["plum", "kiwi", "120", 3]);
+  });
+  it("keeps the other window's changes when this one saves or takes its own back", async () => {
+    const a = desk, b = fresh();
+    await a.open("a.csv"); await b.open("a.csv");
+    b.type(1, 1, "12");
+    await wait();
+    a.type(0, 0, "plum");
+    await wait();
+    a.type(1, 0, "kiwi");
+    b.type(2, 1, "120"); // the newest words are b's now
+    await wait();
+    expect(await a.save()).toBe(true);
+    await wait();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect(desk.front?.notice).toEqual({ kind: "aside", cells: 2 });
+    await desk.putBack();
+    expect([cell(0, 0), cell(1, 1), cell(2, 1)]).toEqual(["plum", "12", "120"]);
+  });
+  it("sets nothing aside when only this window changes the file, however fast", async () => {
+    await desk.open("a.csv");
+    for (const w of ["p", "pl", "plu", "plum"]) { desk.type(0, 0, w); desk.flush(); }
+    await wait();
+    desk = fresh();
+    await desk.open("a.csv");
+    expect([desk.front?.notice, cell(0, 0)]).toEqual([{ kind: "back", cells: 1 }, "plum"]);
+  });
+});
+
+describe("the question before this one", () => {
+  const sum = { measure: { of: "sum" as const, column: 1 }, only: [] }, rows = { measure: { of: "rows" as const }, only: [] };
+  it("comes back with its words and conditions, one after another", async () => {
+    await desk.open("a.csv");
+    desk.ask(sum, { words: "total cost" });
+    expect(desk.view()?.past).toEqual([]);
+    desk.say({ words: "how many" }); // typed into the field before it is asked
+    desk.ask(rows, { words: "how many" });
+    desk.change({ ...rows, by: { column: 0 } });
+    desk.back();
+    expect([desk.view()?.asked, desk.view()?.talk.words]).toEqual([{ measure: { of: "rows" } }, "how many"]);
+    desk.back();
+    expect([desk.view()?.asked, desk.view()?.talk.words, desk.view()?.answer?.all.shown]).toEqual([{ measure: { of: "sum", column: 1 } }, "total cost", "119"]);
+    desk.back();
+    expect(desk.view()?.asked).toEqual({ measure: { of: "sum", column: 1 } });
+  });
+  it("is one step back from a condition with several values ticked, and is forgotten with the answer or a column", async () => {
+    await desk.open("a.csv");
+    desk.ask(sum);
+    for (const values of [["pear"], ["pear", "fig"], ["pear", "fig", "apple"]]) desk.change({ ...sum, only: [{ column: 0, is: "any", values }] });
+    expect(desk.view()?.past).toHaveLength(1);
+    desk.back();
+    expect([desk.view()?.only, desk.view()?.answer?.all.shown]).toEqual([[], "119"]);
+    desk.ask(rows);
+    desk.putAway();
+    expect(desk.view()?.past).toEqual([]);
+    desk.ask(sum); desk.ask(rows);
+    await desk.removeColumn(0);
+    expect(desk.view()?.past).toEqual([]);
   });
 });

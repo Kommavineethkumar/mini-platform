@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
 
+/** The words a person sees in a place on the page. */
+export const words = (place, options) => place.innerText(options);
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const val = (option, or) => { const i = process.argv.indexOf(option); return i > 0 ? process.argv[i + 1] : or; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
@@ -115,7 +118,7 @@ export async function person(name, portalUrl, invite, at) {
     quit: () => end(p), start, freeze: () => p.kill("SIGSTOP"), thaw: () => p.kill("SIGCONT"),
     press: (label) => box().getByRole("button", { name: label, exact: true }).click(),
     choose: (label) => box().locator("label").filter({ hasText: label }).first().click(),
-    says: (text, ms) => until(`${name}'s window to say "${text}"`, async () => { self.last = (await box().innerText()).replace(/\s+/g, " "); return self.last.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.last}"`); }),
+    says: (text, ms) => until(`${name}'s window to say "${text}"`, async () => { self.last = (await words(box())).replace(/\s+/g, " "); return self.last.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.last}"`); }),
     apps: async () => { const r = await call("GET", "/apps"); return r.apps ?? r; },
     has: async (id) => (await self.apps()).find((a) => a.id === id)?.version,
     offered: async (id) => JSON.stringify(await call("GET", "/catalog")).includes(`"${id}"`),
@@ -132,10 +135,10 @@ export async function person(name, portalUrl, invite, at) {
       await until(`version ${version}`, async () => {
         const allow = f.getByRole("button", { name: "Allow", exact: true }); // a change that uses something new waits for this
         if (await allow.isVisible()) await allow.click();
-        return (await f.locator("header").first().innerText()).includes(`Version ${version}`);
+        return (await words(f.locator("header").first())).includes(`Version ${version}`);
       }, 30000);
     },
-    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await box().innerText())); },
+    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
     picture: async (file, of = view) => { await sleep(300); await of.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);

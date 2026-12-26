@@ -22,14 +22,14 @@ afterEach(() => render(null, root));
 /** One kv namespace per workspace, like the host's; `switchTo` changes the context and tells the views. */
 function world(workspace = "local:a") {
   const spaces = new Map<string, Map<string, unknown>>();
-  const listeners = new Set<(v: any) => void>();
+  const listeners = new Set<(v: unknown) => void>();
   const requests: CompleteRequest[] = [];
   const ctx = { workspace };
   const ns = () => { if (!spaces.has(ctx.workspace)) spaces.set(ctx.workspace, new Map()); return spaces.get(ctx.workspace)!; };
   const mini = {
     context: ctx,
     settings: {},
-    on: (ev: string, cb: (v: any) => void) => { if (ev === "context") listeners.add(cb); return () => listeners.delete(cb); },
+    on: (ev: string, cb: (v: unknown) => void) => { if (ev === "context") listeners.add(cb); return () => listeners.delete(cb); },
     kv: {
       get: async (k: string) => ns().get(k),
       set: async (k: string, v: unknown) => void ns().set(k, structuredClone(v)),

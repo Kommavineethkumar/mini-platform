@@ -40,7 +40,7 @@ function Shared({ refreshed }: { refreshed?: number }) {
   const note = team.offline.value ? "Offline. This is the list as you last saw it." : failed ? "This is the list as you last saw it." : "";
   if (!links.length) return writes
     ? <EmptyPanel size="compact" fill icon="users" title={`Keep the links everyone in ${team.place()} needs in one place.`} actions={<Button size="sm" kind="ghost" haspopup="dialog" onClick={() => edit(true)}>Add a link</Button>} />
-    : <EmptyPanel size="compact" fill icon="users" title="No team links yet." body="Members of the team can add them." />;
+    : <EmptyPanel size="compact" fill icon="users" title="No team links yet" body="Members of the team can add them." />;
   return (
     <div class="tl dash-scroll" ref={scroller}>
       <ul class="tl-all" aria-label="Team links">

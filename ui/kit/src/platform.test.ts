@@ -66,8 +66,8 @@ describe("formatShortcut", () => {
     expect(modKey("windows")).toBe("Ctrl");
     expect(isApplePlatform("ios")).toBe(true);
     expect(isApplePlatform("android")).toBe(false);
-    expect(shortcutTitle("Command palette", "Mod+K", "mac")).toBe("Command palette (⌘K)");
-    expect(shortcutTitle("Command palette", "Mod+K", "linux")).toBe("Command palette (Ctrl+K)");
+    expect(shortcutTitle("Command bar", "Mod+K", "mac")).toBe("Command bar (⌘K)");
+    expect(shortcutTitle("Command bar", "Mod+K", "linux")).toBe("Command bar (Ctrl+K)");
     expect(modPressed({ metaKey: true }, "mac")).toBe(true);
     expect(modPressed({ ctrlKey: true }, "mac")).toBe(false);
     expect(modPressed({ ctrlKey: true }, "windows")).toBe(true);

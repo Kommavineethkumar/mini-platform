@@ -116,16 +116,26 @@ fn offboarding_a_manager_hands_their_reports_to_the_next_manager_up() {
 }
 
 #[test]
-fn guests_do_not_see_titles_or_reporting_lines_in_the_member_list() {
+fn guests_see_names_and_no_emails_titles_or_reporting_lines_in_the_member_list() {
     let p = start();
     let c = company(&p);
     p.ok(member(&p, &c, &c.ana.1, json!({"title": "CTO", "managerUserId": c.op_id})));
     let guest = p.ok(p.get(&format!("/orgs/{}/members", c.w.org), &c.gus.0));
     let ana = guest["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).unwrap().clone();
     assert!(ana.get("title").is_none() && ana.get("managerUserId").is_none(), "{ana}");
+    for m in guest["members"].as_array().unwrap() {
+        assert_eq!(m["email"] != "", m["userId"] == c.gus.1.as_str(), "only their own email: {m}");
+        assert!(m["name"].as_str().is_some_and(|n| !n.contains('@')), "{m}");
+    }
+    let one = p.ok(p.get(&format!("/orgs/{}/members/{}", c.w.org, c.ana.1), &c.gus.0));
+    assert_eq!(one["member"]["email"], "");
+    let count = |token: &str, q: &str| p.ok(p.get(&format!("/orgs/{}/members?q={q}", c.w.org), token))["members"].as_array().unwrap().len();
+    assert_eq!(count(&c.gus.0, "acme.test"), 0, "a guest cannot search emails");
+    assert!(count(&c.ben.0, "acme.test") > 0);
     let colleague = p.ok(p.get(&format!("/orgs/{}/members", c.w.org), &c.ben.0));
     let ana = colleague["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).unwrap().clone();
     assert_eq!((ana["title"].as_str(), ana["managerUserId"].as_str()), (Some("CTO"), Some(c.op_id.as_str())));
+    assert!(ana["email"].as_str().is_some_and(|e| e.contains('@')), "{ana}");
 }
 
 fn ws_of(p: &TestPortal, c: &Company) -> Value {
@@ -158,6 +168,31 @@ fn a_team_has_a_description_and_a_lead_from_its_members() {
     assert_eq!(p.patch(&ws, &c.ben.0, json!({"leadUserId": c.cai.1})).0, 200);
     assert_eq!(p.patch(&ws, &c.cai.0, json!({"description": "mine now"})).0, 403);
     assert_eq!(p.ok(p.patch(&ws, &c.w.op, json!({"leadUserId": null})))["workspace"]["leadUserId"], Value::Null);
+}
+
+/// Two people with the same list open: whoever is second hears that it changed, and nobody gets back in or loses a role by it.
+#[test]
+fn a_change_of_access_made_on_an_old_list_is_refused() {
+    let p = start();
+    let c = company(&p);
+    let path = format!("/projects/{}/members", c.w.project);
+    let one = format!("{path}/{}", c.ana.1);
+    let role = || p.ok(p.get(&path, &c.w.op))["members"].as_array().unwrap().iter().find(|m| m["userId"] == c.ana.1.as_str()).map(|m| m["role"].as_str().unwrap().to_string());
+    let refused = |r: (u16, Value), now: Value| assert_eq!((r.0, &r.1["error"]["detail"]), (409, &json!({"code": "access_changed", "role": now})), "{}", r.1);
+    let set = |to: &str, from: Value| p.post(&path, &c.w.op, json!({"userId": c.ana.1, "role": to, "from": from}));
+    // Added as a manager by a teammate, while somebody else's dialog still offers to add her as a member.
+    p.ok(set("manager", Value::Null));
+    refused(set("member", Value::Null), json!("manager"));
+    refused(p.delete(&format!("{one}?from=member"), &c.w.op), json!("manager"));
+    assert_eq!(role().as_deref(), Some("manager"));
+    // Taken out by a teammate, while somebody else's list still shows her.
+    p.ok(p.delete(&format!("{one}?from=manager"), &c.w.op));
+    refused(set("viewer", json!("manager")), Value::Null);
+    assert_eq!(role(), None);
+    // Her role in the organisation, the same way. An app that does not say what it goes by changes it as before.
+    refused(member(&p, &c, &c.ana.1, json!({"role": "guest", "from": "admin"})), json!("member"));
+    p.ok(member(&p, &c, &c.ana.1, json!({"role": "admin", "from": "member"})));
+    p.ok(member(&p, &c, &c.ana.1, json!({"role": "member"})));
 }
 
 #[test]

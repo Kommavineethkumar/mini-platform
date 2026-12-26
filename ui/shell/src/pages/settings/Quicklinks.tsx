@@ -175,7 +175,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
         const err = typing === d.key ? undefined : wrong;
         return (
           <div class="ql-row" data-flip-key={d.key}>
-            <input class="inp ql-t" ref={pendingName.current?.row === d ? nameField : undefined} value={d.title} placeholder="Name" aria-label={`Quicklink ${i + 1} name`} aria-invalid={!!err && !d.title.trim()}
+            <input class="inp ql-t" ref={pendingName.current?.row === d ? nameField : undefined} value={d.title} placeholder="Name" aria-label={`Quicklink ${i + 1} name`} aria-invalid={!!err && !d.title.trim()} aria-describedby={err && !d.title.trim() ? `ql-err-${i}` : undefined}
               onInput={(e) => edit(i, { title: (e.target as HTMLInputElement).value })} onBlur={(e) => blur(d, e)} />
             <input class="inp ql-u mono" value={d.url} placeholder="https://example.com/search?q={query}" aria-label={`Quicklink ${i + 1} address`} aria-invalid={!!err && !!d.title.trim()}
               aria-describedby={err ? `ql-err-${i}` : undefined} spellcheck={false}

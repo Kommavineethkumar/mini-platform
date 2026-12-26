@@ -5,6 +5,7 @@
 // What was handed is one entry of the place's core room `starters`, `over-<them>~<who handed it>`. The Portal says who wrote an
 // entry, so one whose id names somebody else is nobody's word. The rest is read as a teammate's: checked, cut, and drawn as text.
 import type { CoreEntry } from "@mini/types/coreRoom";
+import { oneLine as line } from "@mini/types/oneLine";
 import { cleanLines } from "./cover";
 import { tasksOf } from "./firstDay";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
@@ -17,7 +18,6 @@ export const TASKS_MAX = 100, TALKS_MAX = 50, TOPICS_KEPT = 30;
 const TITLE_MAX = 160;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 /** A note keeps its lines, and no more than one empty one between them. */
 export const cleanNote = (v: unknown): string => cleanLines(v, WORDS_MAX);
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;

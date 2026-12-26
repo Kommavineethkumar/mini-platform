@@ -251,6 +251,11 @@ describe("what changed", () => {
     await press("Close", sheet as ParentNode);
     await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
     await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone");
+    // The way forward is on the version itself, too.
+    await press("Bring back this version", root.querySelectorAll(".bd-turn")[1] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("On screen") ?? false, "the later version on screen again");
+    await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone again");
     expect(named("Redo", root)?.disabled).toBe(false);
   });
 });

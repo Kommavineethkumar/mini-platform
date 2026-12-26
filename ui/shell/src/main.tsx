@@ -1,3 +1,4 @@
+import "./state/regionStart"; // first: what is written with no locale named follows where the person is
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
 import { handleNativePageFocus } from "./state/menusCore";
 import { receiveLiveCardClosed } from "./state/floatClosed";
@@ -7,7 +8,7 @@ import { receiveWindowKey } from "./state/windowKey";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
 installAssetRecovery(); // before any lazy import can fail: a gone chunk or a missing main stylesheet reloads onto the current build
-import "@mini/kit";
+import { markActed } from "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
 import "./frame/quiet.css";
@@ -26,7 +27,7 @@ import "./motion.css";
 import "./frame/unfold.css";
 import "./frame/fledge.css";
 import "./frame/linux.css";
-import { isLabKey, isRecentAct, isRunName, isShellKey } from "@mini/types/shellKeys";
+import { isLabKey, isRecentAct, isBrowserKey, isRunName, isShellKey } from "@mini/types/shellKeys";
 import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { App, preloadWindow } from "./App";
 import { windowModule } from "./windowModule";
@@ -42,13 +43,15 @@ import { installViewport } from "./frame/viewport";
 import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
-import { whenIdle } from "./state/idle";
+import { afterFirstScreen } from "./state/firstScreen";
+import { bringVoiceFramesAfterFirstScreen } from "./frame/voice/afterPage";
+import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemAppIcons, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
 // `?preview=<packId>`: the page a Themes gallery iframe loads. It draws that pack's chrome over fixture data and boots nothing else:
@@ -73,6 +76,7 @@ function bootShell() {
       shellKey(combo: unknown): boolean;
       recentTabs(act: unknown): boolean;
       shellRun(key: unknown): boolean;
+      browserKey(key: unknown): boolean;
       windowResult(r: unknown): boolean;
       windows(l: unknown, meta?: unknown): boolean;
       popBack(v: unknown): boolean;
@@ -86,6 +90,7 @@ function bootShell() {
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
       systemApps(m: unknown): boolean;
+      systemAppIcons(m: unknown): boolean;
       systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
       menubarPictures(m: unknown): boolean;
@@ -105,7 +110,8 @@ function bootShell() {
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
-    command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
+    // Before the command list has loaded: taken (true), and run once it has. The menu bar and its keys are a press in this window.
+    command: (name) => { markActed(); return runCommandSoon(name); },
     nativePageFocus: (instance) => handleNativePageFocus(focusView, instance),
     // Windows and Linux have no native menu: a shell shortcut pressed while a native page has the keyboard comes here by name
     // (mini-desktop's page script, the same table as @mini/types/shellKeys). Only the window's code shows native pages, so
@@ -126,6 +132,12 @@ function bootShell() {
     shellRun(key: unknown) {
       if (!windowModule.peek() || !isRunName(key)) return false;
       void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
+      return true;
+    },
+    // One of the Browser's own keys (Find in page, a new tab, zoom) pressed in one of its pages, by name (Windows and Linux).
+    browserKey(key: unknown) {
+      if (!windowModule.peek() || !isBrowserKey(key)) return false;
+      void import("./frame/pageBrowserKeys").then((m) => { m.runPageBrowserKey(key); }, () => {});
       return true;
     },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
@@ -150,6 +162,7 @@ function bootShell() {
     paletteDispatch: receivePaletteDispatch,
     clipboardHistory: receiveClipboardHistory,
     systemApps: receiveSystemApps,
+    systemAppIcons: receiveSystemAppIcons,
     systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
     // A picture of the screen for its box (state/screenPicture.ts): what this computer can take, and the one that was asked for.
@@ -193,38 +206,42 @@ function bootShell() {
   // A `mini://` link clicked outside Mini (state/hostLinks.ts): desktop main window only, once loaded and unlocked.
   if (isDesktop()) startHostLinks();
 
+  // Voice and the Island, first in the queue: each job waits for a quiet moment of its own, and a person can miss these two.
+  if (!isAuxiliaryWindow) bringVoiceFramesAfterFirstScreen();
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
-  whenIdle(() => { void import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}); });
+  afterFirstScreen(() => import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}));
   // What it can touch (Labs): another window's word that an app's access changed reaches this window's views of that app
   // (frame/touchToldWindows.ts). Its own chunk, once the window is quiet; it tells only while the switch is on.
-  whenIdle(() => { void import("./frame/touchToldWindows").then((m) => { m.startToldRelay(); }, () => {}); });
+  afterFirstScreen(() => import("./frame/touchToldWindows").then((m) => { m.startToldRelay(); }, () => {}));
 
   // This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
   // bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.
   preloadWindow();
   if (!isAuxiliaryWindow) {
-    whenIdle(() => {
-      void loadCommands().catch(() => {}); // after the first frame; a failure is reported when a command is asked for
-      // The palette (Mod+K, frame/FrameOverlays.tsx): the same module, so the same chunk, so the first press does not wait on
-      // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
-      void import("./frame/Palette").catch(() => {});
-    });
+    afterFirstScreen(() => loadCommands().catch(() => {})); // a failure is reported when a command is asked for
+    // The palette (Mod+K, frame/FrameOverlays.tsx): the same module, so the same chunk, so the first press does not wait on
+    // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
+    afterFirstScreen(() => import("./frame/Palette").catch(() => {}));
+    // The floating launcher asks this window what waits on the person and what can be taken back.
+    if (!isRuntimeWindow) afterFirstScreen(() => { startLauncherLink(() => import("./frame/palette/linkAnswers")); });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
     // A tab this window holds, pressed in another window's sidebar.
-    whenIdle(() => { void import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}); });
+    afterFirstScreen(() => import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}));
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
-    whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });
+    afterFirstScreen(() => import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}));
     // Unfold (Labs): keeps index.html's opening player in step with the switch, and plays it once when the switch is turned
     // on (state/unfold.ts). Main windows only; a runtime window opens without it.
-    if (!isRuntimeWindow) whenIdle(() => { void import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}); });
+    if (!isRuntimeWindow) afterFirstScreen(() => import("./state/unfold").then((m) => { m.startUnfold(); }, () => {}));
+    // The theme pack and the named layouts, for a backup: the main window leaves a copy with the host (state/deviceLook.ts).
+    if (!isRuntimeWindow) afterFirstScreen(() => import("./state/deviceLook").then((m) => { m.startDeviceLook(); }, () => {}));
     // Screen pictures on Windows (Labs): the desktop offers them to the menu bar window only while the switch is on
     // (state/screenPictureLab.ts). The desktop's main window only.
-    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}); });
+    if (!isRuntimeWindow && isDesktop()) afterFirstScreen(() => import("./state/screenPictureLab").then((m) => { m.startScreenPictureLab(); }, () => {}));
     // Fledge (Labs): Back to Mini from an app that has its own window lands the view here (host event `fledge.back`,
     // state/fledge.ts). The desktop's main window only; the host sends it only while the lab is on.
-    if (!isRuntimeWindow && isDesktop()) whenIdle(() => { void import("./state/fledge").then((m) => { m.startFledge(); }, () => {}); });
+    if (!isRuntimeWindow && isDesktop()) afterFirstScreen(() => import("./state/fledge").then((m) => { m.startFledge(); }, () => {}));
   }
   void init();
 

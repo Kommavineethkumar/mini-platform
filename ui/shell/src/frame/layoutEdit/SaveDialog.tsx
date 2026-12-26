@@ -2,7 +2,7 @@
 // switches My layout off (Original, the edits kept for switching back). Also the editor's "Discard your changes?" question, drawn by the
 // editor itself so it sits above the toolbar.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, useLeaving } from "@mini/kit";
 import { activeWorkspaceId, contexts } from "../../state/store";
 import { orderedWorkspaces } from "../../state/workspaceStepModel";
 import { askingDiscard, discard, draft, revertToOriginal, saveLayout, saveOpen, saved, summarize, unsaved } from "../../state/layoutEdit";
@@ -15,7 +15,7 @@ function trap(e: KeyboardEvent) {
   const root = e.currentTarget as HTMLElement;
   const items = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")];
   if (!items.length) return;
-  const first = items[0]!, last = items[items.length - 1]!;
+  const first = items[0], last = items[items.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
@@ -38,6 +38,7 @@ export function SaveDialog() {
     return new Set([...s.workspaces.filter((w) => ids.includes(w)), ...(here ? [here] : [])]);
   });
   const box = useRef<HTMLDivElement>(null);
+  const modal = useLeaving<HTMLDivElement>();
   const opener = useRef<Element | null>(null);
   useEffect(() => {
     opener.current = document.activeElement;
@@ -52,7 +53,7 @@ export function SaveDialog() {
   const k = ids.filter((i) => picked.has(i)).length || (ids.length ? 0 : picked.size);
   const save = () => { void saveLayout(allState === true || !ids.length ? "all" : ids.filter((i) => picked.has(i))); };
   return (
-    <div class="ed-ui ed-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) saveOpen.value = false; }}>
+    <div ref={modal} class="ed-ui ed-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) saveOpen.value = false; }}>
       <div ref={box} class="ed-dialog" role="dialog" aria-modal="true" aria-labelledby="mle-save-t" aria-describedby="mle-save-s" onKeyDown={trap as never}>
         <h2 id="mle-save-t">Save your layout</h2>
         <div class="sub" id="mle-save-s">Choose the workspaces that use your layout; the rest keep theirs.</div>
@@ -95,6 +96,7 @@ export function SaveDialog() {
 export function DiscardDialog() {
   const n = unsaved.value.length;
   const box = useRef<HTMLDivElement>(null);
+  const modal = useLeaving<HTMLDivElement>();
   // "Keep editing" gives the keyboard back to where the question came up.
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -102,7 +104,7 @@ export function DiscardDialog() {
     return () => { if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true }); };
   }, []);
   return (
-    <div class="ed-ui ed-modal" data-mle-ui="">
+    <div ref={modal} class="ed-ui ed-modal" data-mle-ui="">
       <div ref={box} class="ed-dialog" role="alertdialog" aria-modal="true" aria-labelledby="mle-dis-t" aria-describedby="mle-dis-s" onKeyDown={trap as never}>
         <h2 id="mle-dis-t">Discard your layout changes?</h2>
         <div class="sub" id="mle-dis-s">You changed {n} region{n === 1 ? "" : "s"} and have not saved. Discarding puts back the layout you had.</div>

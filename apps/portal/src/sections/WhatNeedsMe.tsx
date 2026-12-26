@@ -103,6 +103,28 @@ export function OfferRow({ item, place, onOpen, onSeen }: { item: Extract<NeedIt
   );
 }
 
+/** A shared document to review, one that is ready for another look, or one of this person's that needs changes, is agreed on or waits for somebody who has not looked. */
+export function DocRow({ item, place, onOpen }: { item: Extract<NeedItem, { type: "doc" }>; place?: string | undefined; onOpen: () => void }) {
+  const d = item.doc;
+  return (
+    <li class="portal-row pt-need" data-need="doc">
+      <Pill kind={d.why === "changes" ? "warn" : d.why === "done" ? "ok" : "progress"}>Review</Pill>
+      <div class="pt-need-body">
+        {d.why === "done" ? <><b>{d.who}</b> {d.many ? "all say" : "says"} <b>{d.title}</b> looks good. You can finish the review</>
+          : d.why === "late" ? <><b>{d.who}</b> {d.many ? "have" : "has"} not looked at <b>{d.title}</b> yet</>
+          : d.reminded ? <><b>{d.who}</b> reminds you to review <b>{d.title}</b></>
+          : d.why === "asked" ? <><b>{d.who}</b> asked you to review <b>{d.title}</b></>
+          : d.why === "again" ? <><b>{d.who}</b> says <b>{d.title}</b> is ready for another look</>
+          : <><b>{d.who}</b> asked for changes in <b>{d.title}</b></>}
+        {d.line && <p>{d.why === "late" ? d.line : `“${d.line}”`}</p>}
+        {place && <span class="pt-need-due">{place}</span>}
+        {item.due && <DueLine due={item.due} />}
+      </div>
+      <Button size="sm" onClick={onOpen} label={`Open the review: ${d.title}`}>Open review</Button>
+    </li>
+  );
+}
+
 /** The one calm empty state: nothing waits. */
 export function NeedsEmpty() {
   return <p class="muted pt-need-empty">You are all caught up.</p>;

@@ -21,7 +21,7 @@ export type TeamDishValue = SharedDish & { who: Person; own: string };
 export interface WishValue { name: string }
 export type TeamValue = TeamDishValue | WishValue;
 export interface TeamEntry { id: string; value: TeamValue; by: string; at: number }
-export type TeamOp = { op: "set"; id: string; value: TeamValue } | { op: "del"; id: string };
+export type TeamOp = { op: "set"; id: string; value: TeamValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const teamDishKey = (id: string): string => `d:${id}`;
 export const wishKey = (id: string, person: string): string => `w:${id}:${person}`;
@@ -68,6 +68,8 @@ export interface TeamRow extends DishRow {
   wishes: Person[]; wished: boolean; wishText: string;
   /** "tomorrow": the next day it is planned for. */
   planned: string;
+  /** "Last planned yesterday", so that nobody plans it again too soon. Empty when it is coming, or was never planned. */
+  lately: string;
 }
 
 /** "You would like this", "Asha and Ben would like this". */
@@ -78,11 +80,13 @@ export function wishText(people: readonly Person[], me: string): string {
 }
 
 export function teamRow({ id, dish, who, own, wishes }: TeamDish, dinners: readonly Dinner[], me: string, today: string): TeamRow {
+  // Under the same name it is the same dish to whoever eats it, also when it was planned from someone's own cookbook.
+  const called = dish.name.trim().toLowerCase(), past = dinners.reduce((a, d) => ((d.from === id || d.name.trim().toLowerCase() === called) && d.date > a ? d.date : a), "");
   const days = dinners.filter((d) => d.from === id).map((d) => d.date).sort(), next = days.find((d) => d >= today), last = days.at(-1) ?? "";
   const open = wishes.filter((w) => w.day > last && w.day > addDays(today, -WISH_DAYS)).map(({ id: p, name }) => ({ id: p, name }));
   return {
     ...rowOf({ v: 1, id, tags: [], at: 0, name: dish.name, serves: dish.serves, ingredients: dish.ingredients, steps: dish.steps, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.source ? { source: dish.source } : {}) }),
-    from: who.id === me ? "you" : who.name, mine: who.id === me, own, wishes: open, wished: open.some((w) => w.id === me), wishText: wishText(open, me), planned: next ? dayInWords(next, today) : "",
+    from: who.id === me ? "you" : who.name, mine: who.id === me, own, wishes: open, wished: open.some((w) => w.id === me), wishText: wishText(open, me), planned: next ? dayInWords(next, today) : "", lately: past && past < today ? `Last planned ${dayInWords(past, today)}` : "",
   };
 }
 
@@ -93,8 +97,8 @@ export function toPlan(own: readonly DishRow[], team: readonly TeamRow[]): (Dish
   return [...team.filter((t) => t.wishes.length), ...team.filter((t) => !t.wishes.length), ...own.filter((d) => !names.has(flat(d.name)))];
 }
 
-/** Wishes for dishes that were taken off. They stay until something is shared, so that Undo brings a dish back with them. */
-export function lostWishes(entries: readonly { id: string }[]): TeamOp[] {
+/** Wishes for dishes that were taken off. They stay until something is shared, and while Undo may still bring the dish back with them. */
+export function lostWishes(entries: readonly { id: string }[], justGone: (dish: string) => boolean = () => false): TeamOp[] {
   const have = new Set(entries.map((e) => e.id));
-  return entries.flatMap((e): TeamOp[] => { const k = teamKeyOf(e.id); return k?.kind === "w" && !have.has(teamDishKey(k.dish)) ? [{ op: "del", id: e.id }] : []; });
+  return entries.flatMap((e): TeamOp[] => { const k = teamKeyOf(e.id); return k?.kind === "w" && !have.has(teamDishKey(k.dish)) && !justGone(k.dish) ? [{ op: "del", id: e.id }] : []; });
 }

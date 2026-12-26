@@ -16,6 +16,7 @@
 .meet-team-none { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .meet-team-wait, .meet-team-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .meet-team-hours { display: grid; grid-template-columns: minmax(0, 9rem) auto minmax(0, 9rem) 1fr; gap: var(--sp-15) var(--sp-2); align-items: center; min-width: 0; margin: 0; padding: 0; border: 0; }
+.meet-team-hours > legend { padding: 0; }
 .meet-team-hours > p { grid-column: 1 / -1; }
 .meet-team-out { margin-right: auto; }
 /* Narrow: what can be done stands under who it is. */

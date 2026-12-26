@@ -4,6 +4,7 @@
 // of the two can take that back. Somebody who is no longer on the event, or no longer in the workspace, is out from the next date
 // on: everyone reads it so at once, and the first Schedule that may write puts it down.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { CollabConflictError, isCollabPermissionError, mini } from "@mini/sdk";
 import { samePerson } from "./freeTime";
 import { dayKey, type Person, type ScheduleEvent } from "./model";
@@ -25,7 +26,11 @@ export class TurnsChanged extends Error { constructor(who: string | null) { supe
 
 export const turnsExplain = (e: unknown): string => (isCollabPermissionError(e) ? "Your role can see whose turn it is, but not change it." : e instanceof Error ? e.message : String(e));
 
+/** Who can change things here: null while that is not known. `ask` answers soon, or with null. */
+export interface Team { ids: ReadonlySet<string> | null; ask: () => Promise<ReadonlySet<string> | null> }
+
 export interface TurnsRoom {
+  team: Team;
   /** This person may change things here, and it reaches the others now. */
   canWrite: boolean;
   offline: boolean;
@@ -70,7 +75,7 @@ export function useTurns({ talk, now, pending }: { talk: TalkRoomView; now: numb
     const had = asked.current;
     if (had?.of === place && Date.now() - had.at < FRESH) return had.answer;
     const answer = (async () => {
-      const can = await mini.cap<{ actions?: { id?: string }[] } | null>("actions.invoke", "list", {});
+      const can = await actionsHere<{ actions?: { id?: string }[] } | null>(mini);
       if (!can?.actions?.some((a) => a.id === PEOPLE)) return null;
       const ids = new Set(readIds(await mini.call(PEOPLE, {}, context ? { context } : {})));
       // A list without this person, who may write here, is not the list of this place.
@@ -81,6 +86,7 @@ export function useTurns({ talk, now, pending }: { talk: TalkRoomView; now: numb
     asked.current = { of: place, at: Date.now(), answer };
     return answer;
   };
+  const askSoon = () => Promise.race([askTeam(), new Promise<null>((go) => { setTimeout(() => go(null), TEAM_MS); })]);
   const ids = team?.of === place ? team.ids : null;
   const left = useMemo(() => (p: Taker) => !!p.team && !!ids && !ids.has(p.id), [ids]);
   const turns = useMemo(() => readTurns(entries, events, { now, left, names }), [entries, events, now, left, names]);
@@ -132,12 +138,13 @@ export function useTurns({ talk, now, pending }: { talk: TalkRoomView; now: numb
   useEffect(() => () => { watched.current = []; setLost(null); }, [place]);
 
   return {
+    team: { ids, ask: askSoon },
     canWrite: live && talk.state === "ready", offline: talk.offline, readOnly: talk.readOnly, ahead: turns.ahead, me,
     series: turns.series, of: turns.of, offers: turns.offers,
     mine: (event, day) => { const t = turns.of(event, day); return !!me && !!t?.leader && !t.absent && samePerson(t.leader, me); },
     save: async (event, people, seq) => {
       here();
-      const wait = new Promise<null>((go) => { setTimeout(() => go(null), TEAM_MS); }), known = await Promise.race([askTeam(), wait]);
+      const known = await askSoon();
       const at = current.current(), s = at.turns.series(event), e = at.events.get(event);
       if (!s?.from || !e) throw new Error("There is no date left to take turns on.");
       if ((s.kept?.seq ?? 0) !== seq) throw new TurnsChanged(s.kept ? nameOf(s.kept.value) : null);

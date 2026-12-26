@@ -21,7 +21,7 @@ const store = (): KvStore & { raw: Map<string, unknown> } => {
 describe("what arrives", () => {
   it("reads what each known app opens, exactly, and keeps it private", () => {
     const good: [string, Record<string, unknown>][] = [
-      ["files", { path: "docs/plan.md" }], ["files", { folder: "docs" }], ["editor", { path: "src/a.ts" }], ["editor", { path: "src/a.ts", line: 12 }],
+      ["files", { path: "docs/plan.md" }], ["files", { folder: "docs" }], ["files", { ref: "f_0123456789abcdef" }], ["editor", { path: "src/a.ts" }], ["editor", { path: "src/a.ts", line: 12 }],
       ["reader", { path: "papers/One Two.PDF", page: 3 }], ["agent", { conversationId: "c_1" }], ["builder", { project: "p1" }], ["schedule", { eventId: "ev1", day: "2026-12-28" }],
     ];
     for (const [app, params] of good) expect(send(`dev.mini.${app}`, params), app).toEqual({ ok: true, work: { app: `dev.mini.${app}`, title: "Thing", back: { view: "main", params } } });
@@ -46,7 +46,7 @@ describe("what arrives", () => {
   });
   it("refuses anything else from an app it knows", () => {
     const bad: [string, unknown][] = [
-      ["files", {}], ["files", { path: "a", folder: "b" }], ["files", { path: "a", tidy: true }], ["files", { folder: "" }],
+      ["files", {}], ["files", { path: "a", folder: "b" }], ["files", { path: "a", tidy: true }], ["files", { folder: "" }], ["files", { ref: "docs/plan.md" }], ["files", { ref: "f_0123456789abcdef", path: "docs/plan.md" }],
       ["editor", { path: "a.ts", line: 0 }], ["editor", { path: "a.ts", line: 1.5 }], ["editor", { path: "a.ts", review: {} }], ["editor", { draft: "x" }],
       ["reader", { path: "a.txt" }], ["reader", { path: "a.pdf", page: "2" }],
       ["agent", { conversationId: "c1", prompt: "do it", send: true }], ["agent", { prompt: "do it" }], ["agent", { conversationId: "a b" }],

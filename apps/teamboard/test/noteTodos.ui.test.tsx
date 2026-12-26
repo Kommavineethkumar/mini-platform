@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "./freshAsks";
 import type { Ctx, Task } from "../src/core";
 import { personalKey, type PersonalState } from "../src/personal";
 import type { Kept } from "../src/todayPicks";

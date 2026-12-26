@@ -42,13 +42,13 @@ export function CoverUi({ desk, session, page, narrow, crowded, onClose }: { des
         <div class="cover-end">
           {(!list || crowded) && <Button size="sm" kind="ghost" disabled={crowded} onClick={() => setList(true)}>Find details</Button>}
           {n > 0 && <IconButton icon="eye" label="Show what is under" pressed={desk.peek} active={desk.peek} onClick={() => { desk.peek = !desk.peek; desk.tell(); }} />}
-          <IconButton icon="rotate-left" label="Undo" shortcut={formatShortcut("mod+z")} disabled={!desk.past.back.length} onClick={() => desk.undo()} />
+          <IconButton icon="undo" label="Undo" shortcut={formatShortcut("mod+z")} disabled={!desk.past.back.length} onClick={() => desk.undo()} />
           <IconButton icon="more" label="More for covering" haspopup="menu" expanded={!!menu} onClick={() => { const r = bar.current?.getBoundingClientRect(); setMenu(menu || !r ? null : { x: Math.max(8, r.right - 258), y: r.top - 10 }); }} />
           <Button kind="primary" size="sm" disabled={!n || !desk.ready} onClick={() => { desk.pick(null); desk.saving = true; desk.tell(); }}>{narrow ? "Save a copy" : "Save a covered copy"}</Button>
         </div>
       </div>
       {menu && <Popover x={menu.x} y={menu.y} up width={250} label="More for covering" onClose={() => setMenu(null)}>
-        <MenuItem icon="rotate-right" shortcut={formatShortcut("shift+mod+z")} disabled={!desk.past.next.length} onClick={() => { setMenu(null); desk.redo(); }}>Redo</MenuItem>
+        <MenuItem icon="redo" shortcut={formatShortcut("shift+mod+z")} disabled={!desk.past.next.length} onClick={() => { setMenu(null); desk.redo(); }}>Redo</MenuItem>
         <MenuItem icon="plus" onClick={part}>Cover a part of this page</MenuItem>
         <MenuItem icon="trash" disabled={!n} onClick={() => { setMenu(null); desk.uncover(() => true); }}>Uncover everything</MenuItem>
         <MenuItem icon="x" onClick={() => { setMenu(null); leave(); }}>Stop covering</MenuItem>

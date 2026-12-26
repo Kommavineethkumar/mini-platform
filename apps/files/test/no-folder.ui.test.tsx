@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// No folder yet (APP-FILES-07): Files opened in a workspace with no folder shows why, offers Choose folder (the existing
-// pick in Settings › Workspaces) with focus on it, and loads the tree without a reload once a folder is chosen.
+// No folder yet (APP-FILES-07): Files opened in a workspace with no folder shows why, offers Set up a folder (Mini's own
+// sheet for this workspace) with focus on it, and loads the tree without a reload once there is one.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -22,7 +22,7 @@ const sdk = vi.hoisted(() => ({
   workspace: "local:ws_1", contextListeners:new Set<() => void>(),
   kv: new Map<string, unknown>(),
   tick: undefined as (() => void) | undefined,
-  openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn(),
+  handlers: new Map<string, () => Promise<unknown>>(), openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
@@ -31,8 +31,9 @@ vi.mock("@mini/sdk", () => ({
     on: (name: string, listener: () => void) => {
       if (name === "context") sdk.contextListeners.add(listener);
       return () => { sdk.contextListeners.delete(listener); };
-    }, handle: () => () => {},
-    activeInterval: (fn: () => void) => { sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
+    }, handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => {}; },
+    // Each minute the rows say anew how long ago; the shorter one is the look for a folder.
+    activeInterval: (fn: () => void, ms: number) => { if (ms === 60_000) return () => {}; sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
     kv: {
       get: async (key: string, workspace?: string) => sdk.kv.get(`${workspace}:${key}`),
       set: async (key: string, value: unknown, workspace?: string) => { sdk.kv.set(`${workspace}:${key}`, value); },
@@ -59,10 +60,10 @@ async function mount() {
   await settle();
 }
 const panel = () => host.querySelector<HTMLElement>("[data-no-folder]");
-const chooseButton = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Choose folder");
+const chooseButton = () => [...host.querySelectorAll("button")].find((b) => ["Set up a folder", "Choose folder"].includes(b.textContent?.trim() ?? ""));
 
 describe("Files with no folder", () => {
-  it("explains a workspace that never had one, with focus on Choose folder and the same words for screen readers", async () => {
+  it("explains a workspace that never had one, with focus on Set up a folder and the same words for screen readers", async () => {
     apiMocks.list.mockRejectedValue(NO_FOLDER);
     await mount();
     expect(panel()?.dataset.noFolder).toBe("never");
@@ -74,7 +75,7 @@ describe("Files with no folder", () => {
     expect(host.querySelector('[aria-label="New file"]')).toBeNull();
     expect(host.querySelector('[aria-label="Filter and search workspace files"]')).toBeNull();
     const button = chooseButton();
-    expect(button).toBeTruthy();
+    expect(button?.textContent?.trim()).toBe("Set up a folder");
     expect(button?.disabled).toBe(false);
     expect(document.activeElement).toBe(button);
     const spoken = host.querySelector('[role="status"]')?.textContent;
@@ -84,7 +85,7 @@ describe("Files with no folder", () => {
     expect(panel()?.getAttribute("aria-labelledby")).toBe(heading?.id);
   });
 
-  it("Choose folder opens the folder pick in Settings › Workspaces for this workspace", async () => {
+  it("Set up a folder asks Mini for this workspace's folder", async () => {
     apiMocks.list.mockRejectedValue(NO_FOLDER);
     await mount();
     const button = chooseButton();
@@ -93,6 +94,14 @@ describe("Files with no folder", () => {
     expect(sdk.openView).toHaveBeenCalledTimes(1);
     expect(sdk.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
     expect(sdk.openView.mock.calls[0]?.[0]).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder" } });
+  });
+
+  it.each(["files.find.open.v1", "files.checkpoint.create.open.v1", "files.checkpoint.open.v1"])("%s in Mini's bar goes to setting up a folder, not nowhere", async (action) => {
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    await act(async () => { await sdk.handlers.get(action)?.(); });
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "core", params: expect.objectContaining({ section: "workspaces", focus: "folder" }) }));
+    expect(host.textContent).not.toContain("Select a file before");
   });
 
   it("does not open the prior workspace’s folder picker after switching workspaces", async () => {
@@ -197,7 +206,7 @@ describe("Files with no folder", () => {
         await act(() => retry?.click());
       } else {
         await press(retry);
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
         await settle();
         expect(host.querySelector("textarea")).toBe(draft);
         expect(draft.value).toBe("A new private draft");

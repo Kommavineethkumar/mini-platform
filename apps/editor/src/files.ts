@@ -1,8 +1,8 @@
 // Thin wrapper over mini.fs with workspace-relative paths.
-import { FsEntry, mini } from "@mini/sdk";
+import { type FsEntry, mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
-import { IGNORE_DIRS, join, toHostPath } from "./paths";
+import { FILES_KEEPS, IGNORE_DIRS, join, toHostPath } from "./paths";
 import { noteSaved } from "./saved";
 
 export const fsx = {
@@ -16,24 +16,24 @@ export const fsx = {
 /** What the system leaves in folders and nobody opens: `.DS_Store`, and on Windows `desktop.ini` and the like. */
 const clutter = (name: string): boolean => name === ".DS_Store" || isSystemClutter(name, platformKind());
 
-/** Folders first, then files, case-insensitive; `.git` and the system's own files are hidden. */
+/** Folders first, then files, case-insensitive and with numbers in number order, as Files has them; `.git`, what Files keeps for itself and the system's own files are hidden. */
 export function sortEntries(entries: FsEntry[]): FsEntry[] {
-  return entries.filter((e) => e.name !== ".git" && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return entries.filter((e) => e.name !== ".git" && !FILES_KEEPS.includes(e.name) && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 }
 
 /** Folders read at the same time. */
 const AT_ONCE = 8;
 
-/** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
-export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
+/** Walk the workspace for quick open, or only what is under `root`. Bounded: depth, file count and ignored folders. */
+export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10, root = ""): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   let truncated = false;
-  const queue: [string, number][] = [["", 0]];
+  const queue: [string, number][] = [[root, 0]];
   while (queue.length && isCurrent()) {
     // Several folders are read at once and taken in their order, so the files are the same as one by one. The workspace's own
     // folder says when nothing can be read; any other that can't be is left out.
     const some = queue.splice(0, AT_ONCE);
-    const read = await Promise.all(some.map(([dir]) => fsx.list(dir).catch((error: unknown) => { if (!dir) throw error; return null; })));
+    const read = await Promise.all(some.map(([dir]) => fsx.list(dir).catch((error: unknown) => { if (dir === root) throw error; return null; })));
     if (!isCurrent()) break;
     for (const [k, [dir, depth]] of some.entries()) for (const e of read[k] ?? []) {
       if (files.length >= limit) { truncated = true; return { files, truncated }; }
@@ -46,12 +46,12 @@ export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDept
 
 /**
  * Walk the workspace with file sizes, for Find in Files when the Files app cannot search. Same bounds as quick open, fewer files.
- * Stops asking once `isCurrent` says the walk no longer counts (the folder taken back), with what it has, marked truncated.
+ * `root`: only this folder of it, so what lies elsewhere takes none of the limit. Stops asking once `isCurrent` says the walk no longer counts (the folder taken back), with what it has, marked truncated.
  */
-export async function walkFiles(limit = 4000, maxDepth = 10, isCurrent: () => boolean = () => true): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
+export async function walkFiles(limit = 4000, maxDepth = 10, isCurrent: () => boolean = () => true, root = ""): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
   const files: { path: string; size: number }[] = [];
   let truncated = false;
-  const queue: [string, number][] = [["", 0]];
+  const queue: [string, number][] = [[root, 0]];
   while (queue.length) {
     if (!isCurrent()) return { files, truncated: true };
     const [dir, depth] = queue.shift()!;
@@ -93,7 +93,7 @@ export function isNotText(e: unknown): boolean {
 export function explain(e: unknown): string {
   const x = e as { code?: string; message?: string };
   switch (x?.code) {
-    case "capability_not_granted": case "capability_not_declared": return "Editor is not allowed to read or write files. Allow “Open and save files in your workspace folder” for Editor in Settings › Apps.";
+    case "capability_not_granted": case "capability_not_declared": return "Editor is not allowed to read or write files. Allow “Open and save files in your workspace folder” for Editor in Library › Installed.";
     case "forbidden": return `That path is outside your workspace folder. ${x.message ?? ""}`.trim();
     case "not_found": return x.message || "That file or folder does not exist (anymore).";
     case "network_error": return "Can't reach Mini right now. Is it still running?";

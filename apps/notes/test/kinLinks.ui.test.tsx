@@ -13,15 +13,16 @@ const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(),
   remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ params: {} as Record<string, unknown>, send: vi.fn(), toastError: vi.fn() }));
+const sdk = vi.hoisted(() => ({ params: {} as Record<string, unknown>, send: vi.fn(), toastError: vi.fn(), openView: vi.fn() }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async (orig) => ({
+  sourceView: (await orig<typeof import("@mini/sdk")>()).sourceView,
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {}, list: async () => [], upsert: async () => 1 },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     intents: { send: sdk.send },
-    ui: { setTitle: vi.fn(), toast: vi.fn(), toastError: sdk.toastError, openView: vi.fn() },
+    ui: { setTitle: vi.fn(), toast: vi.fn(), toastError: sdk.toastError, openView: sdk.openView },
   },
 }));
 import { App } from "../src/App";
@@ -166,5 +167,16 @@ describe("a link in the write view, on Cmd- or Ctrl-click", () => {
     expect(await clickAt("Sam", { metaKey: true })).toBe(false);
     expect(await clickAt("mailto", { ctrlKey: true })).toBe(false);
     expect(sdk.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("a link to a moment of a video", () => {
+  const at = "https://school.example/lesson#:~:mini-t=65", other = "https://school.example/lesson#t=65";
+  it("goes back to the Browser it came from, with Kin off and in any note, and no other link does", async () => {
+    apiMocks.list.mockResolvedValue([{ ...LOOSE, text: `Lesson\n[1:05](${at}) and [the page](${other})` }]);
+    await mount("n_2");
+    expect(await press(link(at))).toBe(false);
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "dev.mini.browser", params: { url: at } }));
+    expect(await press(link(other))).toBe(true); expect(sdk.openView).toHaveBeenCalledOnce();
   });
 });

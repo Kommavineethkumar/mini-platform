@@ -89,7 +89,7 @@ describe("the toast after a decision on the Requests page", () => {
   it("Always allow: the same words with Open the Trust ledger, read only on the press, opening Settings at the line", async () => {
     await mount();
     await press("More ways to allow");
-    await press("Always allow");
+    await press("Allow for a while");
     expect(decide).toHaveBeenCalledWith("req_1", "allow_always", undefined);
     const [text, action] = lastToast();
     expect(text).toBe("Allowed, and a rule was added");
@@ -124,7 +124,7 @@ describe("the toast after a decision on the Requests page", () => {
       act(() => { render(null, root); });
       await mount();
       await press("More ways to allow");
-      await press("Always allow");
+      await press("Allow for a while");
       const [, action] = lastToast();
       await act(async () => { action?.run(); });
       await flush();
@@ -142,7 +142,7 @@ describe("the toast after a decision on the Requests page", () => {
     act(() => { render(null, root); });
     await mount();
     await press("Don't allow");
-    expect(lastToast()).toEqual(["Denied", undefined]);
+    expect(lastToast()).toEqual(["Not allowed", undefined]);
     expect(trust).not.toHaveBeenCalled();
   });
 
@@ -150,7 +150,7 @@ describe("the toast after a decision on the Requests page", () => {
     labTouch.value = false;
     await mount();
     await press("More ways to allow");
-    await press("Always allow");
+    await press("Allow for a while");
     expect(lastToast()).toEqual(["Allowed, and a rule was added", undefined]);
     expect(trust).not.toHaveBeenCalled();
   });
@@ -160,7 +160,7 @@ describe("a decided request's card", () => {
   it("a yes that left a line: Open the Trust ledger, read only on the press, opening Settings at the line", async () => {
     list = [decided()];
     await mount({ id: "req_1" });
-    expect(root.textContent).toContain("Always allowed");
+    expect(root.textContent).toContain("Allowed for a while");
     expect(button("See what you've allowed")).toBeTruthy();
     expect(trust).not.toHaveBeenCalled();
     await press("See what you've allowed");
@@ -194,7 +194,7 @@ describe("a decided request's card", () => {
     labTouch.value = false;
     list = [decided()];
     await mount({ id: "req_1" });
-    expect(root.textContent).toContain("Always allowed");
+    expect(root.textContent).toContain("Allowed for a while");
     expect(button("See what you've allowed")).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
   });

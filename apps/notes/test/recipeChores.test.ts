@@ -121,3 +121,18 @@ it("the open to-dos of one note, and a box in a to-do's own words stays words", 
   await worker["notes.append.v1"]({ title: "Open to-dos", heading: "In my notes", replace: true, text: got.text }, ctx);
   expect((await worker["notes.todos.open.v1"]({}, ctx)).count).toBe(3);
 });
+
+it("to-dos are told with their date in words, and stay as written in `text`, which ticks them", async () => {
+  vi.setSystemTime(new Date(2026, 11, 24, 9));
+  const { ctx } = fakeCtx();
+  await worker["notes.create.v1"]({ text: "Bank\n\n- [ ] Pay the *deposit* 2026-12-25\n- [ ] Renew the passport by 2027-01-25\n- [ ] Book it for 2026-12-30\n- [ ] Call" }, ctx);
+  const got = await worker["notes.todos.open.v1"]({}, ctx);
+  expect(got.todos.map((t) => t.said)).toEqual(["Pay the deposit, due 25 Dec", "Renew the passport, due 25 Jan 2027", "Book it for 2026-12-30", "Call"]);
+  expect(got.todos[0]?.text).toBe("Pay the deposit 2026-12-25");
+  expect(got.text).toContain("- Pay the deposit, due 25 Dec\n- Renew the passport, due 25 Jan 2027");
+});
+it("a copy's date in words takes the place of the one before it, in words or not", () => {
+  const next = copyAsk({ addToTitle: "24 December 2026" });
+  for (const before of ["Packing", "Packing 2026-12-17", "Packing 17 December 2026"]) expect(copiedText(`${before}\n- [ ] a`, next)).toBe("Packing 24 December 2026\n- [ ] a");
+  expect(copiedText("Trip in 2026", next)).toBe("Trip in 2026 24 December 2026");
+});

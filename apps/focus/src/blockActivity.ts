@@ -20,6 +20,8 @@ export const RUNS: Record<string, string> = { [PAUSE]: "focus.session.pause.v1",
 
 const minutesLeft = (ms: number) => Math.max(1, Math.ceil(ms / 60_000));
 const MINUTE = 60_000;
+/** The end stays as long as Mini lets it: somebody at work looks up a while after, and nothing else in Mini says that the time is up. */
+const STAYS = 30_000;
 
 /** The call for a moment of the block. Going on uses `update`, so an entry the person closed stays closed until the next block. */
 export function blockCall(m: Moment, now: number, workspace?: string): Record<string, unknown> {
@@ -27,7 +29,7 @@ export function blockCall(m: Moment, now: number, workspace?: string): Record<st
   // The workspace the block is in: a press after a switch is refused instead of changing the other timer, as on the widget.
   const button = (what: string, label: string, done?: string) => ({ id: what, label, action: RUNS[what], ...(done ? { done } : {}), ...(workspace ? { input: { expectedWorkspace: workspace } } : {}) });
   if (m.state === "gone") return { op: "end", id, dismissAfterMs: 0 };
-  if (m.state === "done") return { op: "end", id, final: { title: "Focus block complete", ...(m.minutes >= 1 ? { subtitle: `${m.minutes} min` } : {}), icon: "check", tint: "ok" }, dismissAfterMs: 10_000 };
+  if (m.state === "done") return { op: "end", id, final: { title: "Focus block complete", ...(m.minutes >= 1 ? { subtitle: `${m.minutes} min` } : {}), icon: "check", tint: "ok" }, dismissAfterMs: STAYS };
   const fields: Record<string, unknown> = m.state === "running"
     ? {
         title: "Focus", subtitle: "Counting down to the end of the block", icon: "clock", startedAt: now, endsAt: m.endsAt, staleAt: m.endsAt + 2 * MINUTE,

@@ -1,10 +1,10 @@
 // "Words it gets wrong": the offer to remember a correction, above Recent, and the list with a line to add one, in Settings. In a team's
 // workspace the list there has two parts, the person's own and the ones the team shares, and one of theirs can be shared.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, Icon, IconButton, Skeleton, Toggle, Waiting } from "@mini/kit";
+import { Banner, Button, Dialog, Icon, IconButton, Skeleton, Toggle, Waiting, SETTLE_SM, personActed, settle, useListMotion } from "@mini/kit";
 import { cleanFix, shareProblem, type TeamWord } from "../core/teamWords";
 import { FIX_TEXT_MAX, FIXES_MAX, wordKey, type WordFix } from "../core/wordFixes";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import type { TeamWords, WordFixes } from "./useWordFixes";
 
 const FAILED = "That could not be saved. Try again.";
@@ -16,6 +16,8 @@ const Pair = ({ from, to }: WordFix) => <><span class="ell" title={from}>{from}<
 export function FixOffer({ fix, onKeep, onClose }: { fix: WordFix; onKeep: (fix: WordFix) => Promise<boolean>; onClose: (said: string) => void }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { if (box.current && personActed()) settle(box.current, SETTLE_SM); }, []);
   const keep = async () => {
     if (busy) return;
     setBusy(true); setProblem("");
@@ -25,7 +27,7 @@ export function FixOffer({ fix, onKeep, onClose }: { fix: WordFix; onKeep: (fix:
     else setProblem(done === false ? `Voice keeps ${FIXES_MAX} words. Remove one in Voice settings first.` : FAILED);
   };
   return (
-    <section class="fix-offer" aria-label="Remember this correction">
+    <section ref={box} class="fix-offer" aria-label="Remember this correction">
       <p role="status">Always write “{fix.to}” when Voice hears “{fix.from}”?</p>
       <div class="btns"><Button size="sm" disabled={busy} onClick={() => void keep()}>Always do this</Button><Button size="sm" kind="ghost" onClick={() => onClose("")}>Not now</Button></div>
       {problem && <p class="fix-problem" role="alert">{problem}</p>}
@@ -38,7 +40,8 @@ export function WordFixSettings({ fixes, team: t }: { fixes: WordFixes; /** The 
   const [to, setTo] = useState("");
   const [msg, setMsg] = useState("");
   const [sharing, setSharing] = useState<WordFix | null>(null);
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null), words = useRef<HTMLUListElement>(null);
+  useListMotion(words, fixes.list.map((f) => f.from));
   const id = useId();
   // Its Share button went when it was shared, so the keyboard goes to what is left in its row.
   const [done, setDone] = useState<WordFix | null>(null);
@@ -73,8 +76,8 @@ export function WordFixSettings({ fixes, team: t }: { fixes: WordFixes; /** The 
       {t && <h5 id={`${id}-own`}>Yours</h5>}
       {fixes.list.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
-        <ul role="list" aria-labelledby={t ? `${id}-own` : undefined}>{fixes.list.map((f) => (
-          <li key={f.from} data-heard={cleanFix(f).from}><Pair {...f} />{canShare(f) && <Button size="sm" kind="ghost" label={`Share “${f.to}”`} onClick={() => share(f)}>Share</Button>}<IconButton icon="x" label={`Remove “${f.from}”`} onClick={() => void remove(f)} /></li>
+        <ul ref={words} role="list" aria-labelledby={t ? `${id}-own` : undefined}>{fixes.list.map((f) => (
+          <li key={f.from} data-flip-key={f.from} data-heard={cleanFix(f).from}><Pair {...f} />{canShare(f) && <Button size="sm" kind="ghost" label={`Share “${f.to}”`} onClick={() => share(f)}>Share</Button>}<IconButton icon="x" label={`Remove “${f.from}”`} onClick={() => void remove(f)} /></li>
         ))}</ul>
       )}
       <form ref={form} onSubmit={(e) => { e.preventDefault(); void add(); }}>
@@ -95,8 +98,9 @@ const FEW = 8;
 function Shared({ t, own, id }: { t: TeamWords; own: readonly WordFix[]; id: string }) {
   const [all, setAll] = useState(false);
   const [msg, setMsg] = useState("");
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), words = useRef<HTMLUListElement>(null);
   const name = t.team?.name, rows = all ? t.list : t.list.slice(0, FEW);
+  useListMotion(words, rows.map((w) => w.key), { ready: t.phase === "open" });
   // The row goes with the button that was pressed: the keyboard goes to the one in its place.
   useKeepFocus(root, ({ at }) => { const left = root.current?.querySelectorAll<HTMLElement>("li button") ?? []; return left[Math.min(at, left.length - 1)] ?? root.current?.querySelector<HTMLElement>("h5"); }, { rows: "li" });
   const act = async (run: () => Promise<void>, done: string) => { setMsg(""); try { await run(); setMsg(done); } catch (e) { setMsg(problem(e)); } };
@@ -104,7 +108,7 @@ function Shared({ t, own, id }: { t: TeamWords; own: readonly WordFix[]; id: str
     const mine = own.some((f) => wordKey(f.from) === wordKey(w.from)), off = t.isOff(w);
     const state = w.waiting ? "Waiting to send" : w.mine ? "" : mine ? "Yours is used for you" : off ? "Off for you" : "";
     return (
-      <li key={w.key}>
+      <li key={w.key} data-flip-key={w.key}>
         <div class="fix-words"><div><Pair {...w} /></div><p class="sub">Shared by {w.mine ? "you" : <bdi>{w.by}</bdi>}{state && ` · ${state}`}</p></div>
         {w.mine ? t.canWrite && <Button size="sm" kind="ghost" label={`Stop sharing “${w.to}”`} onClick={() => void act(async () => t.team?.stop(w.key), t.status === "offline" ? `“${w.to}” stops being shared when you are back online.` : `“${w.to}” is no longer shared.`)}>Stop sharing</Button>
           : !mine && <Toggle on={!off} label={`Use “${w.to}” for “${w.from}” when I talk`} onChange={(on) => void act(() => t.setOff(w, !on).catch(() => { throw new Error(FAILED); }), "")} />}
@@ -126,7 +130,7 @@ function Shared({ t, own, id }: { t: TeamWords; own: readonly WordFix[]; id: str
       )}
       {rows.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
-        <ul role="list" aria-labelledby={`${id}-team`}>{rows.map(row)}</ul>
+        <ul ref={words} role="list" aria-labelledby={`${id}-team`}>{rows.map(row)}</ul>
       )}
       {t.list.length > FEW && <Button size="sm" kind="ghost" icon={all ? "up" : "down"} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${t.list.length - FEW} more`}</Button>}
       <p class="fix-said" role="status">{msg}</p>

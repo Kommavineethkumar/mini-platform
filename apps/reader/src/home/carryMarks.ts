@@ -2,9 +2,10 @@
 // the excerpts and the pin (carry.ts): what words were made into (passon/), the ribbon (sitting/), the stamp of its tag (paper/), so
 // that a bill is not offered twice, and the dates that are kept (dates/). Only a tool that is on is read or moved; for one that was
 // off, `carryMarks` runs again the next time the PDF opens. Nothing that is kept at the new path is replaced. Fetched when needed.
-import { datesKey, moveBack, moveDates, readDates, writeDates } from "../dates/model";
+import { datesKey, moveBack, moveDates, readDates, writeDatesOver } from "../dates/model";
 import { docOf, moveKept, paperKey, readKept } from "../paper/store";
-import { LIMITS, passKey, readMarks, writeMarks } from "../passon/model";
+import { LIMITS, passKey, readMarks, writeMarks, writeMarksOver } from "../passon/model";
+import { leftOut } from "../stored";
 import { moveSitting, readSittings, sitKey, writeSittings } from "../sitting/model";
 import type { CarryKv } from "./carry";
 import type { MarkLabs } from "./markLabs";
@@ -26,14 +27,15 @@ type Undo = () => Promise<unknown>;
 /** One key for each PDF: the new one is written before the old one is let go of. */
 async function carryPassed(kv: CarryKv, ws: string, from: string, to: string): Promise<Undo | null> {
   const [a, b] = [passKey(ws, from), passKey(ws, to)], raw = await kv.get(a, ws), old = readMarks(raw);
-  if (!old.length) return null;
+  // What cannot be read here stays, and so does the rest: nothing is let go of that did not come.
+  if (!old.length || leftOut(raw, "marks", old.map((m) => m.id)).length) return null;
   const mine = new Set(old.map((m) => m.id));
   // More than one PDF may have: they stay where they are.
-  if (!(await change(kv, ws, b, (v) => { const here = readMarks(v).filter((m) => !mine.has(m.id)); return here.length + old.length > LIMITS.marks ? null : writeMarks([...here, ...old]); }))) return null;
+  if (!(await change(kv, ws, b, (v) => { const here = readMarks(v).filter((m) => !mine.has(m.id)); return here.length + old.length > LIMITS.marks ? null : writeMarksOver(v, [...here, ...old]); }))) return null;
   if (kv.delete) await kv.delete(a, ws); else await kv.set(a, writeMarks([]), ws);
   return async () => {
     await kv.set(a, raw, ws);
-    await change(kv, ws, b, (v) => writeMarks(readMarks(v).filter((m) => !mine.has(m.id))));
+    await change(kv, ws, b, (v) => writeMarksOver(v, readMarks(v).filter((m) => !mine.has(m.id))));
   };
 }
 /** One list for a workspace: the PDF's line in it gets the new path. */
@@ -43,8 +45,8 @@ async function carryLine<T>(kv: CarryKv, ws: string, key: string, read: (raw: un
 }
 async function carryDates(kv: CarryKv, ws: string, from: string, to: string): Promise<Undo | null> {
   let was = readDates(null).items;
-  const went = await change(kv, ws, datesKey(ws), (raw) => { const k = readDates(raw), next = moveDates(k, from, to); was = k.items.filter((d) => d.path === from); return next && writeDates(next); });
-  return went ? () => change(kv, ws, datesKey(ws), (raw) => writeDates(moveBack(readDates(raw), was))) : null;
+  const went = await change(kv, ws, datesKey(ws), (raw) => { const k = readDates(raw), next = moveDates(k, from, to); was = k.items.filter((d) => d.path === from); return next && writeDatesOver(raw, next); });
+  return went ? () => change(kv, ws, datesKey(ws), (raw) => writeDatesOver(raw, moveBack(readDates(raw), was))) : null;
 }
 
 /** Whether a tool that is on keeps something for the PDF at `path`. */

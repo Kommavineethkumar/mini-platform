@@ -6,7 +6,7 @@ import { childAskLine, shownRunStatus } from "./childRequests";
 import type { FamilyView } from "./agents/family";
 import { haltedSummary } from "./halted";
 import { plainTextOf } from "./MessageMenu";
-import { runFailureWords } from "./runFailure";
+import { runFailure } from "./runFailure";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
 import { numbersMasked } from "../core/stain-number";
 import { askedOf } from "./waitingCard";
@@ -56,10 +56,12 @@ export function runSaid(view: FamilyView, run: Run | undefined, name = "The agen
     if (run.paused) return { key: `${id}:paused`, text: `${name} is paused.`, kind: "live" };
     const step = [...run.steps].reverse().find((x) => x.kind === "tool" && x.status === "running");
     if (step) return { key: `${id}:step:${step.id}`, text: sentence(cut(stepTitleMasked(step))), kind: "step" };
+    // Said once for each wait, without the seconds, which change all the time.
+    if (run.modelWait) return { key: `${id}:model:${run.modelWait.since}`, text: `The model does not answer yet. ${name} keeps trying.`, kind: "live" };
     return { key: `${id}:working`, text: `${name} is working.`, kind: "live" };
   }
   const end = (text: string): RunSaid => ({ key: `${id}:${status}`, text, kind: "end" });
-  const failure = status === "error" ? runFailureWords(run.error) : undefined;
+  const failure = status === "error" ? runFailure(run) : undefined;
   if (failure) return end(`${name} could not answer. ${failure.text}`);
   if (status === "error") return end(sentence(`${name === "The agent" ? "The run" : `${name}'s run`} failed: ${cut(run.error ?? "unknown error")}`));
   if (status === "interrupted") return end("The run was interrupted. You can resume it.");

@@ -27,7 +27,7 @@ describe("reflow article", async () => {
     expect(host.querySelector("h3.rh")?.textContent).toBe("Structured Reflow Fixture");
     expect(host.querySelector("section[aria-label='Page 1']")).toBeTruthy();
     expect(host.querySelector("pre[aria-label='Code'] code")?.textContent).toContain("return a + b");
-    expect(host.querySelector("[role=region][aria-label=Table] table")).toBeTruthy();
+    expect(host.querySelector("section[aria-label=Table] table")).toBeTruthy();
     expect(host.querySelector("[role=math]")?.getAttribute("aria-label")).toBe("E = mc^2");
     expect(host.querySelector(".pagemark")?.getAttribute("aria-hidden")).toBe("true"); // the section already carries the page label
     expect(host.querySelector("blockquote")).toBeTruthy();
@@ -38,7 +38,7 @@ describe("reflow article", async () => {
     const heading = host.querySelector("h3.rh")!;
     expect(host.querySelector("h1.sr")).toBeTruthy();
     expect(heading.textContent).toBe("Structured Reflow Fixture");
-    expect(heading.getAttribute("data-block-id")).toBe(model!.pages[0]!.blocks[0]!.id);
+    expect(heading.getAttribute("data-block-id")).toBe(model!.pages[0].blocks[0].id);
     expect(heading.querySelector("mark")?.textContent).toBe("Reflow");
   });
 
@@ -113,7 +113,7 @@ describe("chrome", () => {
     expect(toolbar.getAttribute("aria-label")).toBe("Reader controls");
     expect(["lg-filter", "lg-overlay", "lg-specular"].every((c) => toolbar.querySelector(`.${c}`))).toBe(true);
     for (const b of toolbar.querySelectorAll("button")) expect(b.getAttribute("aria-label")).toBeTruthy();
-    expect(toolbar.querySelector("[aria-label='Reading view (reflow)']")?.getAttribute("aria-pressed")).toBe("true");
+    expect(toolbar.querySelector("[aria-label='Reading view']")?.getAttribute("aria-pressed")).toBe("true");
     // What opens a menu or a panel says so, and whether it is open; it is no on/off button.
     expect(["Appearance", "More"].map((l) => toolbar.querySelector(`[aria-label='${l}']`)).map((b) => [b?.getAttribute("aria-haspopup"), b?.getAttribute("aria-expanded"), b?.getAttribute("aria-pressed")]))
       .toEqual([["dialog", "false", null], ["menu", "false", null]]);
@@ -133,8 +133,8 @@ describe("chrome", () => {
     const onChange = vi.fn();
     await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" spreadsAllowed onChange={onChange} onRotate={noop} onClose={noop} />, host); });
     const group = host.querySelector("[role=radiogroup][aria-label='Reading mode']")!;
-    expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent!.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
-    await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent!.includes("Sepia")) as HTMLButtonElement).click(); });
+    expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
+    await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent.includes("Sepia")) as HTMLButtonElement).click(); });
     expect(onChange).toHaveBeenCalledWith({ mode: "sepia" });
     await act(async () => { (host.querySelector("[aria-label='Larger text']") as HTMLButtonElement).click(); });
     const patch = onChange.mock.calls.at(-1)![0] as (p: typeof DEFAULT_PREFS) => unknown;
@@ -144,10 +144,40 @@ describe("chrome", () => {
     expect(host.querySelector(".mode.auto .swatch .aa")).toBeTruthy();
   });
 
+  it("Contents opens at the chapter that is on the page and follows it, and stays put while the row is in sight", async () => {
+    const outline = Array.from({ length: 50 }, (_, i) => ({ title: `Chapter ${i + 1}`, page: i * 20 + 1, level: 1, source: "pdf" as const }));
+    // Rows of 20 px in a box of 200, as a layout would have them.
+    const place = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const box = host.querySelector(".side-body"), n = [...host.querySelectorAll(".outline button")].indexOf(this);
+      return n < 0 ? new DOMRect(0, 0, 280, 200) : new DOMRect(0, n * 20 - (box?.scrollTop ?? 0), 280, 20);
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    const show = async (chapter: number, tab: "outline" | "results" = "outline") => { await act(async () => { render(<Sidebar tab={tab} onTab={noop} outline={outline} chapter={outline[chapter]} hits={[]} totalHits={0} query="x" textReady progress="" onPage={noop} onHit={noop} onClose={noop} />, host); }); return host.querySelector(".side-body")?.scrollTop; };
+    expect(await show(25)).toBe(410);
+    expect(await show(26)).toBe(410);
+    expect(await show(31)).toBe(446);
+    await show(31, "results");
+    expect(await show(0)).toBeLessThanOrEqual(0);
+    place.mockRestore(); height.mockRestore();
+  });
+  it("gives the keyboard to the chapter on the page when Contents was opened with a key, and leaves it with a pointer", async () => {
+    const outline = [1, 2, 3].map((n) => ({ title: `Chapter ${n}`, page: n, level: 1, source: "pdf" as const }));
+    const button = document.body.appendChild(document.createElement("button"));
+    button.setAttribute("aria-label", "Contents and search results");
+    const matches = vi.spyOn(button, "matches");
+    for (const key of [true, false]) {
+      matches.mockReturnValue(key);
+      button.focus();
+      await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} />, host); });
+      expect(document.activeElement?.textContent).toBe(key ? "Chapter 22" : "");
+      await act(async () => { render(null, host); });
+    }
+    button.remove();
+  });
   it("the sidebar lists contents with the current chapter marked, and search results with their pages", async () => {
     const onPage = vi.fn(), onHit = vi.fn();
     const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }, { title: "Two", page: 4, level: 2, source: "pdf" as const }];
-    await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]!} hits={[]} totalHits={0} query="" textReady progress="" onPage={onPage} onHit={onHit} onClose={noop} />, host); });
+    await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]} hits={[]} totalHits={0} query="" textReady progress="" onPage={onPage} onHit={onHit} onClose={noop} />, host); });
     expect(host.querySelector("[aria-current=location]")?.textContent).toContain("Two");
     await act(async () => { (host.querySelectorAll(".outline button")[1] as HTMLButtonElement).click(); });
     expect(onPage).toHaveBeenCalledWith(4);

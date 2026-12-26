@@ -26,11 +26,12 @@ function commentsOf(answer: unknown): HandoverComment[] {
 }
 
 export async function readMoved(client: Client, ctx: Context, me: string, last: number | null, live: () => boolean, now = Date.now()): Promise<Offer | null> {
-  const answer = await client.request<{ board?: { columns?: { id?: unknown }[] }; tasks?: MovedTask[] }>("GET", `projects/${encodeURIComponent(bare(ctx.project))}/board`);
+  const answer = await client.request<{ board?: { columns?: { id?: unknown; name?: unknown }[] }; tasks?: MovedTask[] }>("GET", `projects/${encodeURIComponent(bare(ctx.project))}/board`);
   if (!Array.isArray(answer?.board?.columns) || !Array.isArray(answer.tasks)) throw new Error("Portal returned an incomplete task board.");
   const tasks = answer.tasks.filter(t => t && typeof t.id === "string" && typeof t.title === "string" && typeof (t.columnId ?? t.column) === "string");
   const doneColumn = String(answer.board.columns.at(-1)?.id ?? "done"), since = movedSince(last, now);
   const queue = commentsWanted(tasks, me, since, doneColumn), comments = new Map<string, HandoverComment[]>();
+  const places = new Map(answer.board.columns.map(c => [String(c?.id), String(c?.name ?? c?.id)]));
   let missed = false;
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let t = queue.shift(); t && live(); t = queue.shift()) {
@@ -38,7 +39,7 @@ export async function readMoved(client: Client, ctx: Context, me: string, last: 
       catch { missed = true; }
     }
   }));
-  return live() ? { lines: movedLines({ tasks, doneColumn, people: readPeople(answer), me, since, comments }), last, missed } : null;
+  return live() ? { lines: movedLines({ tasks, doneColumn, people: readPeople(answer), me, since, comments, now, places }), last, missed } : null;
 }
 
 export interface Moved { offer: Offer | null; failed: boolean; look(): void; close(): void }

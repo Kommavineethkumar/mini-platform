@@ -2,7 +2,7 @@
 // search over the other apps to add to it. One quiet line until something is there.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, Icon, IconButton, ListRow, useListMotion } from "@mini/kit";
+import { Button, ErrorNote, Icon, IconButton, ListRow, useListMotion, actionsHere } from "@mini/kit";
 import {
   BRING_MAX, addThing, broughtTo, countSaid, lastBrought, putBack, removeThing, sameKey, setEvery, thingIcon, thingWhere,
   type BringTo, type Brought, type Kept,
@@ -19,7 +19,7 @@ import type { BringStore } from "./useBring";
 
 export const bringClient: FindClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<unknown>,
-  actions: () => mini.cap<unknown>("actions.invoke", "list", {}),
+  actions: () => actionsHere<unknown>(mini),
 };
 export const bringHost: BringHost = {
   request: (method, path) => mini.request<unknown>(method as "GET", path),

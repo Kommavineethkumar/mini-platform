@@ -6,7 +6,6 @@ import { checkMini, type CheckInput, type CheckResult } from "./core/check";
 import { groupsWidget, summaryWidget } from "./core/widgets";
 import { appName, bytes } from "./core/format";
 import { groupName } from "./core/model";
-import manifest from "../manifest.json";
 
 export type Actions = {
   "sysmon.snapshot.v1": { input: Record<string, never>; output: { cpuPercent: number; memoryBytes: number; diskBytes: number; processes: number; uptimeMs: number; groups: { name: string; cpuPercent: number; memoryBytes: number; processes: number }[]; health: MetricsSnapshot["health"]; note: string } };
@@ -31,7 +30,9 @@ export default defineWorker<Actions>({
 
   async "sysmon.report.v1"(_input, ctx) {
     const snapshot = await ctx.cap<MetricsSnapshot>("host.metrics", "snapshot", { wait: true });
-    return { report: buildReport({ snapshot, appVersion: manifest.version, now: Date.now() }) };
+    // The version of the package that runs. The manifest beside this file only says where the count starts (tools/app-version.mjs).
+    const { app } = ctx as typeof ctx & { app: { version: string } };
+    return { report: buildReport({ snapshot, appVersion: app.version, now: Date.now() }) };
   },
 
   async "sysmon.check.v1"(input, ctx) {

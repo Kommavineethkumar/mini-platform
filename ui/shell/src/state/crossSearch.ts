@@ -10,6 +10,7 @@
 // open there (`editor.files.recent.v1`). A source that fails is named in `failed` (the palette shows a small notice). An
 // answer that lands after a workspace switch is dropped (`currentHits`), and a tab, open file or chat is checked again
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
+import { headOf } from "./headOf";
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { dueWords, goneWords, moreNoun, moreSources, stillThere, type MoreKind } from "./crossSources";
@@ -49,6 +50,8 @@ export interface CrossHit {
   params?: Record<string, unknown>;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
+  /** One matching line of a file or a note (state/fileLines.ts): the exact words it was found by. `line` is its number, `hay` the line. */
+  phrase?: string;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
   /** A live session: what it came to, in its app's words (its row's `about`), shown beside the list. */
@@ -111,7 +114,9 @@ export function hitsFromConversations(out: unknown, q: string, appId: string, ma
     .map((c) => ({ id: `chat:${appId}:${str(c.id)}`, kind: "chat" as const, title: str(c.title) || "Untitled chat", sub: str(c.preview) || str(c.summary) || "Agent conversation", appId, ref: str(c.id) }));
 }
 
-const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
+/** A note's words without the signs they are written with, for one line of them ("## Plan", "- [x] Call", "**now**"). */
+export const unmarked = (s: string): string => s.replace(/^[ \t]*(?:#{1,6}|>|[-*+](?:[ \t]+\[[ xX]\])?)[ \t]+/gm, "").replace(/(\s)(?:#{2,6}|[-*+] \[[ xX]\])(?=\s)/g, "$1").replace(/\*\*/g, "").replace(/[ \t]{2,}/g, " ");
 const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -120,7 +125,7 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export function hitsFromNotes(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text)), max).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
-    const snippet = clip(str(n.snippet) || str(n.text));
+    const snippet = clip(unmarked(str(n.snippet) || str(n.text)));
     return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000), ...(typeof n.pinned === "boolean" ? { facts: { pinned: n.pinned } } : {}) };
   });
 }
@@ -156,7 +161,8 @@ export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER
     column: str(t.columnId), due: str(t.due) || null, columns,
     ...(str(board?.doneColumn) ? { reviewed: str(board?.doneColumn) } : {}), ...(board?.readOnly === true ? { readOnly: true as const } : {}),
   });
-  return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id)).slice(0, max).map((t) => ({
+  // A card a new board starts with (`starter`) is about the board: nothing the person has written.
+  return arr((out as { tasks?: unknown })?.tasks).filter((t) => str(t.id) && t.starter !== true).slice(0, max).map((t) => ({
     id: `task:${appId}:${str(t.id)}`, kind: "task" as const, title: str(t.title) || "Untitled task",
     sub: [str(t.column), str(t.assignee), str(t.due) && dueWords(str(t.due), now)].filter(Boolean).join(" · ") || "Board task", appId, ref: str(t.id), hay: clip(str(t.notes), 4000),
     ...(columns.length && str(t.columnId) ? { facts: factsOf(t) } : {}),
@@ -205,6 +211,13 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
   });
 }
 
+/** The file or note a matching line stands in, for what is remembered or named by the whole of it. Any other hit as it is. */
+export function wholeHit(h: CrossHit): CrossHit {
+  if (!h.phrase) return h;
+  const { phrase: _phrase, line: _line, hay: _hay, ...rest } = h;
+  return { ...rest, id: `${h.kind}:${h.appId}:${h.ref ?? ""}` };
+}
+
 export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }
 /** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history, team pages). */
 export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): HitTarget | null {
@@ -233,12 +246,14 @@ export function botTriggerInput(action: Pick<ActionInfo, "input"> | undefined, b
   return { conversationId: botId, kind: "event", payload: props.payload?.type === "object" ? {} : "{}" };
 }
 
-/** Drop the other rows for pages that are already open as tabs, and a visit to a page that the team shares: that row says who shared it. */
+/** Drop the other rows for pages that are already open as tabs, a bot's chat where the bot itself is listed, and a visit to a page that the team shares: that row says who shared it. */
 export function dedupe(hits: CrossHit[]): CrossHit[] {
   const open = new Set(hits.filter((h) => h.kind === "tab" && h.url).map((h) => h.url));
   const shared = new Set(hits.filter((h) => h.kind === "teampage").map((h) => h.url));
+  const bots = new Set(hits.filter((h) => h.kind === "bot").map((h) => `${h.appId} ${h.ref}`));
   const seen = new Set<string>();
   return hits.filter((h) => {
+    if (h.kind === "chat" && bots.has(`${h.appId} ${h.ref}`)) return false;
     if (h.kind !== "tab" && h.url && open.has(h.url)) return false;
     if (h.kind === "history" && shared.has(h.url)) return false;
     if (seen.has(h.id)) return false;

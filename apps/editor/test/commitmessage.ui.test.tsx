@@ -148,7 +148,7 @@ it("says why not: another workspace, nothing left to commit, or the switch is of
   mocks.lab = false;
   await act(async () => { render(null, root); }); await act(async () => { render(<App />, root); });
   await answer(MESSAGE);
-  await soon(() => expect(mocks.toast).toHaveBeenLastCalledWith("Turn on Review and commit in Settings > Labs to use a commit message here."));
+  await soon(() => expect(mocks.toast).toHaveBeenLastCalledWith("Turn on Review and commit in Settings › Advanced › Labs to use a commit message here."));
 });
 
 it("with nothing left to commit, a branch's own commits can be described for a pull request; not on main", async () => {

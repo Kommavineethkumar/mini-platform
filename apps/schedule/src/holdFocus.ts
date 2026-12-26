@@ -17,28 +17,32 @@ export const FOCUS_LISTED = 8;
 export const FOCUS_TITLE = "Focus time";
 export const FOCUS_NOTE = "Held from an open stretch in Schedule.";
 
-/** An open stretch, and the part of it one press would hold. */
-export interface Stretch { open: Span; hold: Span }
+/** An open stretch, and the part of it one press would hold. `kept`: that part is time the team keeps free of meetings (kept.ts). */
+export interface Stretch { open: Span; hold: Span; kept?: true }
 
 /**
  * The stretches of the days starting at `days`, soonest first: in working hours, from now on, at least
  * `FOCUS_MIN` minutes once the start is on a quarter hour. `me` is null where every event is this person's (a local schedule).
+ * `kept`: the times the team keeps free of meetings. A stretch with enough of one in it is held there.
  */
-export function focusStretches(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours?: WorkHours): Stretch[] {
+export function focusStretches(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours?: WorkHours, kept: readonly Span[] = []): Stretch[] {
   const busy = occurrences.filter((o) => me === null || takesTimeOf(o, me, me)).map((o) => o.value);
   const today = startOfDay(now);
   return days.filter((d) => d >= today).flatMap((d) => openStretches(busy, d, Math.max(now, d), false, hours).flatMap((s) => {
     const start = quarterFrom(s.start);
     if (s.end - start < FOCUS_MIN * MINUTE) return [];
-    return [{ open: { start, end: s.end }, hold: { start, end: Math.min(s.end, start + FOCUS_HOLD * MINUTE) } }];
+    const open = { start, end: s.end }, holdIn = (at: Span) => ({ start: at.start, end: Math.min(at.end, at.start + FOCUS_HOLD * MINUTE) });
+    const quiet = kept.map((k) => ({ start: quarterFrom(Math.max(start, k.start)), end: Math.min(s.end, k.end) })).find((k) => k.end - k.start >= FOCUS_MIN * MINUTE);
+    return [quiet ? { open, hold: holdIn(quiet), kept: true as const } : { open, hold: holdIn(open) }];
   }));
 }
 
-/** The one to offer first: the longest on the day in view, else the longest of the week. Of two as long, the sooner. */
+/** The one to offer first: on the day in view, else in the week, one in time kept free of meetings, else the longest. Of two as long, the sooner. */
 export function bestStretch(all: Stretch[], preferDay: number | null): Stretch | undefined {
   const onDay = preferDay === null ? [] : all.filter((s) => s.open.start >= preferDay && s.open.start < addDays(preferDay, 1));
   const long = (s: Stretch) => s.open.end - s.open.start;
-  return (onDay.length ? onDay : all).reduce<Stretch | undefined>((best, s) => (!best || long(s) > long(best) ? s : best), undefined);
+  const from = onDay.length ? onDay : all, quiet = from.filter((s) => s.kept);
+  return (quiet.length ? quiet : from).reduce<Stretch | undefined>((best, s) => (!best || long(s) > long(best) ? s : best), undefined);
 }
 
 /** The event a held stretch becomes. Schedule has no kind for focus: it is a build session, as the River's blocks are. */

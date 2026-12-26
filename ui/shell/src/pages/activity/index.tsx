@@ -280,10 +280,10 @@ export function ActivityPage(props: PageProps) {
 
         <SaidWhenSettled text={(q.trim() || actor !== "all" || app) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${moreRows ? " so far" : ""}` : older.looking || older.failed ? "" : "No events match") : ""} />
 
-        {(folded > 0 || lookUps) && !q.trim() && <div class="act-folded muted">
+        {(folded > 0 || lookUps) && !q.trim() && <div class="act-find"><div class="act-folded muted">
           <span>{lookUps ? "Look-ups made for you are in the list." : `${plural(folded, "look-up")} made for you, such as a search asking each app, ${folded === 1 ? "is" : "are"} left out. They changed nothing.`}</span>
           <Button size="sm" kind="ghost" onClick={() => setLookUps(!lookUps)}>{lookUps ? "Leave them out" : "Show them"}</Button>
-        </div>}
+        </div></div>}
 
         {/* A failed refresh is said above the list, where it is seen, not below the last row. */}
         {events.error && events.data && (labPremended.value
@@ -293,15 +293,14 @@ export function ActivityPage(props: PageProps) {
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
           : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
-          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
+          : <div ref={table} class="act-list"><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={<Empty icon="history" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
-                { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
-                { key: "who", title: "Who", width: 170, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
+                { key: "who", title: "Who", width: 190, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
                   const origin = originOf(e);
                   const tag = origin?.tag;
                   const name = actorLabel(e.actor, names);
-                  return <span title={name} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}><span style={{ flex: "none", color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}>{e.actor.kind === "app" ? <AppIcon appId={e.actor.appId} name={actorLabel(e.actor, names)} size={16} /> : <span style={{ display: "inline-flex", justifyContent: "center", width: 16 }}><Icon name={actorIcon(e.actor)} size={14} /></span>}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
+                  return <span title={name} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><span style={{ flex: "none", color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}>{e.actor.kind === "app" ? <AppIcon appId={e.actor.appId} name={actorLabel(e.actor, names)} size={24} /> : <span class="act-actor"><Icon name={actorIcon(e.actor)} size={14} /></span>}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
                 }} /> },
                 { key: "what", title: "What", render: (e) => <Kept e={e} deps={[...whatDeps, repeats.get(e.id)?.times]} draw={(e) => {
                   const call = callsShown ? callOf(e) : null, again = repeats.get(e.id);
@@ -314,12 +313,13 @@ export function ActivityPage(props: PageProps) {
                     </span>
                   );
                 }} /> },
-                { key: "dec", title: "Result", width: 160, render: (e) => <Kept e={e} deps={resultDeps} draw={(e) => {
+                { key: "dec", title: "Result", width: 130, render: (e) => <Kept e={e} deps={resultDeps} draw={(e) => {
                   const r = resultView(e);
                   // Pre-mended, STA-21: a read Mini refused while locked was not a failure, so the list says so.
                   const refused = premended ? whyFailed(e)?.pill : undefined;
-                  return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
+                  return refused ? <Pill kind="warn">{refused}</Pill> : r.kind === "ok" ? <span class="act-ok"><Icon name="check" size={14} />{r.text}</span> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
+                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
               ]} /></div>}
       </Body>
 
@@ -332,7 +332,7 @@ export function ActivityPage(props: PageProps) {
           <KV keyWidth={110} rows={[
             ["When", fullTime(selected.at)],
             ...(repeats.get(selected.id) ? [["Times", `${repeats.get(selected.id)!.times}, since ${clock(repeats.get(selected.id)!.since)}`] as [string, any]] : []),
-            ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
+            ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor) ? ` · ${actorSub(selected.actor)}` : ""}`],
             ...(selected.appId ? [["App", names[selected.appId] ?? appWords(selected.appId)] as [string, any]] : []),
             ["Result", why?.pill ?? resultView(selected).text],
             ...((repeats.get(selected.id)?.workspaces.length ?? 0) > 1 ? [["Workspaces", String(repeats.get(selected.id)!.workspaces.length)] as [string, any]] : workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),

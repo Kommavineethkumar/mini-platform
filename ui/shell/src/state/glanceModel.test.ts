@@ -507,7 +507,7 @@ describe("sound from the menu bar window", () => {
 describe("a widget's row that opens in place", () => {
   const w = { appId: "dev.mini.teamboard", widget: "my-open" };
   const row = { ...w, title: "My open tasks", text: "3 open" };
-  const unfolded = { ...w, appName: "Team board", rows: [{ key: "t1", title: "Send the invoice", button: { id: "t.done.v1", label: "Done", icon: "check" } }], actions: [{ id: "t.plan.v1", label: "Plan" }], add: { id: "t.add.v1", label: "Add a task" } };
+  const unfolded = { ...w, appName: "Board", rows: [{ key: "t1", title: "Send the invoice", button: { id: "t.done.v1", label: "Done", icon: "check" } }], actions: [{ id: "t.plan.v1", label: "Plan" }], add: { id: "t.add.v1", label: "Add a task" } };
   const over = { widgets: [row], unfolds: ["dev.mini.teamboard/my-open", "dev.mini.gone/w"], unfolded };
   const open = buildGlance(input(over));
   const tick = { kind: "widget", ...w, id: "t.done.v1", label: "Done", row: "t1" } as const;
@@ -539,6 +539,11 @@ describe("a widget's row that opens in place", () => {
     expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" })).toBe(true);
     // The words go to the box's own action, not to another one of the widget.
     expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.plan.v1", text: "Call Ana" })).toBe(false);
+    // So with a time and a length, and only what says one is read.
+    const when = { at: "2026-12-24T18:00:00.000Z" }, timed = buildGlance(input({ ...over, unfolded: { ...unfolded, add: { ...unfolded.add, when: true as const } } }));
+    const add = { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" } as const;
+    expect([glanceAllows(open, { ...add, when }), glanceAllows(timed, { ...add, when }), glanceAllows(timed, { ...add, minutes: 5 })]).toEqual([false, true, false]);
+    expect([parseGlanceAct({ ...add, when: { ...when, junk: 1 } }), parseGlanceAct({ ...add, minutes: 9 }), parseGlanceAct({ ...add, when: "6 PM" }), parseGlanceAct({ ...add, minutes: 0 })]).toEqual([{ ...add, when }, { ...add, minutes: 9 }, null, null]);
     // A day only for a box that has a place for one.
     expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana", day: "2026-12-25" })).toBe(false);
     const dated = buildGlance(input({ ...over, unfolded: { ...unfolded, add: { ...unfolded.add, day: true as const } } }));

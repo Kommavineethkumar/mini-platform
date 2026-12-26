@@ -257,6 +257,9 @@ impl Shared {
                     HookEvent::ShellKey(combo) => shell_key = Some(combo),
                     HookEvent::RecentTabs(act) => shell_call = Some(crate::scripts::recent_tabs_script(act)),
                     HookEvent::ShellRun(key) => shell_call = Some(crate::scripts::shell_run_script(key)),
+                    // The macOS menu has these, as it has the shell's shortcuts.
+                    HookEvent::BrowserKey(key) if self.forward_shell_keys => shell_call = Some(crate::scripts::browser_key_script(key)),
+                    HookEvent::BrowserKey(_) => {}
                     HookEvent::ShellChord(key) => shell_chord = Some(key),
                 }
             }
@@ -517,6 +520,29 @@ mod tests {
         reg.set_visible("web", false);
         assert_eq!(s.hook_outcome("web", steps, "secret"), HookOutcome::default(), "only a page the person sees");
         assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
+    }
+
+    #[test]
+    fn a_browser_key_goes_to_the_shell_of_a_visible_browser_pages_window_where_no_menu_has_it() {
+        let (mut s, _, reg) = shared();
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = true;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let find = r#"{"n":"secret","b":[{"k":"browserKey","key":"find"}]}"#;
+        let call = HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script: crate::scripts::browser_key_script("find") }), ..Default::default() };
+        assert_eq!(s.hook_outcome("web", find, "secret"), call);
+        assert_eq!(s.hook_outcome("web", find, "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("wv_1", find, "secret"), HookOutcome::default(), "only the Browser's pages");
+        assert_eq!(s.hook_outcome("agent", find, "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", find, "secret"), HookOutcome::default(), "only a page the person sees");
+        reg.set_visible("web", true);
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
+        assert_eq!(s.hook_outcome("web", find, "secret"), HookOutcome::default(), "the macOS menu has it");
     }
 
     #[test]

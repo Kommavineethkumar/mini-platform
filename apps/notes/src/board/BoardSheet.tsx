@@ -1,7 +1,7 @@
 // The sheet of "Add to-dos to Board": the note's open to-dos as tasks to check (and under them its decisions, decided.ts), one press that adds them one after another,
 // and the ones Board has already, with one press that ticks what is finished there. The rules are in model.ts, the calls and
 // the record of what was sent in send.ts.
-import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear } from "@mini/kit";
+import { Button, Checkbox, DateField, ErrorNote, Field, Icon, NumberField, Select, Sheet, Spinner, useKeepClear, useMakesRoom, Waiting } from "@mini/kit";
 import { mini, type Context } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { extractActionItemLines } from "../core";
@@ -21,6 +21,9 @@ interface Ready extends Rows { board: BoardNow; /** What a decision's task gets 
  */
 const once = (go: () => void) => (e: MouseEvent) => { if (e.detail < 2) go(); };
 const STOP_AFTER_MS = 500;
+
+/** As wide as its words need at the text size the person chose, and never past the row. */
+const wide = (px: number) => `min(100%, calc(${px}px * var(--text-scale, 1)))`;
 
 export interface BoardSheetProps {
   noteId: string; text: string; createdAt?: number | undefined; updatedAt?: number | undefined; at: Context | undefined; personal: boolean; me: string | null; readOnly: boolean; deps: BoardDeps;
@@ -65,7 +68,7 @@ export function BoardSheet(p: BoardSheetProps) {
       const sent = await settleOpen(p.deps, p.noteId, before, now_.tasks);
       if (!mine()) return;
       seen.current = new Set(sent.map((s) => s.key));
-      const next = rowsOf(now.current.text, now_, sent, { me: p.me, today });
+      const next = rowsOf(now.current.text, now_, sent, { me: p.me, today, made: p.createdAt ? dayOf(new Date(p.createdAt)) : undefined });
       const day = decidedDay(now.current.text, { id: p.noteId, createdAt: p.createdAt, updatedAt: p.updatedAt }, meetings, today);
       setReady((was) => ({ ...next, board: now_, decided: decidedWords(day, p.personal ? from : null, today), rows: keepEdits(was?.rows, next.rows) }));
       // What was added here stays where it was pressed; the rest is as Board and the note say now.
@@ -160,7 +163,7 @@ export function BoardSheet(p: BoardSheetProps) {
           : <Button onClick={once(close)}>Close</Button>}
     </>}>
       {!ready ? problem ? <div class="nb-stop"><ErrorNote error={`Board could not be read. ${problem}`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>
-        : <p class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</p> : <div ref={body} class="nb-body">
+        : <Waiting class="nb-say" role="status"><Spinner color="currentColor" label="" /> Reading Board</Waiting> : <div ref={body} class="nb-body">
         {offered.length > 0 && <>
           <p class="nb-say">{where}{from && todos.length > 0 && ` Each ${decisions.length ? "to-do" : "task"} says which note it is from.`}{tells && " Board tells the people you give one to."}{ready.namesStay && " Names stay in the titles, because this board is only yours."}</p>
           {asks.length > 0 && <Needs asks={asks} cannot={cannot} values={needs} people={ready.board.people} me={p.me} disabled={!!busy} onChange={(id, v) => setNeeds((x) => ({ ...x, [id]: v }))} />}
@@ -198,7 +201,8 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
   row: Row; went: Went | undefined; people: BoardNow["people"]; me: string | null; busy: boolean; dated: boolean;
   onDate: () => void; edit: (change: (r: Row) => Row) => void; onOpen: (task: string) => void;
 }) {
-  const box = useRef<HTMLLIElement>(null);
+  const box = useRef<HTMLLIElement>(null), main = useRef<HTMLDivElement>(null);
+  useMakesRoom(main, r.on ? "parts" : "", ":scope > .nb-parts");
   if (went?.is === "added") {
     return <li class="nb-row nb-is-added"><span class="nb-mark"><Icon name="check" size={14} /></span>
       <div class="nb-main"><span class="nb-t">{r.title}</span><span class="nb-hint">On Board</span></div>
@@ -208,15 +212,15 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
   return (
     <li ref={box} class="nb-row" data-off={r.on ? undefined : ""}>
       <Checkbox checked={r.on} disabled={busy} label={<span class="sr-only">Add “{r.title}”</span>} onChange={(on) => edit((x) => ({ ...x, on }))} />
-      <div class="nb-main">
+      <div ref={main} class="nb-main">
         <input class="inp" aria-label="Task title" title={r.title.length > 50 ? r.title : undefined} value={r.title} maxLength={TITLE_MAX} readOnly={busy} aria-invalid={r.on && !r.title.trim() ? true : undefined}
           onInput={(e) => { const title = e.currentTarget.value; edit((x) => ({ ...x, title })); }} />
         {r.on && !r.decision && <div class="nb-parts">
-          {people.length > 0 && <Select ariaLabel={`Who “${r.title}” is for`} width={190} value={r.who ?? ""} disabled={busy}
+          {people.length > 0 && <Select ariaLabel={`Who “${r.title}” is for`} width={wide(190)} value={r.who ?? ""} disabled={busy}
             options={[{ value: "", label: "No one yet" }, ...people.map((q) => ({ value: q.id, label: q.id === me ? `${q.name} (you)` : q.name }))]}
             onChange={(v) => edit((x) => ({ ...x, who: v || null, title: titleWith(x.read, x.title, x.who, v || null) }))} />}
           {!people.length && r.who && <span class="nb-hint">For you</span>}
-          {dated ? <DateField ariaLabel={`Due date of “${r.title}”`} width={170} value={r.due ?? ""} disabled={busy} onInput={(v) => edit((x) => ({ ...x, due: /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null }))} />
+          {dated ? <DateField ariaLabel={`Due date of “${r.title}”`} width={wide(170)} value={r.due ?? ""} disabled={busy} onInput={(v) => edit((x) => ({ ...x, due: /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null }))} />
             : <Button size="sm" kind="ghost" icon="cal" disabled={busy} onClick={() => { onDate(); setTimeout(() => box.current?.querySelector<HTMLElement>('input[type="date"]')?.focus(), 0); }}>Add a date</Button>}
         </div>}
         {went?.is === "failed" ? <p class="nb-hint nb-why" role="alert">Not added. {went.why}</p>

@@ -74,7 +74,7 @@ fn check_manager(tx: &mut Tx<'_>, org_id: &str, member: &str, manager: &str) -> 
         return Err(MiniError::invalid("A person cannot be their own manager.").with_detail(json!({"code": "manager_self"})));
     }
     let Some(m) = tx.org_member(org_id, manager)?.filter(|m| m.status == MemberStatus::Active) else {
-        return Err(MiniError::invalid("The manager must be an active member of this organization."));
+        return Err(MiniError::invalid("The manager must be an active member of this organisation."));
     };
     if m.role == OrgRole::Guest {
         return Err(MiniError::invalid("A guest cannot be anyone's manager.").with_detail(json!({"code": "manager_guest"})));
@@ -112,6 +112,9 @@ pub(super) fn member_json(m: &OrgMember, u: &User, full: bool) -> Value {
 pub struct MemberPatch {
     #[serde(default)]
     pub role: Option<String>,
+    /// The role `role` was chosen in place of (`still_their_role`).
+    #[serde(default)]
+    pub from: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub title: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
@@ -128,6 +131,8 @@ pub fn patch_member(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str, p:
         perm::require(tx, user, Perm::ManageMembers, &target)?;
     }
     if let Some(role) = &p.role {
+        let now = tx.org_member(&org.id, member_id)?.map(|m| m.role);
+        super::still_their_role(p.from.as_deref().map(Some), now.as_ref().map(|r| r.as_str()))?;
         super::orgs::set_member_role(tx, user, &org.id, member_id, role)?;
     }
     let mut m = tx

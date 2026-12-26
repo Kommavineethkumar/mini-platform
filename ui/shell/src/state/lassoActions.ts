@@ -40,7 +40,7 @@ export const LASSO_ICONS: readonly IconName[] = ["wand", "zap", "star", "agent",
 // (`share.text` to its `capture` view, docs/CONTRACT.md § 3.8), so the person sees what is kept and nothing is saved until they press
 // Save there, like every other "Save to Notes"; `create.note` stays the silent action for automations and custom shortcuts.
 export const BUILTIN_ACTIONS: readonly LassoAction[] = [
-  { id: "summarize", label: "Summarize", icon: "list", enabled: true, builtin: true, on: "text", run: { kind: "prompt", template: "Summarize the following in a few short bullet points. Keep the key facts and leave out filler.\n\n{text}" } },
+  { id: "summarize", label: "Summarise", icon: "list", enabled: true, builtin: true, on: "text", run: { kind: "prompt", template: "Summarise the following in a few short bullet points. Keep the key facts and leave out filler.\n\n{text}" } },
   { id: "translate", label: "Translate", icon: "globe", enabled: true, builtin: true, on: "text", run: { kind: "prompt", template: "Translate the following into the reader's language (English unless they have said otherwise). Reply with only the translation, nothing else.\n\n{text}" } },
   { id: "explain", label: "Explain", icon: "wand", enabled: true, builtin: true, on: "any", run: { kind: "prompt", template: "Explain the following in plain words, briefly: what it means and why it matters. Give an example only if it helps.\n\n{text}" } },
   { id: "copy", label: "Copy", icon: "copy", enabled: true, builtin: true, on: "text", run: { kind: "copy" } },

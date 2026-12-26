@@ -100,8 +100,10 @@ export function signedBy(u: Update, author: string | undefined): Update {
   return u.author ? { ...u, author: signed } : u;
 }
 
-/** A post this app writes by itself (a weekly check, a release snapshot): nobody checked in, and nobody chose its health. */
-export const isAutomatic = (u: Update): boolean => /^Weekly check \d{4}-W\d{2}:/.test(u.title ?? "") || u.body.startsWith("Release snapshot captured.");
+/** How the title of a week's summary begins (weekSummary.ts). */
+export const SUMMARY_TITLE = "Summary of the check-ins, ";
+/** A post that is put together from others (a weekly check, a release snapshot, a week's summary): nobody checked in with it, so nobody is counted as having. */
+export const isAutomatic = (u: Update): boolean => /^Weekly check \d{4}-W\d{2}:/.test(u.title ?? "") || !!u.title?.startsWith(SUMMARY_TITLE) || u.body.startsWith("Release snapshot captured.");
 
 /** Newest first, whatever order the list arrived in. */
 export const newestFirst = (feed: readonly Update[]): Update[] => [...feed].sort((a, b) => b.createdAt - a.createdAt);

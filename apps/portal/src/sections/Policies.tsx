@@ -2,18 +2,19 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
-import { Async, ErrorState, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
+import { Async, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
 import { Fold, ShowMore } from "../fold";
-import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, draftWaits, formToJson, jsonToForm, namedProblems, policyDelta, ruleProblem, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, draftWaits, formToJson, jsonToForm, namedProblems, policyDelta, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
+import { unreadSites } from "../policyRead";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 import { fmtBytes } from "../collab";
 import { List, Panel, Rows } from "../moves";
-import { COMMON_ACTIONS, actionWords, ruleChange, ruleErrors, ruleWords } from "../ruleWords";
+import { COMMON_ACTIONS, actionWords, audienceOptions, audienceValue, nobodyWords, ruleChange, ruleErrors, ruleWords } from "../ruleWords";
 
 export function Policies() {
   const s = useSession();
@@ -167,13 +168,12 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
           {pending ? ` · Draft: ${plural(changes.length, "change")}` : ""}
           {dirty ? " · Unsaved edits" : ""}
         </span>
-        <span style={{ flex: 1 }} />
-        {editable && <>
+        {editable && <span class="pt-headacts">
           <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { sayWhat(values); return; } setPublishing(true); }}>Publish…</Button>
-        </>}
+        </span>}
       </div>
-      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
+      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published.version}. Publish it, or restore the published version to start again.</Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
@@ -229,7 +229,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void publish()}>Publish v{version}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Impact</div>
-        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
+        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Accounts. Agent work already running keeps the rules it started with.</div>
       </div>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
@@ -259,7 +259,9 @@ function enforceNote(area: PolicyArea, key: string) {
 export function FieldRow({ area, f, first, value, onChange, error, disabled, hideNote = false, changes = [] }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean; hideNote?: boolean; /** What this setting will be once published, where that differs from now. */ changes?: PolicyDelta[] }) {
   // A setting that nothing applies yet says so beside itself: turning it on would look like it worked.
   const idle = hideNote && enforcerOf(area, f.key) === "none";
-  const note = <>{!hideNote && enforceNote(area, f.key)}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
+  // A list published another way than with this form may hold what Mini can't read.
+  const unread = area === "agent" && f.key === "domains" ? unreadSites((value as string[]) ?? []) : "";
+  const note = <>{!hideNote && enforceNote(area, f.key)}{unread && <div class="portal-policy-change">{unread} Write a site as example.com, or *.example.com for the sites under it.</div>}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
   const id = useId(), subId = `${id}-s`, errId = `${id}-e`;
   const sub = <><div id={subId}>{f.sub}{note}</div>{error && <div id={errId} style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
@@ -351,7 +353,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
         <Rows keys={rules.map((r) => r.action)} class="portal-list portal-rules" aria-label="High-risk action rules">
           {rules.map((r, i) => (
             <li key={r.action || i} class="portal-row">
-              <span class="portal-rule-words" title={r.action}>{ruleWords(r)}</span>
+              <span class="portal-rule-words" title={r.action}>{ruleWords(r)}{nobodyWords(r) && <span class="portal-rule-nobody">{nobodyWords(r)}</span>}</span>
               {!disabled && <>
                 <IconButton icon="edit" label={`Edit rule ${r.action || i + 1}`} onClick={() => setEditing(i)} />
                 <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />
@@ -360,7 +362,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
           ))}
         </Rows>
       )}
-      {error && <div class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       {editing !== null && !disabled && <RuleDialog key={editing} rule={rules[editing]} others={rules.filter((_, i) => i !== editing).map((r) => r.action)} onClose={() => setEditing(null)} onSave={save} />}
     </div>
   );
@@ -387,7 +389,7 @@ function RuleDialog({ rule, others, onClose, onSave }: { rule?: RiskRule; others
         onChange={(v) => { setOwn(v === "own"); setTried(false); upd({ action: v === "own" ? "" : v }); }} />
       {own && <Field label="Action" mono autoFocus value={r.action} placeholder="terminal.run git push" onInput={(action) => upd({ action })} onEnter={save} error={tried ? errors.action : undefined}
         hint="The action’s name. Words after it must also be in what the agent does. End with .* for everything in an app." />}
-      <Field label="Applies to" value={r.appliesTo} placeholder="Everyone" onInput={(appliesTo) => upd({ appliesTo })} onEnter={save} hint="Everyone, or a role such as Guests or Members." />
+      <Select label="Applies to" value={audienceValue(r.appliesTo)} options={audienceOptions(rule?.appliesTo ?? r.appliesTo)} onChange={(appliesTo) => upd({ appliesTo })} hint={nobodyWords(r) ? "Nobody has it. Choose who the rule is for." : undefined} />
       <Select label="Decision" value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v as RiskRule["decision"] })} />
       {r.decision === "admin" && <div class="portal-rule-pair">
         <Select label="Goes to" value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v as RiskRule["routeTo"] })} />

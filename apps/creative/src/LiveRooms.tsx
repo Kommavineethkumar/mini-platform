@@ -7,6 +7,7 @@
 // - `LiveNow`: the band of rooms on Home when Welcome home is off. It draws nothing when nobody else is in a session.
 import { useRef } from "preact/hooks";
 import { Button, peerHue, peerInitials } from "@mini/kit";
+import { shortLinks } from "./CardWords";
 import { cardCount, KIND_LABEL, type Listed } from "./model";
 import { doingText, peopleText, sinceText, type LiveRoom } from "./liveNow";
 import "./ActivityLine.css";
@@ -74,11 +75,11 @@ export function LiveNow({ rooms, rows, now, onOpen }: {
           return (
             <li key={room.session} class={`live-room ${row.kind}`} data-live-session={room.session}>
               <div class="live-room-top">
-                <span class="live-room-title">{row.title}</span>
+                <span class="live-room-title">{shortLinks(row.title)}</span>
                 <span class="live-room-since muted">{KIND_LABEL[row.kind]} · {going === "just now" ? "started just now" : going}</span>
               </div>
               <HereLine room={room} />
-              <Button kind="primary" size="sm" class="live-room-go" label={room.knock ? `Knock at ${row.title}` : `Hop in to ${row.title}`} onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".live-room")); onOpen(row); }}>{room.knock ? "Knock" : "Hop in"}</Button>
+              <Button kind="primary" size="sm" class="live-room-go" label={room.knock ? `Knock at ${shortLinks(row.title)}` : `Hop in to ${shortLinks(row.title)}`} onClick={(e: MouseEvent) => { hopFrom((e.currentTarget as HTMLElement).closest(".live-room")); onOpen(row); }}>{room.knock ? "Knock" : "Hop in"}</Button>
             </li>
           );
         })}

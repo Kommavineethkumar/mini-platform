@@ -4,6 +4,7 @@
 // A word the person watches for wins over everything: a post that has one always comes. After that, a word they leave out keeps a post
 // out of New, and so does a site they follow for a few words only when it has none of them. Nothing is deleted: such a post waits under
 // its site, and New says how many there were.
+import { KIND } from "./plays";
 import type { Post, Word } from "./types";
 import { formOf, mentions, needleOf, type Needle } from "./wordMatch";
 
@@ -21,9 +22,9 @@ export interface Chosen {
 export const NOTHING: Chosen = { words: [], needles: new Map() };
 export const chosenOf = (words: readonly Word[]): Chosen => ({ words, needles: new Map(words.map((w) => [w.id, needleOf(w.text)])) });
 
-type Said = Pick<Post, "title" | "summary"> & { topics?: string[] };
-/** What a post says of itself without its text. The parts are kept apart, so no phrase is found across two of them. */
-export const formsOf = (p: Said, text = ""): string[] => [p.title, p.summary, ...(p.topics ?? []), text].filter(Boolean).map(formOf);
+type Said = Pick<Post, "title" | "summary" | "plays"> & { topics?: string[] };
+/** What a post says of itself without its text. A video is found by "video", whatever its title says, so all of them can be left out. The parts are kept apart, so no phrase is found across two of them. */
+export const formsOf = (p: Said, text = ""): string[] => [p.title, p.summary, ...(p.topics ?? []), p.plays ? KIND[p.plays.kind] : "", text].filter(Boolean).map(formOf);
 export const finds = (forms: readonly string[], n: Needle): boolean => forms.some((f) => mentions(f, n));
 
 /** The keys of the needles a post mentions, to keep with it. */

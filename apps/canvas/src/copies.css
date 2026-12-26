@@ -1,0 +1,77 @@
+/* A board and what it became, kept in step (Labs, `labsOutAndBack`). The mark is the quiet pill of "Made in Builder" (madeMark.css); with
+   that mark at the same corner it takes the row under it. */
+.canvas-app .copy-mark[data-low] { margin-top: calc(1lh + var(--sp-4)); }
+.canvas-app .copy-mark[data-changes] { color: var(--ink); }
+.canvas-app .copy-pins[data-small] .copy-mark { padding: var(--sp-05); }
+.canvas-app .copy-pins[data-small] .copy-mark > span { display: none; }
+@media (pointer: coarse) { .canvas-app .copy-pins:not([data-small]) .copy-mark { min-height: 28px; } }
+
+/* The small panel is drawn in the document's overlay, outside the app's own box. */
+.copy-panel { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1); }
+.copy-panel p { margin: 0; }
+.copy-panel-title { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); }
+.copy-panel-title > svg { flex: none; color: var(--muted); }
+.copy-panel-title > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.copy-panel-says { color: var(--muted); font-size: var(--fs-sm); }
+.copy-panel-acts { display: flex; flex-direction: column; gap: var(--sp-05); margin-top: var(--sp-2); }
+.copy-panel-acts > .btn.ghost { justify-content: flex-start; }
+.copy-panel-acts > .btn.primary { justify-content: center; margin-bottom: var(--sp-05); }
+
+/* A frame that is a note and a table: a section for each, with a hairline between them. */
+.copy-panel + .copy-panel { margin-top: var(--sp-1); padding-top: var(--sp-25); border-top: 1px solid var(--hair-0); }
+
+/* The sheet. Two papers fanned side by side, their feet behind the bar that says what goes where. */
+.copy-sheet .copy-papers { flex: none; display: flex; justify-content: center; gap: var(--sp-5); height: 104px; margin-bottom: calc(var(--sp-4) * -1); overflow: hidden; padding-top: var(--sp-2); }
+.copy-sheet .copy-paper {
+  flex: none; box-sizing: border-box; width: 172px; height: 148px; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow);
+  display: flex; flex-direction: column; gap: var(--sp-1); overflow: hidden; color: var(--muted); font-size: var(--fs-meta); line-height: 1.35; animation: copy-settle var(--dur-layout) var(--ease) backwards;
+}
+.copy-sheet .copy-paper-board { rotate: -4deg; }
+.copy-sheet .copy-paper-other { rotate: 3deg; animation-delay: var(--dur-fast); }
+.copy-sheet .copy-paper > b { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.copy-sheet .copy-paper > :is(b, span:not(.copy-notes, .copy-cells)) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-sheet .copy-notes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
+.copy-sheet .copy-notes > i { height: 32px; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); background: var(--progress-wash); color: var(--progress-ink); font-style: normal; overflow: hidden; }
+/* A small table: hairlines for its rows and columns. */
+.copy-sheet .copy-cells { display: grid; border-top: 1px solid var(--hair-0); }
+.copy-sheet .copy-cells > i { min-height: 1lh; padding: var(--sp-05) var(--sp-1); border-bottom: 1px solid var(--hair-0); border-right: 1px solid var(--hair-0); font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy-sheet .copy-cells > i[data-head] { color: var(--ink); font-weight: var(--fw-semibold); }
+@keyframes copy-settle { from { opacity: 0; transform: translateY(12px); } }
+:root[data-motion="reduced"] .copy-sheet .copy-paper, :root[data-frame-hidden] .copy-sheet .copy-paper { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .copy-sheet .copy-paper { animation: none; } }
+
+.copy-sheet .copy-bar { position: sticky; top: 0; z-index: 1; flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); } /* style-ok: over the papers and the rows that scroll under it */
+.copy-sheet .copy-bar-words { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--muted); }
+.copy-sheet .copy-bar-words > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.copy-sheet .copy-bar-tell { display: block; color: var(--ink); }
+.copy-sheet .copy-bar > .btn { flex: none; }
+
+.copy-sheet .copy-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.copy-sheet .copy-group > :is(h3, p) { margin: 0; }
+.copy-sheet .copy-group > h3 { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.copy-sheet .copy-group > ul { margin: 0; padding: 0; list-style: none; }
+.copy-sheet .copy-row { padding: var(--sp-2) 0; border-top: 1px solid var(--hair-0); overflow-wrap: anywhere; }
+.copy-sheet .copy-row:first-child { border-top: 0; }
+.copy-sheet .copy-line { display: flex; align-items: baseline; gap: var(--sp-2); }
+.copy-sheet .copy-kind { flex: none; width: 4.5em; color: var(--muted); font-size: var(--fs-sm); }
+.copy-sheet .copy-sub { color: var(--muted); font-size: var(--fs-sm); }
+.copy-sheet .copy-words { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; white-space: pre-line; }
+.copy-sheet .copy-was { color: var(--muted); }
+.copy-sheet .copy-words del { text-decoration: line-through; }
+.copy-sheet .copy-words ins { text-decoration: underline; text-underline-offset: 2px; font-weight: var(--fw-semibold); }
+.copy-sheet .copy-both { display: flex; flex-direction: column; gap: var(--sp-15); }
+.copy-sheet .copy-both > .copy-kind { width: auto; }
+.copy-sheet .copy-both dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-05) var(--sp-2); margin: 0; }
+.copy-sheet .copy-both dt { color: var(--muted); font-size: var(--fs-sm); }
+.copy-sheet .copy-both dd { margin: 0; white-space: pre-line; }
+.copy-sheet .copy-both dd[data-kept] { font-weight: var(--fw-semibold); }
+.copy-sheet .copy-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.copy-sheet .copy-none { display: flex; align-items: center; gap: var(--sp-15); margin: 0; }
+
+/* Narrow: one column, no papers, and the bar with its one button stays at the foot, under the thumb. */
+@media (max-width: 520px) {
+  .copy-sheet .copy-papers { display: none; }
+  .copy-sheet .copy-bar { order: 9; top: auto; bottom: 0; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+  .copy-sheet .copy-kind { width: auto; }
+  .copy-sheet .copy-line { flex-direction: column; gap: var(--sp-05); }
+}

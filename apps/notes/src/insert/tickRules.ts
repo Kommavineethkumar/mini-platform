@@ -58,6 +58,24 @@ export function tickAt(text: string, pos: number): Ticked | null {
   return { edit: editTo(text, rewrite(text, (l, n) => (n === i ? setBox(l, on) : null)), pos), said: on ? "Ticked." : "Not ticked." };
 }
 
+/** A box at the start of a line, with or without a list's mark, as people type one: "[]", "[ ]", "[x]", "-[]". */
+const BOX = /^([ \t]*)(?:([-*+]|\d{1,9}[.)])([ \t]*))?\[([ xX]?)\]$/;
+
+/** A space at `pos`, right after a box at the start of its line: the line becomes a to-do. Null for any other space. */
+export function boxTyped(text: string, pos: number): Ticked | null {
+  // Looked at on every space: the note as a whole only once there is a box.
+  const typed = text.slice(text.lastIndexOf("\n", pos - 1) + 1, pos), box = BOX.exec(typed);
+  const line = box && linesOf(text)[lineAt(text, pos)];
+  if (!line || line.code) return null;
+  const [, indent = "", mark = "-", gap = "", tick = ""] = box;
+  const start = `${indent}${mark}${gap || " "}[${tick.trim() ? "x" : " "}] `;
+  // The space is all that was missing: it goes in as any other does.
+  if (start === `${typed} `) return null;
+  // "[] milk" where the words were there first keeps one space between.
+  const words = line.at + line.text.length > pos && /[ \t]/.test(text[pos] ?? "") ? pos + 1 : pos, end = line.at + start.length;
+  return { edit: { from: line.at, to: words, insert: start, selFrom: end, selTo: end }, said: "To-do added." };
+}
+
 /** Mod+Enter with the selection `from`..`to`. */
 export function tickLines(text: string, from: number, to: number): Ticked | null {
   const lines = linesOf(text);

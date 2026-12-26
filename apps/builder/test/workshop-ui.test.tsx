@@ -104,8 +104,8 @@ async function approveFirst(kv: KvLike) {
   const ben = await open(kv, BEN);
   await show(ben);
   await click(/^Review Support triage 1\.0\.0/);
-  await check("Acknowledge storage.kv");
-  await check("Acknowledge host.fs");
+  await check("Acknowledge Its own storage storage.kv");
+  await check("Acknowledge Files (read) host.fs");
   await click("Approve");
   return ben;
 }
@@ -120,7 +120,7 @@ describe("member: template → fixture → submit", () => {
     const steps = present(byLabel("Fixture run"));
     expect(steps.textContent).toContain("triage.score.v1");
     expect(steps.textContent).toContain("passed");
-    expect(text()).toMatch(/Frozen: version 1\.0\.0 · sha256 [0-9a-f]{12} · permissions storage\.kv, host\.fs/);
+    expect(text()).toMatch(/Frozen: version 1\.0\.0 · sha256 [0-9a-f]{12} · permissions Its own storage, Files \(read and change\)/);
     expect(present(button("Submit for review")).disabled).toBe(false);
     await click("Submit for review");
     expect(text()).toContain("Support triage 1.0.0 is waiting for review.");
@@ -219,9 +219,9 @@ describe("maintainer: review gate", () => {
     expect(present(byLabel("Package contents")).textContent).toContain("manifest.json");
     expect(present(byLabel("Permissions")).textContent).toMatch(/storage\.kv.*new/);
     expect(present(button("Approve")).disabled).toBe(true);
-    await check("Acknowledge storage.kv");
+    await check("Acknowledge Its own storage storage.kv");
     expect(present(button("Approve")).disabled).toBe(true);
-    await check("Acknowledge host.fs");
+    await check("Acknowledge Files (read) host.fs");
     expect(present(button("Approve")).disabled).toBe(false);
     await click("Approve");
     expect(present(byLabel("Review queue")).textContent).toContain("Nothing is waiting for review.");
@@ -247,8 +247,8 @@ describe("maintainer: review gate", () => {
     await submitAs(ben);
     await click("Review Support triage 1.0.0");
     expect(present(byLabel("Review of Support triage 1.0.0")).textContent).toContain("This is your own submission");
-    await check("Acknowledge storage.kv");
-    await check("Acknowledge host.fs");
+    await check("Acknowledge Its own storage storage.kv");
+    await check("Acknowledge Files (read) host.fs");
     expect(present(button("Approve")).disabled).toBe(true);
     expect(present(button("Reject")).disabled).toBe(true);
   });

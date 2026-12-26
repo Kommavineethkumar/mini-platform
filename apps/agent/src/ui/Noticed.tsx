@@ -6,7 +6,7 @@ import type { RunNotice } from "../core/run-health-view";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
 import { DIAGNOSE_TITLE } from "./diagnoseWords";
-import { runFailureWords } from "./runFailure";
+import { runFailure } from "./runFailure";
 import { noticeText } from "./runHealth";
 
 const FINISHED: readonly string[] = ["done", "error", "stopped"];
@@ -61,7 +61,9 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
   const asks = typeof c?.openDiagnose === "function";
   // The card above already says the run stopped at a limit the person set, so it is not said again as something that went wrong.
   if (notice?.bad.every((b) => b.id === "stopped_by_limit") && (notice.limit === "cost_budget" || notice.limit === "budget")) return null;
-  if (!notice) {
+  // The failure just above says that it failed, and why: a second line about it only repeats that. The way to ask why stays.
+  const onlyFailed = run.status === "error" && !!notice && !notice.also.length && notice.bad.every((b) => b.id === "run_failed");
+  if (!notice || onlyFailed) {
     const failed = asks && run.status === "error" && c.healthOn?.() && !run.parentRunId && !run.dryRun && !run.ephemeral;
     return failed ? <div class="noticed" role="note"><AskWhy c={c} runId={run.id} /></div> : null;
   }
@@ -71,7 +73,7 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
     <div class="noticed" role="note">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
         {/* The failure just above already says why in plain words: a second, shorter reason here only argued with it. */}
-        {!(run.status === "error" && notice.bad[0]?.id === "run_failed" && runFailureWords(run.error)) && <span class="muted noticed-line">
+        {!(run.status === "error" && notice.bad[0]?.id === "run_failed" && runFailure(run)) && <span class="muted noticed-line">
           <Icon name="info" size={12} />
           <span>{text.line}</span>
         </span>}

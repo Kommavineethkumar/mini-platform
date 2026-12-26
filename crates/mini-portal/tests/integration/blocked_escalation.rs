@@ -444,3 +444,20 @@ fn the_periodic_sweep_opens_a_write_only_when_a_wake_would_change_something() {
     assert_eq!(tick(DEADLINE + 6 * HOUR), Swept::default());
     assert_eq!(c.audit_count("escalation.created"), 1);
 }
+
+#[test]
+fn a_routed_person_who_left_both_teams_no_longer_has_the_decision() {
+    let c = cast();
+    c.owners(&c.priya_id, &c.fiona_id);
+    c.wake(DEADLINE);
+    let id = c.decision_id();
+    assert_eq!(c.view(&c.priya, DEADLINE)["id"], id.as_str());
+    c.p.ok(c.p.delete(&format!("/workspaces/{}/members/{}", c.eng, c.priya_id), &c.op));
+    let routed = |to_me: bool| {
+        let org = c.org.clone();
+        c.as_user(&c.priya, move |tx, u| be::list(tx, u, &org, None, to_me, DEADLINE + 1)).unwrap()["decisions"].clone()
+    };
+    assert_eq!((routed(false), routed(true)), (json!([]), json!([])));
+    let err = c.as_user(&c.priya, move |tx, u| be::acknowledge(tx, u, &id, DEADLINE + 1)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+}

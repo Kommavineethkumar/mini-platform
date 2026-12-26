@@ -1477,3 +1477,4 @@ html.mini-linux .mb-pop { background: var(--sheet); }
   :root:not([data-motion="full"]) .mb-meter i { transition: background-color var(--dur-fast) var(--ease); }
   :root:not([data-motion="full"]) .mb-meter[data-phase="speaking"] i { transform: scaleY(.4); }
 }
+@media (forced-colors: active) { .mb-mode[data-on], .mb-tile[data-on] { outline: 2px solid Highlight; outline-offset: -2px; } }

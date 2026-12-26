@@ -76,7 +76,7 @@ it("shows no trace and asks the Board nothing more with the switch off, and goes
   expect(document.body.textContent).not.toContain("Fit my tasks");
   await setLabs({ labsFitTasks: true });
   await settle();
-  expect(line()?.textContent).toContain("2 tasks due this week have no time set aside.");
+  expect(line()?.textContent).toContain("2 Board tasks due this week have no time set aside.");
   await open();
   await setLabs({});
   expect(line()).toBeNull();
@@ -258,12 +258,16 @@ it("offers to free the time kept for a finished task", async () => {
   tasks = tasks.filter((t) => t.id === "t5");
   lab.mine.rows = [mineBlock("f1", "t5", on(8, 10)), mineBlock("f2", "t5", on(9, 10)), mineBlock("past", "t5", on(6, 10))];
   await start();
-  expect(line()?.textContent).toContain("2 blocks are for tasks that are done.");
-  await press("Review");
-  await press("Free up 2 blocks");
+  await vi.waitFor(() => expect(root.querySelector(".spent-line")?.textContent).toContain("2 blocks are for tasks that are done."));
+  await press("Free them");
   expect(lab.mine.rows.map((r) => r.id)).toEqual(["past"]);
   await undo();
   expect(lab.mine.rows.map((r) => r.id).sort()).toEqual(["f1", "f2", "past"]);
+  // The panel has it too, whatever the line says.
+  await press("More");
+  await press("Fit my tasks");
+  await press("Free up 2 blocks");
+  expect(lab.mine.rows.map((r) => r.id)).toEqual(["past"]);
 });
 
 it("an undo leaves alone what changed since", async () => {
@@ -367,6 +371,14 @@ it("opens with just the tasks another app asks for, on that day, with times foun
   expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1", "t2", "t3"]);
 });
 
+it("shows the week when an ask names no day", async () => {
+  await start();
+  await act(async () => { button("Day")?.click(); });
+  await askFor({ tasks: [{ id: "t1", title: "Old words" }] });
+  expect(button("Week")?.getAttribute("aria-selected") ?? button("Week")?.getAttribute("aria-checked")).toBe("true");
+  expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1"]);
+});
+
 it("ignores an ask that is not one, or that was already carried out, and says so when the switch is off", async () => {
   await start();
   await askFor({ tasks: "all of them" });
@@ -408,6 +420,22 @@ it("shares the one line above the grid with time to hold and with what a search 
   lab.mine.rows = [mineBlock("r1", "t1", on(8, 10)), mineBlock("r2", "t2", on(8, 14))];
   await act(async () => { lab.mine.tell(); });
   expect(lines()).toEqual(["Focus time"]);
+});
+
+it("is offered once: on the line while it is there, else in the menu", async () => {
+  const row = () => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks");
+  await start();
+  expect(line()?.textContent).toContain("Fit my tasks");
+  await press("More");
+  expect(document.querySelector('[role^="menuitem"]')).not.toBeNull();
+  expect(row()).toBeUndefined();
+  await press("More");
+  lab.mine.rows = [mineBlock("r1", "t1", on(8, 10)), mineBlock("r2", "t2", on(8, 14))];
+  await act(async () => { lab.mine.tell(); });
+  expect(line()).toBeNull();
+  await press("More");
+  await click(row(), "the row in More");
+  expect(panel()).not.toBeNull();
 });
 
 it("says why there is nothing to list", async () => {

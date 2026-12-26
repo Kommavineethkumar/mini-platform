@@ -3,6 +3,7 @@
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
+import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
@@ -39,7 +40,7 @@ const isoOf = (ms: number): string | undefined => {
  * The note as a Markdown file: a header other tools read (title, the note's `#tags`, when it was made and last edited), a
  * blank line, then the text exactly as written. `readMarkdownFile` takes the header off again.
  */
-export function noteMarkdown(note: Exportable): string {
+export function noteMarkdown(note: Exportable, text = note.text): string {
   const created = isoOf(note.createdAt);
   const updated = isoOf(note.updatedAt);
   const head = [
@@ -50,7 +51,7 @@ export function noteMarkdown(note: Exportable): string {
     ...(updated ? [`updated: ${updated}`] : []),
     "---",
   ];
-  return `${head.join("\n")}\n\n${note.text}${note.text.endsWith("\n") ? "" : "\n"}`;
+  return `${head.join("\n")}\n\n${text}${text.endsWith("\n") ? "" : "\n"}`;
 }
 
 // ---------------------------------------------------------------- the note as a web page
@@ -75,7 +76,8 @@ const INLINE_RE = new RegExp([
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
-].join("|"), "g");
+  "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 13: a footnote's mark
+].join("|"), "gu");
 
 /**
  * A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened: the preview's
@@ -116,6 +118,9 @@ const withPictures = (html: string, pictures?: ReadonlyMap<string, string>): str
 /** One line of a note's Markdown as HTML text, for a page that holds no pictures: they are named in words. */
 export const inlineHtml = (text: string): string => withPictures(inline(text));
 
+/** The footnotes of the note being written out, for its marks. Set and cleared by `markdownHtml`, which runs to its end at once. */
+let foot: Footnotes | null = null;
+
 function inline(text: string): string {
   let out = "";
   let at = 0;
@@ -129,6 +134,8 @@ function inline(text: string): string {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }
       if (image) out += "!";
+      // The app a fact is from, or the thing in it, can't be opened from a file.
+      if (placeOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.
@@ -143,6 +150,9 @@ function inline(text: string): string {
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(/[/-]+$/, "");
       out += `${escapeHtml(m[11] ?? "")}<span class="tag">#${escapeHtml(tag)}</span>${escapeHtml(m[12].slice(tag.length))}`;
+    } else if (m[13] !== undefined) {
+      const note = foot?.of.get(m[13]);
+      out += note ? `<sup><a href="#fn-${note.no}">${note.no}</a></sup>` : escapeHtml(m[0]);
     }
   }
   return out + escapeHtml(text.slice(at));
@@ -237,7 +247,15 @@ function blocks(lines: string[]): string[] {
 }
 
 /** A note's Markdown as HTML text, block by block as the preview draws it. Whatever the note says is escaped. */
-export const markdownHtml = (text: string, pictures?: ReadonlyMap<string, string>): string => withPictures(blocks(text.split(/\r\n|\r|\n/)).join("\n"), pictures);
+export function markdownHtml(text: string, pictures?: ReadonlyMap<string, string>): string {
+  const lines = text.split(/\r\n|\r|\n/), notes = text.includes("[^") ? footnotesOf(lines) : null;
+  foot = notes;
+  try {
+    const out = blocks(notes ? lines.filter((_, i) => !notes.lines.has(i)) : lines);
+    if (notes) out.push(`<hr>\n<ol class="notes">${notes.list.map((f) => `<li id="fn-${f.no}">${inline(f.text)}</li>`).join("")}</ol>`);
+    return withPictures(out.join("\n"), pictures);
+  } finally { foot = null; }
+}
 
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
 const PAGE_STYLE = [
@@ -256,8 +274,11 @@ const PAGE_STYLE = [
 /** Added only to a page that holds pictures. */
 const PICTURE_STYLE = "img{max-width:100%;max-height:30rem;height:auto;border-radius:6px;vertical-align:middle}li img,td img{max-height:6rem}.pictures{display:flex;flex-wrap:wrap;gap:.5rem}.pictures img{flex:0 1 auto;min-width:0}.pictures img:not(:only-child){max-width:calc(50% - .25rem);object-fit:contain}"; // style-ok: the exported page stands alone, without Mini's tokens
 
+/** The text a file holds in place of the note's own: its sources written another way (leave/). The header and the name stay the note's. */
+export interface WrittenAs { markdown?: string; html?: string; css?: string }
+
 /** The note as one web page that needs nothing else: its title, its text drawn as the preview draws it, its tags. */
-export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>): string {
+export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>, as: WrittenAs = {}): string {
   const title = escapeHtml(titleOf(note.text));
   const tags = extractTags(note.text);
   const updated = isoOf(note.updatedAt);
@@ -269,11 +290,11 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
     ...(tags.length ? [`<meta name="keywords" content="${escapeHtml(tags.join(", "))}">`] : []),
-    `<style>${PAGE_STYLE}${pictures?.size ? PICTURE_STYLE : ""}</style>`,
+    `<style>${PAGE_STYLE}${pictures?.size || as.html?.includes("<img ") ? PICTURE_STYLE : ""}${as.css ?? ""}</style>`,
     "</head>",
     "<body>",
     "<article>",
-    markdownHtml(note.text, pictures),
+    as.html ?? markdownHtml(note.text, pictures),
     "</article>",
     ...(tags.length || updated ? [
       "<footer>",
@@ -288,11 +309,11 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
 }
 
 /** The note as a file in `format`, named after its title. `pictures`: the bytes of its pictures, for a web page to hold. */
-export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>): ExportedFile {
+export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>, as?: WrittenAs): ExportedFile {
   const title = titleOf(note.text);
   return format === "html"
-    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures), title }
-    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note), title };
+    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures, as), title }
+    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note, as?.markdown), title };
 }
 
 // ---------------------------------------------------------------- a .md file as a note
@@ -324,7 +345,7 @@ const MD_NAME = /\.(md|markdown)$/i;
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n\n?|$)/;
 const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/;
 const HEADER_ITEM = /^[ \t]*-[ \t]+(.*)$/;
-const NOTE_TAG = new RegExp(`^${TAG_BODY}$`);
+const NOTE_TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
 /** A tag as another tool wrote it (`work`, `"#tax"`, `Home Office`) as a Notes tag, or null when it cannot be one. */
 function noteTag(raw: string): string | null {

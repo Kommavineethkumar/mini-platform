@@ -1,0 +1,16 @@
+/* What a run did to the page being built (pageafter/PageAfter.tsx): a small picture beside the words, which opens to before and now. */
+/* The message box floats over the end of the chat. */
+.ag-page, .ag-page-line { scroll-margin-bottom: var(--sp-6); }
+.ag-page { box-sizing: border-box; width: min(360px, 100%); margin-top: var(--sp-2); padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); color: var(--ink2); font-size: var(--fs-sm); }
+.ag-page-foot { display: flex; align-items: center; gap: var(--sp-2); }
+.ag-page[data-open] .ag-page-foot { padding: var(--sp-2) var(--sp-05) var(--sp-05) var(--sp-15); }
+.ag-page-thumb { flex: none; position: relative; width: 72px; height: 48px; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; background: var(--fill); cursor: pointer; }
+.ag-page-thumb::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.ag-page-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+.ag-page-thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ag-page-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ag-page h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.ag-page-at { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.ag-page-at > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-page-bad { color: var(--danger-ink); }
+.ag-page-bad > svg { vertical-align: text-bottom; }

@@ -1,11 +1,9 @@
-import { createMini } from "./mini";
-import { withLifecycle } from "./lifecycle";
-
 export * from "@mini/types";
 export { createMini, mintStandalone, type MintStandaloneOptions, type ViewHandoff, type ViewParamsListener } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
 export { indexedDocumentList, indexedSearchKeys, type DocumentFacet, type DocumentOrder } from "./docs";
-export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
+export { actionsPath } from "./mini";
+export type { ActionsWanted, Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
 export { MiniApiError, isMiniError, toMiniError, CollabError, CollabPermissionError, CollabConflictError, CollabClosedError, isCollabError, isCollabPermissionError } from "./errors";
 export { SSEParser, sseEvents } from "./sse";
 export { RelayRpc } from "./relayRpc";
@@ -24,16 +22,18 @@ export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions, BesideView } from "./ui";
+export type { BesideItem } from "./besideItem";
 export type { OccludeUi, OverlayReport } from "./occlude";
 export type { SeamLiftHow, SeamUi, SeamWatchOpts } from "./seam";
 export type { SeamChanged, SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia, SeamPlace } from "@mini/types/seam";
-export { SELECTION_MAX, SELECTION_WHERE, SELECTION_WORDS, parseSelectionWords, type SelectionWords, type SelectionFrom, type SelectionOrigin, type SelectionReport, type SelectionUi } from "./selection";
+export { SELECTION_ADD, SELECTION_MAX, SELECTION_WHERE, parseAddTo, type SelectionAddTo, SELECTION_WORDS, parseSelectionWords, type SelectionWords, type SelectionFrom, type SelectionOrigin, type SelectionReport, type SelectionUi } from "./selection";
 export { captureRectOf, CAPTURE_COMMAND, type CaptureAreaHandler, type CaptureAreaUi, type CaptureImage, type CaptureRect } from "./capture";
 export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";
 export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type PointPartDef, type AppSettingsSection } from "./pointParts";
 export { makeBar, type BarFillAnswer, type BarFillHandler, type BarFillRequest, type BarFillValue, type BarPreviewDrawn, type BarPreviewHandler, type BarPreviewRequest, type BarPreviewValue, type MiniBar } from "./barPreview";
-export type { MiniPages, PagesAnswer, PagesInto, PagesTaken, TakenPage } from "./pages";
-export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type SharedInfo, type SharedItem, type ShownItem } from "./shared";
+export type { CarriedFile, CarriedKind, FilesAnswer, FilesInto, FilesTaken, MiniFiles, TakeFiles } from "./fileDrop";
+export type { MiniPages, PagesAnswer, PagesInto, PagesTaken, RowsInto, TakenPage, TakenRow, TakenRowKind } from "./pages";
+export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type PickedItem, type SharedInfo, type SharedItem, type ShownItem } from "./shared";
 export { PAD_BUTTONS_MAX, PAD_NOTES_MAX, type MiniPhone, type PhonePad, type PhonePadButton } from "./phone";
 export type { KnownWord, MiniWords } from "./words";
 export { PLACES_HIDE } from "./places";
@@ -50,6 +50,7 @@ export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type L
 export { ADD_ON_MENU_TIMEOUT_MS, ADD_ON_RUN_TIMEOUT_MS, type AddOnRunResult, type MiniAddOns } from "./addOns";
 export type { MiniLinks, WentToLink } from "./links";
 export { intentOf, parseIntentBack, INTENT_BACK_MAX_BYTES, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
+export { OPEN_LINKS_INTENT, OPEN_LINKS_MAX, openLinkKey, openLinks, openLinksLabel, parseOpenLinks, webLinksIn, type OpenLink, type OpenLinksAsk, type OpenLinksData } from "./openLinks";
 export * from "./makeApp";
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
@@ -62,6 +63,7 @@ export * from "./cite";
 export * from "./sessionCards";
 export * from "./boardHandoff";
 export * from "./boardMarkdown";
+export * from "./askSources";
 export * from "./workHere";
 export * from "./workFeedback";
 export * from "./workCards";
@@ -82,5 +84,4 @@ export type { MiniMessages, MessagesHost, MessagesTarget, ConversationHandle, Se
 export { makeChannels } from "./channels";
 export type { MiniChannels, ChannelsHost, Channel, ChannelAccount } from "./channels";
 
-/** The singleton for the current page. `await mini.ready()` first. */
-export const mini = /*#__PURE__*/ withLifecycle(/*#__PURE__*/ createMini());
+export { mini } from "./page"; // in a file of its own: this one only passes names on, so a bundler leaves out what a page does not import

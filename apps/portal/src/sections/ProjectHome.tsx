@@ -6,7 +6,7 @@
 // only lists snapshots the caller may see in this project.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
+import { Button, LinkButton, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -18,10 +18,11 @@ import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projec
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
+import { NeedHelp } from "./NeedHelp";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
-import { meOf, useKeptRows, type Slots } from "./answerParts";
+import { Below, meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
@@ -67,14 +68,16 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       <ProjectApps row={row} />
 
-      <Section title="Next up" sub={firstOf(home.nextTotal)} right={<>
-        {pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}
-        <Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>
-      </>}>
+      <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
-          : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
+          : <>
+            <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />
+            {home.nextTotal > HOME_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" onClick={() => openBoard(s, row)}>{`See all ${home.nextTotal} on the board`}</LinkButton></div>}
+          </>}
       </Section>
+
+      <NeedHelp key={JSON.stringify([s.account, s.me.user.id, org, pid])} row={row} tasks={tasks} onOpen={openTask} />
 
       {/* The target date and its "Add to Schedule" are in Overview. */}
       <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
@@ -83,19 +86,20 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       <ProjectItems row={row} />
 
-      <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
-          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is waiting for review in this project.</div>
+      {/* Here while something waits: an empty queue is nothing to read past. */}
+      {(tasks === undefined || reviews.rows.length > 0) && <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
+        {tasks === undefined ? <div class="muted">Review list unavailable.</div>
           : <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
             : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>}
-      </Section>
+      </Section>}
 
       <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
-      {pid && <DocumentReviews projectId={pid} />}
+      {pid && <DocumentReviews projectId={pid} wanted={s.nav?.params.review}
+        team={{ account: s.account, org, workspace: bare(row.workspaceId), project: pid, me: { id: bare(s.me.user.id), name: s.me.user.name } }} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>
@@ -144,15 +148,14 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
   const checkingLinkedWork = current() && checking;
   if (!rows.length && !data?.incomplete && !data?.bounded && !links.error && !checkingLinkedWork) return null;
   return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${shown} of ${rows.length} loaded` : undefined}>
-    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn">
-      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}{" "}
-      <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
+    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn" action={<Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>}>
+      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
     {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
       {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
     </List>}
-    {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
+    {rows.length > LINK_LIMIT && <div><Button class="pt-flush" size="sm" kind="ghost"
       onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
       {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
     </Button></div>}
@@ -220,7 +223,7 @@ function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) 
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}
       </button>
-      {answer?.actions}{answer?.panel}
+      {answer?.actions}<Below panel={answer?.panel} />
     </li>
   );
 }
@@ -277,7 +280,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {ago(m.createdAt)}</span>
                   </span>
                 </button>
-                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
+                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} label={`Unpin ${m.title}`} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
               </li>
             ))}
           </Rows>
@@ -285,7 +288,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <Select label="Pin a shared item" width={260} value={validPick ? pick : ""} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
-          <Button size="sm" disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
+          <Button disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>

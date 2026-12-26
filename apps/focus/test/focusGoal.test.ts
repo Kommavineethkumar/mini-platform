@@ -1,6 +1,10 @@
+import { homeOf } from "@mini/types/region";
 import { describe, expect, it } from "vitest";
 import { KEPT_BLOCKS, spentOf, type Spent } from "../src/spentTime";
 import { averageOf, averageSaid, blockLength, goalFrom, goalSaid, goalWeek, isFor, MONDAY_TO_FRIDAY, overSaid, paceSaid, parseGoal, pickable, startHours, weekToAsk, workDaysOf, type Goal } from "../src/focusGoal";
+
+// Weeks begin on Monday where these are read, whatever this computer says.
+Object.assign(globalThis, { miniHome: homeOf({ country: "GB" }) });
 
 // Wednesday 3 June 2026, 12:00. That week began on Monday 1 June.
 const at = (d: number, h = 9, month = 5) => new Date(2026, month, d, h).getTime(), NOW = at(3, 12);

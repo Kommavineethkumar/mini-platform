@@ -18,7 +18,7 @@ export interface Away {
 export function placeAway(e: SbEntry): Away | null {
   if (e.kind !== "tab" || !e.pinned || e.redacted || e.private) return null;
   const a = e.actions?.find((x) => x.id === PLACE_HOME_ACTION);
-  if (!a || !a.label.trim()) return null;
+  if (!a?.label.trim()) return null;
   const back = a.label.trim();
   return { back, place: back.replace(/^Back to\s+/i, "") || back };
 }

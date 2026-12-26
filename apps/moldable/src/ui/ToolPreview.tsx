@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Select } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
-import { errorText } from "../core/lang/errors";
+import { errorText } from "@mini/moldscript";
 import type { ViewSpec } from "../core/views";
 import type { SurfaceProps } from "../services";
 import { TryOut } from "../core/together";
@@ -43,7 +43,7 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
     return (
       <section class="sf-preview" aria-label="Preview">
         <p class="sf-muted">Try it here. Only you see this, and it is not kept.</p>
-        <Together script={together} place={trial} title={tool.title} onInspect={inspect} />
+        <Together script={together} place={trial} where="try" title={tool.title} onInspect={inspect} />
       </section>
     );
   }

@@ -1,3 +1,4 @@
+import { RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
@@ -25,7 +26,7 @@ export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row
   const live = currentHour(hours, now);
   if (!live) return null;
   const left = `${minutes(live.remaining)} left`;
-  return <section class="now-card" aria-label="Current hour">
+  return <section class="now-card" data-flip-key="now" aria-label="Current hour">
     <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong>
       {onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}</p>
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />
@@ -60,6 +61,6 @@ export function TodaySoFar({ hours }: { hours: Row[] }) {
     if (!navigator.clipboard?.writeText) return;
     navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
   };
-  return <p class="so-far quiet">Today so far: {count(planned, "hour")} planned · {closed} closed{planned === 1 && <span class="badge-new">First hour</span>}
+  return <p class="so-far quiet"><span><RollingFigures text={`Today so far: ${count(planned, "hour")} planned · ${closed} closed`}/></span>{planned === 1 && <span class="badge-new">First hour</span>}
     <button type="button" class="so-far-copy" onClick={copy}>{copied ? "Copied" : "Copy today's summary"}</button><span class="sr-only" role="status">{copied ? "Today's summary copied." : ""}</span></p>;
 }

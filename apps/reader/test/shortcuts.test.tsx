@@ -32,7 +32,7 @@ describe("shownKeys", () => {
   it("writes a command's keys as each platform does", () => {
     const want: [CommandId, string[], string[]][] = [
       ["next", ["N", "]", "→"], ["N", "]", "→"]],
-      ["sizeUp", ["+", "="], ["+", "="]],
+      ["sizeUp", ["+", "=", "⌘+"], ["+", "=", "Ctrl++"]],
       ["rotateRight", ["⇧R"], ["Shift+R"]],
       ["escape", ["Esc"], ["Esc"]],
       ["find", ["⌘F", "/"], ["Ctrl+F", "/"]],
@@ -82,7 +82,7 @@ describe("Keyboard shortcuts sheet", () => {
 
   it("marks a page-only binding with Page view, and only those", async () => {
     await mount("mac");
-    expect(row("Reset zoom Page view")?.keys).toEqual(["0"]);
+    expect(row("Reset zoom Page view")?.keys).toEqual(["0", "⌘0"]);
     expect(row("Rotate right Page view")?.keys).toEqual(["⇧R"]);
     // Line spacing shapes the reading view only, so it is marked for that view.
     expect(row("Line spacing Reading view")?.keys).toEqual(["L"]);
@@ -113,11 +113,11 @@ describe("Keyboard shortcuts sheet", () => {
       const dds = [...sheet().querySelectorAll("dl > div > dd")];
       expect(dds.length, platform).toBe(shown.length);
       shown.forEach((b, i) => {
-        const kbds = [...dds[i]!.querySelectorAll(".kbd")];
+        const kbds = [...dds[i].querySelectorAll(".kbd")];
         expect(kbds.length, b.id).toBe(b.keys.length);
         const said = kbds.map((kbd) => {
           const hidden = kbd.closest('[aria-hidden="true"]');
-          expect(hidden && dds[i]!.contains(hidden), `${b.id}: a hidden wrapper inside the dd`).toBe(true);
+          expect(hidden && dds[i].contains(hidden), `${b.id}: a hidden wrapper inside the dd`).toBe(true);
           const sr = hidden!.nextElementSibling;
           expect(sr?.classList.contains("sr-only"), `${b.id}: a .sr-only sibling`).toBe(true);
           return sr!.textContent;
@@ -219,11 +219,15 @@ describe("Find a shortcut (APP-READER-12)", () => {
     expect(sections().flatMap((s) => s.rows).length).toBe(BINDINGS.filter((b) => b.keys.length > 0).length);
   });
 
-  it("closes on Escape from the field, the query with it", async () => {
+  it("closes on Escape from the field, once the query is empty", async () => {
     const onClose = vi.fn();
     await act(async () => { render(<Shortcuts onClose={onClose} platform="mac" />, host); });
     await type("pres");
-    await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    const escape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await escape();
+    expect(field().value).toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+    await escape();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

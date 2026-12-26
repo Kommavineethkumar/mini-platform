@@ -267,7 +267,7 @@ it("keeps a recorded handoff acceptance when the inbox refresh lags behind", asy
 
   fx.request.mockImplementation(async () => ({ received: [], sent: [] }));
   await click("Refresh handoffs");
-  await waitText("No run handoffs");
+  await waitText("Nothing handed over");
   expect(root.textContent).not.toContain("Release notes");
 });
 
@@ -529,7 +529,7 @@ it("never paints an earlier reviewer’s held list or wrong-person rows", async 
 it("does not call a previously empty direction empty until the deliberate refresh settles", async () => {
   fx.request.mockResolvedValueOnce({ received: [], sent: [] });
   await open();
-  await waitText("No run handoffs");
+  await waitText("Nothing handed over");
   const sent = { ...offer, from: offer.to, to: offer.from, task: "Review the updated notes" };
   let finish!: (rows: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
   const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
@@ -537,17 +537,17 @@ it("does not call a previously empty direction empty until the deliberate refres
   try {
     await click("Refresh handoffs");
     await waitText("Checking received handoffs…");
-    expect(root.textContent).not.toContain("No run handoffs");
+    expect(root.textContent).not.toContain("Nothing handed over");
     await click("Sent");
     await waitText("Checking sent handoffs…");
-    expect(root.textContent).not.toContain("No run handoffs");
+    expect(root.textContent).not.toContain("Nothing handed over");
   } finally {
     await act(async () => { finish({ received: [], sent: [sent] }); await held; });
   }
   await waitText("Review the updated notes");
   expect(root.textContent).not.toContain("Checking sent handoffs…");
   await click("Received");
-  await waitText("No run handoffs");
+  await waitText("Nothing handed over");
   expect(fx.request.mock.calls).toEqual([
     ["receipt-fixture", "GET", "/orgs/org/handoffs", undefined],
     ["receipt-fixture", "GET", "/orgs/org/handoffs", undefined],
@@ -569,7 +569,7 @@ it("keeps refused Portal handoffs hidden until Retry has a fresh list", async ()
     expect(root.textContent).not.toContain("Release notes");
     expect(root.textContent).not.toContain("Shared test log");
     expect(button("Accept handoff")).toBeUndefined();
-    expect(root.textContent).not.toContain("No run handoffs");
+    expect(root.textContent).not.toContain("Nothing handed over");
   } finally {
     await act(async () => { finish({ received: [{ ...offer, id: "new-handoff", task: "Current handoff" }], sent: [] }); await held; });
   }
@@ -755,12 +755,12 @@ it("distinguishes same-title run handoffs using only the current unambiguous pro
     expect.stringContaining("Reference › Review"),
     expect.stringContaining("Project not confirmed in your current list"),
   ]);
-  await act(() => choices[1]!.click());
+  await act(() => choices[1].click());
   expect(root.textContent).toMatch(/Reference › Review · Respond by/);
   expect(root.textContent).not.toMatch(/Platform › Review · Respond by/);
 
   // The same active view receives a directory that no longer resolves the selected project uniquely.
-  fx.workspaces = [fx.workspaces[0]!, ...[1, 2].map(index => ({
+  fx.workspaces = [fx.workspaces[0], ...[1, 2].map(index => ({
     id: `different-workspace-${index}`, name: `Do not guess ${index}`, role: "viewer",
     projects: [{ id: index === 1 ? "peer-project" : "acct/peer-project", name: "Review", role: "viewer" }],
   }))];

@@ -1,7 +1,8 @@
 // "Where was I" and what was written down today: which one thing is offered, and what is kept of a line that was sent.
 import { describe, expect, it } from "vitest";
 import { captureOpens, capturedFrom, dayKey, readCaptured } from "../src/core/captures";
-import { whereWasI } from "../src/core/resume";
+import editor from "../../editor/manifest.json";
+import { RESUME_SOURCES, whereWasI } from "../src/core/resume";
 import type { WidgetData } from "../src/core/types";
 
 const NOW = new Date(2026, 11, 24, 14, 0).getTime(), MIN = 60_000, DAY = 86_400_000;
@@ -24,6 +25,13 @@ describe("where was I", () => {
     expect(whereWasI([notes(list(row("n1", "Old", NOW - 8 * DAY))), pdf(list(row("p", "Read", undefined)))], NOW)).toBeUndefined();
     expect(whereWasI([notes(list(row("n2", "Tram pass", NOW), row("n1", "Lisbon trip", NOW - MIN)))], NOW, new Set(["n2"]))).toMatchObject({ title: "Lisbon trip" });
     expect(whereWasI([], NOW)).toBeUndefined();
+  });
+});
+
+describe("where was I in a file", () => {
+  it("is one the person opened, never one that something else only wrote", () => {
+    const from = RESUME_SOURCES.find((s) => s.k === "file");
+    expect(editor.widgets.find((w) => w.id === from?.widget)).toMatchObject({ id: "recent", action: "editor.widget.recent.v1" });
   });
 });
 

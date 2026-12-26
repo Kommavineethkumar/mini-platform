@@ -106,7 +106,7 @@ describe("the cable's list", () => {
       expect(undo).toBeTruthy();
       await act(async () => { undo!.click(); await Promise.resolve(); await Promise.resolve(); });
       expect(calls[1]).toMatchObject({ item: "a1", name: "cable.undo" });
-      expect(crossings.value[0]!.state).toBe("undone");
+      expect(crossings.value[0].state).toBe("undone");
       // The list stays open after an Undo, now saying it was taken back.
       expect([...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent?.includes("taken back"))).toBe(true);
       const unplug = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Disconnect");
@@ -117,7 +117,7 @@ describe("the cable's list", () => {
   });
 });
 
-describe("Settings › Labs, Cables now", () => {
+describe("Settings › Advanced › Labs, Cables now", () => {
   it("lists each cable, live or parked, with Hold and Unplug, and says what is supported", async () => {
     await press(q('[data-cable-port="b1:selection"]'));
     await press(q('[data-cable-port="n1:note-line"]'));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as sdk from "../src/index";
-import { arxivOf, citeKey, detailsFromSource, doiOf, formatCitation, formatReferences, missingDetails, parseCiteDetails, type CiteDetails } from "../src/cite";
+import { arxivOf, citeKey, detailsFromSource, doiOf, formatCitation, formatInText, formatReferences, missingDetails, parseCiteDetails, type CiteDetails } from "../src/cite";
 
 const PAPER: CiteDetails = { title: "Attention is all you need", authors: ["Vaswani, Ashish", "Noam Shazeer", "Niki Parmar"], year: "2017", publisher: "NeurIPS", doi: "10.5555/3295222.3295349" };
 const DOI = "https://doi.org/10.5555/3295222.3295349";
@@ -113,6 +113,22 @@ describe("a list", () => {
   it("knows one work by its id however it was reached", () => {
     expect(citeKey({ doi: "10.48550/arXiv.1706.03762" })).toBe(citeKey({ arxiv: "1706.03762", url: "https://arxiv.org/pdf/1706.03762" }));
     expect(citeKey({ title: "Tides" })).toBe("");
+  });
+});
+
+describe("in the text", () => {
+  const lee = { title: "On tides", authors: ["Ann Lee"], year: "2020", page: 3 };
+  it("names author, year and page as each style does", () => {
+    expect((["apa", "mla", "chicago", "bibtex"] as const).map((s) => formatInText(lee, s))).toEqual(["Lee, 2020, p. 3", "Lee 3", "Lee 2020, 3", "Lee, 2020, p. 3"]);
+    const two = { ...lee, authors: ["Ann Lee", "van der Berg, Jan"], page: 3, pageTo: 5 };
+    expect((["apa", "mla", "chicago"] as const).map((s) => formatInText(two, s))).toEqual(["Lee & van der Berg, 2020, pp. 3–5", "Lee and van der Berg 3–5", "Lee and van der Berg 2020, 3–5"]);
+    const three = { title: "T", authors: ["Ann Lee", "Bo Kim", "Cy Poe"] };
+    expect((["apa", "mla", "chicago"] as const).map((s) => formatInText(three, s))).toEqual(["Lee et al., n.d.", "Lee et al.", "Lee, Kim, and Poe n.d."]);
+  });
+  it("names a work with no author by the start of its title, and tells two apart by it", () => {
+    expect(formatInText({ title: "How the harbour walls of the north were built" }, "apa")).toBe("“How the harbour walls of the…”");
+    expect(formatInText({ title: "Quay", year: "2019" }, "chicago")).toBe("“Quay” 2019");
+    expect(formatInText(lee, "apa", { title: true })).toBe("Lee, 2020, “On tides”, p. 3");
   });
 });
 

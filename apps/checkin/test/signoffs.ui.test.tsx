@@ -33,7 +33,7 @@ afterEach(async () => { await reset(); request.mockImplementation(usual); cap.mo
 
 const gates = async (settings: Record<string, unknown> = {}) => {
   await mount(App, settings);
-  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "Milestones");
   await act(async () => { tab.click(); });
   await settle();
 };
@@ -52,7 +52,7 @@ const pick = async (title: string, item: string) => {
 };
 const alertText = () => root.querySelector('.signs [role="alert"], main > [role="alert"], main .err')?.textContent ?? root.querySelector('[role="alert"]')?.textContent ?? "";
 const pill = () => must([...root.querySelectorAll("h2")].find(h => h.textContent === "Readiness")?.nextElementSibling, "pill").textContent;
-const addField = () => must(root.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]'), "add field");
+const addField = () => must(root.querySelector<HTMLInputElement>('input[placeholder="Checked on a phone"]'), "add field");
 const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
 const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -203,7 +203,7 @@ it("lets a viewer read, with no control that cannot work", async () => {
   expect(words("a")).toHaveLength(2);
   expect(row("a").querySelector("button")).toBeNull();
   expect(root.textContent).toContain("Your access to this project is view only, so you can read the checklist but not sign it.");
-  expect(root.querySelector('input[placeholder="QA smoke pass"]')).toBeNull();
+  expect(root.querySelector('input[placeholder="Checked on a phone"]')).toBeNull();
   await click("1 removed this week");
   expect(root.textContent).not.toContain("Put back");
   expect(button("Share it with the project")).toBeUndefined();
@@ -290,7 +290,7 @@ it("asks to try again when the list does not open, and confirms nothing until th
   expect(root.textContent).toContain("The shared checklist could not be opened. No answer");
   expect(pill()).toBe("Readiness not confirmed");
   expect(root.querySelector(".lab-card")).toBeNull();
-  expect(root.querySelector('input[placeholder="QA smoke pass"]')).toBeNull();
+  expect(root.querySelector('input[placeholder="Checked on a phone"]')).toBeNull();
   (mini.collab as { room: unknown }).room = good;
   line("a", "QA pass");
   await click("Try the checklist again");
@@ -334,12 +334,31 @@ it("has a team workspace’s list without a project, and none of it in a persona
   expect(opened).toEqual([]);
 });
 
-it("opens its room only on Release gates, and closes it on leaving them or the project", async () => {
+it("opens its room only on Milestones, and closes it on leaving them or the project", async () => {
   await mount(App);
-  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions"]);
+  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions", "handover"]);
   await gates();
   expect(opened).toContain("signoffs");
   await send("context", { ...LOCAL });
   expect(room.closed).toBe(1);
   expect(cap.mock.calls.some(([, op, a]) => op === "compareExchange" && a.key.includes("signoffs"))).toBe(false);
+});
+
+it.each([["guest", false, false], ["viewer", false, true], ["member", true, true]] as const)("offers a %s only the sharing the Portal takes from them", async (role, capture, organisation) => {
+  mini.collab = { ...(mini.collab as object), teamScope: () => ({ role, capabilities: { canWrite: role === "member" } }) };
+  await gates();
+  expect(!!button("Capture release snapshot")).toBe(capture);
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Check-ins"), "Check-ins");
+  await act(async () => { tab.click(); });
+  await settle();
+  expect(root.querySelector(".post-checkin")?.textContent).toBeTruthy();
+  expect(root.textContent?.includes("Also share with my organisation")).toBe(organisation);
+});
+
+it("says that the release became ready when a sign-off makes it so", async () => {
+  line("a", "QA pass");
+  await gates();
+  const heard = must([...root.querySelectorAll('.sr-only[role="status"]')].find(e => e.textContent === "Not ready for release"), "line");
+  await click("Sign off “QA pass”");
+  expect(heard.textContent).toBe("Ready for release");
 });

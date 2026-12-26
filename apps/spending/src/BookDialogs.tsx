@@ -2,10 +2,10 @@
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { NAME_MAX } from "./book";
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { readMoney } from "./entryText";
 import { decimalsToShow, toDecimal } from "./money";
-import { type Desk, messageOf, minorOf, spending } from "./shared";
+import { type Desk, messageOf, minorOf, spending, type Undo } from "./shared";
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -34,9 +34,11 @@ export function LimitsDialog({ desk, onClose }: { desk: Desk; onClose: () => voi
     }
     setBusy(true);
     try {
-      for (const c of changes) await spending.call("spending.limit.set.v1", { limit: c.limit, ...(c.name === ALL ? {} : { category: c.name }) });
+      const undo: Undo[] = [];
+      for (const c of changes) undo.push((await spending.call("spending.limit.set.v1", { limit: c.limit, ...(c.name === ALL ? {} : { category: c.name }) })).undo);
       onClose();
-      if (changes.length) desk.say(changes.length === 1 ? "Limit saved." : "Limits saved.");
+      const [only] = changes;
+      if (only) desk.tell(changes.length > 1 ? "Limits saved." : only.limit === null ? "Limit removed." : "Limit saved.", undo);
     } catch (e) {
       setError(messageOf(e));
       setBusy(false);

@@ -38,6 +38,8 @@ export interface OverlayItem {
   dueMinute?: number;
   detail?: string;
   open: { app: string; view: string; params?: Record<string, unknown> };
+  /** The project of the Board a task is on, as the Board says it (model.ts `EventAbout`). */
+  project?: string;
   /** How it is ticked off without opening its app (appDates.ts). */
   done?: DateDone;
 }
@@ -103,11 +105,11 @@ export function dueMinuteOf(due: string): number | undefined {
  */
 export function boardOverlays(out: unknown): OverlayItem[] | null {
   return boardRows(out)?.flatMap((t): OverlayItem[] => t.done || !t.due ? []
-    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: { ...TARGET.board, params: { task: t.id } } }]) ?? null;
+    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: { ...TARGET.board, params: { task: t.id } }, ...(t.project !== undefined ? { project: t.project } : {}) }]) ?? null;
 }
 
 /** A task as the Board tells it, whether or not it is finished or has a date. */
-export interface BoardRow { id: string; title: string; column: string; done: boolean; assignee: string; due?: string; dueMinute?: number }
+export interface BoardRow { id: string; title: string; column: string; done: boolean; assignee: string; due?: string; dueMinute?: number; /** The project whose board it is on, "" for the workspace's own; left out when the Board does not say. */ project?: string }
 
 /** Every task in the Board's answer, finished ones too; null when the answer does not have that shape. */
 export function boardRows(out: unknown): BoardRow[] | null {
@@ -119,6 +121,7 @@ export function boardRows(out: unknown): BoardRow[] | null {
   const done = configured ? columns.map(rec).find(c => c?.id === configured) : rec(columns.at(-1));
   const doneId = (configured || str(done?.id)).toLowerCase();
   const doneName = str(done?.name).toLowerCase();
+  const at = typeof board?.projectId === "string" ? { project: board.projectId } : {};
   return r.tasks.flatMap((x): BoardRow[] => {
     const t = rec(x);
     const id = t && str(t.id), title = t && oneLine(str(t.title));
@@ -129,7 +132,7 @@ export function boardRows(out: unknown): BoardRow[] | null {
     const column = str(t.column).toLowerCase();
     const finished = columnId ? columnId === doneId : !!column && (column === doneId || column === doneName);
     const dueMinute = due ? dueMinuteOf(str(t.due)) : undefined;
-    return [{ id, title, column: str(t.column), done: finished, assignee: str(t.assignee), ...(due ? { due } : {}), ...(dueMinute !== undefined ? { dueMinute } : {}) }];
+    return [{ id, title, column: str(t.column), done: finished, assignee: str(t.assignee), ...(due ? { due } : {}), ...(dueMinute !== undefined ? { dueMinute } : {}), ...at }];
   });
 }
 

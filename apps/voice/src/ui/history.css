@@ -65,4 +65,4 @@
 .voice .fix-words > p { overflow-wrap: anywhere; }
 .voice .fix-wait { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
 .voice .word-fixes > form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
-.voice .word-fixes > form > input { flex: 1 1 0; min-width: 0; }
+.voice .word-fixes > form > input { flex: 1 1 calc(112px * var(--text-scale)); /* style-ok: room for its placeholder */ min-width: 0; }

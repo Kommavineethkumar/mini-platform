@@ -52,7 +52,7 @@ export function PromoteDialog({title, onClose, onShare}: {title: string; onClose
       <span id="share-title-count" class="share-count" data-over={length > TITLE_SOFT_LIMIT ? "true" : "false"} aria-live="polite">{length > TITLE_SOFT_LIMIT ? `${length} of ${TITLE_SOFT_LIMIT} characters. Shorter titles read better on the board.` : `${length} of ${TITLE_SOFT_LIMIT} characters`}</span>
       <label>Notes to share<textarea name="notes" readOnly={busy}/></label>
       {error && <p role="alert">{error}</p>}
-      <button type="submit" class="primary" disabled={busy}>{busy ? "Sharing…" : "Share"}</button><button type="button" disabled={busy} onClick={cancel}>Cancel</button>
+      <div class="form-acts"><button type="button" disabled={busy} onClick={cancel}>Cancel</button><button type="submit" class="primary" disabled={busy}>{busy ? "Sharing…" : "Share"}</button></div>
     </form>
   </dialog>;
 }

@@ -26,13 +26,13 @@ export function BlockerLines({ body, ctx, client, fresh, glance, plain }: { body
             const at = e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : null;
             bringUp.ask({ text: taskInput(entry).title, from: { app: "dev.mini.checkin", label: "Check-ins" } }, { x: at?.left ?? 0, y: (at?.bottom ?? 0) + 4 });
           }}>Bring up in a meeting…</LinkButton>}
-          {board && <LinkButton describedBy={`${id}-${i}`} busy={!!busy} onClick={() => { if (task) lines.open(task); else void lines.make([entry]); }}>
+          {board && (task || board.mayAdd) && <LinkButton describedBy={`${id}-${i}`} busy={!!busy} onClick={() => { if (task) lines.open(task); else void lines.make([entry]); }}>
             {busy === "asking" ? "Waiting for your OK…" : busy === "making" ? "Making the task…" : busy === "removing" ? "Taking it back…" : task ? "Open task" : "Make a task"}</LinkButton>}
         </span>}
       </div>;
     })}
     {bringUp.menu}
-    {board && rows.some(r => r.entry && !r.task) && <p class="muted lab-small">{boardWords({ personal: personal(ctx), project: !!ctx.project, name: board.name })}</p>}
+    {board?.mayAdd && rows.some(r => r.entry && !r.task) && <p class="muted lab-small">{boardWords({ personal: personal(ctx), project: !!ctx.project, name: board.name })}</p>}
     {board && <LineTasksSaid lines={lines} />}
   </div>;
 }

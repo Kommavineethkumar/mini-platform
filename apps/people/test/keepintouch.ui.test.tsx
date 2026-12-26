@@ -18,7 +18,7 @@ const asha = (more: Partial<Contact> = {}) => person("Asha Rao", {
 const open = async (a = asha(), o: Parameters<typeof mount>[2] = {}) => { await mount(App, [a, person("Zoe Park")], { left: { person: a.id, top: 0 }, ...o }); await flush(); return a; };
 const section = () => root.querySelector('[data-app="keepintouch"]');
 const line = () => section()?.querySelector("p")?.textContent;
-const ADD = "Add them", BRING = "Bring in from Keep in touch…";
+const ADD = "Add them", BRING = "Import from Keep in touch…";
 const changes = () => ["person.add", "talked"].flatMap((a) => kit.asked(a));
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 10) }); kit = keepInTouch(); store.other = kit.run; });
@@ -52,6 +52,14 @@ it("says when they last talked and how often, notes a talk on a press, and opens
   // Nothing of it is written on the card.
   expect(store.people[0]).toEqual(a);
   expect(call.mock.calls.filter(([x]) => String(x).startsWith("people.save"))).toEqual([]);
+});
+
+it("does not say whose talks they are when two people here have that name, until a birthday tells", async () => {
+  await kit.add("Asha Rao", { lastTalked: "2026-12-05" });
+  const a = asha();
+  await mount(App, [a, person("Asha Rao", { company: "Kite" })], { left: { person: a.id, top: 0 } }); await flush();
+  expect(line()).toBe("You know more than one Asha Rao, and it is not clear which one is there. A birthday on both cards tells them apart.");
+  expect(maybe("We talked today")).toBeUndefined();
 });
 
 it("takes the talk back with Undo, there and on the page, and says why when it cannot", async () => {
@@ -168,7 +176,7 @@ it("brings everyone in through the look of an import: matched, nothing written b
   await press("More");
   await press(BRING);
   expect(kit.asked("person.get")).toHaveLength(2);
-  expect(root.querySelector("main h1")?.textContent).toBe("Bring in from Keep in touch");
+  expect(root.querySelector("main h1")?.textContent).toBe("Import from Keep in touch");
   expect(says()).toContain("1 person to add. 1 you already have gets something new.");
   expect(says()).toContain("Notes, gift ideas, talks and how you know them stay in Keep in touch.");
   expect(says()).not.toContain("Reading Keep in touch…");
@@ -199,11 +207,11 @@ it("brings nothing in when someone cannot be read, passes over someone deleted m
   await kit.add("Tomas Lind");
   await mount(App, []); await flush();
   kit.failing.set("keepintouch.person.get.v1", { code: "worker_error", message: "Busy" });
-  await press("Bring in from Keep in touch");
+  await press("Import from Keep in touch");
   expect(says()).toContain("Keep in touch could not be read, so nothing was brought in.");
   kit.failing.clear();
   store.other = (action, input) => (input as { id?: string }).id === gone.id ? Promise.reject(Object.assign(new Error("That person is not here."), { code: "not_found" })) : kit.run(action, input);
-  await press("Bring in from Keep in touch");
+  await press("Import from Keep in touch");
   expect(button("Add 1 person")).toBeTruthy();
 });
 

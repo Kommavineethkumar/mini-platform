@@ -8,6 +8,7 @@ import { decimalsOf, type Format, toMs, toSerial } from "./formats";
 import type { Peek } from "./heading";
 import { peekText } from "./heading";
 import { MAX_ROWS } from "./limits";
+import type { Raw } from "../types";
 import type { Made, Source } from "./sheet";
 import { askedNumber } from "./typed";
 import { readClock, readNumber, readWhen, readYesNo } from "./values";
@@ -114,11 +115,13 @@ function tallyNumber(t: Tally, value: number, f: Format, way: 1 | -1): void {
   if (f.is === "date") { if (value >= 0 && value < 2_958_466) t.date(f.timed && !Number.isInteger(value), way); else t.other(false, way); return; }
   if (f.is === "time") { t.other(false, way); return; }
   const look: NumberLook = f;
-  t.number(look, f.decimals >= 0 ? f.decimals : decimalsOf(value), way);
+  // A third has no end: six of its digits are enough, but not for a figure that only begins there.
+  t.number(look, f.decimals >= 0 ? f.decimals : Math.min(Math.abs(value) < 1e-3 ? 9 : 6, decimalsOf(value)), way, !value);
 }
 function keyNumber(value: number, f: Format, how: How, since1904: boolean): number | null {
   if (how.kind === "date") return f.is === "date" && value >= 0 && value < 2_958_466 ? toMs(value, since1904) : null;
   if (how.kind !== "number" || (f.is !== "number" && f.is !== "text")) return null;
+  if (how.noPercent && f.sign === "%") return null;
   // "12%" is stored as 0.12 and reckoned with as 12, the figure that is read.
   return f.percent ? Number((value * 100).toPrecision(15)) : value;
 }
@@ -149,6 +152,11 @@ export class XlsxCells implements Source {
     if (type === NUMBER) return keyNumber(this.cells.value(r, col), this.cells.format(r, col), how, this.since1904);
     if (type === YESNO) return how.kind === "yesno" ? this.cells.value(r, col) : null;
     return keyOf(this.cells.words(r, col), how);
+  }
+
+  raw(row: number, col: number): Raw {
+    const r = row + this.base, type = this.cells.type(r, col);
+    return type === NONE ? null : type === NUMBER ? this.cells.value(r, col) : type === YESNO ? this.cells.value(r, col) === 1 : type === ERROR || type === UNKNOWN ? undefined : this.cells.words(r, col);
   }
 
   /** The style a cell gets: its own, else the one above it in the table, else the one below, else its column's. */
@@ -203,9 +211,9 @@ export class XlsxCells implements Source {
     // A cell that turns into a number keeps its own look, so it is shown in that and not in the look of its neighbours.
     const own = askedNumber(typed) !== null && row < this.rows, s = this.store(row, col, typed, t), f = this.cells.formats[own ? this.cells.style(row + this.base, col) : this.styleFor(row, col)] ?? this.cells.formats[0], since = this.since1904;
     if (s.is === "nothing") return { text: "", tally: () => undefined, key: () => null };
-    if (s.is === "yesno") return { text: s.value ? "TRUE" : "FALSE", tally: (n, way) => n.yesNo(way), key: (how) => (how.kind === "yesno" ? s.value : null) };
-    if (s.is === "number") return { text: f.show(s.value), tally: (n, way) => tallyNumber(n, s.value, f, way), key: (how) => keyNumber(s.value, f, how, since) };
-    return { text: f.words(s.value), tally: (n, way) => n.text(s.value, way), key: (how) => keyOf(s.value, how), words: (f.is === "number" || f.is === "text") && !f.percent };
+    if (s.is === "yesno") return { text: s.value ? "TRUE" : "FALSE", tally: (n, way) => n.yesNo(way), key: (how) => (how.kind === "yesno" ? s.value : null), raw: s.value === 1 };
+    if (s.is === "number") return { text: f.show(s.value), tally: (n, way) => tallyNumber(n, s.value, f, way), key: (how) => keyNumber(s.value, f, how, since), raw: s.value };
+    return { text: f.words(s.value), tally: (n, way) => n.text(s.value, way), key: (how) => keyOf(s.value, how), raw: s.value, words: (f.is === "number" || f.is === "text") && !f.percent };
   }
 }
 

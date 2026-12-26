@@ -8,6 +8,7 @@ import type { JSX } from "preact";
 import { useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { motionLevel } from "./motion";
+import { toMs } from "./ms";
 
 const FALLBACK_MS = 240;
 /** How far, in ems, a changed character travels as it rolls in. */
@@ -15,18 +16,26 @@ export const ROLL_EM = 0.6;
 /** The most it travels, in px: a figure in large type moves as little as a badge's, and stays inside its own line. */
 export const ROLL_MAX_PX = 12;
 
-function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
+/**
+ * The number a figure says, however it is written: "1,250.50", "1.250,50", "1 250,50 €". The last mark is the decimal one when it is
+ * there once and does not stand before exactly three digits; every other mark only groups. NaN when there is no number in it.
+ */
+export function figureValue(text: string): number {
+  const m = /\d(?:[\d.,'’٫٬\s]*\d)?/.exec(text);
+  if (!m) return Number.NaN;
+  const digits = m[0], mark = /[.,٫](?=\d*$)/.exec(digits);
+  const decimal = mark && digits.split(mark[0]).length === 2 && !/^\d{3}$/.test(digits.slice(mark.index + 1)) ? mark.index : digits.length;
+  const n = Number(`${digits.slice(0, decimal).replace(/\D/g, "")}.${digits.slice(decimal).replace(/\D/g, "") || "0"}`);
+  return /[-−(]\D*$/.test(text.slice(0, m.index)) ? -n : n;
 }
 
 /** Which way a change rolls: up when the number grew, down when it shrank, up when it cannot tell. */
 export function rollWay(before: string, after: string): "up" | "down" {
-  const a = Number(before.replace(/[^\d.-]/g, "")), b = Number(after.replace(/[^\d.-]/g, ""));
-  return Number.isFinite(a) && Number.isFinite(b) && b < a ? "down" : "up";
+  return figureValue(after) < figureValue(before) ? "down" : "up";
 }
+
+/** A figure longer than this that gains or loses a place rolls as one: half of an amount, read for a moment, is another amount. */
+const SHORT = 3;
 
 /**
  * The positions, counted from the right so the units line up, whose character differs between `before` and `after`.
@@ -54,7 +63,9 @@ export function roll(el: HTMLElement, before: string, after: string): Animation[
   const played: Animation[] = [];
   const size = Number.parseFloat(cs.fontSize);
   const far = size * ROLL_EM > ROLL_MAX_PX ? `${way * ROLL_MAX_PX}px` : `${way * ROLL_EM}em`;
-  changedFromRight(before, after).forEach((fromRight, k) => {
+  const whole = before.length !== after.length && Math.max(before.length, after.length) > SHORT;
+  const places = whole ? spans.map((_, i) => i) : changedFromRight(before, after);
+  places.forEach((fromRight, k) => {
     const span = spans[spans.length - 1 - fromRight];
     if (!span || typeof span.animate !== "function") return;
     try {
@@ -63,7 +74,7 @@ export function roll(el: HTMLElement, before: string, after: string): Animation[
         : span.animate([{ transform: `translateY(${far})`, opacity: 0 }, { transform: "none", opacity: 1 }], {
           duration: toMs(token("--dur-slow"), FALLBACK_MS),
           // The higher places start a moment later, so the change ripples from the units up.
-          delay: k * 30,
+          delay: whole ? 0 : k * 30,
           easing: token("--ease") || "cubic-bezier(.2,.8,.2,1)",
           fill: "backwards",
         }));
@@ -118,3 +129,9 @@ export function RollingTally({ value, ...rest }: { value: number | string } & Om
   }, [text]);
   return <span {...rest} ref={ref}>{split.current ? <Glyphs text={text} /> : text}</span>;
 }
+
+/** The words of a sentence that hold a digit: an amount stays whole, with its sign and the spaces some languages write in it. */
+const FIGURE = /([^ ]*\d[^ ]*)/;
+
+/** A sentence whose figures roll, as a RollingTally does, when a press changed them: "About $1,077 still to come in December". */
+export const RollingFigures = ({ text }: { text: string }) => <>{text.split(FIGURE).map((part, i) => (i % 2 ? <RollingTally key={i} value={part} style={{ whiteSpace: "nowrap" }} /> : part))}</>;

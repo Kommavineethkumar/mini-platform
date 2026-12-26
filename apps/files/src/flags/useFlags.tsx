@@ -3,8 +3,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { homeDates, homeWeek } from "@mini/types/region";
 import { Button, Popover } from "@mini/kit";
-import { firstDayOf, midnight } from "../finder/dates";
+import { midnight } from "../finder/dates";
 import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
@@ -12,7 +13,7 @@ import { dueWords, fullDay, isNear, type Clock } from "./day";
 import type { PageHeld, PageHost } from "./MarkedPanel";
 import type { MarkFormProps } from "./MarkForm";
 import { MarkShape } from "./MarkShape";
-import { addLately, cleanDraft, countInside, FLAGS_KEY, inTrash, LATELY_KEY, leaf, MARK_PREFIX, markWords, nameOf, NAMES_KEY, readLately, readNames, short, type Draft, type Mark, type Names } from "./model";
+import { addLately, cleanDraft, countInside, FLAGS_KEY, inTrash, LATELY_KEY, leaf, MARK_PREFIX, markWords, nameOf, NAMES_KEY, NAMES_UNREAD, namesOver, readLately, readNames, short, type Draft, type Mark, type Names } from "./model";
 import { changeMarks, changeValue, loadMarks, type Batch, type Change, type Said } from "./store";
 import "./flags.css";
 
@@ -60,7 +61,7 @@ export interface Flags {
 }
 
 interface Asking { items: FlagItem[]; at: { x: number; y: number; up: boolean }; done?: () => void; workspace: string | undefined }
-const localeNow = () => navigator.language || undefined;
+const localeNow = () => homeDates() || undefined;
 /** The time, read again as a new day begins: "tomorrow" becomes "today" while Files is open. */
 function useClock(on: boolean): Clock {
   const [now, setNow] = useState(() => Date.now());
@@ -72,7 +73,7 @@ function useClock(on: boolean): Clock {
     document.addEventListener("visibilitychange", again);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", again); };
   }, [on, now]);
-  return useMemo(() => ({ now, firstDay: firstDayOf(localeNow()), locale: localeNow() }), [now]);
+  return useMemo(() => ({ now, firstDay: homeWeek().first, locale: localeNow() }), [now]);
 }
 const batch: Batch = (checks, entries, deleteKeys, expectedWorkspace) => mini.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys, ...(expectedWorkspace ? { expectedWorkspace } : {}) }).then((r) => r?.swapped, () => undefined);
 const NOTHING: ReadonlyMap<string, Mark> = new Map();
@@ -120,7 +121,8 @@ export function useFlags(needs: FlagNeeds): Flags {
         out.forEach((said, i) => { const c = changes[i]; if (said !== "done" || !c) return; if (c.next) next.set(c.path, c.next); else next.delete(c.path); });
         return { ...k, marks: next };
       });
-      if (out.includes("failed")) mini.ui.toastError(out.includes("done") ? "Files could not save some of the marks. Try those again." : "Files could not save the mark. Try again.");
+      if (out.includes("unread")) mini.ui.toastError("There is a mark here already that Files cannot read. It was left as it is. An update of Mini, or a backup, may bring it back.");
+      else if (out.includes("failed")) mini.ui.toastError(out.includes("done") ? "Files could not save some of the marks. Try those again." : "Files could not save the mark. Try again.");
       else if (out.includes("changed")) { mini.ui.toast(out.includes("done") ? "Some marks had changed meanwhile and were left as they are." : "That mark had changed meanwhile, so it was left as it is."); void read(); }
     }
     return out;
@@ -162,7 +164,7 @@ export function useFlags(needs: FlagNeeds): Flags {
   const setNames = (next: Names) => {
     const clean = readNames({ names: next });
     setKept((k) => k && { ...k, names: clean });
-    changeValue(mini.kv, mini.context?.workspace, NAMES_KEY, () => ({ v: 1, names: clean })).catch(() => { mini.ui.toastError("Files could not save the names. Try again."); void read(); });
+    changeValue(mini.kv, mini.context?.workspace, NAMES_KEY, (was) => namesOver(was, clean)).catch((e: unknown) => { mini.ui.toastError((e as Error)?.message === NAMES_UNREAD ? NAMES_UNREAD : "Files could not save the names. Try again."); void read(); });
   };
   /** Under the row it is about, over it when there is no room, else by the button that was pressed. */
   const place = (el: Element | null | undefined): Asking["at"] => {

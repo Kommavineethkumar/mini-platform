@@ -10,7 +10,7 @@ import { FindInFiles } from "../src/FindInFiles";
 import { QuickOpen } from "../src/QuickOpen";
 import { Tree } from "../src/Tree";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn() }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -121,6 +121,43 @@ describe("Quick open and Find in files", () => {
     expect(at().tagName).toBe("INPUT");
     page(false);
     expect(at().id).toBe("opener");
+  });
+});
+
+describe("nothing found has a way on", () => {
+  const find = async (text: string) => { const box = root.querySelector<HTMLInputElement>('[role="dialog"] input'); if (!box) throw new Error("no field"); await act(async () => { box.focus(); box.value = text; box.dispatchEvent(new Event("input", { bubbles: true })); }); await flush(); };
+
+  it("Quick open offers to make the file, with the name typed, and nothing is made before Create", async () => {
+    mocks.create.mockResolvedValue(undefined);
+    await open("a.ts");
+    await press("p", { ctrlKey: true, metaKey: true });
+    await vi.waitFor(() => expect(root.querySelector('input[aria-label="Go to file"]')).toBeTruthy());
+    await find("a.ts:3");
+    expect(buttonNamed("New file “a.ts:3”")).toBeUndefined();
+    await find("zz/:9");
+    expect(root.textContent).toContain("No file matches");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("New file “"))).toBe(false);
+    await find("plans/zz.md");
+    const make = buttonNamed("New file “plans/zz.md”");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    make?.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false); // so the browser presses the button
+    await push(make);
+    expect(root.querySelector('input[aria-label="Go to file"]')).toBeNull();
+    const name = await vi.waitFor(() => { const i = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].find((x) => x.value === "plans/zz.md"); if (!i) throw new Error("no name yet"); return i; });
+    expect(at()).toBe(name);
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("Find in files offers to search without Match case when that found nothing", async () => {
+    const run = vi.fn(async (_q: string, o: { caseSensitive: boolean }) => ({ groups: o.caseSensitive ? [] : [{ path: "a.ts", nameOnly: true, hits: [], more: false }], total: 0, truncated: false, source: "scan" as const }));
+    await act(async () => { render(<FindInFiles initial="Needle" run={run} onPick={() => {}} onClose={() => {}} />, root); });
+    await push(root.querySelector<HTMLElement>('button[aria-label="Match case"]'));
+    await vi.waitFor(() => expect(root.textContent).toContain("No results for “Needle” with Match case on."));
+    await push(buttonNamed("Search without Match case"));
+    await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("a.ts"));
+    expect(at().getAttribute("aria-label")).toBe("Find in files");
+    expect(buttonNamed("Search without Match case")).toBeUndefined();
   });
 });
 

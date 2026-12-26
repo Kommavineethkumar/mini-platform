@@ -9,6 +9,7 @@
 // circuit and its mode all apply as they do to a schedule its owner set, so a wake-up never lets a bot do more than it could.
 // The note is the bot's own earlier words, quoted as such, never its owner's instructions.
 import { botScheduleId, missedOf, TRIGGER_ACTION, type HostScheduleArgs } from "./bot-schedules";
+import { leftOut } from "./stored";
 import type { BotTrigger, Conversation, KvStore } from "./types";
 import { WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS } from "./virtual-names";
 
@@ -44,12 +45,13 @@ export const isWakeTriggerId = (id: unknown): id is string => typeof id === "str
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const clean = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
+const isWakeRow = (r: unknown): r is BotWake => isRecord(r) && isWakeTriggerId(r.id) && typeof r.at === "number" && Number.isFinite(r.at) && typeof r.note === "string";
 /** The bot's wake-ups, oldest first: malformed rows dropped, fired ones past {@link FIRED_KEEP_MS} and long-overdue ones forgotten. */
 export function normalizeWakes(raw: unknown, now: number): BotWake[] {
   const list = Array.isArray(raw) ? raw : [];
   const out: BotWake[] = [];
   for (const r of list) {
-    if (!isRecord(r) || !isWakeTriggerId(r.id) || typeof r.at !== "number" || !Number.isFinite(r.at) || typeof r.note !== "string") continue;
+    if (!isWakeRow(r)) continue;
     const firedAt = typeof r.firedAt === "number" && Number.isFinite(r.firedAt) ? r.firedAt : undefined;
     if (firedAt !== undefined && now - firedAt > FIRED_KEEP_MS) continue;
     if (firedAt === undefined && now - r.at > MAX_WAKE_HORIZON_MS) continue;
@@ -71,7 +73,8 @@ async function mutateWakes<T>(store: KvStore, conversationId: string, now: numbe
     const raw = await store.get<unknown>(key);
     const { list, out } = fn(normalizeWakes(raw, now));
     if (!list) return out;
-    const next = list.length ? list : undefined;
+    const odd = leftOut(raw, isWakeRow, "The bot's wake-ups").filter((r) => !(isRecord(r) && typeof r.at === "number" && now - r.at > MAX_WAKE_HORIZON_MS));
+    const next = list.length || odd.length ? [...list, ...odd] : undefined;
     if (!store.compareExchange) {
       await store.set(key, next);
       return out;

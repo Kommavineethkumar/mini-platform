@@ -97,7 +97,7 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   const by = opts.by ?? "you";
   // A queued visit can be older than one another view already stored. Keep the list in visit order.
   let at = list.length;
-  while (at > 0 && list[at - 1]!.visitedAt > e.at) at--;
+  while (at > 0 && list[at - 1].visitedAt > e.at) at--;
   const last = list[at - 1];
   const next = list.slice();
   const title = ownTitle(e.title, e.url) || lastTitle(list, e.url, { by, profile: by === "you" ? opts.profile : undefined }) || e.title || "";
@@ -138,7 +138,7 @@ export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: 
   const tokens = historySearchText(q).split(/\s+/).filter(Boolean);
   const out: HistoryEntry[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
-    const h = list[i]!;
+    const h = list[i];
     if (by && h.by !== by) continue;
     if (window?.since !== undefined && h.visitedAt < window.since) continue;
     if (window?.until !== undefined && h.visitedAt > window.until) continue;
@@ -222,17 +222,22 @@ export const countSince = (list: readonly HistoryEntry[], since: number): number
 
 const pages = (n: number, more = false) => `${n.toLocaleString()}${more ? "+" : ""} ${n === 1 && !more ? "page" : "pages"}`;
 
+/** Whose history a deletion covers, where History keeps workspaces apart (Labs: History by workspace). Not given: there is only one list. */
+export type HistoryReach = "here" | "everywhere";
+const REACH: Record<HistoryReach, string> = { here: " in this workspace", everywhere: " in all workspaces" };
+
 /** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. `project`: the list shows only that project's pages, and this deletes from all of them. */
-export function rangeConfirm(range: HistoryRange, count: number, more = false, project?: string): string {
-  const wide = project ? `, not only what is in ${project}` : "";
-  if (range === "all") return `Delete all history (${pages(count, more)})${wide}?`;
-  return `Delete ${pages(count, more)} ${PHRASE[range]}${wide}?`;
+export function rangeConfirm(range: HistoryRange, count: number, more = false, project?: string, reach?: HistoryReach): string {
+  const wide = project ? `, not only what is in ${project}` : "", where = reach ? REACH[reach] : "";
+  if (range === "all") return `Delete all history${where} (${pages(count, more)})${wide}?`;
+  return `Delete ${pages(count, more)} ${PHRASE[range]}${where}${wide}?`;
 }
 
 /** The confirmed range; the count shown before deletion is only a preview. */
-export function rangeDone(range: HistoryRange): string {
-  if (range === "all") return "Deleted all history.";
-  return `Cleared history ${PHRASE[range]}.`;
+export function rangeDone(range: HistoryRange, reach?: HistoryReach): string {
+  const where = reach ? REACH[reach] : "";
+  if (range === "all") return `Deleted all history${where}.`;
+  return `Cleared history ${PHRASE[range]}${where}.`;
 }
 
 /** Undo: the entries put back among the ones there now, oldest first, none twice. */

@@ -2,6 +2,7 @@
 // buttons at the foot of Notes' "Add to-dos to Board" sheet. A request for approval then shows above them instead of over what
 // is being typed, or over the button the person is about to press.
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { inShell } from "./platform";
 
 /** `mini.ui` of `@mini/sdk`; an older Mini has no `keepClear`. */
 export interface KeepClearUi { keepClear?: (rects: readonly { x: number; y: number; w: number; h: number }[] | null) => void }
@@ -9,17 +10,24 @@ type Tell = NonNullable<KeepClearUi["keepClear"]>;
 interface Room { boxes: Map<object, () => HTMLElement | null>; tell: Tell; raf: number; sent: string; sizes?: ResizeObserver; off: () => void }
 /** One per page in the app; keyed by the bridge so a test's two pages stay apart. */
 const rooms = new WeakMap<object, Room>();
+const live = new Set<Room>();
+/** The buttons at the foot of the kit's own Dialog and Sheet (`useFootClear`). The kit has no `mini`, so it sends the documented message
+ *  itself; Mini keeps one list for a page, so while the page says something through its own bridge, the feet are added to that. */
+const FEET: KeepClearUi = { keepClear: (rects) => { window.parent.postMessage({ mini: 1, type: "keepClear", rects: rects ?? [] }, "*"); } };
 const MAX = 4;
 
 function look(room: Room): void {
   room.raf = 0;
-  const rects = [...room.boxes.values()].flatMap((get) => {
+  const feet = rooms.get(FEET);
+  if (room === feet && live.size) { for (const r of live) look(r); return; }
+  const rects = [...(feet?.boxes.values() ?? []), ...(room === feet ? [] : room.boxes.values())].flatMap((get) => {
     const r = get()?.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? [{ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }] : [];
   }).slice(0, MAX);
   const now = JSON.stringify(rects);
   if (now === room.sent) return;
   room.sent = now;
+  if (feet) feet.sent = now;
   room.tell(rects.length ? rects : null);
 }
 const soon = (room: Room) => { if (!room.raf) room.raf = requestAnimationFrame(() => look(room)); };
@@ -27,14 +35,15 @@ const soon = (room: Room) => { if (!room.raf) room.raf = requestAnimationFrame((
 function roomFor(ui: KeepClearUi): Room {
   const had = rooms.get(ui);
   if (had) return had;
-  const room: Room = { boxes: new Map(), tell: (r) => ui.keepClear?.(r), raf: 0, sent: "[]", off: () => {} };
+  const room: Room = { boxes: new Map(), tell: (r) => ui.keepClear?.(r), raf: 0, sent: rooms.get(FEET)?.sent ?? "[]", off: () => {} };
   const again = () => soon(room);
   if (typeof ResizeObserver === "function") room.sizes = new ResizeObserver(again);
   addEventListener("resize", again);
   // A sheet slides in: where it is as it is drawn is not where it rests.
   addEventListener("animationend", again); addEventListener("transitionend", again);
-  room.off = () => { removeEventListener("resize", again); removeEventListener("animationend", again); removeEventListener("transitionend", again); room.sizes?.disconnect(); cancelAnimationFrame(room.raf); rooms.delete(ui); look(room); };
+  room.off = () => { removeEventListener("resize", again); removeEventListener("animationend", again); removeEventListener("transitionend", again); room.sizes?.disconnect(); cancelAnimationFrame(room.raf); live.delete(room); look(room); rooms.delete(ui); };
   rooms.set(ui, room);
+  if (ui !== FEET) live.add(room);
   return room;
 }
 
@@ -79,4 +88,9 @@ export function useKeepAllClear(mini: () => KeepClearUi | undefined): void {
     say(ALL);
     return () => say(null);
   }, []);
+}
+
+/** Keeps the foot of a dialog or sheet inside an app clear: Mini's notice, or its round button on a phone, lay over Save. */
+export function useFootClear(foot: () => HTMLElement | null): void {
+  useKeepClear(inShell() ? FEET : undefined, foot);
 }

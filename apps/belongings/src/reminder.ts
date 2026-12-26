@@ -1,5 +1,6 @@
 // "Remind me in the morning": what is said, and when nothing is. At most one notice a day, in one sentence that names no thing and no
-// person, since it may show while others look. Pure; the worker sends it (belongings.remind.v1), useMorning.ts sets the time.
+// person, since it may show while others look. The worker sends it (belongings.remind.v1); it and useMorning.ts keep its place in Mini's schedule.
+import { nextOffsetMinutes } from "@mini/sdk/dates";
 import { addDays, daysBetween, isDay, weekday } from "./days";
 import type { Morning as TeamMorning } from "./equipment";
 import type { ThingRow } from "./rows";
@@ -12,6 +13,17 @@ const WARRANTY_AHEAD = 7;
 export interface Morning { on: boolean; at: string }
 export const isTime = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 export const morningOf = (s: Record<string, unknown> | undefined): Morning => ({ on: s?.remind === true, at: isTime(s?.remindAt) ? s.remindAt : REMIND_AT });
+
+type Cap = <T>(capability: string, op: string, args?: unknown) => Promise<T>;
+interface Entry { id: string; enabled?: boolean; tzOffsetMinutes?: number; spec?: { at?: string } }
+const ENTRY = "morning";
+/** Sets or removes the one entry in Mini's schedule, and leaves one that is right as it is. The host's times are a fixed distance from UTC, so a clock change means setting it again. */
+export async function keepMorning(cap: Cap, { on, at }: Morning): Promise<void> {
+  const now = (await cap<{ schedules: Entry[] }>("schedule", "list", {})).schedules.find((s) => s.id === ENTRY), tzOffsetMinutes = nextOffsetMinutes(at);
+  if (!on) { if (now) await cap("schedule", "remove", { id: ENTRY }); return; }
+  if (now?.enabled !== false && now?.spec?.at === at && now.tzOffsetMinutes === tzOffsetMinutes) return;
+  await cap("schedule", "set", { id: ENTRY, action: REMIND_ACTION, daily: at, enabled: true, label: "Morning reminder", tzOffsetMinutes });
+}
 
 /** What was said last: the day, and each warranty that was mentioned with the day it ends, so each is mentioned once. */
 export interface Reminded { v: 1; on: string; warranties: Record<string, string> }

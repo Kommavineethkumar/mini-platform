@@ -132,3 +132,23 @@ it("tells the team that cards were added, once the board has them and never what
   expect(board.update).toHaveBeenCalledTimes(2);
   expect(fx.did).toEqual(["added cards"]);
 });
+
+it("lands on the card that waits for this person's look, once: coming back from the list does not", async () => {
+  await mount();
+  const me = { id: "me", name: "Priya" };
+  fx.rooms.set("*", room([
+    { id: "a", value: { t: "card", text: "Somewhere by the sea", lane: "ideas", by, at: 1 } },
+    { id: "look:a:me", value: { t: "asklook", card: "a", to: me, by, at: 2 } },
+  ] as unknown as Row[]));
+  const card = () => root.querySelector<HTMLElement>('[data-card="a"]');
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  await send("s-plan"); await settle();
+  expect(card()).not.toBeNull();
+  expect(document.activeElement).toBe(card());
+  await act(() => root.querySelector<HTMLButtonElement>("header.bar button[aria-label='All sessions']")?.click());
+  await flush();
+  await act(() => root.querySelector<HTMLButtonElement>(".session-open")?.click());
+  await flush(); await settle();
+  expect(session()).not.toBeNull();
+  expect(document.activeElement?.closest("[data-card]") ?? null).toBeNull();
+});

@@ -13,7 +13,7 @@ export interface Door {
   /** The workspace's or project's name, for a row's words. */
   team: string;
   /** Open the dialog for one of the person's own chats. It asks; it never shares by itself. */
-  share: (chatId: string) => void;
+  share: (chatId: string, /** One answer of it, to start from that alone. */ answer?: string) => void;
   /** Open the team's prompts, or the form that shares these words as one. It asks; it never shares by itself. */
   prompts: (words?: string) => void;
   /** Open the team's guidelines. */
@@ -34,6 +34,8 @@ export interface DoorState {
   door: Door | undefined;
   /** The chat the dialog is open for. */
   sharing: string | undefined;
+  /** The answer it starts from, when only one was asked for. */
+  answer: string | undefined;
   closeSharing: () => void;
   /** The team's prompts are open: the list, or the form for `words`. */
   prompting: { words?: string } | undefined;
@@ -51,9 +53,9 @@ export interface DoorState {
 }
 
 /** The shares of one team that this device made. */
-export interface Shares { /** Those of the open chat. */ here: readonly string[]; /** The chats whose owner lets teammates see when their agent works, by share. */ tells: Readonly<Record<string, string>> }
+export interface Shares { /** Those of the open chat. */ here: readonly string[]; /** What went of the open chat, by share. */ sent: Readonly<Record<string, Mine>>; /** The chats whose owner lets teammates see when their agent works, by share. */ tells: Readonly<Record<string, string>> }
 const NO_ASKS: Door["asks"] = {};
-const NONE: Shares = { here: [], tells: {} };
+const NONE: Shares = { here: [], sent: {}, tells: {} };
 /** From this device's own notes: no room is opened to find out. */
 export function useShares(c: Controller, door: DoorState, chatId: string | undefined): Shares {
   const [found, setFound] = useState<{ of: string; all: Readonly<Record<string, Mine>> }>();
@@ -68,8 +70,8 @@ export function useShares(c: Controller, door: DoorState, chatId: string | undef
   }, [c, of, chatId, door.sharing, door.notes]);
   return useMemo(() => {
     if (!found || found.of !== of) return NONE;
-    const all = Object.entries(found.all);
-    return { here: all.filter(([, m]) => m.chat === chatId).map(([id]) => id), tells: Object.fromEntries(all.filter(([, m]) => m.tells).map(([id, m]) => [id, m.chat])) };
+    const all = Object.entries(found.all), here = all.filter(([, m]) => m.chat === chatId);
+    return { here: here.map(([id]) => id), sent: Object.fromEntries(here), tells: Object.fromEntries(all.filter(([, m]) => m.tells).map(([id, m]) => [id, m.chat])) };
   }, [found, of, chatId]);
 }
 
@@ -96,7 +98,7 @@ export function useChatShown(c: Controller, door: DoorState, chatId: string | un
 
 export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const scope = useTeam(c.mini);
-  const [sharing, setSharing] = useState<{ chat: string; of: string }>();
+  const [sharing, setSharing] = useState<{ chat: string; of: string; answer?: string }>();
   const [prompting, setPrompting] = useState<{ words?: string; of: string }>();
   const [guiding, setGuiding] = useState<string>();
   const [asked, setAsked] = useState<DoorState["asked"]>();
@@ -128,7 +130,7 @@ export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
     return () => { live = false; };
   }, [c, key, workspace, project, notes]);
   const kept = guide && guide.of === key ? guide.kept : undefined;
-  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }), prompts: (words) => setPrompting({ of: scope.key, ...(words === undefined ? {} : { words }) }), guide: () => setGuiding(scope.key), kept, asks: mine, noted, see }, [scope, mine, kept]);
+  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat, answer) => setSharing({ chat, of: scope.key, ...(answer === undefined ? {} : { answer }) }), prompts: (words) => setPrompting({ of: scope.key, ...(words === undefined ? {} : { words }) }), guide: () => setGuiding(scope.key), kept, asks: mine, noted, see }, [scope, mine, kept]);
   // A dialog belongs to the workspace it was opened in, and goes with it.
-  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), prompting: prompting && prompting.of === key ? prompting : undefined, closePrompts: () => setPrompting(undefined), guiding: guiding !== undefined && guiding === key, closeGuide: () => setGuiding(undefined), asked, noted, notes, see };
+  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, answer: sharing?.answer, closeSharing: () => setSharing(undefined), prompting: prompting && prompting.of === key ? prompting : undefined, closePrompts: () => setPrompting(undefined), guiding: guiding !== undefined && guiding === key, closeGuide: () => setGuiding(undefined), asked, noted, notes, see };
 }

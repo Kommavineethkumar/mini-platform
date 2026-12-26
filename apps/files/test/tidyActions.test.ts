@@ -126,9 +126,11 @@ it("moves exactly the files it is given, adds later ones to the same tidy, and o
   expect(one).toMatchObject({ moved: ["a.png", "b.md"], skipped: [], made: ["Reading"] });
   expect(f.files.has("D/pictures/a.png")).toBe(true);
   expect(f.store.get("files:bookmarks")).toEqual(["D/Reading/b.md"]);
-  expect(await move(f, [["c.csv", "reading"]], { id: one.id })).toMatchObject({ id: one.id, moved: ["c.csv"], made: [] });
+  const more = await move(f, [["c.csv", "reading"]], { id: one.id });
+  expect(more).toMatchObject({ id: one.id, moved: ["c.csv"], made: [] });
+  expect(more.undo).toEqual({ action: "files.tidy.undo.v1", input: { id: one.id }, title: "Put 3 files back in “D”" });
   expect(kept(f)).toHaveLength(1);
-  expect(await worker["files.tidy.undo.v1"]({ id: one.id }, f.ctx)).toMatchObject({ putBack: 3, foldersRemoved: 1, leftCount: 0 });
+  expect(await worker["files.tidy.undo.v1"](more.undo!.input as { id: string }, f.ctx)).toMatchObject({ putBack: 3, foldersRemoved: 1, leftCount: 0 });
   expect(paths(f)).toEqual([...Object.keys(FILES), "D/pictures/x.png"].sort());
   expect(manifest.actions.find((a) => a.id === "files.tidy.move.v1")?.sideEffect).toBe("local");
 });
@@ -138,6 +140,7 @@ it("leaves what may not be moved, with the reason, and keeps no list when nothin
   f.files.set("D/link.md", { content: "", kind: "symlink", mtime: 1 });
   const out = await move(f, [[".hidden.md", "A"], ["deploy.key", "A"], ["film.mp4.part", "A"], ["link.md", "A"], ["Old", "A"], ["../other.md", "A"], ["a.png", "Pictures"], ["b.md", "../up"], ["c.csv", ".secret"]]);
   expect(out.moved).toEqual([]);
+  expect(out).not.toHaveProperty("undo");
   expect(out.skipped.map((file) => file.reason)).toEqual(["Only loose files are moved", "Files keeps this closed", "Still in use by another app", "Only loose files are moved", "Only loose files are moved", "It is no longer in this folder", "Something else here is called “Pictures”", expect.stringContaining("cannot contain"), "A name that starts with a dot is hidden."]);
   expect(kept(f)).toEqual([]);
   expect(f.dirs.size).toBe(0);

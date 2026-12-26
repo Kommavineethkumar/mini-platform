@@ -1,6 +1,7 @@
 // See a review through (Labs: `labsReviewWork`): how the tasks made from a review's comments (tasks/) stand on the project's board,
-// how much of the review is settled by that, and what goes to Schedule to go over the rest. A review has no "resolved" of its own:
-// a comment is settled when its task is done, and nothing else counts. Every answer is data: checked, cut and shown as text.
+// how much of the review is settled by that, and what goes to Schedule to go over the rest. A comment is
+// settled when its task is done, and nothing else counts: resolving one is a person's word, and is counted in tasks/. Every answer is
+// data: checked, cut and shown as text.
 // Pure: no DOM, no SDK.
 import { shownName } from "../live/people";
 import { line, rec } from "../neighbours/client";
@@ -59,7 +60,7 @@ export const readTold = (stored: unknown): number => { const { v, told } = rec(s
 /** "Jan 9", with the year when it is another one. */
 export function dayWords(due: string, now: Date): string {
   const at = new Date(`${due}T12:00`);
-  return Number.isNaN(at.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }).format(at);
+  return Number.isNaN(at.getTime()) ? "" : new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }).format(at);
 }
 
 // ------------------------------------------------------------------ going over it together

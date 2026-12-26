@@ -1,4 +1,4 @@
-// Look again (Labs) on Mini's own lists of pages (browse.html#look-again, "every visited link ... wears '2 changes since Tue', and
+// Look again on Mini's own lists of pages (browse.html#look-again, "every visited link ... wears '2 changes since Tue', and
 // Enter or a click opens the page at the change"): the new tab's Bookmarks and Recently visited tiles, and the rows of the
 // Bookmarks page. These are the pages a person reads every day, so a tile for one whose kept reading holds changes not looked at yet
 // wears the address bar's chip, and a plain click opens it at the change (the diff and the marks); Option-click opens it as it is now.

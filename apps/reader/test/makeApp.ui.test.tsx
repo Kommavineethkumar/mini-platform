@@ -90,3 +90,24 @@ it("says so when the send breaks", async () => {
   await more(); await press(row("More…")); await press(row(LABEL));
   expect(host.textContent).toContain("Could not make an app from this PDF. Try again.");
 });
+
+const CARDS = "Make flashcards";
+it("Make flashcards is behind More…, and hands the Agent the PDF's words page by page", async () => {
+  await more();
+  expect(names()).not.toContain(CARDS);
+  await press(row("More…")); await press(row(CARDS));
+  expect(h.sent[0]).toMatchObject({ intent: "ask.agent", data: { prompt: expect.stringContaining("the PDF “A”"), attachments: [{ kind: "text", title: "A", from: { kind: "document", path: "a.pdf" } }] } });
+  const { text } = must((h.sent[0]?.data.attachments as { text: string }[] | undefined)?.[0]);
+  expect(text).toMatch(/^\(Page 1\)\n/); expect(text).toContain("(Page 2)\n");
+  expect(rows()).toHaveLength(0);
+});
+it("Make flashcards takes only the selected words, with their page", async () => {
+  select(["The first ", 0], ["sage in a <PDF> that goes on", 4]);
+  await more(); await press(row("More…")); await press(row(`${CARDS} from the selection`));
+  expect(h.sent[0]).toMatchObject({ data: { prompt: expect.stringContaining("these words of the PDF “A”"), attachments: [{ text: "The first line of a long passage", from: { kind: "document", path: "a.pdf", page: 1 } }] } });
+});
+it("Make flashcards is not there for a PDF without text, or one that no card could open again", async () => {
+  await act(async () => { const s = must(h.sessions[0]); s.state = { ...s.state, path: "" }; s.goto(1); });
+  await more(); await press(row("More…"));
+  expect(names()).not.toContain(CARDS);
+});

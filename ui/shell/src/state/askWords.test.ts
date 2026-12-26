@@ -105,6 +105,7 @@ describe("where the shell says it", () => {
   });
 
   test("adding a task is not called editing a file", () => {
+    expect(kindTitleFor("edit", "actions.invoke/together")).toBe("Make a change");
     expect([kindTitleFor("edit", "teamboard.task.create.v1"), kindTitleFor("edit", "files.write.v1"), kindTitleFor("edit", "editor.write.v1"), kindTitleFor("edit")])
       .toEqual(["Make a change", "Edit file", "Edit file", "Edit file"]);
   });

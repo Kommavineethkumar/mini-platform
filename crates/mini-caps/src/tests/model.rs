@@ -1380,6 +1380,13 @@ fn anthropic_cache_breakpoints() {
     assert_eq!(b["messages"][1]["content"][0]["cache_control"], mark);
     assert!(b["messages"][1]["content"][1].get("cache_control").is_none());
 
+    // a longer conversation has a fourth, before its newest four messages: those older are what an agent short of room shortens
+    let turns: Vec<Value> = (0..9).map(|i| json!({"role": if i % 2 == 0 { "user" } else { "assistant" }, "content": format!("m{i}")})).collect();
+    let long = anthropic_body(&Request::parse(&with(convo(), "messages", json!(turns))).unwrap(), "claude-sonnet-5-5");
+    let marked: Vec<usize> = long["messages"].as_array().unwrap().iter().enumerate().filter(|(_, m)| m.to_string().contains("cache_control")).map(|(i, _)| i).collect();
+    assert_eq!(marked, [4, 8]);
+    assert_eq!(long.to_string().matches("cache_control").count(), 4, "all that the provider allows");
+
     // switched off
     let off = anthropic_body(&Request::parse(&with(convo(), "cache", json!(false))).unwrap(), "claude-sonnet-5-5");
     assert!(!off.to_string().contains("cache_control"));
@@ -1712,6 +1719,72 @@ async fn retry_after_is_respected() {
     assert!(t.elapsed() < Duration::from_millis(500));
     assert_eq!(e.detail.unwrap()["retryAfterMs"], 3_600_000);
     assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_caller_can_be_told_of_each_wait_and_hears_the_whole_reason_at_the_end() {
+    let busy = "{\"error\":{\"message\":\"no room\",\"code\":\"server_is_overloaded\"}}";
+    let (port, _) = mock_seq(vec![reply("503 Service Unavailable", busy), reply("200 OK", sse_ok())]);
+    let chunks = complete_with(&fast(&[5, 7]), port, "openai", json!({"tellWaits": true})).await.unwrap();
+    assert_eq!(chunks[0], json!({"type": "waiting", "reason": "busy", "waitMs": 5, "attempt": 2}));
+    assert_eq!(chunks[1], json!({"type": "text", "text": "hi"}));
+
+    let (port, _) = mock_seq(vec![reply("429 Too Many Requests", busy)]);
+    let chunks = complete_with(&fast(&[5, 7]), port, "openai", json!({"tellWaits": true})).await.unwrap();
+    assert_eq!(chunks.iter().map(|c| c["reason"].as_str().unwrap_or("")).collect::<Vec<_>>(), ["rate_limit", "rate_limit", ""]);
+    let end = chunks.last().unwrap();
+    assert_eq!((&end["type"], &end["message"]), (&json!("error"), &json!("no room")));
+    assert_eq!(end["detail"], json!({"provider": "p", "status": 429, "attempts": 3, "code": "server_is_overloaded"}));
+
+    // Nothing to wait for: refused as before, with nothing told.
+    let (port, _) = mock_seq(vec![reply("401 Unauthorized", "{}")]);
+    assert!(complete_with(&fast(&[5]), port, "openai", json!({"tellWaits": true})).await.is_err());
+}
+
+#[tokio::test]
+async fn a_spent_account_is_said_at_once_and_a_caller_can_ask_for_short_waits() {
+    for (status, body) in [
+        ("429 Too Many Requests", "{\"error\":{\"message\":\"Limit.\",\"code\":\"project_spend_limit_exceeded\"}}"),
+        ("402 Payment Required", "{}"),
+        ("400 Bad Request", "{\"error\":{\"type\":\"invalid_request_error\",\"message\":\"You have reached your specified API usage limits.\"}}"),
+    ] {
+        let (port, seen) = mock_seq(vec![reply(status, body)]);
+        let e = complete_with(&fast(&[5, 5]), port, "openai", json!({})).await.unwrap_err();
+        assert_eq!(e.detail.unwrap()["outOfCredit"], true, "{status}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "{status}");
+    }
+    // The wait is only in the words, and longer than this caller waits.
+    let (port, seen) = mock_seq(vec![reply("429 Too Many Requests", "{\"error\":{\"message\":\"You exceeded your current quota. Please retry in 0.4s.\"}}")]);
+    let e = complete_with(&fast(&[5, 5]), port, "openai", json!({"maxWaitMs": 300})).await.unwrap_err();
+    let d = e.detail.unwrap();
+    assert_eq!((&d["retryAfterMs"], &d["outOfCredit"]), (&json!(400), &Value::Null));
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    // The service says itself that another try is no use.
+    let mut no = reply("500 Internal Server Error", "{}");
+    no.headers.push(("x-should-retry", "false".into()));
+    let (port, seen) = mock_seq(vec![no]);
+    assert!(complete_with(&fast(&[5, 5]), port, "anthropic", json!({})).await.is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_address_nobody_answers_at_says_so() {
+    let port = { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() };
+    let e = complete_with(&fast(&[]), port, "openai", json!({})).await.unwrap_err();
+    assert_eq!(e.detail.unwrap()["unreachable"], true);
+}
+
+#[tokio::test]
+async fn models_say_which_stay_on_the_persons_own_computers() {
+    let env = env_with(json!([
+        {"id": "here", "kind": "ollama", "models": ["a"], "contextWindow": 8000},
+        {"id": "far", "kind": "ollama", "baseUrl": "https://ollama.example.com", "models": ["b"], "contextWindow": 8000},
+        {"id": "studio", "kind": "openai_compatible", "baseUrl": "http://localhost:1234/v1", "models": ["c"]},
+        {"id": "cloud", "kind": "openai", "apiKeyItem": "vit_key", "models": ["d"]},
+    ]));
+    let v = call_cap(&env, &ModelCap::default(), Some("dev.agent"), "w", "models", json!({}), json!({})).await.unwrap();
+    let local: Vec<bool> = v["models"].as_array().unwrap().iter().map(|m| m["local"] == true).collect();
+    assert_eq!(local, [true, false, true, false]);
 }
 
 #[tokio::test]
@@ -2460,4 +2533,66 @@ fn claude_4_5_and_later_take_tools_that_load_on_the_way() {
     for m in ["claude-3-7-sonnet-20250219", "claude-opus-4-20250514", "claude-opus-4-1", "claude-sonnet-4", "gpt-5", "claude-test"] {
         assert!(!takes(m), "{m}");
     }
+}
+
+// ---- toolDrafts: a call's arguments while they are written ----
+
+fn drafts_of(chunks: &[Value]) -> Vec<(String, String)> {
+    chunks.iter().filter(|c| c["type"] == "tool_draft").map(|c| (c["id"].as_str().unwrap().to_string(), c["text"].as_str().unwrap().to_string())).collect()
+}
+
+#[test]
+fn a_drafted_tool_is_told_as_it_is_written_and_still_comes_whole() {
+    let stream = "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"show_ui\",\"input\":{}}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"title\\\":\\\"Tr\"}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"ip\\\"}\"}}\n\n\
+                  data: {\"type\":\"content_block_stop\"}\n\n\
+                  data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"notes_add\",\"input\":{}}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n\
+                  data: {\"type\":\"content_block_stop\"}\n\n\
+                  data: {\"type\":\"message_stop\"}\n\n";
+    let feed = |drafts: Vec<String>| {
+        let (mut dec, mut p) = (SseDecoder::default(), AnthropicParser::drafting(&drafts));
+        dec.push(stream.as_bytes()).into_iter().flat_map(|e| p.feed(e.event.as_deref(), &e.data)).collect::<Vec<_>>()
+    };
+    let asked = feed(vec!["show_ui".into()]);
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(drafts_of(&asked), [pair("t1", ""), pair("t1", "{\"title\":\"Tr"), pair("t1", "ip\"}")], "only the tool that was named, the start included");
+    // What runs is what always ran, whether anybody watched it being written or not.
+    let calls = |c: &[Value]| c.iter().filter(|c| c["type"] != "tool_draft").cloned().collect::<Vec<_>>();
+    let plain = feed(vec![]);
+    assert!(drafts_of(&plain).is_empty());
+    assert_eq!(calls(&asked), plain);
+    assert_eq!(plain[0], json!({"type": "tool_use", "id": "t1", "name": "show_ui", "input": {"title": "Trip"}}));
+}
+
+#[test]
+fn an_openai_style_draft_carries_the_id_its_call_gets() {
+    let stream = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c9\",\"function\":{\"name\":\"show_ui\",\"arguments\":\"\"}}]}}]}\n\n\
+                  data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"a\\\":\"}}]}}]}\n\n\
+                  data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1\"}}]}}]}\n\n\
+                  data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+    let (mut dec, mut p) = (SseDecoder::default(), OpenAiParser::drafting(&["show_ui".to_string()]));
+    let out: Vec<Value> = dec.push(stream.as_bytes()).into_iter().flat_map(|e| p.feed(&e.data)).collect();
+    let pair = |b: &str| ("c9".to_string(), b.to_string());
+    assert_eq!(drafts_of(&out), [pair(""), pair("{\"a\":"), pair("1")]);
+    // Cut off inside the arguments: a drafted call goes back to the model as text it can mend, and nothing runs on it.
+    let call = out.iter().find(|c| c["type"] == "tool_use").unwrap();
+    assert_eq!(*call, json!({"type": "tool_use", "id": "c9", "name": "show_ui", "input": {"_unparsed": "{\"a\":1"}}));
+    assert_eq!(collect(out).unwrap()["toolUses"].as_array().unwrap().len(), 1, "a collected answer holds the call once");
+}
+
+#[test]
+fn anthropic_is_asked_not_to_hold_a_drafted_tool_back_and_asked_again_without() {
+    let mut r = Request::parse(&json!({"messages": [{"role": "user", "content": "hi"}], "tools": [{"name": "show_ui"}, {"name": "notes_add"}], "toolDrafts": ["show_ui", "not_offered", 3]})).unwrap();
+    assert_eq!(r.tool_drafts, ["show_ui"], "only tools of this request");
+    let plain = anthropic_body(&r, "claude-opus-5-5");
+    assert!(!plain.to_string().contains("eager_input_streaming"), "a gateway or another server may not know the field");
+    r.eager = true;
+    let body = anthropic_body(&r, "claude-opus-5-5");
+    let eager: Vec<bool> = body["tools"].as_array().unwrap().iter().map(|t| t["eager_input_streaming"] == true).collect();
+    assert_eq!(eager, [true, false]);
+    let tries = crate::model::anthropic_retries(r.clone(), "claude-opus-5-5", "tools.0.custom.eager_input_streaming: Extra inputs are not permitted");
+    assert_eq!(tries, [plain]);
 }

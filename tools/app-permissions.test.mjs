@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { permissionsOf, grown, check, update, readApps, LOCK } from './app-permissions.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { permissionsOf, grown, check, main, update, readApps, LOCK } from './app-permissions.mjs';
+import { appVersion } from './app-version.mjs';
 
 const app = (version, caps) => ({ version, permissions: permissionsOf({ capabilities: caps }) });
 
@@ -18,10 +21,15 @@ test('a new permission or changed limits count as grown; a removal does not', ()
   assert.deepEqual(grown(prev, permissionsOf({ capabilities: [{ id: 'kv' }] })), []);
 });
 
-test('a permission added at the same version fails and names the app and permission', () => {
-  const problems = check({ 'dev.mini.x': app('1.0.0', [{ id: 'kv' }]) }, { 'dev.mini.x': app('1.0.0', [{ id: 'kv' }, { id: 'model' }]) });
+test('a new permission fails until --update, which also says whose version to raise', () => {
+  const lock = { 'dev.mini.x': app('1.0.0', [{ id: 'kv' }]) };
+  const now = { 'dev.mini.x': app('1.0.0', [{ id: 'kv' }, { id: 'model' }]) };
+  const problems = check(lock, now);
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /dev\.mini\.x.*model.*same version 1\.0\.0/);
+  assert.match(problems[0], /dev\.mini\.x.*model.*--update/);
+  const { refused, raise, next } = update(lock, now);
+  assert.deepEqual([refused, raise], [[], { 'dev.mini.x': ['model'] }]);
+  assert.deepEqual(check(next, now), []);
 });
 
 test('a reworded reason at the same version passes', () => {
@@ -29,18 +37,28 @@ test('a reworded reason at the same version passes', () => {
   assert.deepEqual(check(lock, { 'dev.mini.x': app('1.0.0', [{ id: 'kv', reason: 'new' }]) }), []);
 });
 
-test('a version bump passes only once the lock is updated', () => {
+test('a version changed by hand is named, with the way to raise it, and --update does not record it', () => {
   const lock = { 'dev.mini.x': app('1.0.0', [{ id: 'kv' }]) };
-  const now = { 'dev.mini.x': app('1.1.0', [{ id: 'kv' }, { id: 'model' }]) };
-  assert.equal(check(lock, now).length, 1);
-  const { refused, next } = update(lock, now);
-  assert.deepEqual(refused, []);
-  assert.deepEqual(check(next, now), []);
+  const now = { 'dev.mini.x': app('1.1.0', [{ id: 'kv' }]) };
+  assert.match(check(lock, now)[0], /by hand \(1\.0\.0 -> 1\.1\.0\).*app-version\.mjs raise/);
+  assert.equal(update(lock, now).refused.length, 1);
 });
 
-test('--update refuses to record permissions that grew at the same version', () => {
-  const lock = { 'dev.mini.x': app('1.0.0', [{ id: 'kv' }]) };
-  assert.deepEqual(update(lock, { 'dev.mini.x': app('1.0.0', [{ id: 'kv' }, { id: 'model' }]) }).refused, ['dev.mini.x']);
+test('--update raises the version of an app that asks for more, once, and records it', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-perms-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'apps/x'), lock = path.join(root, 'lock.json');
+  const put = (...ids) => fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id: 'dev.mini.x', version: '1.4.2', publisher: { id: 'mini' }, capabilities: ids.map((id) => ({ id })) }));
+  fs.mkdirSync(dir, { recursive: true });
+  put('kv');
+  assert.equal(main(['--update'], root, lock), 0);
+  assert.equal(appVersion(dir), '1.4.2');
+  put('kv', 'model');
+  assert.equal(main([], root, lock), 1);
+  assert.equal(main(['--update'], root, lock), 0);
+  assert.equal(main(['--update'], root, lock), 0);
+  assert.equal(appVersion(dir), '1.5.0');
+  assert.equal(main([], root, lock), 0);
 });
 
 test('every built-in app in apps/ agrees with tools/app-permissions.lock.json', () => {

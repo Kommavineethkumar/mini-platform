@@ -58,7 +58,7 @@ span.floor-fixture { cursor: default; }
 
 /* The draft-rule tray (admins who may dry-run policy drafts): beside the plan, under it in a narrow pane. */
 .floor-withtray { display: grid; grid-template-columns: minmax(0, 1fr) minmax(min(100%, 260px), 320px); gap: var(--sp-3); align-items: start; }
-@media (max-width: 760px) { .floor-withtray { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 760px) { .floor-withtray { grid-template-columns: minmax(0, 1fr); } }
 .floor-main { min-width: 0; }
 .floor-tray { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .floor-trayrules, .floor-drycounts, .floor-drylines { list-style: none; margin: 0; padding: 0; }
@@ -66,11 +66,16 @@ span.floor-fixture { cursor: default; }
 .floor-traynote, .floor-traystatus, .floor-drynote { margin: 0; font-size: var(--fs-sm); }
 .floor-traystatus:empty { display: none; }
 .floor-trayrules { display: flex; flex-direction: column; gap: var(--sp-25); }
-.floor-trayrule { display: flex; flex-direction: column; gap: var(--sp-1); }
-.floor-trayfields { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.floor-trayrule { display: flex; flex-direction: column; gap: var(--sp-15); }
+.floor-trayfields { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 .floor-trayfields .inp { height: var(--hit-sm); font-size: var(--fs-sm); flex: 1 1 8em; width: auto; min-width: 0; }
 .floor-trayfields .inp.mono { flex-basis: 100%; }
+/* A field in its own box shares the row by that box, so none runs out of the card. */
+.floor-trayfields > :not(.inp, button) { flex: 1 1 7em; width: auto !important; min-width: 0; }
+.floor-trayfields > :not(.inp, button) .inp { width: 100%; }
 .floor-traypick { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-end; }
+.floor-traypick > div { flex: 1 1 16em; min-width: 0; }
+.floor-traypick > .btn { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; text-align: left; padding-block: var(--sp-05); }
 .floor-trayproblem { color: var(--danger-ink); }
 
 /* A draft rule is a chip you carry: a grip and a dashed edge say "drag me". */

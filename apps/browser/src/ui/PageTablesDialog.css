@@ -24,3 +24,9 @@
 .pt-said { flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .pt-said:empty { display: none; }
 .pt-dialog .df { flex-wrap: wrap; }
+/* "Keep it up to date in Tables": below the tables, for the chosen one. */
+.pt-keep { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.pt-keep-on { min-width: 0; margin: 0; align-self: center; overflow-wrap: anywhere; }
+/* The words give way to the choice beside them, never the other way round. */
+.pt-keep > :first-child { min-width: 0; }
+.pt-keep > :last-child:not(:first-child) { flex: none; }

@@ -51,7 +51,7 @@ describe("stream view", () => {
   it("says in one line that it is off, and starts once the lab is turned on", async () => {
     const { mini, calls, emit } = stub({}, list);
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });
-    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Advanced › Labs › Notes as one timeline.");
     expect(calls).toHaveLength(0);
     await act(() => emit("settings", { labsStream: true }));
     await settle();
@@ -67,7 +67,7 @@ describe("stream view", () => {
     const before = calls.length;
     await act(() => emit("settings", { labsStream: false }));
     await settle();
-    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Advanced › Labs › Notes as one timeline.");
     expect(root.querySelector("textarea")).toBeNull();
     expect(calls).toHaveLength(before);
   });

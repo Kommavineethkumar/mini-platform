@@ -4,7 +4,7 @@
 // paragraphs scores the elements around it, and the best-scoring element is the article. Two things differ. The page is read in
 // passes over one flat list, so a page of two megabytes costs as much as its length and no more. And nothing is taken out of the
 // document: what does not belong is put in a set the block reader passes by, so a wrong guess can be undone by trying again.
-import { blockText, clip, cleanText, countWords, isHidden, linkAddress, nameOf, oneLine, pictureAddress, readBlocks, stepHeadings, textOf, walk } from "./blocks";
+import { blockText, clip, cleanText, countWords, isHidden, linkAddress, nameOf, oneLine, parseHtml, pictureAddress, readBlocks, stepHeadings, textOf, walk, type ReadOptions } from "./blocks";
 import { LIMITS, type Block } from "./types";
 
 export interface PageArticle {
@@ -382,8 +382,11 @@ function measure(blocks: readonly Block[]): { words: number; linked: number } {
 }
 
 /** The article of a whole web page. `url` is where the page was read from. */
-export function articleFromPage(html: string, url: string): PageArticle {
-  const doc = new DOMParser().parseFromString(html.length > HTML_MAX ? html.slice(0, HTML_MAX) : html, "text/html");
+export const articleFromPage = (html: string, url: string): PageArticle =>
+  articleFromDocument(parseHtml(html.length > HTML_MAX ? html.slice(0, HTML_MAX) : html), url, parseHtml);
+
+/** The same of a page that was read already: the worker has no DOMParser and brings its own document (core/pageDom.ts). */
+export function articleFromDocument(doc: Document, url: string, parse?: ReadOptions["parse"]): PageArticle {
   const marks = findMarks(doc);
   const base = baseOf(marks.base, url);
   const said = readMeta(marks, base);
@@ -408,7 +411,7 @@ export function articleFromPage(html: string, url: string): PageArticle {
     const skip = setAside(recs, byName);
     addUp(recs, true);
     const at = byName ? findArticle(recs) : 0;
-    const blocks = tidyArticle(readBlocks(recs[at]?.el ?? body, base, { skip }), title, byline);
+    const blocks = tidyArticle(readBlocks(recs[at]?.el ?? body, base, { skip, parse }), title, byline);
     return { blocks, ...measure(blocks) };
   };
   let found = read(true);

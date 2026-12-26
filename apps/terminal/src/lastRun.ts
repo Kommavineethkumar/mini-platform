@@ -4,6 +4,7 @@
 //
 // It says no more than Terminal shows: a command that was not kept has no text here either, and what looks like a secret is
 // covered whether or not the person covers it on screen, because it leaves this app.
+import type { TestRunFound } from "@mini/kit/src/testResults";
 import { fitLastRun, type LastRun, type LastRunState, type RunFile, type RunTests } from "@mini/sdk/last-run";
 import { afterCommand, type Runs } from "./afterFail";
 import { shortCommand, type CmdEntry } from "./cmdLog";
@@ -11,6 +12,7 @@ import type { LastCommand } from "./lastCommand";
 import { findProblems, worthReading, type Found } from "./problems";
 import { maskedText } from "./secretCover";
 import { READ_ROWS } from "./sessionLog";
+import type { ServerSaid } from "./serverErrors";
 import { TestTries, type TestTry } from "./testTries";
 
 export interface RunSession { last: Pick<LastCommand, "entry" | "lines" | "tail"> }
@@ -18,12 +20,14 @@ export interface RunSession { last: Pick<LastCommand, "entry" | "lines" | "tail"
 export interface LastRunsDeps {
   sessions(): Iterable<[id: string, session: RunSession]>;
   publish(state: LastRunState): void;
+  /** Find the files a Go run names without their folder (goPackages.ts). True when there were some. */
+  place?(run: TestRunFound, e: CmdEntry): Promise<boolean>;
   now?(): number;
 }
 
 /** Where the published run is: the session, and the command itself. */
 export interface RunPlace { session: string; entry: CmdEntry }
-interface Current extends RunPlace { key: string | null; run: LastRun }
+interface Current extends RunPlace { key: string | null; run: LastRun; /** Of a command that keeps running (`server`): which errors. */ live?: string }
 
 /** How often a running command's end is looked at while it prints. */
 const WATCH_MS = 300;
@@ -72,6 +76,10 @@ export class LastRuns {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The watch cycle read last in a session, and when the one now running began (null once it is done). */
   private readonly cycles = new Map<string, { mark: string; since: number | null }>();
+  /** What was told before a server's errors took its place, and is again once those are gone. */
+  private under: Current | null = null;
+  /** The errors of a server told last, by session. */
+  private readonly told = new Map<string, string>();
   private count = 0;
   private readonly born = Math.random().toString(36).slice(2, 8);
   private readonly now: () => number;
@@ -113,6 +121,7 @@ export class LastRuns {
     if (!s || !e || e.running || this.seen.get(id) === e.n) return;
     this.seen.set(id, e.n);
     this.cycles.delete(id);
+    if (this.under && (this.under.key === keyOf(e) || this.under.session === id)) this.under = null; // it has another end now
     if (e.startedAt === null || e.endedAt === null) return; // a screen that was replayed is not news
     const key = keyOf(e), c = this.current, tries = this.tests.get(id) ?? new TestTries();
     this.tests.set(id, tries);
@@ -125,9 +134,10 @@ export class LastRuns {
       return;
     }
     const said = e.exit === 0 && !about ? null : s.last.lines(e)?.lines ?? null, lines = e.exit === 0 ? null : said;
-    const tests = toldTests(said && tries.ended(e, said));
+    const tried = said && tries.ended(e, said), tests = toldTests(tried);
     const found = lines && findProblems(lines, { command: e.command, cwd: e.cwd });
     this.take(id, e, { exit: e.exit ?? 1, found, endedAt: e.endedAt, took: e.endedAt - e.startedAt, tell, same, tests });
+    if (tried?.run && tests && this.current?.entry === e) void this.d.place?.(tried.run, e).then((more) => { if (more && this.current?.entry === e) this.patch({ tests: toldTests(tried) ?? undefined }); }, () => {});
   }
 
   private take(id: string, e: CmdEntry, r: { exit: number; found: Found | null; endedAt: number; took: number; tell: boolean; watching?: true; same?: boolean; tests?: RunTests | null }): void {
@@ -146,6 +156,32 @@ export class LastRuns {
       },
     };
     if (r.tell) this.tell();
+  }
+
+  /**
+   * The errors of a command that keeps running, as serverErrors.ts reads them; null: none any more. A program that runs is not a run
+   * that failed: there is no end, no count of tries and no "2 of 5 left", and when its errors go, what was told before is back.
+   */
+  server(id: string, said: ServerSaid | null): void {
+    const e = this.session(id)?.last.entry, c = this.current, mine = !!c?.live && c.session === id;
+    if (!said) {
+      this.told.delete(id);
+      if (mine) { this.current = this.under; this.under = null; this.tell(); }
+      return;
+    }
+    // Told once: a newer run that took the place keeps it when a server prints the same error again.
+    if (!e?.running || said.tsc || this.cycles.has(id) || this.told.get(id) === said.mark) return;
+    this.told.set(id, said.mark);
+    if (!c?.live) this.under = c && c.session !== id ? c : null;
+    const now = this.now(), { found } = said;
+    this.current = {
+      session: id, entry: e, key: keyOf(e), live: said.mark,
+      run: {
+        id: `${this.born}-${++this.count}`, command: e.command === null ? null : maskedText(shortCommand(e)), folder: e.cwd, endedAt: now, took: Math.max(0, now - said.since), exit: 1,
+        errors: found.errors, warnings: 0, ...(found.more ? { more: true as const } : {}), files: listed(found), left: null, tries: 1, running: false, watching: true, ...(said.server ? { server: true as const } : {}),
+      },
+    };
+    this.tell();
   }
 
   /** The session printed something. Cheap: a running command's end is looked at a few times a second at most. */

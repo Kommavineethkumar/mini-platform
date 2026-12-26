@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
@@ -126,7 +127,7 @@ describe("comments on the text of a team note", () => {
     await asha.select("the red balloon"); await asha.do(() => { document.dispatchEvent(new Event("selectionchange")); }); await tick(260);
     const bars = () => [...document.querySelectorAll(".nc-bubble, .format-bar")];
     expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual([name]);
-    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Suggest a change", "Reword"]);
+    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Suggest a change", "Reword", "Find support for this"]);
     await asha.press("Comment", bars()[0]);
     expect(asha.box("Your comment")).toBeTruthy();
     expect(bars()).toEqual([]);
@@ -244,6 +245,7 @@ describe("who may do what", () => {
     expect(priya.panel?.textContent).toContain("You can read comments here, but not write them.");
     expect(priya.panel?.querySelector("textarea")).toBeNull();
     expect([...(priya.panel?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent)).not.toEqual(expect.arrayContaining(["Resolve", "Delete", "Comment on the chosen words"]));
+    await showWords(priya.host);
     await priya.select("bread and cheese");
     await tick(260);
     expect(document.querySelector(".nc-bubble")).toBeNull();
@@ -275,6 +277,20 @@ describe("who may do what", () => {
     expect(shared.entries.size).toBe(1);
   });
 
+  it("Reply, and what is let go of, leave the keyboard in the comments", async () => {
+    const { shared, asha } = await two();
+    await asha.comment("the red balloon", "Is it paid for?");
+    const press = async (words: string) => { [...(asha.panel?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === words)?.focus(); await asha.press(words, asha.panel); };
+    await asha.write("Your reply", "Yes");
+    await press("Reply");
+    expect(shared.entries.size).toBe(2);
+    expect(document.activeElement).toBe(asha.box("Your reply"));
+    await asha.do(() => { asha.comments?.kept.push({ id: "r.aaaaaaaaaa.bbbbbbbbbb", op: "set", value: { t: "reply", text: "Held back" }, code: "collab_forbidden", at: 1 }); asha.comments?.emit("unsent"); });
+    expect(asha.panel?.textContent).toContain("Held back");
+    await press("Let it go"); await tick(60);
+    expect(asha.panel?.textContent).not.toContain("Held back");
+    expect(document.activeElement).toBe(asha.panel?.querySelector("h2"));
+  });
   it("only one's own words can be deleted; replies stay when the first comment goes", async () => {
     const { shared, asha, priya } = await two();
     await asha.comment("the red balloon", "Is it paid for?");

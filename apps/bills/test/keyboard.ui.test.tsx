@@ -97,17 +97,20 @@ describe("the other two views", () => {
   it("costs are one stop for Tab, and the arrows, Home and End go from bill to bill", async () => {
     await mount();
     await press("Costs");
-    expect(stopRows(".bi-bars")).toHaveLength(1);
-    const first = root.querySelector<HTMLElement>(".bi-bars button");
+    // The kinds open too: they are a list of their own.
+    const each = '[aria-labelledby="bi-each"] .bi-bars', kinds = '[aria-labelledby="bi-kinds"] .bi-bars';
+    expect(stopRows(kinds)).toHaveLength(1);
+    expect(stopRows(each)).toHaveLength(1);
+    const first = root.querySelector<HTMLElement>(`${each} button`);
     first?.focus();
     expect(here()).toMatch(/^Rent/);
     await key(document.activeElement ?? root, "ArrowDown");
     expect(here()).toMatch(/^Phone/);
-    expect(stopRows(".bi-bars")).toEqual([here()]);
+    expect(stopRows(each)).toEqual([here()]);
     await key(document.activeElement ?? root, "End");
     expect(here()).toMatch(/^Music/);
     await key(document.activeElement ?? root, "Home");
-    expect(here()).toMatch(/^Rent/);
+    expect(document.activeElement).toBe(root.querySelector(`${kinds} button`));
   });
   it("months are one stop for Tab, and Down goes on into the bills of an open one", async () => {
     await mount();
@@ -128,4 +131,50 @@ describe("the other two views", () => {
     await key(months[11] ?? root, "Home");
     expect(document.activeElement).toBe(months[0]);
   });
+});
+
+it("stays in Bills when the line for the first bills is put away", async () => {
+  await mount();
+  const line = document.querySelector<HTMLInputElement>(".bi-line input");
+  await act(async () => { if (line) { line.value = "Rent 900"; line.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await press("Add");
+  await press("Close the line");
+  expect(document.querySelector(".bi-line")).toBeNull();
+  // The nearest thing left under the line: the ways to look at the bills.
+  expect(here()).toBe("Coming up");
+});
+
+it("puts the line for more bills away with Escape while it is empty, and keeps what is typed in it", async () => {
+  await mount();
+  const line = () => document.querySelector<HTMLInputElement>(".bi-line input");
+  const type = (v: string) => act(async () => { const el = line(); if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await key(line() ?? document.body, "Escape");
+  expect(line()).not.toBeNull(); // the empty screen has nothing to go back to
+  await type("Rent 900");
+  await press("Add");
+  await type("Mus");
+  await key(line() ?? document.body, "Escape");
+  expect(line()?.value).toBe("Mus");
+  await type("");
+  await key(line() ?? document.body, "Escape");
+  expect(line()).toBeNull();
+  expect(here()).toBe("Coming up");
+});
+
+it("goes on in the line after the first bill, so the next one is typed without a press", async () => {
+  await mount();
+  const type = (v: string) => act(async () => { const el = document.querySelector<HTMLInputElement>(".bi-line input"); if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await type("Rent 900");
+  await press("Add");
+  expect(here()).toBe("A bill in one line");
+  expect((document.activeElement as HTMLInputElement).value).toBe("");
+});
+
+it("goes from the search box to the first bill found with Down", async () => {
+  for (let i = 0; i < 12; i++) await add(`Bill ${i + 1}`, 10);
+  await mount();
+  const box = [...document.querySelectorAll("input")].find((i) => i.type === "search") as HTMLInputElement;
+  await act(async () => { box.focus(); box.value = "Bill 7"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  await key(box, "ArrowDown");
+  expect(here()).toMatch(/^Bill 7/);
 });

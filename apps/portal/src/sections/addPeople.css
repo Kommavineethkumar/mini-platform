@@ -1,0 +1,4 @@
+/* Add several people (AddPeople.tsx): one row a person, with the role beside those who are ticked. */
+.add-people { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 320px; overflow: auto; margin: 0; padding: 0; border: 0; min-width: 0; }
+.add-people-row { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--field-h); }
+.add-people-row > .mini-check { flex: 1; min-width: 0; overflow-wrap: anywhere; }

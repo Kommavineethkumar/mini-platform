@@ -1,0 +1,4 @@
+/* What a choice about teammates should know of them (StatusHint.tsx): it takes no room while there is nothing to say. */
+.idisc-says { font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.idisc-says:empty { position: absolute; }
+.idisc-says p { margin: 0; }

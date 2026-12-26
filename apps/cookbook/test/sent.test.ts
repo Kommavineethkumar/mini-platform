@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listNote, weekNote } from "../src/note";
+import { listNote, weekNote, weekText } from "../src/note";
 import { nameFromTitle, readSent } from "../src/sent";
 import type { ListOut, WeekOut } from "../src/worker";
 
@@ -41,6 +41,9 @@ describe("as a note", () => {
     expect(weekNote(week as unknown as WeekOut)).toBe("Dinners, 24 to 30 December\n\n- Thursday 24 December: Dal (for 4), Leftovers\n- Saturday 26 December: Toast (for 1)");
     const shared = { ...week, days: week.days.map((d) => ({ ...d, meals: d.meals.map((m) => ({ ...m, cooks: { text: "You cook", people: [{ id: "u1", name: "Asha" }], mine: true, ready: "19:30" } })) })) };
     expect(weekNote(shared as unknown as WeekOut)).toMatch(/Dal \(for 4; Asha cooks, ready about 7:30\sPM\), /);
+    // As a message it says whose week it is, and stays plain text.
+    expect(weekText(week as unknown as WeekOut)).toBe("Dinners, 24 to 30 December\n\nThursday 24 December: Dal (for 4), Leftovers\nSaturday 26 December: Toast (for 1)");
+    expect(weekText(shared as unknown as WeekOut, "Flat 4").split("\n")[0]).toBe("Dinners in Flat 4, 24 to 30 December");
     const list = { groups: [{ id: "veg", name: "Vegetables", items: [{ name: "Onions", amount: "2", ticked: false }, { name: "Leeks", amount: "", ticked: true }] }, { id: "x", name: "Dairy", items: [{ name: "Milk", amount: "", ticked: true }] }] };
     expect(listNote(list as unknown as ListOut, "2026-12-24")).toBe("Shopping list, 24 December\n\nVegetables\n\n- [ ] Onions, 2");
   });

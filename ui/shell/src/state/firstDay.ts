@@ -5,6 +5,7 @@
 // A hello is one entry of the core room `starters`, `hello-<them>~<who left it>`. The Portal says who wrote an entry, so an entry
 // whose id names somebody else is nobody's word. The rest of the value is read as a teammate's: checked, cut, and drawn as text.
 import type { BoardTask, Member, OnBoard } from "./newHere";
+import { oneLine as line } from "@mini/types/oneLine";
 
 const DAY = 864e5;
 /** A teammate is news for this long after this computer first saw them. */
@@ -21,7 +22,6 @@ export const WORDS_MAX = 240;
 export const OFFERED = 6;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 export const cleanWords = (v: unknown): string => line(v, WORDS_MAX);
 
 // ------------------------------------------------------------------ who is new
@@ -99,13 +99,14 @@ export function helloSaid(h: Hello, them: string, me: string): string {
   const did = [h.task ? `gave ${them} “${h.task.title}”` : "", h.event ? "set a hello" : "", !h.task && !h.event ? `left ${them} a few words` : ""].filter(Boolean);
   return `${who} ${did.join(" and ")}`;
 }
-/** The words on the button, for what is chosen. */
-export function pressWord(p: { task: boolean; time: boolean; words: boolean }): string {
-  if (p.task && p.time) return "Give the task and set the hello";
-  return p.task ? "Give the task" : p.time ? "Set the hello" : "Leave the words";
+/** The words on the button, for what is chosen. `next`: they have started already. */
+export function pressWord(p: { task: boolean; time: boolean; words: boolean }, next = false): string {
+  const time = next ? "set the time" : "set the hello";
+  return p.task ? `Give the task${p.time ? ` and ${time}` : ""}` : p.time ? `S${time.slice(1)}` : "Leave the words";
 }
 /** The notice after it: "Priya has “Write the plan” and a hello with you". */
-export function doneWord(p: { task: boolean; time: boolean }, them: string): string {
-  if (p.task && p.time) return `${them} has a first task and a hello with you`;
-  return p.task ? `${them} has a first task` : p.time ? `${them} has a hello with you` : `Your words are on ${them}’s Home`;
+export function doneWord(p: { task: boolean; time: boolean }, them: string, next = false): string {
+  const task = next ? "a new task" : "a first task", time = next ? "a time with you" : "a hello with you";
+  if (p.task && p.time) return `${them} has ${task} and ${time}`;
+  return p.task ? `${them} has ${task}` : p.time ? `${them} has ${time}` : `Your words are on ${them}’s Home`;
 }

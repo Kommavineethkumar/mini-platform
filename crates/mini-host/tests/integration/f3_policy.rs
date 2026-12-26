@@ -174,7 +174,10 @@ impl T {
     }
     async fn events(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        tokio_tungstenite::connect_async(url).await.unwrap().0
+        let mut ws = tokio_tungstenite::connect_async(url).await.unwrap().0;
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
+        ws
     }
     async fn rows(&self, action: &str) -> Vec<Value> {
         let (_, r) = self.sh("GET", "/api/v1/activity?limit=200", None).await;
@@ -301,6 +304,15 @@ async fn listing_what_a_widget_can_show_is_not_something_the_person_did() {
         assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
     }
     assert!(t.rows("lists.widget.choices.v1").await.is_empty(), "choosing what a widget shows must not fill the log");
+    // The same action used for anything else is: with more than the widget's settings, or from the command line.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"list": "a"}}))).await;
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty());
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {"export": "all"}}))).await;
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 1, "an app must not hide an action by calling it a list of choices");
+    let cli = t.host.cli_token.clone();
+    let (st, r) = t.go("POST", "/api/v1/actions/invoke", &cli, Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(t.rows("lists.widget.choices.v1").await.len(), 2, "what a script on the command line reads is recorded");
     // The app's other reads by the person are recorded as before.
     t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.all.v1", "input": {}}))).await;
     assert_eq!(t.rows("lists.all.v1").await.len(), 1);
@@ -409,7 +421,7 @@ fn agent_app() -> Value {
 async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let t = T::start().await;
     let state = Arc::new(PortalState::default());
-    *state.policy.lock().unwrap() = json!({"agent": pol(json!({"domains": ["shop.example", "*.docs.example"]}))});
+    *state.policy.lock().unwrap() = json!({"agent": pol(json!({"domains": ["shop.example", "*.docs.example", "https://bank.example/", "odd.example:8443"]}))});
     let (portal_url, stop) = fake_portal(state).await;
     let agent = t.install(agent_app(), &["actions.invoke"]).await;
     t.install(shop(), &[]).await;
@@ -429,6 +441,13 @@ async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let agent = org_view["token"].as_str().unwrap();
     let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(p["enforcement"]["agent.domains"], "host");
+    assert_eq!(p["unread"], json!({"agent.domains": ["odd.example:8443"]}), "whoever looks at the policy learns what does nothing");
+    assert_eq!(visit(agent, "https://bank.example/").await["status"], "ok", "an entry written as a whole address");
+    let r = visit(agent, "http://bank.example/").await;
+    assert_eq!(r["status"], "denied", "and only over https: {r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("only as https://bank.example"), "{r}");
+    assert_eq!(visit(agent, "https://odd.example:8443/").await["status"], "denied", "an entry that is not understood allows nothing");
+    assert_eq!(visit(agent, "https://evil.example\\@shop.example/").await["status"], "denied", "the address goes where a browser would go");
     assert_eq!(visit(agent, "https://shop.example/cart").await["status"], "ok", "a listed site");
     assert_eq!(visit(agent, "https://a.docs.example/x").await["status"], "ok", "a subdomain of a wildcard entry");
     let r = visit(agent, "https://evil.example/x").await;
@@ -512,7 +531,7 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
     assert_eq!(r["status"], "denied", "{r}");
     assert_eq!(r["error"]["code"], "denied_by_rule", "{r}");
     assert_eq!(r["error"]["detail"], json!({"policy": "agent.stain"}), "{r}");
-    assert_eq!(r["error"]["message"], "Your organization's policy doesn't let the agent send text from a web page.");
+    assert_eq!(r["error"]["message"], "Your organisation's policy doesn't let the agent send text from a web page.");
     assert_eq!(note("blocked", false).await["status"], "ok", "only the stained call is refused");
     // The person's own call is never limited by the agent rules.
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.note.v1", "input": {"text": "mine"}, "stain": stain}))).await;
@@ -864,23 +883,24 @@ async fn an_app_reads_do_not_disturb_and_nothing_else() {
     let t = T::start().await;
     let bot = t.install(app("dev.test.bot", "Bot", json!([]), json!([{"id": "notify", "reason": "Alerts"}])), &[]).await;
 
+    // `outside` is null here: a host with no desktop shows no notices outside Mini's window.
     let (st, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!((st, &r), (200, &json!({"on": false, "until": null})), "{r}");
+    assert_eq!((st, &r), (200, &json!({"on": false, "until": null, "outside": null})), "{r}");
 
     let until = mini_contract::now_ms() + 3_600_000;
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.until": until}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": until}));
+    assert_eq!(r, json!({"on": true, "until": until, "outside": null}));
 
     // Switched on with no end: on, and no end to report even though an older end is still saved.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": true}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": null}));
+    assert_eq!(r, json!({"on": true, "until": null, "outside": null}));
 
     // An end that has passed is off.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": false, "dnd.until": 1_000}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": false, "until": null}));
+    assert_eq!(r, json!({"on": false, "until": null, "outside": null}));
 }
 
 // ---------------------------------------------------------------- models.allowedClaudeAccounts
@@ -962,7 +982,7 @@ async fn a_published_claude_account_list_reaches_the_host_and_applies_across_org
     let refused = claude_turn(&t, &other_id).await;
     assert_eq!(refused["type"], "error", "{refused}");
     let sentence = refused["message"].as_str().unwrap();
-    assert!(sentence.starts_with("Your organization only allows Claude accounts it has approved"), "{sentence}");
+    assert!(sentence.starts_with("Your organisation only allows Claude accounts it has approved"), "{sentence}");
     assert!(!sentence.contains("evil.io") && !sentence.contains("bo@"), "the sentence names no account: {sentence}");
     assert!(!other.join("prompted").exists(), "nothing was sent to the refused account");
 

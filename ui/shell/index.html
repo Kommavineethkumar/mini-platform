@@ -65,8 +65,12 @@
   if (!/[?&](preview|palette|menubar|island|livecard)=/.test(location.search)) {
     const flag = (key) => { try { return JSON.parse(localStorage.getItem(key) || "false") === true; } catch { return false; } };
     const de = document.documentElement, desk = de.classList.contains("mini-desktop");
+    // Under 1100 the sidebar folds on its own (state/store.ts `sidebarMode`): away, or to the rail for who asked to keep that.
+    const tight = innerWidth < 1100;
+    let kept = false;
+    try { kept = localStorage.getItem("mini.hideSidebarOnCollapse") === "false"; } catch {}
     const bs = document.createElement("div");
-    bs.className = `shell${flag("mini.sidebarHidden") || innerWidth < 800 || /[?&](pop|runtime)=/.test(location.search) ? " nosb" : flag("mini.sidebarCollapsed") ? " rail" : ""}${desk ? ` desktop${de.classList.contains("mini-macos") ? " traffic" : ""}` : ""}`;
+    bs.className = `shell${flag("mini.sidebarHidden") || innerWidth < 800 || (tight && !kept) || /[?&](pop|runtime)=/.test(location.search) ? " nosb" : tight || flag("mini.sidebarCollapsed") ? " rail" : ""}${desk ? ` desktop${de.classList.contains("mini-macos") ? " traffic" : ""}` : ""}`;
     // Windows: a frame keeps a title bar's height above the stage for the window buttons (frame/windowCaption.css).
     if (desk && de.classList.contains("mini-windows")) de.setAttribute("data-win-caption", "");
     bs.id = "boot-shell"; bs.setAttribute("aria-hidden", "true"); bs.style.cssText = "z-index:1;pointer-events:none";

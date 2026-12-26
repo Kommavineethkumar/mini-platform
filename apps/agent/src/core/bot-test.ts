@@ -78,6 +78,7 @@ export function sandboxPlatform(p: AgentPlatform, kv: SandboxKv): AgentPlatform 
     saveSkill: undefined,
     updateSkill: undefined,
     resetSkill: undefined,
+    removeSkill: undefined,
     ...(p.bgStart ? { bgStart: async () => { throw new Error("Dry run: no background command was started."); }, bgKill: async () => { throw new Error("Dry run: no background command was stopped."); } } : {}),
     emit: () => undefined,
     invoke: async (...args: Parameters<AgentPlatform["invoke"]>) => {
@@ -137,7 +138,7 @@ function seedDoc(state: Record<string, unknown>, prior: BotMemoryDoc, now: numbe
   const keys: BotMemoryDoc["keys"] = {};
   for (const [k, v] of Object.entries(state)) {
     if (k === "_seen") continue;
-    keys[k] = { value: copy(v), updatedAt: prior.keys[k]?.updatedAt ?? now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k]!.kind } : {}) };
+    keys[k] = { value: copy(v), updatedAt: prior.keys[k]?.updatedAt ?? now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k].kind } : {}) };
   }
   return { v: 2, keys, ...(prior.seen ? { seen: copy(prior.seen) } : {}), updatedAt: now };
 }

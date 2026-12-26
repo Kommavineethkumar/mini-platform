@@ -3,7 +3,7 @@
    reduced motion. */
 /* The note is a <fieldset> (a group): drop the default fieldset frame so it looks like the call chip. */
 .pasted-hand-chip { border: 0; margin: 0; min-width: 0; }
-.pasted-hand-text { font-size: var(--fs-sm); color: var(--ink); line-height: var(--lh); }
+.pasted-hand-text { margin-bottom: var(--sp-15); overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--ink); line-height: var(--lh); }
 [data-pasted-hand] { outline: 2px solid var(--focus-ring); outline-offset: 2px; animation: pasted-hand-pulse 1.2s ease-in-out 3; }
 @keyframes pasted-hand-pulse { 50% { outline-offset: 4px; } }
 :root[data-motion="reduced"] [data-pasted-hand] { animation: none; }

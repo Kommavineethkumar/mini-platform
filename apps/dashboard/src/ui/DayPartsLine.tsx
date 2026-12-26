@@ -36,9 +36,10 @@ export function DayPartsLine({ store }: { store: Store }) {
   // The next minute tick asks again, so a change that waited comes soon after the tile is let go, not under the leaving pointer.
   useEffect(() => { p.follow(); }, [p, now, editing, open]);
 
-  const doc = store.doc.value, waiting = p.waiting.value, part = p.part.value, all = p.all.value;
+  const aside = store.projectTiles.aside.value; // set aside whatever the part of the day, so not counted here
+  const doc = store.doc.value, waiting = aside.size ? new Map([...p.waiting.value].filter(([id]) => !aside.has(id))) : p.waiting.value, part = p.part.value, all = p.all.value;
   if (editing || !doc || !waiting.size) return null;
-  const empty = !all && waiting.size === doc.items.length;
+  const empty = !all && doc.items.every((i) => waiting.has(i.id) || aside.has(i.id));
   return (
     <div class="dp-line" data-empty={empty ? "" : undefined} data-testid="dayparts">
       <span role="status">

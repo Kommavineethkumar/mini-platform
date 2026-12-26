@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { addDays, localDay } from "../src/days";
 import { TeamTrips } from "../src/teamRooms";
+import { dayRead } from "../src/todo";
 import worker from "../src/worker";
 import { later, type Person, Team } from "./teamHarness";
 
@@ -20,8 +21,8 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
-      get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, linkable: () => {}, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -96,7 +97,7 @@ const types = async (t: string): Promise<void> => {
 it("is one entry in the menu until there is something, then a list to tick, with undo", async () => {
   await own();
   expect(text()).not.toMatch(/To do|to do/);
-  expect((await menu("More")).filter((n) => /to do/i.test(n))).toEqual(["To do before you go"]);
+  expect((await menu("More")).filter((n) => /^to do/i.test(n))).toEqual(["To do before you go"]);
   await press("To do before you go");
   await until("the line has the keyboard", () => line() && document.activeElement === line());
   await types("get a visa");
@@ -116,6 +117,25 @@ it("is one entry in the menu until there is something, then a list to tick, with
   await says("0 of 1 done");
   await press("Undo");
   await says("0 of 2 done");
+});
+
+it("reads a day at the end of the line, and shows it before it is added", async () => {
+  await own();
+  await menu("More");
+  await press("To do before you go");
+  const i = await until("the line", line), write = async (t: string) => { await act(async () => { i.value = t; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  await write("Get a visa by");
+  expect(document.querySelector(".tr-read")).toBeNull();
+  await write("Get a visa by tomorrow");
+  const day = addDays(TODAY, 1), shown = dayRead(day, TODAY);
+  expect(document.querySelector(".tr-read")?.textContent).toBe(shown);
+  expect(i.closest("fieldset")?.querySelector("[role=status]")?.textContent).toBe(shown);
+  await types("Get a visa by tomorrow");
+  await types("Tell Mia before we go");
+  await says("0 of 2 done");
+  expect(document.querySelector(".tr-read")).toBeNull();
+  const { todo } = await run(asha.host, "get", { trip: lisbon }) as unknown as { todo: { text: string; day?: string }[] };
+  expect(todo.map((t) => [t.text, t.day])).toEqual([["Get a visa", day], ["Tell Mia before we go", undefined]]);
 });
 
 it("is changed in a form, with a day to do it by", async () => {

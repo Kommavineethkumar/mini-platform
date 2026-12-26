@@ -10,12 +10,16 @@ import worker from "../src/worker";
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[],
+  handled: {} as Record<string, (input: unknown) => unknown>,
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      handle: (name: string, f: (input: unknown) => unknown) => { shell.handled[name] = f; return () => { delete shell.handled[name]; }; },
+      shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { f(shell.params); return () => {}; },
@@ -61,7 +65,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: TODAY, kv: { book: { v: 1, currency: "INR", scale: 2 } } });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -77,6 +81,51 @@ describe("first run", () => {
     expect((control(LINE) as HTMLInputElement).value).toBe("200 coffee");
     expect(document.activeElement).toBe(control(LINE));
     expect(document.querySelector(".entry-panel")?.textContent).toContain("₹200");
+  });
+  it("shows the month by category from a rough sum for each, and takes them back together", async () => {
+    await open();
+    await press("Add the month so far");
+    expect(document.activeElement).toBe(control("Food"));
+    await type("Food", "4,200"); await type("Home", "15000"); await type("Fun", "a lot");
+    await press("Add", ".mini-dialog .btn.primary");
+    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toContain("as a number");
+    expect([...host.kv.keys()]).toEqual(["book"]);
+    await type("Fun", "800");
+    await press("Add ₹20,000");
+    expect(document.querySelector(".side")?.textContent).toContain("₹20,000 spent");
+    expect(all(".bar-name").map((b) => b.textContent)).toEqual(["Home", "Food", "Fun"]);
+    expect(rows()[0]).toContain("Roughly, up to this day");
+    expect(told()).toContain("Added ₹20,000 for December so far.");
+    await press("Undo");
+    expect(page()).toContain("Write down what you spend");
+  });
+  it("keeps the rough sums it could not add, and adds only those the next time", async () => {
+    await open();
+    await press("Add the month so far");
+    await type("Food", "4200"); await type("Home", "15000"); await type("Fun", "800");
+    const call = shell.call;
+    let adds = 0;
+    shell.call = async (action, input) => { if (action === "spending.add.v1" && ++adds === 2) throw new Error("The entry could not be saved. Try again."); return call?.(action, input); };
+    await press("Add ₹20,000");
+    const says = document.querySelector("[role=dialog] [role=alert]")?.textContent;
+    expect(says).toMatch(/^The entry could not be saved\. Try again\. Added already: \w+\. The rest is still here\.$/);
+    expect(all("[role=dialog] input").map((i) => (i as HTMLInputElement).value).filter(Boolean)).toHaveLength(2);
+    await press(/^Add ₹/, ".mini-dialog .btn.primary");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.querySelector(".side")?.textContent).toContain("₹20,000 spent");
+    expect(rows()).toHaveLength(3);
+    expect(told()).toContain("Added ₹20,000 for December so far.");
+    await press("Undo");
+    expect(page()).toContain("Write down what you spend");
+  });
+  it("has the entry line ready when Mini asks for the first step, and leaves a month alone", async () => {
+    await open({ startWith: "first" });
+    expect(document.activeElement).toBe(control(LINE));
+    await act(async () => { render(null, root); });
+    await run("spending.add.v1", { text: "40 bus" });
+    await open({ startWith: "first" });
+    expect(document.activeElement).toBe(document.body);
+    expect(rows()).toEqual(["bus Transport₹40"]);
   });
   it("starts in the currency of the person's language, once", async () => {
     host.kv.clear();
@@ -94,7 +143,11 @@ describe("first run", () => {
     await open();
     expect(page()).toContain("Mini is locked.");
     shell.call = works;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
     expect(page()).toContain("Write down what you spend");
   });
 });
@@ -240,7 +293,7 @@ describe("with the keyboard", () => {
     await settle();
     await type(/^Amount \(/, "a lot");
     await press("Save");
-    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Type the amount as a number, like 12.50.");
+    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Type the amount as a number, like 600.");
     await press("Cancel");
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
@@ -289,12 +342,31 @@ describe("with the keyboard", () => {
     await press("Search all months");
     expect(page()).not.toContain("Type an amount and what it was for, like 200 coffee.");
   });
+  it("reaches the oldest of many that were found, and starts again from the newest for other words", async () => {
+    const day = (i: number) => new Date(Date.UTC(2026, 11, 19) - i * 864e5).toISOString().slice(0, 10);
+    await run("spending.import.v1", { name: "bank.csv", text: `Date,Description,Amount\n${Array.from({ length: 320 }, (_, i) => `${day(i)},Corner shop ${i},-5.00`).join("\n")}` });
+    await open();
+    await press("Search all months");
+    await type("Search all months", "corner"); await settle(200);
+    expect([page().includes("320 entries, ₹1,600 in all. Showing the newest 300"), rows().length]).toEqual([true, 300]);
+    await press("Show 20 more"); await settle(200);
+    expect(rows()).toHaveLength(320);
+    expect(page()).not.toContain("Showing the newest");
+    await type("Search all months", "shop"); await settle(200);
+    expect(rows()).toHaveLength(300);
+  });
   it("searches all months and gives the keyboard back to the button", async () => {
     await run("spending.add.v1", { text: "75 tea 2025-03-02" });
     await open();
+    const before = rows();
     await press("Search all months");
+    // What was on screen stays until there is something to find.
+    expect(page()).toContain("Type a word, a category or an exact amount.");
+    expect(before.length).toBeGreaterThan(0);
+    expect(rows()).toEqual(before);
     await type("Search all months", "tea");
     await settle(200);
+    expect(page()).not.toContain("Type a word, a category");
     expect(rows()).toEqual(["tea Food₹60", "tea Food₹75"]);
     expect(page()).toContain("2 entries, ₹135 in all");
     await type("Search all months", "zebra");
@@ -324,6 +396,18 @@ describe("behind More", () => {
     await type(/^For everything/, "");
     await press("Save");
     expect(document.querySelector(".limit")).toBeNull();
+    expect(told()).toContain("Limit removed.");
+    await press("Undo");
+    expect(document.querySelector(".limit")?.textContent).toBe("₹200 over ₹1,000");
+  });
+  it("takes back several limits that were set together", async () => {
+    await open();
+    await more("Monthly limit");
+    await type(/^For everything/, "1000"); await press("Limits for categories"); await type("Food", "300"); await press("Save");
+    expect(told()).toContain("Limits saved.");
+    await press("Undo");
+    expect(document.querySelector(".limit")).toBeNull();
+    expect(page()).not.toContain("₹100 over");
   });
   it("adds, renames and hides categories", async () => {
     await open();
@@ -385,6 +469,33 @@ describe("behind More", () => {
     expect(told()).toContain("Took back 2 entries from bank.csv.");
     expect(host.kv.has("month:2026-11")).toBe(false);
   });
+  it("reads the text file a spreadsheet saves as Unicode", async () => {
+    await open();
+    await more("Import a file");
+    const input = document.querySelector<HTMLInputElement>("input[type=file]"), text = "\ufeffDate\tDescription\tAmount\r\n03/11/2026\tचाय\t50.00\r\n";
+    const file = new File([new Uint8Array([...text].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))], "bank.txt");
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+    expect(page()).toContain("1 entry to add");
+    expect(page()).toContain("चाय");
+  });
+  it("shows a file brought in from Mini in the same window, and turns one away while an entry is open", async () => {
+    await run("spending.add.v1", { text: "50 rent" });
+    await open();
+    const bring = async (id: string): Promise<unknown> => {
+      let said: unknown;
+      await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["Date,Description,Amount\n2026-11-03,CAFE,-50\n"], "bank.csv") }); });
+      await settle(20);
+      return said;
+    };
+    expect(await bring("1")).toEqual({ taken: true });
+    expect(page()).toContain("1 entry to add");
+    expect(host.kv.has("month:2026-11")).toBe(false);
+    await press("Cancel");
+    await press(/rent/, ".days li button, .days li [tabindex]");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Spending first." });
+  });
 });
 
 describe("motion", () => {
@@ -438,7 +549,7 @@ describe("to a screen reader (a11y)", () => {
     await open();
     await press("More"); await press("Monthly limit", "[role=menuitem]");
     await type("For everything (₹)", "9000"); await press("Save");
-    expect(statuses()).toEqual(["Limit saved."]);
+    expect(told()).toContain("Limit saved.");
     await press("More"); await press("Categories", "[role=menuitem]");
     await press("Hide Food");
     expect(statuses()).toEqual(["Food is hidden."]);
@@ -450,7 +561,7 @@ describe("to a screen reader (a11y)", () => {
     const line = await type(LINE, "coffee");
     expect(document.getElementById(line.getAttribute("aria-describedby") ?? "")?.textContent).toBeTruthy();
     await type(LINE, "");
-    await press("Import it");
+    await press("Import a file");
     const region = document.querySelector('[role="dialog"] .sr-only[role="status"]');
     expect(region?.textContent).toBe("");
     const picker = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="file"]');
@@ -460,4 +571,151 @@ describe("to a screen reader (a11y)", () => {
     expect(region?.textContent).toMatch(/1 .*1 row is left out\.$/);
     expect(document.querySelector(".found [role=status], .found[role=status]")).toBeNull();
   });
+});
+
+describe("linked to something in another app", () => {
+  it("opens an entry of any month from its link, tells Mini which one is open, and never loses what was typed", async () => {
+    const make = async (what: string, date: string): Promise<string> => ((await run("spending.add.v1", { amount: 40, what, date })) as { entry: { id: string } }).entry.id;
+    const shoes = await make("Shoes", "2025-03-04"), tea = await make("Tea", "2026-12-19"), words = (): string => (control("What it was for") as HTMLInputElement).value;
+    await open();
+    expect(shell.linkable).toEqual([null]);
+    const go = async (key: string): Promise<void> => { await act(async () => { shell.open?.(key); }); await settle(); };
+    await go(`mine:${tea}`); await go(`mine:${shoes}`);
+    expect(words()).toBe("Shoes");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${shoes}`, title: "Shoes" });
+    await type("What it was for", "New shoes"); await go(`mine:${tea}`);
+    expect(told()).toContain("Finish or close what is open in Spending first.");
+    expect(words()).toBe("New shoes");
+    await press("Cancel");
+    expect(shell.linkable.at(-1)).toBeNull();
+    for (const key of ["mine:gone", tea]) { await go(key); expect(told()).toContain("That entry is not there any more."); }
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+  it("opens nothing over what was typed while the months were read", async () => {
+    const make = async (what: string, date: string): Promise<string> => ((await run("spending.add.v1", { amount: 40, what, date })) as { entry: { id: string } }).entry.id;
+    const shoes = await make("Shoes", "2025-03-04");
+    await make("Tea", "2026-12-19");
+    await open();
+    const { call } = shell;
+    let read = (): void => {};
+    const held = new Promise<void>((done) => { read = done; });
+    shell.call = async (action, input) => { if (action === "spending.month.v1") await held; return call?.(action, input); };
+    await act(async () => { shell.open?.(`mine:${shoes}`); });
+    const tea = all(".days li button")[0];
+    await act(async () => { tea?.click(); }); await settle();
+    await type("What it was for", "Green tea");
+    read(); await settle();
+    expect(told()).toContain("Finish or close what is open in Spending first.");
+    expect((control("What it was for") as HTMLInputElement).value).toBe("Green tea");
+  });
+});
+
+describe("a shop in the wrong category", () => {
+  const statement = "Date,Description,Amount\n2026-12-01,PRET A MANGER 22,-4.00\n2026-12-02,Pret a Manger 9,-5.00\n2026-11-03,PRET A MANGER 22,-6.00\n2026-12-04,PRET A LUNCH,-7.00\n2026-12-05,ODD SHOP,-8.00\n";
+  const cats = async (): Promise<string[]> => ((await run("spending.search.v1", { query: "pret" })) as { entries: { what: string; category: string }[] }).entries.map((e) => `${e.what}: ${e.category}`).sort();
+  it("offers to move its other entries too once one is moved, and Undo puts those back", async () => {
+    await run("spending.import.v1", { text: statement, name: "bank.csv" });
+    await open();
+    await press(/^PRET A MANGER 22/, "button");
+    await type("Category", "Transport");
+    await press("Save");
+    expect(told()).toContain("Entry saved. 2 more like it are in Other.");
+    await press("Move them to Transport");
+    expect(told()).toContain("Moved 2 entries to Transport.");
+    expect(await cats()).toEqual(["PRET A LUNCH: Food", "PRET A MANGER 22: Transport", "PRET A MANGER 22: Transport", "Pret a Manger 9: Transport"]);
+    await press("Undo");
+    expect(await cats()).toEqual(["PRET A LUNCH: Food", "PRET A MANGER 22: Other", "PRET A MANGER 22: Transport", "Pret a Manger 9: Other"]);
+  });
+  it("says no more than that it is saved when there are no others, or the category stayed", async () => {
+    await run("spending.import.v1", { text: statement, name: "bank.csv" });
+    await open();
+    await press(/^ODD SHOP/, "button"); await type("Category", "Fun"); await press("Save");
+    expect(told()).toContain("Entry saved."); expect(told()).not.toContain("more like it");
+    await press(/^PRET A MANGER 22/, "button"); await type("Amount (₹)", "4.50"); await press("Save");
+    expect(told()).not.toContain("more like it");
+  });
+});
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await run("spending.add.v1", { amount: 4, category: "Food", note: "Green tea" });
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.spending", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Green tea");
+    shell.call = call;
+    await press("Try again");
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Green tea");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("from month to month", () => {
+  beforeEach(async () => { for (const [d, w, a, c] of [["2026-12-02", "bus", 40, "Transport"], ["2026-12-03", "milk", 60, "Food"], ["2026-11-05", "taxi", 300, "Transport"], ["2026-10-05", "bread", 30, "Food"], ["2025-08-05", "train", 900.5, "Transport"]] as const) await run("spending.add.v1", { amount: a, what: w, date: d, category: c }); });
+  it("keeps the chosen category, and says so where it has nothing", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await press("Previous month");
+    expect(rows()).toEqual(["taxi₹300"]);
+    await press("Previous month");
+    expect(rows()).toEqual([]);
+    expect(page()).toContain("Nothing under Transport in October");
+    await press("Show all categories");
+    expect(rows()).toEqual(["bread Food₹30"]);
+  });
+  it("goes to a month far back from a list, with the category still chosen", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await press("December 2026");
+    expect(all("[role=menuitem]").map((m) => m.textContent)).toEqual(["December 2026", "November 2026", "October 2026", "August 2025"]);
+    await press("August 2025", "[role=menuitem]");
+    expect(document.querySelector("h2")?.textContent).toBe("August 2025");
+    expect(rows()).toEqual(["train₹900.50"]);
+  });
+  it("shows everything again when a new entry leads to its month", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await add("55 lunch 5 nov 2026");
+    await press("Show November");
+    expect(rows()).toHaveLength(2);
+  });
+});
+
+describe("what was written down before", () => {
+  it("is offered with its amount while only the words are typed, and is saved as it was", async () => {
+    await run("spending.add.v1", { amount: 1234.5, what: "Rent share", date: "2026-11-01", category: "Home" }); host.clock.advance(10);
+    await run("spending.add.v1", { amount: 99, what: "Current bun", date: "2026-11-02", category: "Food" });
+    await run("spending.add.v1", { amount: 10, what: "Rent back", date: "2026-11-03", moneyBack: true });
+    await open();
+    await type(LINE, "ren"); await settle(200);
+    expect(all('[aria-label="As before"] button').map((b) => b.textContent)).toEqual(["₹1,234.50 Rent share 1 November"]);
+    await press(/^₹1,234.50 Rent share/);
+    const line = control(LINE) as HTMLInputElement;
+    expect([line.value, document.activeElement]).toEqual(["1234.50 Rent share", line]);
+    await act(async () => { line.form?.requestSubmit(); }); await settle();
+    expect(rows()).toEqual(["Rent share Home₹1,234.50"]);
+  });
+  it("is said when the same is there already, and can be written once more", async () => {
+    await run("spending.add.v1", { amount: 120, what: "Coffee" });
+    await open();
+    await type(LINE, "120 coffe"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "121 coffee"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "120 coffee yesterday"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "120 coffee"); expect(page()).toContain("The same is written down today already.");
+    await add("120 coffee");
+    expect(rows()).toHaveLength(2);
+  });
+});
+
+it("goes from the search box to the first entry found with Down", async () => {
+  await run("spending.add.v1", { amount: 90, what: "lunch" }); await run("spending.add.v1", { amount: 20, what: "tea" });
+  await open();
+  await press("Search all months");
+  const box = await type("Search all months", "tea"); await settle(200);
+  await key("ArrowDown", box);
+  expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^tea/);
 });

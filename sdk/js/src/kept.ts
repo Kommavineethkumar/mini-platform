@@ -24,6 +24,7 @@
 // - An about call may name the place itself (`source`, a `sourceKey`: source.ts, docs/design/sources.md), so a provider can
 //   answer "what was made from this": boards with a card from the page, chats whose answer rests on the PDF. Those sections
 //   say `uses`.
+import * as MINI from "@mini/types/appIds";
 import { isRecord } from "./protocol";
 import { sourceKey, sourceUrl } from "./source";
 
@@ -653,7 +654,7 @@ export function findKeptProviders(catalog: unknown, opts: { exclude?: string } =
 
 // ---------------------------------------------------------------- provider helpers
 
-export const NOTES_APP_ID = "dev.mini.notes";
+export const NOTES_APP_ID = MINI.notes;
 
 /** True when the host-verified caller is the Notes app itself with no agent run (`task`) attached. */
 export function isNotesActor(actor: { kind?: string; appId?: string } | undefined, task: unknown): boolean {

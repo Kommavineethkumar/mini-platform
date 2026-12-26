@@ -160,7 +160,7 @@ describe("the Today's tasks widget", () => {
     plan(kv, { id: a.id, minutes: 30 }); await shown(ctx);
     plan(kv, bank);
     const off = withNotes(kv, {});
-    expect((await shown(off.ctx)).empty?.text).toBe("Plan today is off. Turn it on in Settings, under Labs.");
+    expect((await shown(off.ctx)).empty?.text).toBe("Plan today is off. Turn it on in Settings › Advanced › Labs.");
     await expect(tickTodo({ id: bank.id }, off.ctx)).rejects.toMatchObject({ code: "conflict" });
     for (const who of [{ kind: "agent", appId: "dev.mini.agent" }, { kind: "external", name: "Cursor" }, { kind: "app", appId: "dev.mini.recipes" }]) await expect(tickTodo({ id: bank.id }, { ...ctx, actor: who } as WorkerCtx)).rejects.toMatchObject({ code: "forbidden" });
     await expect(tickTodo({ id: "notes:n9:x" }, ctx)).rejects.toMatchObject({ code: "not_found" });
@@ -170,7 +170,7 @@ describe("the Today's tasks widget", () => {
     const empty = await widget(undefined, personal(new Map())), off = await widget(undefined, personal(new Map(), {}));
     expect([checkWidgetData(empty), checkWidgetData(off)]).toEqual([null, null]);
     expect(empty.empty?.text).toBe("Nothing is picked for today. On the board, open More, then Plan today.");
-    expect(off.empty?.text).toBe("Plan today is off. Turn it on in Settings, under Labs.");
+    expect(off.empty?.text).toBe("Plan today is off. Turn it on in Settings › Advanced › Labs.");
     expect(checkWidgetData(manifest.widgets.find((w) => w.id === "today")?.preview)).toBeNull();
   });
 });

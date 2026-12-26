@@ -28,7 +28,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => {
   h.settings = {}; h.oversize = false; h.params = {};
-  h.apiRead.mockImplementation(async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "Preview limited to 976.6 KB." } : previewOf(path, h.text), revision: "r" }));
+  h.apiRead.mockImplementation(async (path: string) => ({ path, preview: h.oversize ? { kind: "oversize", size: 3_000_000, summary: "At 2.9 MB, it is too large to show here." } : previewOf(path, h.text), revision: "r" }));
   h.read.mockImplementation(async () => ({ data: btoa(h.text), eof: true }));
   h.send.mockResolvedValue({ ok: true, handler: "dev.mini.builder/view:main", status: "opened" });
   makeAppSwitch.set(true);
@@ -51,7 +51,7 @@ const names = async () => {
 const sent = async () => { await names(); await press(menuItem(LABEL)); return h.send.mock.calls.at(-1)?.[0]; };
 
 it("follows the recipe row, and is there only while the switch is on", async () => {
-  await mount("plan.md", "words", ".markdown");
+  await mount("plan.md", "words", ".pv-page");
   const on = await names();
   expect(on.indexOf(LABEL)).toBeGreaterThan(on.indexOf(RUN_ON_LABEL.file));
   await act(() => makeAppSwitch.set(false));
@@ -60,7 +60,7 @@ it("follows the recipe row, and is there only while the switch is on", async () 
 });
 
 it("hands over a list with what the person has typed but not saved", async () => {
-  await mount("todo.md", "- [ ] one\n- [ ] two", ".markdown");
+  await mount("todo.md", "- [ ] one\n- [ ] two", ".pv-page");
   await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Edit")?.click(); });
   await act(async () => { const box = root.querySelector("textarea"); if (box) { box.value = "- [x] one\n- [ ] two\n- [ ] three"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
   expect(await sent()).toMatchObject({ intent: "make.app", data: {
@@ -87,7 +87,7 @@ it("counts every row of a table Files has read to its end, also one too big for 
 });
 
 it("opens the file again from its way back", async () => {
-  await mount("plan.md", "words", ".markdown");
+  await mount("plan.md", "words", ".pv-page");
   const { params } = (await sent()).data.back;
   await act(() => render(null, root));
   h.apiRead.mockClear(); h.params = params;

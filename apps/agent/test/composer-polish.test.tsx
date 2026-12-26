@@ -68,7 +68,7 @@ describe("the page starter", () => {
   it("carries the tab it names", () => {
     const [sum] = pageStarters([{ id: "t1", title: "How rate limits work", host: "example.com", active: true }]);
     expect(sum?.tab).toEqual({ id: "t1", title: "How rate limits work" });
-    expect(PAGE_SUMMARY_PROMPT).toBe("Summarize this page");
+    expect(PAGE_SUMMARY_PROMPT).toBe("Summarise this page");
   });
 });
 
@@ -109,7 +109,7 @@ describe("Controller.sendPage", () => {
     expect(await c.sendPage(tab)).toBe(true);
     expect(inv.mock.calls).toEqual([["browser.read.v1", { tabId: "t1" }]]);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0]?.[0]).toBe("Summarize this page");
+    expect(send.mock.calls[0]?.[0]).toBe("Summarise this page");
     expect(send.mock.calls[0]?.[1]).toEqual({ attachments: [{ kind: "page", label: "Morning news", text: "Body of t1", refId: "t1", from: { kind: "page", url: "https://t1.example/a", title: "Morning news" } }] });
     expect(c.state.attaching).toBeUndefined();
     expect(c.state.error).toBeUndefined();
@@ -119,9 +119,9 @@ describe("Controller.sendPage", () => {
     const { c, send } = start(async () => pageOf("t1", "Morning news"));
     const mine = [{ kind: "page" as const, label: "Mine", text: "x", refId: "other" }, { kind: "file" as const, label: "a.txt", text: "y" }];
     c.set({ attachments: mine });
-    await c.sendPage(tab, { how: "queue", text: "team: Summarize this page" });
+    await c.sendPage(tab, { how: "queue", text: "team: Summarise this page" });
     expect(c.state.attachments).toEqual(mine);
-    expect(send.mock.calls[0]?.[0]).toBe("team: Summarize this page");
+    expect(send.mock.calls[0]?.[0]).toBe("team: Summarise this page");
     expect(send.mock.calls[0]?.[1]).toMatchObject({ how: "queue" });
     expect(send.mock.calls[0]?.[1]).not.toHaveProperty("fromDraft");
   });
@@ -419,7 +419,7 @@ describe("a starter for an open tab", () => {
     await type("my own words");
     await act(async () => { chip("sum-up-page").click(); });
     expect(c.sendPage).toHaveBeenCalledTimes(1);
-    expect(c.sendPage).toHaveBeenCalledWith({ id: "t1", title: "News" }, { text: "Summarize this page" });
+    expect(c.sendPage).toHaveBeenCalledWith({ id: "t1", title: "News" }, { text: "Summarise this page" });
     expect(c.send).not.toHaveBeenCalled();
     expect(box().value).toBe("my own words");
   });
@@ -442,7 +442,7 @@ describe("a starter for an open tab", () => {
     await showHero(c, base({ session: { running: true, runId: "r", queue: [] } }));
     await act(async () => { chip("sum-up-page").click(); });
     expect(c.sendPage).toHaveBeenCalledTimes(1);
-    expect(c.sendPage.mock.calls[0]?.[1]).toMatchObject({ text: "Summarize this page" });
+    expect(c.sendPage.mock.calls[0]?.[1]).toMatchObject({ text: "Summarise this page" });
     const options = c.sendPage.mock.calls[0]?.[1] as { how?: string } | undefined;
     expect(["queue", "steer"]).toContain(options?.how);
   });
@@ -458,7 +458,7 @@ describe("a starter for an open tab", () => {
     const c = stub({ setEnsemble: vi.fn() });
     await showHero(c, base({ ensemble: true }));
     await act(async () => { chip("sum-up-page").click(); });
-    expect(c.sendPage.mock.calls[0]?.[1]).toMatchObject({ text: "team: Summarize this page" });
+    expect(c.sendPage.mock.calls[0]?.[1]).toMatchObject({ text: "team: Summarise this page" });
     expect(c.setEnsemble).toHaveBeenCalledWith(false);
   });
 

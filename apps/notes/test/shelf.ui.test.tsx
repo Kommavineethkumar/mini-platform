@@ -84,7 +84,7 @@ beforeEach(() => {
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
   use([agent(), browser()]);
 });
-afterEach(() => render(null, root));
+afterEach(() => { render(null, root); localStorage.clear(); });
 const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await tick(); };
 const mount = async () => { await act(async () => { render(<App />, root); }); await tick(); await wait(30); };
@@ -93,6 +93,7 @@ const texts = (sel: string) => [...root.querySelectorAll(sel)].map((e) => e.text
 const rail = () => root.querySelector('nav[aria-label="Sources"]');
 const entry = (id: string) => root.querySelector<HTMLElement>(`.rail-row[data-entry="${id}"]`);
 const keptRow = (title: string) => [...root.querySelectorAll<HTMLElement>(".kept-row")].find((r) => r.querySelector(".title")?.textContent === title);
+const openOthers = async () => { const fold = must(root.querySelector<HTMLDetailsElement>("details.rail-others"), "From other apps"); await act(async () => { fold.open = true; fold.dispatchEvent(new Event("toggle")); }); await tick(); };
 const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
 const MEM = "kept:dev.mini.agent/memory";
 
@@ -131,8 +132,36 @@ describe("the rail beside the list", () => {
     expect(root.querySelector(".rail-foot")).toBeNull();
   });
 
+  it("what other apps keep waits under From other apps, which stays open once opened, and opens by itself for a source in view", async () => {
+    await mount();
+    const fold = () => must(root.querySelector<HTMLDetailsElement>("details.rail-others"), "From other apps");
+    expect(fold().querySelector("summary")?.textContent).toBe("From other apps");
+    expect(fold().open).toBe(false);
+    await openOthers();
+    render(null, root);
+    await mount();
+    expect(fold().open).toBe(true);
+    localStorage.clear();
+    render(null, root);
+    sdk.params = { source: "dev.mini.browser/bookmarks" };
+    await mount();
+    expect(fold().open).toBe(true);
+  });
+
+  it("a notebook of plain notes has no rail: the button above the list leads to the same places", async () => {
+    apiMocks.list.mockImplementation(async () => LIBRARY.filter((n) => (n as { kind?: string }).kind === undefined || (n as { kind?: string }).kind === "note"));
+    await mount();
+    expect(rail()).toBeNull();
+    await click(root.querySelector(".picker-btn"));
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
+    expect(rows.map((r) => r.querySelector(".t")?.firstChild?.textContent)).toEqual(["All notes", "Memory", "Bookmarks"]);
+    await click(rows[2]);
+    expect(texts(".kept-row .title")).toContain("Bookmark 2");
+  });
+
   it("arrow keys walk the rail", async () => {
     await mount();
+    await openOthers();
     must(entry("all"), "All notes").focus();
     await act(async () => { must(entry("all"), "All notes").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     expect(document.activeElement).toBe(entry("kind:note"));

@@ -168,7 +168,7 @@ export function parseBotTriggers(v: unknown, newId: (prefix: string) => string):
     out.push({
       id: tid,
       kind: raw.kind,
-      label: label ?? `${raw.kind[0]!.toUpperCase()}${raw.kind.slice(1)} trigger`,
+      label: label ?? `${raw.kind[0].toUpperCase()}${raw.kind.slice(1)} trigger`,
       enabled: raw.enabled !== false,
       ...(scheduleHint ? { scheduleHint } : {}),
       ...(timeZone ? { timeZone } : {}),

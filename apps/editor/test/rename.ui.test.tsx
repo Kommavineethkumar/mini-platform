@@ -120,6 +120,9 @@ it("keeps the dialog and says why for a slash, a name in use and an answer that 
   expect(call).not.toHaveBeenCalled();
   await name("c.md");
   expect(dialog()?.textContent).toContain('Could not rename b.md: "c.md" already exists in this folder.');
+  call.mockRejectedValueOnce(Object.assign(new Error("No installed app provides files.rename.v1 here."), { code: "not_found" }));
+  await name("d.md");
+  expect(dialog()?.textContent).toContain("Renaming needs the Files app, and it isn't in Mini here.");
   call.mockResolvedValueOnce({ path: "other.md", from: "docs/b.md" });
   await name("d.md");
   expect(dialog()?.textContent).toContain("could not be confirmed");

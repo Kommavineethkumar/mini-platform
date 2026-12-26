@@ -35,7 +35,7 @@ vi.mock("../mini", async (importOriginal) => ({
   mini: { kv, on, app: { id: "dev.mini.browser" }, context: { workspace: "ws_1" } },
 }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", {}, children) }));
 vi.mock("./PageActions", () => ({ PageActions: () => null }));
 vi.mock("../live", () => ({ quietToast }));

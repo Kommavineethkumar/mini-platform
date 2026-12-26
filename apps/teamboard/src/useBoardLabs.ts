@@ -2,11 +2,11 @@
 // view at once, and turning it on again does not bring that view back.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { CHECKIN_LAB, COLUMN_LAB, DUE_LAB, HERE_LAB, LIST_LAB, PLAN_LAB, QUIET_LAB, ROOM_LAB, ROUND_LAB, SEVERAL_LAB, SINCE_LAB, WALK_LAB, boardLab } from "./labs";
+import { CHECKIN_LAB, COLUMN_LAB, DUE_LAB, HERE_LAB, LINE_LAB, LIST_LAB, PLAN_LAB, QUIET_LAB, ROOM_LAB, ROUND_LAB, SEVERAL_LAB, SINCE_LAB, WALK_LAB, boardLab } from "./labs";
 
 export type LabView = "walk" | "room" | "list" | "plan" | "round";
-interface Switches { walk: boolean; checkin: boolean; room: boolean; quiet: boolean; since: boolean; list: boolean; column: boolean; several: boolean; due: boolean; plan: boolean; here: boolean; round: boolean }
-const switches = (settings: unknown): Switches => ({ walk: boardLab(settings, WALK_LAB), checkin: boardLab(settings, CHECKIN_LAB), room: boardLab(settings, ROOM_LAB), quiet: boardLab(settings, QUIET_LAB), since: boardLab(settings, SINCE_LAB), list: boardLab(settings, LIST_LAB), column: boardLab(settings, COLUMN_LAB), several: boardLab(settings, SEVERAL_LAB), due: boardLab(settings, DUE_LAB), plan: boardLab(settings, PLAN_LAB), here: boardLab(settings, HERE_LAB), round: boardLab(settings, ROUND_LAB) });
+interface Switches { walk: boolean; checkin: boolean; room: boolean; quiet: boolean; since: boolean; list: boolean; column: boolean; several: boolean; due: boolean; plan: boolean; here: boolean; round: boolean; line: boolean }
+const switches = (settings: unknown): Switches => ({ walk: boardLab(settings, WALK_LAB), checkin: boardLab(settings, CHECKIN_LAB), room: boardLab(settings, ROOM_LAB), quiet: boardLab(settings, QUIET_LAB), since: boardLab(settings, SINCE_LAB), list: boardLab(settings, LIST_LAB), column: boardLab(settings, COLUMN_LAB), several: boardLab(settings, SEVERAL_LAB), due: boardLab(settings, DUE_LAB), plan: boardLab(settings, PLAN_LAB), here: boardLab(settings, HERE_LAB), round: boardLab(settings, ROUND_LAB), line: boardLab(settings, LINE_LAB) });
 
 export interface BoardLabs extends Switches {
   /** The Labs view covering the board, or null. Never one whose switch is off. */

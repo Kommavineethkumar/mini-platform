@@ -286,6 +286,17 @@ describe("the person's other workspaces", () => {
     expect([mine("ws"), mine("b")]).toEqual([undefined, undefined]);
     expect(localStorage.getItem("mini.status.todo.v1")).toBeNull();
   });
+  it("keep who covers there while the end stays the same, and say when that is over", async () => {
+    const until = Date.now() + 3 * 86_400_000, cover = { id: "u_leo", name: "Leo" };
+    await show({ ws });
+    writes("u_me", "u_me", { text: "Away", at: 1, until, cover }, "b");
+    await act(async () => { expect(await sayStatus("Skiing", { until })).toBeNull(); }); await flush();
+    expect([mine("ws"), mine("b")]).toEqual([expect.not.objectContaining({ cover: expect.anything() }), expect.objectContaining({ text: "Skiing", cover })]);
+    expect(toasts.value).toEqual([]);
+    await act(async () => { await clearStatus(); }); await flush();
+    expect(mine("b")).toBeUndefined();
+    expect(toasts.value.map((t) => t.text)).toEqual(["Leo no longer covers for you in Research"]);
+  });
   it("hear it later when they could not be reached, unless something newer was said there", async () => {
     await show({ ws });
     portal.down.add("b");

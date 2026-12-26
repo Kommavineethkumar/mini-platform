@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner, ago, useFocusScope } from "@mini/kit";
+import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner, ago, useBump, useExit, useFocusScope } from "@mini/kit";
 import type { ConnState, Via } from "../client";
 import type { RemoteAppDescriptor } from "../protocol";
 import { connExplain, iconDataUrl, pillState } from "../model";
@@ -21,6 +21,21 @@ export function FeedbackIcon({ state, icon, size = 14 }: { state?: Feedback; ico
   if (state === "ok") return <span class="fb-ok"><Icon name="check" size={size} /></span>;
   if (state === "err") return <span class="fb-err"><Icon name="warn" size={size} /></span>;
   return icon ? <Icon name={icon} size={size} /> : null;
+}
+
+/**
+ * The same for a button that has words and no picture. The spinner and the tick stand over the words, which keep their room, so the
+ * button does not grow under the pointer and push the ones beside it. The words stay the button's name.
+ */
+export function FeedbackOver({ state }: { state?: Feedback }) {
+  return state ? <span class="fb-over" aria-hidden="true"><FeedbackIcon state={state} /></span> : null;
+}
+
+/** How many wait for the person: it pops once when that changes, so the eye finds it. */
+export function Pops({ n, class: cls = "num" }: { n: number; class?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useBump(ref, n);
+  return <span ref={ref} class={cls}>{n}</span>;
 }
 
 const whereLabel = (via: Via) => (via === "relay" ? "Relay" : via === "direct" ? "Direct" : "Mini");
@@ -62,6 +77,7 @@ export function useNow(on: boolean, ms = 1000): number {
 /** A panel anchored under (or, in the strip, replacing) the bar. Escape and an outside press close it. */
 export function Panel({ label, onClose, children, class: cls = "" }: { label: string; onClose: () => void; children?: ComponentChildren; class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   // Tab goes round in it: past its end it went on behind the panel, which stayed open over the page.
   useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   // A layout effect: the keys are handled from the moment the panel is on screen (a passive effect runs a frame later, and a quick Escape would be lost).

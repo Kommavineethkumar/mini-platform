@@ -1,8 +1,9 @@
 // The times and words of a message, shared by the plain Inbox and the brief one.
-import { createContext, type ComponentChildren } from "preact";
+import { Fragment, createContext, type ComponentChildren } from "preact";
 import { useContext } from "preact/hooks";
 import { addressParts, type Address } from "@mini/types";
 import { itemLinkParts, type ItemLink } from "@mini/types/itemLink";
+import { linkParts } from "@mini/types/webLinkParts";
 import { addressLabel, segments, type Names } from "@mini/sdk/conversations";
 
 export function when(at: number, now = Date.now()): string {
@@ -29,18 +30,20 @@ export function MailHistoryTime({ at }: { at: number }) {
 /** How the page around the messages draws a link to a shared item (sdk/types/itemLink.ts). Without it a link stays the text it is. */
 export const ItemLinks = createContext<((link: ItemLink) => ComponentChildren) | null>(null);
 
+const web = (text: string) => linkParts(text).map((p, i) => ("url" in p ? <a key={i} href={p.url} target="_blank" rel="noopener noreferrer">{p.url}</a> : p.text));
+
 function Plain({ text }: { text: string }) {
   const draw = useContext(ItemLinks);
-  return <>{draw ? itemLinkParts(text).map((p, i) => ("link" in p ? <span key={i}>{draw(p.link)}</span> : p.text)) : text}</>;
+  return <>{draw ? itemLinkParts(text).map((p, i) => ("link" in p ? <span key={i}>{draw(p.link)}</span> : <Fragment key={i}>{web(p.text)}</Fragment>)) : web(text)}</>;
 }
 
-/** Words with the people named in them: a person here is a button to a direct message with them, a bot is only a name. */
-export function Words({ text, names, me, onDm, mention = "brief-mention" }: { mention?: string; text: string; names: Names; me: Address; onDm: (a: Address) => void }): ComponentChildren {
+/** Words with the people named in them: a person here is a button to a direct message with them where one can be written (`onDm`), a bot is only a name. */
+export function Words({ text, names, me, onDm, mention = "brief-mention" }: { mention?: string; text: string; names: Names; me: Address; onDm?: (a: Address) => void }): ComponentChildren {
   return segments(text).map((s, i) => {
     if (!("mention" in s)) return <Plain key={i} text={s.text} />;
     const name = addressLabel(s.mention, names).name;
     if (s.mention === me) return <span key={i} class={mention} data-me="">@{name}</span>;
-    const person = addressParts(s.mention)?.kind === "user";
+    const person = onDm && addressParts(s.mention)?.kind === "user";
     return person
       ? <button key={i} type="button" class={mention} onClick={() => onDm(s.mention)} aria-label={`@${name}: message ${name}`}>@{name}</button>
       : <span key={i} class={mention}>@{name}</span>;

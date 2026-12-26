@@ -18,7 +18,7 @@
   -webkit-app-region: no-drag;
 }
 .molt-note > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
-.molt-note-text { display: flex; flex-direction: column; min-width: 0; }
+.molt-note-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .molt-note-text > span { color: var(--ink2); }
 .molt-note-close { --icon-hit: 24px; flex: none; }
 .molt-note-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -26,3 +26,4 @@
 :root[data-motion="reduced"] .molt-note { animation-name: molt-note-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .molt-note { animation-name: molt-note-fade; } }
 @keyframes molt-note-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (forced-colors: active) { .molt-note { border: 1px solid CanvasText; } }

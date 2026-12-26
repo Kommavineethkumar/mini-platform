@@ -211,19 +211,19 @@ pub struct StartIssue {
     pub message: String,
 }
 
-const USE_BUILTIN: &str = "You can try again, or use Built-in in Settings › Browser engine.";
+const USE_BUILTIN: &str = "You can try again, or use Built-in in Settings › Advanced › Browser engine.";
 
 /// The program could not be launched at all.
 pub fn spawn_error(e: &std::io::Error, os: Os) -> MiniError {
     use std::io::ErrorKind::*;
     let (reason, msg) = match (e.kind(), e.raw_os_error()) {
-        (NotFound, _) => ("damaged", "The engine's program is missing. Download it again in Settings › Browser engine.".to_string()),
+        (NotFound, _) => ("damaged", "The engine's program is missing. Download it again in Settings › Advanced › Browser engine.".to_string()),
         (PermissionDenied, _) => (
             "permission",
             if os == Os::Mac {
-                "macOS did not let Mini run the engine (permission denied). Download it again in Settings › Browser engine; if it keeps happening, use Built-in.".to_string()
+                "macOS did not let Mini run the engine (permission denied). Download it again in Settings › Advanced › Browser engine; if it keeps happening, use Built-in.".to_string()
             } else {
-                "This computer did not let Mini run the engine (permission denied). Download it again in Settings › Browser engine.".to_string()
+                "This computer did not let Mini run the engine (permission denied). Download it again in Settings › Advanced › Browser engine.".to_string()
             },
         ),
         // EBADARCH (86) on macOS, ENOEXEC (8) elsewhere: a program built for another processor or not a program at all.

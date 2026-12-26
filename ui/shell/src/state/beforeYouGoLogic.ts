@@ -6,7 +6,7 @@
 import type { DiscussionEntry } from "@mini/types/discussionIndex";
 import type { OrgNotification } from "@mini/types";
 import { handedOver, outcomeOf } from "./inboxAnswerLogic";
-import { OPEN_MS, type Slot } from "./itemQuestionLogic";
+import { isOpenAsk, type Slot } from "./itemQuestionLogic";
 
 // ------------------------------------------------------------------ what waits on somebody
 
@@ -39,7 +39,7 @@ export function waitsOnYou(i: { me: string; entries: Iterable<DiscussionEntry>; 
     if (entry.with) { if (entry.with.to.id === i.me) handed.push({ entry, why: "handed", who: entry.with.by.id === i.me ? "" : entry.with.by.name }); continue; }
     const note = i.notes.filter((n) => n.entry === entry.id && unanswered(entry, n.note, i.me, picked)).map((n) => n.note).sort((a, b) => b.createdAt - a.createdAt)[0];
     if (note) { named.push({ entry, why: "named", who: note.sender.trim() || "A teammate", at: note.createdAt }); continue; }
-    const ask = !i.seen(entry) ? undefined : slots.filter((s) => s.kind === "ask" && !s.closed && s.conversation === entry.conversation && s.by !== i.me && i.now - s.at < OPEN_MS && !picked.has(s.message)).sort((a, b) => b.at - a.at)[0];
+    const ask = !i.seen(entry) ? undefined : slots.filter((s): s is Extract<Slot, { kind: "ask" }> => isOpenAsk(s, i.now) && s.conversation === entry.conversation && s.by !== i.me && !picked.has(s.message)).sort((a, b) => b.at - a.at)[0];
     if (ask) asked.push({ entry, why: "asked", who: i.nameOf(ask.by) ?? "A teammate", at: ask.at });
   }
   const newest = (l: (Waits & { at: number })[]): Waits[] => l.sort((a, b) => b.at - a.at).map(({ at: _at, ...w }) => w);

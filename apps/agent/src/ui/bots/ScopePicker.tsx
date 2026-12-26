@@ -66,7 +66,7 @@ export function ScopePicker({ actions, scopes, onChange }: { actions: readonly A
         })}
         {!rows.length && <div class="muted">Nothing matches “{q.trim()}”.</div>}
       </div>
-      <div class="hint">{scopes.length ? "Only these apps and actions. Mini still asks before anything external or destructive." : "None ticked: any app the Agent may use. Mini still asks before anything external or destructive."}</div>
+      <div class="hint">{scopes.length ? "Only these apps and actions. Mini still asks before anything that sends something out or deletes." : "None ticked: any app the Agent may use. Mini still asks before anything that sends something out or deletes."}</div>
     </fieldset>
   );
 }

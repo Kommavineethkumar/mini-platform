@@ -80,7 +80,18 @@ const field = (frame, label) => label === "Generated secret"
 const newItem = async (frame, kind) => {
   await frame.getByRole("button", { name: "New item" }).first().click();
   await frame.waitForSelector(".create-card");
-  if (kind !== "Login") await frame.click(`.kind-picker button:has-text("${kind}")`);
+  if (kind !== "Login") await frame.getByRole("group", { name: "Item type" }).getByRole("button", { name: kind, exact: true }).click();
+};
+/** A login's name, 2FA key and notes are folded away under More details. */
+const moreDetails = async (frame) => {
+  await frame.getByRole("button", { name: /^More details/ }).click();
+  await frame.getByText("The key or link from the site's 2FA setup page.").waitFor();
+};
+/** The password generator is folded away until the person opens it. */
+const openGenerator = async (frame) => {
+  const head = frame.getByRole("button", { name: /^Password generator/ });
+  if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+  await frame.getByLabel("Generated secret", { exact: true }).waitFor();
 };
 
 try {
@@ -94,11 +105,12 @@ try {
     assert.equal(asked.length, 0, `approval requests raised: ${asked.join(", ")}`);
   });
 
-  await check("a fresh vault is unlocked, empty, invites a first item, and the generator already shows a secret", async () => {
+  await check("a fresh vault is unlocked, empty, invites a first item, and the generator has a secret ready", async () => {
     await frame.waitForSelector("text=Vault unlocked", { timeout: 15000 });
-    await frame.waitForSelector("text=Your vault is ready for its first item");
+    await frame.waitForSelector("text=Keep your passwords here");
     assert.equal(await rows(frame).count(), 0);
     assert.equal(await frame.getByRole("button", { name: "New item" }).first().isDisabled(), false);
+    await openGenerator(frame);
     assert.equal((await field(frame, "Generated secret").inputValue()).length > 0, true);
     await snap(page, "vault-empty-light");
   });
@@ -114,10 +126,11 @@ try {
 
   await check("create a login with a 2FA secret: it appears in the list and opens in detail", async () => {
     await newItem(frame, "Login");
-    await field(frame, "Name").fill("GitHub");
     await field(frame, "Site").fill("https://github.com");
     await field(frame, "Username").fill("octocat");
     await field(frame, "Password").fill("hunter2-correct-horse");
+    await moreDetails(frame);
+    await field(frame, "Name").fill("GitHub");
     await frame.locator('input[placeholder*="Base32"]').fill(SECRET);
     await frame.click('button:has-text("Save item")');
     await frame.waitForSelector(".detail-title:has-text('GitHub')");
@@ -134,13 +147,13 @@ try {
   });
 
   await check("create an API key and a secure note", async () => {
-    await newItem(frame, "API Key");
+    await newItem(frame, "API key");
     await field(frame, "Name").fill("OpenAI prod");
     await field(frame, "Provider").fill("OpenAI");
     await field(frame, "API key").fill("sk-test-1234567890");
     await frame.click('button:has-text("Save item")');
     await frame.waitForSelector(".detail-title:has-text('OpenAI prod')");
-    await newItem(frame, "Secure Note");
+    await newItem(frame, "Secure note");
     await field(frame, "Name").fill("Wifi");
     await field(frame, "Secure note").fill("router password is in the drawer");
     await frame.click('button:has-text("Save item")');
@@ -149,14 +162,16 @@ try {
     assert.deepEqual((await names(frame)).sort(), ["GitHub", "OpenAI prod", "Wifi"]);
   });
 
-  await check("filters: Logins / API Keys / Notes / 2FA each show the right items", async () => {
-    const expect = { Logins: ["GitHub"], "API Keys": ["OpenAI prod"], Notes: ["Wifi"], "2FA": ["GitHub"] };
+  await check("filters: Logins / API keys / Secure notes / 2FA each show the right items", async () => {
+    const expect = { Logins: ["GitHub"], "API keys": ["OpenAI prod"], "Secure notes": ["Wifi"], "2FA": ["GitHub"] };
+    // A chip says its name and how many items it holds.
+    const chip = (label) => frame.getByRole("group", { name: "Filter vault items" }).getByRole("button", { name: new RegExp(`^${label}`) });
     for (const [label, want] of Object.entries(expect)) {
-      await frame.click(`.filters button:has-text("${label}")`);
+      await chip(label).click();
       await frame.waitForFunction((n) => document.querySelectorAll(".item-row").length === n, want.length);
       assert.deepEqual(await names(frame), want, label);
     }
-    await frame.click('.filters button:has-text("All")');
+    await chip("All").click();
     await frame.waitForFunction(() => document.querySelectorAll(".item-row").length === 3);
   });
 
@@ -168,7 +183,7 @@ try {
       assert.deepEqual(await names(frame), want, q);
     }
     await search.fill("zzzz-nothing");
-    await frame.waitForSelector("text=No matches found");
+    await frame.waitForSelector("text=Nothing matches “zzzz-nothing”");
     await search.fill("");
     await frame.waitForFunction(() => document.querySelectorAll(".item-row").length === 3);
   });
@@ -190,7 +205,7 @@ try {
     await frame.waitForSelector('button[aria-label="Copied"]', { timeout: 4000 });
   });
 
-  await check("delete asks first: Cancel keeps the item, Confirm removes it", async () => {
+  await check("delete asks first: Cancel keeps the item, Undo brings it back after Confirm, and Delete now removes it", async () => {
     await frame.click('.item-row:has-text("Wifi")');
     await frame.getByRole("button", { name: "Delete", exact: true }).click();
     await frame.waitForSelector("text=Delete this item permanently?");
@@ -198,16 +213,26 @@ try {
     assert.equal(await rows(frame).count(), 3);
     await frame.getByRole("button", { name: "Delete", exact: true }).click();
     await frame.click('button:has-text("Confirm delete")');
+    const waits = frame.getByRole("group", { name: "Deleting Wifi" });
+    await waits.getByRole("button", { name: "Undo" }).click();
+    await frame.waitForFunction(() => document.querySelectorAll(".item-row").length === 3);
+    await frame.getByRole("button", { name: "Delete", exact: true }).click();
+    await frame.click('button:has-text("Confirm delete")');
+    await waits.getByRole("button", { name: "Delete now" }).click();
+    await waits.waitFor({ state: "detached" });
     await frame.waitForFunction(() => document.querySelectorAll(".item-row").length === 2);
     assert.deepEqual((await names(frame)).sort(), ["GitHub", "OpenAI prod"]);
   });
 
   await check("an invalid 2FA secret is refused with a visible message", async () => {
     await newItem(frame, "Login");
-    await field(frame, "Name").fill("Broken 2FA");
     await field(frame, "Site").fill("https://example.org");
     await field(frame, "Username").fill("me");
     await field(frame, "Password").fill("pw");
+    // Leaving a weak password says so above the button being pressed, which must not take the press away.
+    await moreDetails(frame);
+    await frame.getByText(/^Easy to guess: /).waitFor();
+    await field(frame, "Name").fill("Broken 2FA");
     await frame.locator('input[placeholder*="Base32"]').fill("!!!not base32!!!");
     await frame.click('button:has-text("Save item")');
     await frame.waitForSelector(".create-card .error[role=alert]", { timeout: 6000 });
@@ -216,10 +241,12 @@ try {
     await snap(page, "vault-form-error-light");
   });
 
-  await check("after a refused save the form keeps what the person typed", async () => {
+  await check("after a refused save the form keeps what the person typed, and closing it asks first", async () => {
     assert.equal(await field(frame, "Name").inputValue(), "Broken 2FA");
     assert.equal(await field(frame, "Site").inputValue(), "https://example.org");
-    await frame.click('button:has-text("Cancel")');
+    await frame.click('button[aria-label="Close new item form"]');
+    await frame.getByRole("group", { name: "What you typed is not saved" }).getByRole("button", { name: "Discard it" }).click();
+    await frame.waitForSelector(".create-card", { state: "detached" });
   });
 
   await check("items persist across a reload of the app view", async () => {
@@ -234,7 +261,9 @@ try {
     const r = await api("GET", "/api/v1/vault/items");
     assert.equal(r.status, 200);
     const list = Array.isArray(r.json) ? r.json : r.json.items;
-    assert.equal(list.length, 2);
+    // Mini's own two, which open the personal workspace on this computer, stand apart from the person's (apps/vault/src/minis.ts).
+    const own = list.filter((i) => i.kind !== "portal_token" && i.username !== "owner@personal.mini");
+    assert.deepEqual(own.map((i) => i.name).sort(), ["GitHub", "OpenAI prod"]);
     assert.ok(!JSON.stringify(list).includes("hunter2"), "list leaked a password");
     assert.ok(!JSON.stringify(list).includes("sk-test"), "list leaked an API key");
   });
@@ -242,10 +271,9 @@ try {
   await check("locking the vault in the host locks the app live; unlocking brings the items back", async () => {
     assert.equal((await api("POST", "/api/v1/vault/lock")).status, 200);
     await comeBack(page);
-    await frame.waitForSelector("text=Vault locked", { timeout: 8000 });
-    await frame.waitForSelector("text=Your vault is locked");
+    await frame.waitForSelector("text=Your vault is locked", { timeout: 8000 });
     assert.equal(await rows(frame).count(), 0);
-    assert.equal(await frame.getByRole("button", { name: "New item" }).first().isDisabled(), true);
+    assert.equal(await frame.getByRole("button", { name: "New item" }).count(), 0, "a locked vault offers a new item");
     await snap(page, "vault-locked-light");
     assert.equal((await api("POST", "/api/v1/vault/unlock", {})).status, 200);
     await comeBack(page);
@@ -276,6 +304,7 @@ try {
   });
 
   await check("password generator: length, character groups, reveal/hide, regenerate", async () => {
+    await openGenerator(frame);
     const secret = field(frame, "Generated secret");
     assert.match(await secret.inputValue(), /^[•*]+$/, "the secret starts hidden");
     await frame.click('button[aria-label="Reveal generated secret"]');
@@ -286,6 +315,7 @@ try {
     await frame.locator("input[type=range]").fill("32");
     await frame.click('button[aria-label="Reveal generated secret"]');
     await frame.waitForFunction(() => document.querySelector('input[aria-label="Generated secret"]')?.value.length === 32);
+    await frame.getByRole("button", { name: /^Characters/ }).click();
     for (const group of ["A–Z", "0–9", "Symbols"]) await frame.locator(".checks label").filter({ hasText: new RegExp(`^${group}$`) }).click();
     assert.equal(await frame.locator(".checks input[type=checkbox]").first().isDisabled(), true, "the last character group can be unchecked");
     await frame.click('button[aria-label="Reveal generated secret"]');

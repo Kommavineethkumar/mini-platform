@@ -110,6 +110,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
+    /** The process is gone at once, as in a crash or a power cut: nothing is written on the way out. `restart()` opens it again. */
+    crash: async () => {
+      const gone = new Promise((r) => proc.once("exit", r));
+      if (!exited()) { proc.kill("SIGKILL"); await gone; }
+    },
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
@@ -220,7 +225,22 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
+    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, and goes on without them when they are not
+    // installed, as in most scripts. Chrome writes each such refusal to the console by itself; these are the only messages left out,
+    // before or after the answer is seen here.
+    let left = 0;
+    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted)\.v1"/;
+    const missing = `[${app}] error: Failed to load resource: the server responded with a status of 404 (Not Found)`;
+    page.on("response", (r) => {
+      if (r.status() !== 404 || !r.url().endsWith("/api/v1/actions/invoke") || !optional.test(r.request().postData() ?? "")) return;
+      const said = errors.indexOf(missing);
+      if (said >= 0) errors.splice(said, 1); else left++;
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const line = `[${app}] ${m.type()}: ${m.text()}`;
+      if (line === missing && left > 0) left--; else errors.push(line);
+    });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
@@ -353,4 +373,24 @@ export async function openLabsMore(page) {
   await page.locator('[data-setting^="lab-"]').first().waitFor({ state: "attached", timeout: 10000 });
   const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
   for (let n = await closed.count(); n > 0; n--) await closed.first().click();
+}
+
+/**
+ * A row of the Browser's More menu, which is open already: `scope` is the page (the top bar's menu) or the app's frame (its own). A row
+ * that is not in sight waits behind "More…", and most of those in a named group (docs/design/browser-menus.md), so each group is opened
+ * in turn until the row is there. Answers undefined when the menu does not have it.
+ */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function browserMenuRow(scope, name) {
+  const row = scope.getByRole("menuitem", { name }), more = scope.getByRole("menuitem", { name: "More…", exact: true });
+  const there = async () => (await row.count()) > 0;
+  if (await there()) return row.first();
+  if (await more.count()) { await more.first().click(); await sleep(300); }
+  if (await there()) return row.first();
+  for (const id of await scope.locator("[data-menu-group]").evaluateAll((all) => all.map((g) => g.getAttribute("data-menu-group")))) {
+    const head = scope.locator(`[data-menu-group="${id}"] > [aria-expanded]`);
+    if ((await head.getAttribute("aria-expanded")) !== "true") { await head.click(); await sleep(150); }
+    if (await there()) return row.first();
+  }
+  return undefined;
 }

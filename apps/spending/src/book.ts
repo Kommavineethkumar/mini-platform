@@ -1,6 +1,6 @@
 // What the app keeps, read back safely: an entry, a month of entries, and the book's own settings (currency, limits,
 // categories). Stored values may be old, damaged or edited by hand, so everything passes through here on its way in. Pure.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay, monthOf } from "./days";
 import { type Cash, decimalsOf } from "./money";
 
@@ -20,6 +20,8 @@ export interface Entry {
   at: number;
   /** For an entry from a file: the file's row as it was, so the same file again is recognised after an edit. */
   src?: string;
+  /** For an entry from a bank's file: the bank's own id for it, shortened (csv.ts). */
+  ref?: string;
   /** The import that brought it, until the person edits it. */
   from?: string;
   /** For an entry another app wrote: which app, that app's own name for it, and its mark (importPlan.ts) as the app left it. */
@@ -93,7 +95,7 @@ export function readMonth(stored: unknown, month: string, cash: Cash): Entry[] {
       id: e.id, date: e.date, amount: e.amount * grow, what: typeof e.what === "string" ? e.what : "", cat: typeof e.cat === "string" && e.cat ? e.cat : OTHER,
       ...(e.back === true ? { back: true as const } : {}), ...(typeof e.note === "string" && e.note ? { note: e.note } : {}),
       at: typeof e.at === "number" && Number.isFinite(e.at) ? e.at : 0,
-      ...(typeof e.src === "string" ? { src: e.src } : {}), ...(typeof e.from === "string" ? { from: e.from } : {}),
+      ...(typeof e.src === "string" ? { src: e.src } : {}), ...(typeof e.from === "string" ? { from: e.from } : {}), ...(typeof e.ref === "string" ? { ref: e.ref } : {}),
       ...(isObj(e.by) && typeof e.by.app === "string" && typeof e.by.key === "string" && typeof e.by.mark === "string" ? { by: { app: e.by.app, key: e.by.key, mark: e.by.mark } } : {}),
     }];
   }).sort(newestFirst);
@@ -128,7 +130,7 @@ export const withNew = (list: readonly Category[], fresh: readonly Category[]): 
   [...list.filter((c) => c.id !== OTHER), ...fresh, ...list.filter((c) => c.id === OTHER)];
 
 /** Mini's own apps that write here, by name. The host says which app calls, by its id only, and a name an app gives itself proves nothing. */
-const APPS: Record<string, string> = { "dev.mini.bills": "Bills", "dev.mini.sharedcosts": "Shared costs" };
+const APPS: Record<string, string> = { "dev.mini.bills": "Bills", "dev.mini.sharedcosts": "Shared costs", "dev.mini.agent": "the Agent" };
 export const appName = (id: string): string => (Object.hasOwn(APPS, id) ? APPS[id] ?? "" : "another app");
 
 export const categoryName = (b: Pick<Book, "categories">, id: string): string => b.categories.find((c) => c.id === id)?.name ?? "Other";

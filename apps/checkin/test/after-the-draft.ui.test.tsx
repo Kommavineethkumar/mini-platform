@@ -80,7 +80,8 @@ it("both new switches off: no trace and nothing asked", async () => {
   expect(root.textContent).toContain("Check-in posted.");
   expect(root.querySelector(".next-offer")).toBeNull();
   expect(fake.call).not.toHaveBeenCalled();
-  expect(cap.mock.calls.filter(c => c[0] === "actions.invoke")).toEqual([]);
+  // Once, for whether a reminder could be shown here (OwnReminder.tsx): nothing about the Board.
+  expect(cap.mock.calls.filter(c => c[0] === "actions.invoke")).toEqual([["actions.invoke", "list", {}]]);
 });
 
 it("says what became of the last plan, opens its tasks, and carries what is not done", async () => {

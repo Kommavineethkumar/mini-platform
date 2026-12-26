@@ -163,3 +163,11 @@ it("offers the day's meetings and to-dos without picking them, and keeps whole n
   expect(area("Completed").value).toContain("- Book the room");
   expect(area("Up next").value).toContain("- Design review");
 });
+
+it("says that there is something to pick from, in a line that was there before", async () => {
+  await act(async () => { render(<App />, host); }); await tick();
+  const said = [...host.querySelectorAll('.composer > .sr-only[role="status"]')].at(-2);
+  expect(said?.textContent).toBe("");
+  await pick(); await tick();
+  expect(said?.textContent).toBe("6 things to pick from, above the boxes.");
+});

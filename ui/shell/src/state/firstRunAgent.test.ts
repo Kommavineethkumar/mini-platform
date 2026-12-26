@@ -97,3 +97,34 @@ describe("first run without the happy path", () => {
     expect(second.firstRunChoice.value).toBe(false);
   });
 });
+
+describe("the goals after Skip for now", () => {
+  const library = { mode: 1, panes: [{ id: "lib", appId: "core", viewId: "library" }] };
+  const notes = { mode: 1, panes: [{ id: "n", appId: "dev.mini.notes", viewId: "main" }] };
+  beforeEach(async () => { localStorage.clear(); (await boot([])).skipOnboarding(); });
+
+  it("come back at the next start, also with the Agent added meanwhile", async () => {
+    expect((await boot([])).firstRunChoice.value).toBe(true);
+    const s = await boot([{ id: "dev.mini.agent" }]);
+    expect(s.firstRunChoice.value).toBe(true);
+    expect(s.layout.value.items).toEqual([]);
+  });
+
+  it("wait behind one of Mini's own pages", async () => {
+    const s = await boot([], "", library);
+    expect(s.firstRunChoice.value).toBe(true);
+    expect(s.firstRunShown.value).toBe(false);
+    expect((await boot([])).firstRunChoice.value).toBe(true);
+  });
+
+  it("are gone for good once something of the person's own was open", async () => {
+    expect((await boot([{ id: "dev.mini.notes" }], "", notes)).firstRunChoice.value).toBe(false);
+    expect((await boot([{ id: "dev.mini.notes" }])).firstRunChoice.value).toBe(false);
+  });
+
+  it("never show to someone who did not skip", async () => {
+    localStorage.clear();
+    localStorage.setItem("mini.onboarded", "true");
+    expect((await boot([])).firstRunChoice.value).toBe(false);
+  });
+});

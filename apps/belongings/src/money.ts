@@ -2,7 +2,7 @@
 // thousandth (`SCALE`), which every currency's own fits into, so changing the currency never rounds and never rewrites a price.
 // Reading an amount a person typed, and writing one, live here; the view writes amounts with the browser's `Intl` (viewMoney.ts)
 // and falls back to `plainMoney`, which the worker always uses. Pure. The rules for separators are those of the Spending app.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency, timesUsual } from "@mini/types/currencies";
 
 export const SCALE = 3;
 const ONE = 10 ** SCALE;
@@ -47,7 +47,7 @@ export function plainMoney(minor: number, code: string, decimals = decimalsToSho
 // ------------------------------------------------------------------ reading
 
 /** An amount to show as an example, in the way the currency is written. */
-export const example = (code: string): string => (digitsOf(code) === 0 ? "48000" : digitsOf(code) === 3 ? "249.500" : "249.50");
+export const example = (code: string): string => (digitsOf(code) === 0 ? "48000" : timesUsual(code) > 1 ? String(250 * timesUsual(code)) : digitsOf(code) === 3 ? "249.500" : "249.50");
 
 const unclear = (code: string) => ({ help: `Type the price as a number, like ${example(code)}.` });
 

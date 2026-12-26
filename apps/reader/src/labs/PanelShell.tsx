@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
+import { useSidePanel } from "../motion";
 
 export interface PanelShellProps {
   title: string;
@@ -22,6 +23,7 @@ export interface PanelShellProps {
 
 export function PanelShell({ title, status, onClose, folded, onUnfold, top, foot, children, region }: PanelShellProps) {
   const root = useRef<HTMLElement>(null);
+  useSidePanel(root);
   // Opened from the More menu, which hands focus back to its button: the panel takes it, so the next Tab is inside.
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
   // A press that puts its own control away (a row that folds the list, "Compare another") must not drop focus out of the panel.

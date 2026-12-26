@@ -140,7 +140,7 @@ it("is out of date once an input changes, during or after, and right again when 
 it("an input that is missing says so and asks the host nothing", async () => {
   await show({ ...RECIPE, inputs: [{ name: "q", label: "About", type: "text", required: true }] });
   await press("Preview");
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe("About is required.");
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Fill this in first.");
   expect(list).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
 });

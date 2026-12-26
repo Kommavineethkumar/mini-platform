@@ -6,6 +6,7 @@ import type { RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, EmptyPanel, Field, Icon, ListRow, Skeleton } from "@mini/kit";
 import { words as termsOf, type NoteView } from "../core";
+import { onToNew } from "../keepFocus";
 import { Highlight } from "../NoteRow";
 import "../picknotes/pick.css";
 import { kitIcon } from "../shelf/model";
@@ -29,10 +30,12 @@ export interface GatherListProps {
   /** Add the rows to the note (or show one there when it holds it already). Answers whether they are in it. */
   onAdd: (rows: readonly Gathered[], whole: (g: Gathered) => Promise<Gathered>) => Promise<boolean>;
   onOpen: (g: Gathered) => void;
+  /** Ask the Agent about the ticked rows. Answers whether it opened. */
+  onAsk: (rows: readonly Gathered[], whole: (g: Gathered) => Promise<Gathered>) => Promise<boolean>;
   field: RefObject<HTMLDivElement>;
 }
 
-export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, field }: GatherListProps) {
+export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, onAsk, field }: GatherListProps) {
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<GatherKind | null>(null);
   const [most, setMost] = useState(PAGE);
@@ -79,8 +82,9 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
   // What is ticked stays ticked while the search changes, and only what is still there and not in the note counts.
   const picked = rows.filter((g) => ticked.has(g.key) && !used(g));
   const tick = (list: readonly Gathered[], on: boolean) => setTicked((was) => { const next = new Set(was); for (const g of list) if (on) next.add(g.key); else next.delete(g.key); return next; });
+  const inOrder = () => groupRows(picked, new Map(rows.map((g, i) => [g.key, i]))).flatMap((g) => g.rows);
   const addTicked = async () => {
-    const order = [...groupRows(picked, new Map(rows.map((g, i) => [g.key, i])))].flatMap((g) => g.rows);
+    const order = inOrder();
     const back = mains()[at];
     if (await onAdd(order, whole)) { setTicked(new Set()); back?.focus({ preventScroll: true }); }
   };
@@ -147,14 +151,15 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
               {related.length > 0 && <ul aria-labelledby="gather-related">{related.flatMap(group)}</ul>}
               {related.length > 0 && shownRest.length > 0 && <h3 class="gather-cap" id="gather-newest">Newest</h3>}
               {shownRest.length > 0 && <ul aria-label={searching ? "Results" : "Newest"}>{shownRest.flatMap(group)}</ul>}
-              {rest.length > shownRest.length && <Button size="sm" kind="ghost" onClick={() => setMost(most + PAGE)}>Show more</Button>}
+              {rest.length > shownRest.length && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".gather-rows", ".mini-lr-main"); setMost(most + PAGE); }}>Show more</Button>}
             </>}
         {trouble && !waiting && <p class="gather-note">{trouble.words}. {trouble.retry && <Button size="sm" kind="ghost" onClick={retry}>Try again</Button>}</p>}
       </div>
       {picked.length > 0 && (
         <div class="gather-chosen">
           <span role="status">{picked.length} chosen</span>
-          <Button size="sm" kind="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
+          <Button size="sm" kind="ghost" onClick={() => { mains()[at]?.focus({ preventScroll: true }); /* The bar goes with it. */ setTicked(new Set()); }}>Clear</Button>
+          <Button size="sm" title="Opens the Agent with these sources. Nothing is sent until you ask." onClick={() => void onAsk(inOrder(), whole)}>Ask about these</Button>
           <Button size="sm" kind="primary" onClick={() => void addTicked()}>Add to note</Button>
         </div>
       )}

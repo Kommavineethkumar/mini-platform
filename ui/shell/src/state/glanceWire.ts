@@ -1,5 +1,6 @@
 // The two halves of the glance relay that run in the main shell and need no signals: sending the model out without flooding the
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
+import type { WidgetWhen } from "@mini/types/widgetWhen";
 import type { MicSaid } from "./micElsewhere";
 import { glanceAllows, parseGlanceAct, type GlanceAct, type GlanceKeep, type GlanceModel, type GlanceSwitch, type GlanceTarget, type GlanceWidgetButton } from "./glanceModel";
 import type { GlanceAskTo } from "./glanceChat";
@@ -83,7 +84,7 @@ export interface GlanceEnv {
   /** Open a widget's row in place in the menu bar window, or fold it (state/glanceUnfold.ts). */
   unfold?(appId: string, widget: string, on: boolean): void;
   /** Hand a typed line to the widget's own `add`, looked up again like its buttons. */
-  addToWidget?(appId: string, widget: string, id: string, text: string, day?: string): Promise<void>;
+  addToWidget?(appId: string, widget: string, id: string, text: string, read?: { day?: string; when?: WidgetWhen; minutes?: number }): Promise<void>;
   open(target: GlanceTarget): void;
   /** The menu bar's box and what it made (state/glanceAsk.ts). Only the menu bar has a box, so only it may ask. */
   ask?(to: GlanceAskTo, text: string, bot?: string, files?: GlanceFile[]): void;
@@ -118,7 +119,7 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
       case "action": await env.invokeAction(act.appId, act.id); break;
       case "widget": await env.pressWidget?.(act.appId, act.widget, { id: act.id, label: act.label, ...(act.row === undefined ? {} : { row: act.row }) }); break;
       case "unfold": env.unfold?.(act.appId, act.widget, act.on); break;
-      case "widgetAdd": await env.addToWidget?.(act.appId, act.widget, act.id, act.text, ...(act.day ? [act.day] : [])); break;
+      case "widgetAdd": await env.addToWidget?.(act.appId, act.widget, act.id, act.text, ...(act.day || act.when || act.minutes ? [{ ...(act.day ? { day: act.day } : {}), ...(act.when ? { when: act.when } : {}), ...(act.minutes ? { minutes: act.minutes } : {}) }] : [])); break;
       case "open": env.open(act.target); break;
       case "ask": env.ask?.(act.to, act.text, act.bot, act.files); break;
       case "chat": env.chat?.(act.op); break;

@@ -7,7 +7,7 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir, homedir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createNetServer } from "node:net";
@@ -60,7 +60,7 @@ try {
   let token = (await (await fetch(host + "/api/v1/dev/shell-token")).json())
     .token;
   const api = async (method, path, body, t = token) => {
-    let r = await fetch(host + "/api/v1" + path, {
+    const r = await fetch(host + "/api/v1" + path, {
       method,
       headers: {
         "content-type": "application/json",
@@ -68,7 +68,7 @@ try {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    let v = await r.json();
+    const v = await r.json();
     if (!r.ok) throw Error(path + " " + r.status + " " + JSON.stringify(v));
     return v;
   };
@@ -87,7 +87,7 @@ try {
   let appToken = (
     await api("POST", "/apps/dev.mini.agent/token", { instance: "test" })
   ).token;
-  server = createServer((req, res) => {
+  server = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(
       `<!doctype html><iframe id="f" style="width:1200px;height:850px" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/dev.mini.agent/${agentVersion}/ui/index.html?view=main&instance=test"></iframe><script>addEventListener('message',e=>{let m=e.data;if(m?.mini===1&&m.type==='hello')e.source.postMessage({mini:1,type:'init',re:m.id,hostUrl:${JSON.stringify(host)},token:${JSON.stringify(appToken)},app:{id:'dev.mini.agent',version:${JSON.stringify(agentVersion)}},view:{id:'main',instance:'test',slot:'pane'},context:{workspace:${JSON.stringify(workspace)}},theme:'light',settings:{}},'*')})</script>`,

@@ -145,6 +145,14 @@ describe("using a view together", () => {
     expect(document.activeElement?.className).toContain("sf-pick");
   });
 
+  it("does not find in the team's field what was typed while trying it alone", async () => {
+    await shares(BRING);
+    const t = await open({ mine: [copy(BRING)] });
+    type("Only for me");
+    await click(t.ui.q(".sf-shared-row")); await settle(); await press("Open together");
+    expect((t.ui.q(".sf-pick-ask input") as HTMLInputElement).value).toBe("");
+  });
+
   it("lets a viewer look and not press, and says what waits when the connection is away", async () => {
     await shares(BRING);
     await puts({ "k/a": { what: "Cake", taken: true } });
@@ -176,8 +184,12 @@ describe("using a view together", () => {
     await puts({ "k/a": 1 });
     // Their own copy goes on, also over a value that a newer script wrote.
     expect(panel()).toContain("one 1");
-    await press("Show the new version"); await press("Update my copy");
-    await click(t.ui.q(".sf-shared-row")); await drawn();
+    // Taking the new script turns it on at once, so that is offered only where it can be read.
+    expect([button("Update my copy"), panel().includes("defineView")]).toEqual([undefined, false]);
+    await press("Show the new version");
+    expect(panel()).toContain(`say: "two "`);
+    await press("Update my copy");
+    await click(t.ui.q(".sf-shared-row")); await drawn(); await press("Open together");
     expect(panel()).toContain("two 1");
     await click(t.ui.q('button[role="switch"]')); await drawn();
     expect(panel()).not.toContain("two 1");
@@ -185,6 +197,24 @@ describe("using a view together", () => {
     const redraws = vi.spyOn(t.session, "togetherOf");
     await puts({ "k/b": 1 });
     expect(redraws).not.toHaveBeenCalled();
+  });
+
+  it("closes when it is no longer shared, and does not open again by itself when it is shared anew", async () => {
+    await shares();
+    const t = await open({ mine: [copy(POLL)] });
+    await click(t.ui.q(".sf-shared-row")); await settle(); await press("Open together");
+    await act(async () => { await kim.stop(KIM); }); await drawn();
+    expect([t.closed.mock.calls.length, panel().includes("That view is no longer shared")]).toEqual([1, true]);
+    await shares(); await drawn();
+    expect([t.openValue.mock.calls.length, panel().includes("defineView")]).toEqual([1, true]);
+  });
+
+  it("keeps an error to a few words", async () => {
+    const src = `defineView({ title: "T", together: () => { throw new Error("x".repeat(1e6)); } });`;
+    await shares(src);
+    const t = await open({ mine: [copy(src)] });
+    await click(t.ui.q(".sf-shared-row")); await settle(); await press("Open together");
+    expect(t.ui.q(".sf-error")?.textContent?.length).toBeLessThan(400);
   });
 
   it("says that a view failed without turning it off, and draws again when the value changes", async () => {
@@ -202,8 +232,8 @@ describe("using a view together", () => {
   it("draws a flood of changes a few times, not once for each", async () => {
     const calls = vi.fn();
     await shares();
-    const t = await open({ mine: [copy(POLL)] }), real = must(t.session.togetherOf("shared"));
-    vi.spyOn(t.session, "togetherOf").mockReturnValue(calls.mockImplementation(real));
+    const t = await open({ mine: [copy(POLL)] }), real = must(t.session.togetherOf("shared"))();
+    vi.spyOn(t.session, "togetherOf").mockReturnValue(() => ({ ...real, together: calls.mockImplementation(real.together) }));
     await click(t.ui.q(".sf-shared-row")); await settle(); await press("Open together");
     calls.mockClear();
     await act(async () => { for (let i = 0; i < 200; i++) inside.plant(`k/f${i}`, { v: 1, value: i, by: "M", made: i }); });
@@ -214,6 +244,17 @@ describe("using a view together", () => {
 });
 
 describe("clearing what the team put in", () => {
+  it("happens also when an older Moldable shared the view again and left out that it is used together", async () => {
+    await shares();
+    await puts({ "m/usr_kim": "Friday" });
+    await act(async () => { net.entries.set(KIM, { ...must(net.entries.get(KIM)), value: { v: 1, title: "Together", about: "", source: POLL, by: "Kim" } }); });
+    await open({ role: "owner", mine: [copy(POLL)] });
+    await click(must(current).q(".sf-shared-row")); await settle();
+    expect(button("Open together")).toBeUndefined();
+    await press("Stop sharing…"); await press("Stop sharing");
+    expect([kim.views, inside.live()]).toEqual([[], {}]);
+  });
+
   it("is for its author and who looks after the team, after a word about what goes", async () => {
     await shares();
     await puts({ "k/a": 1, "m/usr_kim": "Friday" });

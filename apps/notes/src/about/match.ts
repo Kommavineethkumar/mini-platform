@@ -9,8 +9,9 @@
 //  - any other address the person wrote in the text.
 // The first three are a note's source addresses (where it was kept from); all four are what it cites.
 import { MAX_KEPT_ADDRESS as MAX_ADDRESS, parseKeptAddress } from "@mini/sdk/kept";
-import { kindOf, titleOf, type Note, type NoteKind } from "../core";
+import { kindOf, plainLine, titleOf, type Note, type NoteKind } from "../core";
 import { ECHO_LIMITS, echoesOf, type AboutQuote } from "./echoes";
+import { type CodeLines, codeLines, MAX_CODE } from "./codeLines";
 
 export { MAX_ADDRESS };
 
@@ -133,7 +134,7 @@ export type AboutSubject =
   | { kind: "document"; path: string; page?: number; title: string };
 
 /** The action's input and the view's params: the same fields, every one optional and untrusted. */
-export interface AboutInput { url?: unknown; title?: unknown; chatId?: unknown; path?: unknown; page?: unknown }
+export interface AboutInput { url?: unknown; title?: unknown; chatId?: unknown; path?: unknown; page?: unknown; code?: unknown }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
@@ -213,7 +214,9 @@ export type AboutSectionId = "clips" | "cites" | "site" | "made";
 /** A row of a section: what the list row shows, never the note's whole text. */
 export interface AboutRow { id: string; title: string; kind: NoteKind; pinned: boolean; createdAt: number; updatedAt: number; snippet: string;
   /** What the note quotes from the document asked about (echoes.ts). Only in an answer to the Reader; no other caller gets the field. */
-  quotes?: AboutQuote[] }
+  quotes?: AboutQuote[]
+  /** With `code: true` only: the lines of the document the note names, and the code it keeps of them. */
+  code?: CodeLines[] }
 
 export interface AboutSection {
   id: AboutSectionId;
@@ -253,8 +256,10 @@ export function aboutSnippet(text: string, max = 110): string {
     if (!t) continue;
     if (first) { first = false; continue; }
     if (CITATION.test(t) || parseAddress(t) || titleOf(t) === title) continue;
-    words.push(t.replace(/\s+/g, " "));
-    size += t.length + 1;
+    const line = plainLine(t);
+    if (!line) continue;
+    words.push(line);
+    size += line.length + 1;
     if (size > max) break;
   }
   const flat = words.join(" ");
@@ -283,7 +288,7 @@ export function sectionOf(note: Note, subject: AboutSubject): AboutSectionId | n
  * the rows that will be shown: the newest `SECTION_LIMIT` of each section (`SITE_LIMIT` of "From this site") and a
  * count of the rest. Notes in Trash are left out. `quotes`: the rows of a document also say what each note quotes from it.
  */
-export function aboutCollector(subject: AboutSubject, quotes = false) {
+export function aboutCollector(subject: AboutSubject, quotes = false, withCode = false) {
   const found = new Map<AboutSectionId, { total: number; notes: Note[] }>();
   const path = quotes && subject.kind === "document" ? subject.path : null;
   let room: number = ECHO_LIMITS.answer;
@@ -291,6 +296,12 @@ export function aboutCollector(subject: AboutSubject, quotes = false) {
     const said = path === null ? [] : echoesOf(n.text, path).slice(0, room);
     room -= said.length;
     return said.length ? { ...rowOf(n), quotes: said } : rowOf(n);
+  };
+  let codeRoom = MAX_CODE;
+  const coded = (n: Note): AboutRow => {
+    const found = row(n), code = withCode && subject.kind === "document" ? codeLines(n.text, subject.path) : [];
+    // Past the most one answer holds, the lines are still named, without their code.
+    return code.length ? { ...found, code: code.map(({ text, ...at }) => { if (text === undefined || text.length > codeRoom) return at; codeRoom -= text.length; return { ...at, text }; }) } : found;
   };
   const newest = (a: Note, b: Note) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
   return {
@@ -307,11 +318,12 @@ export function aboutCollector(subject: AboutSubject, quotes = false) {
       }
     },
     sections(): AboutSection[] {
+      codeRoom = MAX_CODE;
       room = ECHO_LIMITS.answer;
       return SECTION_ORDER.flatMap((id) => {
         const s = found.get(id);
         const title = SECTION_TITLE[subject.kind][id];
-        return s && title ? [{ id, title, total: s.total, notes: s.notes.map(row) }] : [];
+        return s && title ? [{ id, title, total: s.total, notes: s.notes.map(coded) }] : [];
       });
     },
   };
@@ -357,7 +369,7 @@ export function aboutTerms(subject: AboutSubject): string[] | null {
 export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void, subject: AboutSubject) => Promise<void>, quotes = false): Promise<AboutAnswer> {
   const subject = aboutSubject(input);
   if (!subject) return { subject: null, sections: [] };
-  const collector = aboutCollector(subject, quotes);
+  const collector = aboutCollector(subject, quotes, (input as AboutInput).code === true);
   await scan((values) => collector.offer(values), subject);
   return { subject: subjectView(subject), sections: collector.sections() };
 }

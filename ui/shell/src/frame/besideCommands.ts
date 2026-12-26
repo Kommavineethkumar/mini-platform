@@ -1,6 +1,6 @@
 // What sits beside the Chat, from the command bar. Opening a chat next to a page or a note is how a person works with the Agent; these
-// two entries save them copying the page or the note across.
-//  - "Add what's beside this to Chat": listed while an Agent view is on screen with a web page or a note open beside it. It asks that
+// two entries save them copying it across.
+//  - "Add what's beside this to Chat": listed while an Agent view is on screen with a page, a note, a task… open beside it. It asks that
 //    view to add them (the Agent reads them the way its own Add menu does, with the same approvals), and moves focus there. The Agent's
 //    own Add menu offers the same as one row (apps/agent/src/ui/Composer.tsx).
 //  - "Add a note beside": a new, empty note in the next pane, to write while the chat is open. Notes opens it ready to type.
@@ -11,6 +11,7 @@ import { visibleFrames } from "../state/frames";
 import { AGENT_APP } from "../state/labs";
 import { appById, focusView, focusedId, layout, openView, paletteOpen, toast } from "../state/store";
 import { columns } from "../state/layout";
+import { mayMake } from "../state/teamWrites";
 import { framesOf, post, type FrameCtx } from "./bridge";
 
 export const BESIDE_ADD = "beside.add";
@@ -25,7 +26,7 @@ export function besideTarget(): FrameCtx | undefined {
   return ready.find((f) => f.itemId === focusedId.peek()) ?? ready.sort((a, b) => (order.get(a.itemId) ?? 99) - (order.get(b.itemId) ?? 99))[0];
 }
 
-const notesAvailable = () => !!appById.value.get(NOTES_APP)?.enabled;
+const notesAvailable = () => !!appById.value.get(NOTES_APP)?.enabled && mayMake(NOTES_APP);
 
 export const BESIDE_COMMANDS: Record<string, () => void> = {
   [BESIDE_ADD]: () => {
@@ -44,7 +45,7 @@ export const BESIDE_COMMANDS: Record<string, () => void> = {
 
 export const BESIDE_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
   {
-    name: BESIDE_ADD, title: "Add what's beside this to Chat", sub: "The pages and notes open next to Chat, as context for your message",
+    name: BESIDE_ADD, title: "Add what's beside this to Chat", sub: "What is open next to Chat, as context for your message",
     keywords: ["beside", "next to", "split", "open pages", "this page", "this note", "context", "add context", "attach", "chat", "agent", "what's beside"],
     icon: "doc", available: () => !!besideTarget(),
   },

@@ -4,6 +4,7 @@ import type { CapabilityRequest, Grant } from "@mini/types";
 import { capabilityInfo, constraintsOf, type CapInfo } from "./capabilities";
 import { clock, dayHeading } from "./format";
 import { mini } from "../../state/mini";
+import { namesFor } from "../../state/actionNames";
 import { CONSENT_ID } from "@mini/types/topbarActivities";
 import { appNameFromId } from "@mini/types/appNames";
 
@@ -82,19 +83,34 @@ export const namedActions = (l: Pick<TouchLine, "id" | "constraints"> | undefine
   return Array.isArray(only) ? only.filter((a): a is string => typeof a === "string" && a.length > 0) : [];
 };
 
+/** One app and what may be used of it, each action in words beside its exact id. */
+export interface AppActions { app: string; actions: { id: string; words: string }[] }
+
+/** Actions by the app each belongs to, with the title its app gives it when that is known, else its id read as words. */
+export function actionsByApp(ids: readonly string[]): AppActions[] {
+  const byApp = new Map<string, AppActions["actions"]>();
+  const known = namesFor(ids);
+  const add = (app: string, id: string, words: string) => byApp.set(app, [...(byApp.get(app) ?? []), { id, words }]);
+  for (const id of ids) {
+    const n = known[id];
+    if (n) { add(n.app, id, /^\p{Lu}(?!\p{Lu})/u.test(n.title) ? n.title.charAt(0).toLowerCase() + n.title.slice(1) : n.title); continue; }
+    const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
+    const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
+    add(name, id, rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any");
+  }
+  return [...byApp].map(([app, actions]) => ({ app, actions }));
+}
+
+/** With more actions than this, a sentence counts them, and the access table lists each one under it. */
+export const FEW_ACTIONS = 6;
+
 /**
- * The same actions by the app each belongs to: "Use only some actions of Spending (add, linked)". Every app is named, however many
+ * The same as a sentence: "Use only these actions of other apps: Spending (add an entry, linked)". Every app is named, however many
  * there are; with more than a few actions they are counted. The exact ids stay in the tile's tip.
  */
 export function actionWords(ids: readonly string[]): string {
-  const byApp = new Map<string, string[]>();
-  for (const id of ids) {
-    const [app = "", ...rest] = id.replace(/\.v\d+$/, "").split(".");
-    const name = app.includes("*") ? "any app" : appNameFromId(`dev.mini.${app}`);
-    byApp.set(name, [...(byApp.get(name) ?? []), rest.join(" ").replace(/[-_*]+/g, " ").replace(/\s+/g, " ").trim() || "any"]);
-  }
-  const few = ids.length <= 6;
-  const each = [...byApp].map(([name, acts]) => `${name} (${few ? acts.join(", ") : acts.length})`);
+  const few = ids.length <= FEW_ACTIONS;
+  const each = actionsByApp(ids).map(({ app, actions }) => `${app} (${few ? actions.map((a) => a.words).join(", ") : actions.length})`);
   return `Use only ${ids.length === 1 ? "this action" : few ? "these actions" : `${ids.length} actions`} of other apps: ${andList(each)}`;
 }
 
@@ -257,9 +273,21 @@ export function keepCurrentText(from: string | undefined, to: string, stays: boo
   return stays ? `${still} ${to || "The update"} stays in Updates until you accept it.` : still;
 }
 
+/** Tiles named by what they do, said as something to reach. */
+const REACHED: Readonly<Record<string, string>> = {
+  condense: "text shortening or translation",
+  "host.process": "programs on this computer",
+  "net.listen": "programs that ask it",
+};
+/**
+ * A tile name in the middle of a plain sentence: "Team messages" reads "team messages"; Portal, Vault, Mini and Git are names
+ * and keep their capital, and so do "AI models" and "PDFs from the web".
+ */
+const midSentence = (name: string): string => (/^(Portal|Vault|Mini|Git)\b/.test(name) ? name : lowerFirst(name));
+
 /** The ready screen's line on what a just-installed app can reach, by tile name. */
 export function reachSentence(ids: readonly string[]): string {
-  const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => inSentence(tileName(id)));
+  const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => REACHED[id] ?? midSentence(tileName(id)));
   return names.length ? `It can reach ${andList(names)}, and nothing else.` : "It reaches nothing outside itself.";
 }
 
@@ -351,7 +379,15 @@ export interface RevokeApi {
  * One press on a lit tile, done. `struck`: the Trust lines (`grant:<id>`) the host keeps as tombstones, so the very same
  * grants can be put back; `deleted`: grants removed for good (no tombstone). Undo exists only when nothing was deleted.
  */
-export interface MapRevoke { capability: string; struck: string[]; deleted: string[]; undoable: boolean }
+export interface MapRevoke { capability: string; struck: string[]; deleted: string[]; undoable: boolean; /** What ended with it, in words (`endedWords`). */ ended?: string }
+
+/** What closed when an access was taken back: "2 open terminals closed". The host says how many; nothing when it ended none. */
+export function endedWords(capability: string, answer: unknown): string | undefined {
+  const n = (answer as { ended?: unknown } | null | undefined)?.ended;
+  if (typeof n !== "number" || n < 1) return undefined;
+  const what = capability === "host.pty" ? ["open terminal closed", "open terminals closed"] : capability === "host.process" ? ["running program stopped", "running programs stopped"] : undefined;
+  return what && `${n} ${n === 1 ? what[0] : what[1]}`;
+}
 
 /**
  * Only an "always allow" the person gave on a request (`grantedBy: "request"`) is a Trust line the host can strike and
@@ -367,13 +403,14 @@ export const restorable = (g: Pick<Grant, "grantedBy">): boolean => g.grantedBy 
  * as before. Answers the struck line's id, or `undefined` when the grant was deleted. Round two hundred and sixty-two: the map
  * and an app's settings table both revoke through this, so a request-made grant is never deleted outright from either.
  */
-export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revokeTrust">, g: Pick<Grant, "id" | "grantedBy">): Promise<string | undefined> {
+export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revokeTrust">, g: Pick<Grant, "id" | "grantedBy">, onDeleted?: (answer: unknown) => void): Promise<string | undefined> {
   if (restorable(g)) {
     const line = `grant:${g.id}`;
     try { await api.revokeTrust(line); return line; }
     catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
   }
-  await api.revokeGrant(g.id);
+  const answer = await api.revokeGrant(g.id);
+  onDeleted?.(answer);
   return undefined;
 }
 
@@ -387,9 +424,10 @@ export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from W
 export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | "decision" | "grantedBy">>(api: RevokeApi, grants: readonly G[], id: string): Promise<MapRevoke> {
   const struck: string[] = [];
   const deleted: string[] = [];
+  let ended: string | undefined;
   try {
     for (const g of grantsToRevoke(grants, id)) {
-      const line = await revokeOneGrant(api, g);
+      const line = await revokeOneGrant(api, g, (answer) => { ended = endedWords(id, answer) ?? ended; });
       if (line) struck.push(line); else deleted.push(g.id);
     }
   } catch (e) {
@@ -398,7 +436,7 @@ export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | 
     for (const line of struck) await api.restoreTrust(line).catch(() => undefined);
     throw e;
   }
-  return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0 };
+  return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0, ...(ended ? { ended } : {}) };
 }
 
 /**
@@ -688,7 +726,7 @@ export function holdText(h: Pick<Holder<unknown>, "how" | "since">, now = Date.n
   switch (h.how) {
     case "auto": return "Automatic. Mini allows this without asking, so there is nothing to revoke.";
     case "install": return `Allowed when you installed it${when}.`;
-    case "request": return `Always allowed when it asked${when}.`;
+    case "request": return `Allowed when it asked${when}.`;
     case "dev": return `Allowed for a linked development folder${when}.`;
     default: return `Allowed${when}.`;
   }

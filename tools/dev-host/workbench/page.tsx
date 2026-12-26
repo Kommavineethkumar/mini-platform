@@ -75,14 +75,13 @@ function Screen({ app, theme, params, beat, onParams }: { app: Manifest; theme: 
 /** The Dashboard's grid: a small widget is one cell of 160 by 150. */
 const CELLS: Record<WgSize, [number, number]> = { s: [160, 150], m: [334, 150], l: [334, 314], xl: [682, 314] };
 
-function Widget({ w, beat }: { w: NonNullable<Manifest["widgets"]>[number]; beat: number }) {
+function Widget({ app, w, beat }: { app: string; w: NonNullable<Manifest["widgets"]>[number]; beat: number }) {
   const [data, setData] = useState<WgData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
-    if (!w.action) return setError("This widget has a source instead of an action. The dev host does not read it.");
-    run<WgData>(w.action).then((d) => { const bad = checkWidgetData(d); setData(bad ? null : d); setError(bad ? `Mini cannot draw this: ${bad}.` : null); }, (e) => { setData(null); setError(e.message); });
-  }, [w.action, beat, round]);
+    api<{ data: WgData }>("GET", `/dev/apps/${app}/widgets/${encodeURIComponent(w.id)}`).then(({ data: d }) => { const bad = checkWidgetData(d); setData(bad ? null : d); setError(bad ? `Mini cannot draw this: ${bad}.` : null); }, (e) => { setData(null); setError(e.message); });
+  }, [app, w.id, beat, round]);
   const act = { run: (a: { id: string; input?: unknown }) => run(a.id, a.input).then(() => setRound((n) => n + 1), (e) => setError(e.message)), open: () => {} };
   const card = (size: WgSize, d: WgData, says: string) => (
     <figure key={says}><div class="slab" style={{ width: CELLS[size][0], height: CELLS[size][1] }}><WidgetCard size={size} title={d.title ?? w.title} data={d} act={act} /></div><figcaption>{says}</figcaption></figure>
@@ -260,7 +259,7 @@ function Bench() {
       </header>
       <main class="main">
         {tab === "screen" && (app.views?.length ? <Screen key={app.id} app={app} theme={theme} params={params} beat={builds} onParams={() => setParams(undefined)} /> : <Empty icon="window" title="No screen" sub={`${app.name} has no view of its own.`} />)}
-        {tab === "widgets" && (app.widgets?.length ? app.widgets.map((w) => <Widget key={`${app.id}/${w.id}`} w={w} beat={beat} />) : <Empty icon="grid" title="No widgets" sub="Add one under widgets in manifest.json." />)}
+        {tab === "widgets" && (app.widgets?.length ? app.widgets.map((w) => <Widget key={`${app.id}/${w.id}`} app={app.id} w={w} beat={beat} />) : <Empty icon="grid" title="No widgets" sub="Add one under widgets in manifest.json." />)}
         {tab === "launcher" && (commands.length ? <div class="col">{commands.map((c) => <Command key={`${app.id}/${c.id}`} c={c} openView={openView} />)}</div> : <Empty icon="search" title="No launcher commands" sub="Add one under launcher.commands in manifest.json." />)}
         {tab === "data" && scene && <Data key={app.id} app={app} scene={scene} change={change} />}
       </main>

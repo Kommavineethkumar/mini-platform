@@ -1,7 +1,7 @@
 // Plan the day in one go (Labs, Capital's own `labsPlanDayHours` setting, off by default). What can go on the day comes from
 // the Board, the backlog and days already planned; what is ticked is laid into the free working hours, one hour each, and can
 // be shifted before anything is saved. Pure: PlanDayPanel.tsx asks and draws. The Board is only read, never changed.
-import { categories, type Row } from "./core";
+import { categories, type Row, USUAL_CATEGORY } from "./core";
 import { type Busy, startIn } from "./day/around";
 import { COMMON_WORK, dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, type Work, WORK_START } from "./dayTime";
 import { addDays } from "./planTimes";
@@ -47,7 +47,8 @@ export function dueNote(due: string, today: string): string {
   if (due === today) return "Due today";
   if (due === addDays(today, 1)) return "Due tomorrow";
   const [y = 0, m = 1, d = 1] = due.split("-").map(Number);
-  return `Due ${new Date(y, m - 1, d).toLocaleDateString([], { weekday: "short" })}`;
+  // A picked task can be due weeks from now: a weekday alone would be read as the next one.
+  return `Due ${new Date(y, m - 1, d).toLocaleDateString([], due <= addDays(today, DUE_DAYS) ? { weekday: "short" } : { month: "short", day: "numeric" })}`;
 }
 export const dueOf = (v: unknown): string => /^\d{4}-\d{2}-\d{2}/.exec(str(v))?.[0] ?? "";
 
@@ -123,7 +124,7 @@ export function notYetToday(ideas: Idea[], hours: readonly Row[], today: string)
 
 /** The category of the hour planned last: the best guess for something that does not say. */
 export function lastCategory(hours: readonly Row[]): string {
-  let best = "", category: string = categories[0];
+  let best = "", category: string = USUAL_CATEGORY;
   for (const h of hours) { const c = knownCategory(h.category), at = str(h.createdAt); if (c && at > best) { best = at; category = c; } }
   return category;
 }

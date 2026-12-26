@@ -6,6 +6,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { LIST_CROSS, SETTLE_SM, motionLevel, personActed, settle, useListMotion } from "@mini/kit";
+import { toMs } from "@mini/kit/src/ms";
 
 export interface BoardColumnRows { id: string; cards: readonly string[] }
 interface Point { x: number; y: number }
@@ -125,4 +126,30 @@ export function useBoardMotion(cols: RefObject<HTMLElement>, columns: readonly B
   // When the filters changed there is nothing to follow, so the kit is shown no list.
   useListMotion(refiltered ? nowhere : cols, keys, { layout });
   return (card, at) => { dropped.current = { card, at }; };
+}
+
+/**
+ * The line that says where a held card would go. It used to be at one gap in one frame and at another in the next; now it slides to the
+ * next one, so the eye keeps it while it is on the card. `at` is the gap it is in, or null while no card is over the column. The cards
+ * make room for it at once: what a drop would do is worked out from them, and never waits.
+ */
+export function useLineGlide(body: RefObject<HTMLElement | null>, at: number | null): void {
+  const last = useRef(at), from = useRef<number | null>(null), run = useRef<Animation | null>(null);
+  const line = () => body.current?.querySelector<HTMLElement>(".drop-line") ?? null;
+  // Where it is drawn, half way or not, while it is still in its old gap.
+  if (at !== last.current && at !== null && last.current !== null && from.current === null && motionLevel() === "full") from.current = line()?.getBoundingClientRect().top ?? null;
+  useLayoutEffect(() => {
+    if (at === last.current) return;
+    last.current = at;
+    const was = from.current, el = line();
+    from.current = null;
+    run.current?.cancel();
+    run.current = null;
+    if (was === null || !el || typeof el.animate !== "function") return;
+    const by = was - el.getBoundingClientRect().top, cs = getComputedStyle(el);
+    if (Math.abs(by) < 1) return;
+    const a = el.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: toMs(cs.getPropertyValue("--dur-layout"), 140), easing: cs.getPropertyValue("--ease").trim() || "cubic-bezier(.2,.8,.2,1)" });
+    run.current = a;
+    a.finished?.catch(() => { /* taken over by the next gap */ });
+  }, [at]);
 }

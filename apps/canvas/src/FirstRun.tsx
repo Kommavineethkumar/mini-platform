@@ -85,6 +85,10 @@ export interface FirstRunProps {
   onFirstStep: () => void;
   onStarter: (id: StarterId) => void;
   timeline?: (() => void) | undefined;
+  /** The layouts kept here (KeptLayouts.tsx), once there are some. */
+  own?: { label: string; open: () => void } | null | undefined;
+  /** Bring in a board saved by another tool (bring/useBoardFiles.tsx). */
+  onImport?: () => void;
   /** The shapes copied last on this Canvas ("3 shapes"), if any, and what puts them on this board. */
   copied?: string | null;
   onPaste?: () => void;
@@ -114,7 +118,7 @@ function usePasteAsked(show: boolean): boolean {
 }
 
 /** Shows the card while `show`, and keeps it a moment longer (marked as leaving) so it can fade out. */
-export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter, timeline, copied = null, onPaste }: FirstRunProps) {
+export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter, timeline, own, onImport, copied = null, onPaste }: FirstRunProps) {
   const [mounted, setMounted] = useState(show);
   const asked = usePasteAsked(show && !!onPaste);
   // Kept as it was while the card fades out.
@@ -136,6 +140,10 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
         {offer.current && <Button title={`${offer.current} (${hintText("Mod+V")})`} onClick={onPaste}>{offer.current}</Button>}
       </div>
       <StarterCards onPick={onStarter} timeline={timeline} />
+      {(own || onImport) && <div class="first-run-more">
+        {own && <Button kind="ghost" size="sm" onClick={own.open}>{own.label}</Button>}
+        {onImport && <Button kind="ghost" size="sm" onClick={onImport}>Import a board</Button>}
+      </div>}
       <p class="first-run-keys">
         {keys.map((k) => <span key={k.label} class="first-run-key"><Kbd>{k.key}</Kbd> {k.label}</span>)}
       </p>
@@ -153,10 +161,11 @@ export function toolHint(tool: ToolEntry["value"], tools: readonly ToolEntry[]):
 }
 
 /** "Start from a layout…": the same cards in a dialog, for a board that already has something on it. */
-export function StarterDialog({ onPick, timeline, onClose }: { onPick: (id: StarterId) => void; timeline?: (() => void) | undefined; onClose: () => void }) {
+export function StarterDialog({ onPick, timeline, own, onClose }: { /** The layouts kept here, under the built-in ones (KeptLayouts.tsx). */ own?: JSX.Element | undefined; onPick: (id: StarterId) => void; timeline?: (() => void) | undefined; onClose: () => void }) {
   return (
-    <Dialog title="Start from a layout" sub="Added in the middle of the view, clear of what is there." width={timeline ? 500 : 440} onClose={onClose} class="canvas-starters">
+    <Dialog title="Start from a layout" sub="Added in the middle of the view, clear of what is there." width={timeline ? 500 : 440} onClose={onClose} canEscape={() => !document.activeElement?.matches(".layout-rename")} class="canvas-starters">
       <StarterCards onPick={(id) => { onClose(); onPick(id); }} timeline={timeline && (() => { onClose(); timeline(); })} />
+      {own}
     </Dialog>
   );
 }

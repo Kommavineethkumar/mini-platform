@@ -62,6 +62,17 @@ const waiting = (asked: Partial<Asked>, o: Partial<RunOutput> = {}): RunOutput =
 const DONE: RunOutput = { id: "run_1", recipeId: "file-it", at: 1, durationMs: 9, via: "manual", status: "ok", summary: "3/3 steps done", steps: [] };
 const sheet = async (r = recipe([FIND, ASK, SAVE])) => { await act(() => render(<Detail recipe={r} actions={ACTIONS} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root)); await settle(); };
 
+it("shows what a step would be given before a yes to it", async () => {
+  vi.spyOn(api, "run").mockResolvedValue(waiting({ kind: "yesno", choices: undefined, question: "Go ahead with “Send the summary”?", goAhead: true, given: { to: "me@example.org", text: "Rent" } } as never));
+  const answer = vi.spyOn(api, "answer").mockResolvedValue(DONE);
+  await sheet();
+  await press("Run");
+  expect(question()?.textContent).toContain("Go ahead with “Send the summary”?");
+  expect(question()?.querySelector(".rq-given")?.textContent).toMatch(/me@example\.org[\s\S]*Rent/);
+  await press("No");
+  expect(answer.mock.calls[0]?.[1]).toEqual({ yes: false });
+});
+
 it("asks in the sheet after what was found, with the first answer focused, and Enter goes on", async () => {
   vi.spyOn(api, "run").mockResolvedValue(waiting({}));
   const answer = vi.spyOn(api, "answer").mockResolvedValue(DONE);

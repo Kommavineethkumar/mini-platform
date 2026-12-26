@@ -3,10 +3,10 @@
 // shell's copy of the settings and writes changes.
 import { computed, signal } from "@preact/signals";
 import { api } from "../api/client";
-import { eventTaps, failToast, toast } from "./store";
+import { eventTaps, failToast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import {
-  ALERTS_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, withTrigger,
+  ALERTS_KEY, DND_KEY, DND_UNTIL_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, withTrigger,
   type AppAlerts, type Overview,
 } from "./proactiveModel";
 
@@ -60,7 +60,11 @@ export function wireProactive(): void {
   wired = true;
   const load = async () => { const cs = await api.coreSettings().catch(() => null); if (cs) applyProactiveSettings(cs); };
   void load();
-  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => k === DND_KEY || k === DND_UNTIL_KEY || k === ALERTS_KEY || k === "dnd" || k === "topbar")) void load();
+  });
   // Only the chip reads this clock (the host enforces Do Not Disturb): paused while hidden, caught up when shown.
   visibleInterval(() => { dndNow.value = Date.now(); }, 30_000);
 }

@@ -109,7 +109,18 @@ describe("Typed fields in an app's settings (SET-34)", () => {
     act(() => render(h(SettingField, { def: json, value: "{}", onChange: () => {} }), root));
     expect(root.querySelector("textarea")).toBeNull();
     expect(root.querySelector("input")).toBeNull();
-    expect(root.querySelector('[data-testid="json-lab-off"]')?.textContent).toContain("Settings › Labs");
+    expect(root.querySelector('[data-testid="json-lab-off"]')?.textContent).toContain("Settings › Advanced › Labs");
+  });
+
+  it("every box and list says which setting it is, and a refused choice is read out", () => {
+    const show = (def: SettingDef, value: string, error?: string) => act(() => render(h(SettingField, { key: def.key, def, value, error, onChange: () => {} }), root));
+    show(num, "10");
+    expect(root.querySelector("input")?.getAttribute("aria-label")).toBe("Autosave seconds");
+    show({ key: "pass", type: "secret", title: "Mail password" }, "");
+    expect(root.querySelector("input")?.getAttribute("aria-label")).toBe("Mail password");
+    show({ key: "sort", type: "enum", title: "Sort notes by", options: ["recent", "name"] }, "recent", "Choose one from the list.");
+    expect(root.querySelector("select")?.getAttribute("aria-label")).toBe("Sort notes by");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Choose one from the list.");
   });
 });
 

@@ -6,9 +6,10 @@
 //
 // Each thing is checked as one alone is (forThing.ts), and what can't be used is counted, never dropped in silence. Pure.
 import { SEVERAL_MAX, SEVERAL_MORE, WHY_LEFT, type LeftOut, type WhyLeft } from "@mini/sdk/run-on-several";
-import { type Recipe, type RecipeInput, resolveInputs, stepName } from "./core";
+import { type Recipe, type RecipeInput, TEXT_LINES, resolveInputs, stepName } from "./core";
 import { type ForThing, INPUT_FOR, THING_WORD, type ThingKind, inputFor, inputsWith, readForThing } from "./forThing";
 import { type ListItem, listOffer } from "./runList";
+import { wholePath } from "./stepEach";
 import type { RecipeForm } from "./ui/Editor";
 
 export interface Picked { things: ForThing[]; /** The next ones, for a recipe that runs once for each: offered when those are done. */ more?: ForThing[]; /** What the sending app, or the check here, left out. */ left: LeftOut[] }
@@ -75,6 +76,19 @@ export function recipesForAll(recipes: readonly Recipe[], things: readonly ForTh
   return { fits: best(all.filter((f) => f.way.how !== "one")), one: best(all.filter((f) => f.way.how === "one")) };
 }
 
+/** Does one run of this recipe take `n` things in `input`? Its steps say how many lines they read; without a number that is few. */
+const readsAll = (recipe: Recipe, input: RecipeInput, n: number): boolean => {
+  const reads = recipe.steps.filter((s) => s.action === TEXT_LINES && wholePath(String(s.input?.text ?? ""))?.replace(/^inputs\./, "") === input.name);
+  return reads.length > 0 && reads.every((s) => Number(s.input?.limit) >= n);
+};
+/** For one run on all of them: the next ones (`more`) go with the first where the recipe reads that many, so none is left for later. */
+export function withMore(recipe: Recipe, picked: Picked): Picked {
+  const way = wayFor(recipe, picked.things), all = [...picked.things, ...(picked.more ?? [])];
+  if (!picked.more?.length || way?.how !== "together" || !all.every((t) => t.kind === all[0]?.kind) || !readsAll(recipe, way.input, all.length)) return picked;
+  const n = picked.more.length;
+  return { things: all, left: picked.left.flatMap((l) => (l.why !== "over" ? [l] : l.n > n ? [{ ...l, n: l.n - n }] : [])) };
+}
+
 /** The inputs that the things fill, by name: the person is not asked for these. */
 export const filledBy = (recipe: Recipe, things: readonly ForThing[]): Set<string> => new Set(things.flatMap((t) => inputFor(recipe, t)?.name ?? []));
 
@@ -111,7 +125,7 @@ const LEFT_WORDS: Record<WhyLeft, readonly [one: string, many: string]> = {
   runs: ["1 is a recipe or a notebook with a Run of its own.", "are recipes or notebooks with a Run of their own."],
   elsewhere: ["1 is not where a recipe can read it.", "are not where a recipe can read them."],
   unsaved: ["1 has no web address.", "have no web address."],
-  over: [`You picked 1 more. A recipe takes up to ${SEVERAL_MAX} at a time, so pick that one again after this.`, `more were picked. A recipe takes up to ${SEVERAL_MAX} at a time, so pick those again after this.`],
+  over: ["You picked 1 more. A recipe takes up to {most} at a time, so pick that one again after this.", "more were picked. A recipe takes up to {most} at a time, so pick those again after this."],
 };
 /** For runs one for each: the next ones that `recipe` takes, which are run after the first (`more`), the line about those, and what is still left out. */
 export function leftAfter({ left, more: all }: Pick<Picked, "left" | "more">, recipe: Recipe): { left: LeftOut[]; more?: ForThing[]; next?: string } {
@@ -119,8 +133,8 @@ export function leftAfter({ left, more: all }: Pick<Picked, "left" | "more">, re
   if (!n) return { left };
   return { more, left: left.flatMap((l) => (l.why !== "over" ? [l] : l.n > n ? [{ ...l, n: l.n - n }] : [])), next: `You picked ${n} more. ${n === 1 ? "It can" : "They can"} be run after these.` };
 }
-/** What was left out and why, a sentence for each reason. */
-export const leftLine = (left: readonly LeftOut[]): string => left.map(({ why, n }) => { const [one, many] = LEFT_WORDS[why]; return n === 1 ? one : `${n.toLocaleString("en-US")} ${many}`; }).join(" ");
+/** What was left out and why, a sentence for each reason. `most`: how many this recipe takes at a time. */
+export const leftLine = (left: readonly LeftOut[], most = SEVERAL_MAX): string => left.map(({ why, n }) => { const [one, many] = LEFT_WORDS[why]; return n === 1 ? one : `${n.toLocaleString("en-US")} ${many}`; }).join(" ").replace("{most}", String(most));
 
 /** What "Make one" starts the editor with: an input for each kind that was picked, and steps to add. */
 export function starterForAll(things: readonly ForThing[]): RecipeForm {

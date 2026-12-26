@@ -14,6 +14,8 @@
 .creative-app .tg-who { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .creative-app .tg-row, .creative-app .tg-steer-line, .creative-app .tg-stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .creative-app .tg-words { margin: 0; min-width: 0; }
+/* On a phone the faces and the buttons share the first line and the words take the next, instead of three lines of one thing each. */
+@media (max-width: 480px) { .creative-app .tg-row:has(> .tg-faces) > .tg-words { order: 1; flex-basis: 100%; } }
 .creative-app .tg-app { font-weight: var(--fw-medium); }
 .creative-app .tg-note { margin: 0; }
 
@@ -330,6 +332,6 @@
 :root[data-motion="reduced"] .creative-app :is(.tg-part.fresh.changed, .tg-part.pointed.changed) { animation: none; box-shadow: 0 0 0 var(--tg-edge) color-mix(in srgb, var(--ok) 60%, transparent); }
 :root[data-motion="reduced"] .creative-app :is(.tg-leave, .tg-slot.gone, .tg-doing-words.was), :root[data-motion="reduced"] .creative-app .tg-phase:is(.rung-built, .rung-stopped)::after { display: none; }
 @media (forced-colors: active) {
-  .creative-app .tg { border: 1px solid CanvasText; } .creative-app .tg-ring { border-color: Highlight; } .creative-app .tg-part.button { border: 1px solid CanvasText; }
+  .creative-app .tg, .creative-app .tg-sheet { border: 1px solid CanvasText; } .creative-app .tg-ring { border-color: Highlight; } .creative-app .tg-part.button { border: 1px solid CanvasText; }
   .creative-app .tg-pin { border-color: CanvasText; } .creative-app .tg-finished-mark, .creative-app .tg-finish-sketch { border: 1px solid CanvasText; } .creative-app .tg-part.pointed { outline-color: Highlight; } .creative-app .tg-part.now { outline: 2px solid Highlight; }
 }

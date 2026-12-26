@@ -10,7 +10,7 @@
 // Right after a move, the Done line offers Undo only when every step of it has a reverse the shell knows (state/deskTabUndo.ts);
 // ⌘Z (Ctrl+Z elsewhere) does the same while it shows, under the same key rules. Otherwise it says the move can't be undone.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, isApplePlatform } from "@mini/kit";
+import { Button, isApplePlatform, useLeaving } from "@mini/kit";
 import { stepWords } from "../state/deskTab";
 import { deskTabBusy, deskTabDone, deskTabNext, deskTabProblem, deskTabUndo, deskTabUndone, finishDeskTab, ignoreDeskTab, undoDeskTab } from "../state/deskTabStore";
 import { undoWords } from "../state/deskTabUndo";
@@ -72,7 +72,8 @@ function paneBox(id: string | null): { x: number; y: number; w: number } | null 
   if (!id || typeof document === "undefined") return null;
   const el = document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`);
   const r = el?.getBoundingClientRect();
-  if (!r || r.width < 40 || r.height < 40) return null;
+  // A pane the window has no room for keeps its frame parked at its last place, which can be past the window's edge.
+  if (!r || r.width < 40 || r.height < 40 || r.left >= window.innerWidth || el?.closest(".fl-host[data-hidden]")) return null;
   return { x: r.left, y: r.bottom, w: r.width };
 }
 
@@ -116,10 +117,11 @@ function DeskTabGhost() {
   const [, setTick] = useState(0);
   const [inPane, setInPane] = useState(keyboardInPane());
   const ref = useRef<HTMLElement>(null);
+  const leaving = useLeaving(ref);
 
   // Follow the window's size and where the keyboard is, so the ghost stays in its pane and its hint stays true.
   useEffect(() => {
-    const re = () => setTick((n) => n + 1);
+    const re = () => { setTick((n) => n + 1); requestAnimationFrame(() => setTick((n) => n + 1)); }; // and once the panes have taken their new places
     const focus = () => setTimeout(() => setInPane(keyboardInPane()), 0);
     window.addEventListener("resize", re);
     window.addEventListener("blur", focus);
@@ -198,7 +200,7 @@ function DeskTabGhost() {
     const undo = deskTabUndo.value;
     const undone = deskTabUndone.value;
     return (
-      <div class={cls} style={style} data-done={done ? "" : undefined} data-stopped={done ? undefined : ""} ref={ref as never}>
+      <div class={cls} style={style} data-done={done ? "" : undefined} data-stopped={done ? undefined : ""} ref={leaving}>
         <p class="desktab-label">Repeat with Tab</p>
         {done ? <p class="desktab-done">{undone ? "Undone" : "Done"}: {done}</p> : <p class="desktab-problem">{problem}</p>}
         {done && !undone && undo?.ok && (
@@ -213,7 +215,7 @@ function DeskTabGhost() {
   }
   const sg = next.suggestion;
   return (
-    <section class={cls} style={style} aria-labelledby="desktab-t" aria-describedby="desktab-hint" data-busy={busy ? "" : undefined} ref={ref}>
+    <section class={cls} style={style} aria-labelledby="desktab-t" aria-describedby="desktab-hint" data-busy={busy ? "" : undefined} ref={leaving}>
       <p class="desktab-label" id="desktab-t">Repeat with Tab{sg.size > 1 ? `, ${sg.size} steps` : ""}</p>
       <ol class="desktab-steps">
         {sg.steps.map((s, i) => (

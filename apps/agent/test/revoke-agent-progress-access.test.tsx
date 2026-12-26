@@ -94,7 +94,7 @@ it.each(["current sender receipt", "saved checkpoint"] as const)("can recheck a 
 it.each([false, true])("keeps exact saved checkpoint check focus without stealing newer focus (%s)", async (moveFocus) => {
   const root = document.body.appendChild(document.createElement("div"));
   const other = document.body.appendChild(document.createElement("button"));
-  const id = "agp_" + "b".repeat(32);
+  const id = `agp_${"b".repeat(32)}`;
   const readSavedAgentProgress = vi.fn().mockRejectedValue(new Error("No saved status"));
   const revokeAgentProgress = vi.fn();
   let settle!: (value: boolean) => void;

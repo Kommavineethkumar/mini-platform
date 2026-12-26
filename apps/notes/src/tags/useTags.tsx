@@ -14,6 +14,7 @@ import type { NotesRefs, Sel } from "../ui/types";
 import { runWrites, type JobEnd, type Write } from "./job";
 import { readLibrary, readNotes, type NotesKv } from "./library";
 import { entryOf, renamedBy, tagRows, type Change, type Entry, type Library } from "./model";
+import { pairsOf, pairsOver } from "./nearly";
 import type { TagsPageProps } from "./TagsPage";
 import "./tags.css";
 
@@ -53,7 +54,7 @@ function useTagsPage(wanted: boolean): ComponentType<TagsPageProps> | undefined 
 
 export function useTags(
   { selRef, draftRef, workspace, store, pending, saving }: NotesRefs,
-  { sel, notes, blocked, compact, shared, other, upsert, setDraft, openNote, leaveNote, showInList, renamed }: {
+  { sel, notes, blocked, compact, shared, other, upsert, over, setDraft, openNote, leaveNote, showInList, renamed }: {
     sel: Sel; notes: NoteView[] | null; compact: boolean;
     /** Trash or another app's source is in view. */
     blocked: boolean;
@@ -62,6 +63,8 @@ export function useTags(
     /** The other page that takes the editor's place. */
     other: { shown: boolean; close: () => void };
     upsert: (n: NoteView, keepNewer?: boolean) => void; setDraft: (text: string) => void;
+    /** The words typed in the open note are saved over this version of it: the change is told as not made there. */
+    over: (n: NoteView) => void;
     openNote: (id: string, byId?: boolean) => Promise<boolean>;
     /** Save and close the open note; false when it could not be saved and stays open. */
     leaveNote: () => Promise<boolean>;
@@ -189,6 +192,7 @@ export function useTags(
           const s = selRef.current;
           const mine = s.kind === "note" && s.id === n.id, typed = mine && (pending.current !== null || draftRef.current !== w.before);
           if (mine && !typed) { draftRef.current = n.text; setDraft(n.text); }
+          if (typed) over(n as NoteView);
           if (notes?.some((l) => l.id === n.id)) upsert(n as NoteView, true);
           return !typed;
         },
@@ -216,9 +220,9 @@ export function useTags(
   const keepApart = async (change: (pairs: string[]) => string[]) => {
     const at = workspace.current;
     try {
-      const pairs = [...new Set(change(pairsOf(await mini.kv.get(APART_KEY, at))))];
-      await mini.kv.set(APART_KEY, { pairs }, at);
-      if (at === workspace.current) setApart({ ws: at, pairs });
+      const next = pairsOver(await mini.kv.get(APART_KEY, at), change);
+      await mini.kv.set(APART_KEY, next, at);
+      if (at === workspace.current) setApart({ ws: at, pairs: pairsOf(next) });
       return null;
     } catch (e) { return explain(e); }
   };
@@ -259,7 +263,3 @@ export function useTags(
 
 const NONE: Library = new Map();
 const UNREAD: Reading = { state: "reading", done: 0, total: 0 };
-const pairsOf = (v: unknown): string[] => {
-  const pairs = (v as { pairs?: unknown } | null | undefined)?.pairs;
-  return Array.isArray(pairs) ? pairs.filter((p): p is string => typeof p === "string") : [];
-};

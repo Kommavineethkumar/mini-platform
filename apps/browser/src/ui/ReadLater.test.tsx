@@ -23,6 +23,9 @@ const show = () => act(async () => { render(h(ReadLaterPage, { viewerId: "v", on
 const titles = () => [...root.querySelectorAll(".rl-row .ti")].map((el) => el.textContent);
 const button = (label: string) => need([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
 const press = async (label: string) => { await act(async () => { const b = button(label); b.focus(); b.click(); await wait(); }); };
+/** The list's own menu, and one of its lines. */
+const line = (label: string) => need([...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((x) => x.textContent?.startsWith(label)), label);
+const choose = async (label: string) => { await press("More for Read later"); await act(async () => { line(label).click(); await wait(); }); };
 const search = () => root.querySelector<HTMLInputElement>('[aria-label="Search Read later"]');
 
 beforeEach(async () => {
@@ -35,13 +38,31 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
+describe("the way into a saved copy and back", () => {
+  it("settles what was opened, and the list that took its place, only when a press asked for it", async () => {
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const played: string[] = [];
+    proto.animate = function (this: HTMLElement) { played.push(this.className); return { cancel() {}, finish() {}, addEventListener() {} }; };
+    try {
+      const reader = { prefs: { theme: "auto", size: 18, width: "normal", font: "serif" }, onPrefs() {} } as never;
+      await seed(item(1, { copyAt: Date.now() }));
+      await act(async () => { render(h(ReadLaterPage, { viewerId: "v", reader, onOpen, onOpenTeam }), root); await wait(20); });
+      expect(played).toEqual([]);
+      await act(async () => { need(root.querySelector<HTMLElement>(".rl-row .lnk")).click(); await wait(); });
+      expect(played.filter((c) => c === "rl-read")).toHaveLength(1);
+      played.length = 0;
+      await press("Back to Read later");
+      expect(played).toEqual(["int"]);
+    } finally { delete proto.animate; laterReading.value = {}; }
+  });
+});
+
 describe("the page", () => {
   it("says how to fill an empty list, with no choices that do not apply", async () => {
     await show();
     expect(root.textContent).toContain("Nothing to read later yet");
     expect(root.textContent).toContain("Shift+B");
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
-    expect(root.querySelector("select")).toBeNull();
     expect(search()).toBeNull();
   });
 
@@ -66,10 +87,11 @@ describe("the page", () => {
   it("turns the order around and remembers it", async () => {
     await seed(item(0), item(1));
     await show();
-    const select = need(root.querySelector("select"), "the order");
-    await act(async () => { select.value = "oldest"; select.dispatchEvent(new Event("change", { bubbles: true })); await wait(); });
+    await choose("Oldest first");
     expect(titles()).toEqual(["Story 1", "Story 0"]);
     expect(await mini.kv.get(KV.readLaterPrefs)).toEqual({ closeTab: false, order: "oldest" });
+    await choose("Oldest first");
+    expect(titles()).toEqual(["Story 0", "Story 1"]);
   });
 
   it("marks a page as read, moves focus to the next one, and takes it back with Undo", async () => {
@@ -142,11 +164,11 @@ describe("the page", () => {
     expect(titles()).toEqual(["Lighthouse keepers"]);
   });
 
-  it("holds the choice to close the tab, off until it is ticked", async () => {
+  it("holds the choice to close the tab in its menu, off until it is ticked", async () => {
     await show();
-    const box = need(root.querySelector<HTMLInputElement>('input[type="checkbox"]'));
-    expect(box.checked).toBe(false);
-    await act(async () => { box.click(); await wait(); });
+    await press("More for Read later");
+    expect(line("Close the tab").getAttribute("aria-current")).toBeNull();
+    await act(async () => { line("Close the tab").click(); await wait(); });
     expect(laterPrefs.value.closeTab).toBe(true);
     expect(await mini.kv.get(KV.readLaterPrefs)).toEqual({ closeTab: true, order: "newest" });
   });

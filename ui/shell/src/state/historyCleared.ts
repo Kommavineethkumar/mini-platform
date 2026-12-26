@@ -1,10 +1,11 @@
-// Look again (Labs: the Browser app setting `labsLookAgain`, design hub browse.html#look-again): "To forget: this page's Forget
+// Look again (the Browser app setting `labsLookAgain`, whose switch is on Watched pages; design hub browse.html#look-again): "To forget: this page's Forget
 // button, or Settings › Privacy › Clear history for both." Delete browsing data runs here in the shell, and the host rewrites the
 // Browser's history list without telling the Browser, so a Browser pane open beside Settings went on showing "Changed since" for
 // pages whose visits were gone until it next came to the front. Every browsing-data clear the shell makes goes through this: once
 // the host answered, and only while the person has Look again on, each Browser frame is told what range was deleted (a
 // `lookAgain.historyCleared {since?, until}` command, times only, never an address). The Browser then forgets at once the kept text
 // of pages read in that range and of pages History no longer has a visit for (apps/browser/src/core/lookAgainHistoryTie.ts).
+// Find pages by what they said (Labs, docs/design/find-by-words.md) listens for the same word, with its own switch.
 // An agent-only clear sends nothing, since Agent tabs are never kept. With the switch off, nothing is sent.
 //
 // Other windows (LABS-BUILT.md, Look again round sixty-eight's gap): a clear made in a window with no Browser frame reached Browser
@@ -72,17 +73,20 @@ function tellOtherWindows(args: ClearedRange): void {
 
 const toBrowsers = (args: ClearedRange) => broadcast({ type: "command", name: HISTORY_CLEARED_COMMAND, args }, (c) => c.appId === BROWSER_APP);
 
-/** Whether Look again is on, or false when the switch can't be read. */
-async function lookAgainOn(): Promise<boolean> {
-  const lab = labById("lookagain");
-  if (!lab) return false;
-  try { return await readLab(lab); } catch { return false; }
+/** Whether the Browser shows what changed since the last visit, and so keeps page text. Its own setting, read from the host. */
+export const lookAgainKeeps = async (): Promise<boolean> => (await api.settings(BROWSER_APP))?.labsLookAgain === true;
+
+/** Whether the Browser keeps page text at all: Look again, or Find pages by what they said, is on. False when neither can be read. */
+async function keepsPageText(): Promise<boolean> {
+  const lab = labById("pagewords");
+  const on = await Promise.all([lookAgainKeeps(), lab ? readLab(lab) : false].map((x) => Promise.resolve(x).catch(() => false)));
+  return on.includes(true);
 }
 
 /** Tell the Browser frames of this window and the other windows, while Look again is on. Never throws: the Browser also checks when it comes back. */
 export async function tellBrowsersCleared(b: ClearBrowsingBody, until: number): Promise<boolean> {
   const args = clearedArgs(b, until);
-  if (!args || !(await lookAgainOn())) return false;
+  if (!args || !(await keepsPageText())) return false;
   toBrowsers(args);
   tellOtherWindows(args);
   return true;
@@ -95,7 +99,7 @@ export async function tellBrowsersCleared(b: ClearBrowsingBody, until: number): 
 export async function relayClearedWord(v: unknown): Promise<boolean> {
   const args = readClearedWord(v);
   if (!args || !framesOf(BROWSER_APP).some((c) => c.ready)) return false;
-  if (!(await lookAgainOn())) return false;
+  if (!(await keepsPageText())) return false;
   toBrowsers(args);
   return true;
 }

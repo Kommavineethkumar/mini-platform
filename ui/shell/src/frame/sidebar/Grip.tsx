@@ -21,7 +21,7 @@ export interface GripProps {
   onCommit(action: "keep" | "hide"): void;
   /** The drag was cancelled or lost its capture: restore the starting width. */
   onCancel(): void;
-  /** A keyboard step (arrows, Home, End, a detent). */
+  /** A keyboard step (arrows, Home, End, a detent), or Escape back to the width before them. */
   onSet(width: number, detent: Detent["id"] | null): void;
   /** Enter or a double-click: the default width. */
   onReset(): void;
@@ -40,6 +40,8 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
   const [willHide, setWillHide] = useState(false);
   const cancelRef = useRef<() => void>();
   const tick = useRef<ReturnType<typeof setTimeout>>();
+  /** The width when the keyboard came to the grip: Escape puts it back, as it does on the panes' grips. */
+  const atFocus = useRef(width);
   const detent = sidebarDetent.value;
 
   const hold = (id: Detent["id"] | null, linger: boolean) => {
@@ -86,6 +88,7 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
     const cleanup = () => {
       cancelAnimationFrame(raf); raf = 0;
       cancelRef.current = undefined; registerCancel(undefined);
+      window.removeEventListener("keydown", escape, true);
       el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel); el.removeEventListener("lostpointercapture", cancel);
       try { el.releasePointerCapture(e.pointerId); } catch { /* capture may already be lost */ }
       live(el, false);
@@ -103,8 +106,16 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
       if (action === "hide") announce("Sidebar hidden.");
     };
     const cancel = (ev?: PointerEvent) => { if (ev && ev.pointerId !== e.pointerId) return; cleanup(); hold(null, false); onCancel(); };
+    // Escape while the edge is held lets go of it: the sidebar is as wide as before, and a release that would have hidden it does not.
+    const escape = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.isComposing) return;
+      ev.preventDefault(); ev.stopPropagation();
+      cancel();
+      announce(widthText(w0), { key: "snap", coalesceMs: 400 });
+    };
     cancelRef.current = cancel;
     registerCancel(cancel);
+    window.addEventListener("keydown", escape, true);
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel); el.addEventListener("lostpointercapture", cancel);
   };
 
@@ -128,14 +139,20 @@ export function Grip({ width, onStart, onPreview, onCommit, onCancel, onSet, onR
     else if (e.key === "Home") { e.preventDefault(); set(SIDEBAR_MIN); }
     else if (e.key === "End") { e.preventDefault(); set(SIDEBAR_MAX); }
     else if (e.key === "Enter") { e.preventDefault(); reset(); }
+    else if (e.key === "Escape" && width !== atFocus.current) {
+      e.preventDefault(); e.stopPropagation();
+      hold(null, false);
+      onSet(atFocus.current, null);
+      announce(widthText(atFocus.current), { key: "snap", coalesceMs: 400 });
+    }
   };
   const reset = () => { hold("default", true); onReset(); announce(`${label("default").label}, ${label("default").width} pixels`, { key: "snap", coalesceMs: 400 }); };
 
   return (
     <div class="sb-grip" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabIndex={0}
       aria-valuemin={SIDEBAR_MIN} aria-valuemax={SIDEBAR_MAX} aria-valuenow={width} aria-valuetext={willHide ? "Release to hide the sidebar" : widthText(width)}
-      aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Enter"
+      aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End Enter Escape"
       data-active={active ? "" : undefined} data-detent={detent ?? undefined} data-release={willHide ? "hide" : undefined}
-      onPointerDown={down as any} onKeyDown={key as any} onDblClick={reset} />
+      onFocus={() => { atFocus.current = width; }} onPointerDown={down as any} onKeyDown={key as any} onDblClick={reset} />
   );
 }

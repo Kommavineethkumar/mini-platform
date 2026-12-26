@@ -136,7 +136,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|onOpen|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|onOpen|people|comments|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
@@ -483,7 +483,6 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
   const rows = new Map(tables.map((t) => [t.name, new Map((saved.get(t.name) ?? []).map((r) => [r.id, r] as const))] as const));
   const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean }>();
   const rowsOf = (name: string) => tools.over(rows.get(name) ?? new Map<string, AppRecord>());
-  const copy = tools.copy;
   const held = new Map(tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
   /** The time of the last record made, per table, once one is added. */
   const made = new Map<string, number>();
@@ -498,6 +497,7 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
     const t = tables.find((x) => x.name === String(name).toLowerCase());
     const own = t && rows.get(t.name);
     if (!t || !own) throw new Error(`This app has no table called "${String(name)}".`);
+    const copy = (r: AppRecord) => tools.copy(r, t);
     return Object.freeze({
       all: () => Array.from(own.values()).sort(tools.order).map(copy),
       get: (id: unknown) => {
@@ -1058,7 +1058,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       }
       box.append(list);
       if (preview || waiting) {
-        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings, under Background tasks."));
+        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings › Advanced › Background tasks."));
       }
       panel.replaceChildren(box);
     }

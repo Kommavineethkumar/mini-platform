@@ -73,6 +73,8 @@ export interface OpenRow {
   front: boolean;
   /** It waits for the person or has something new: never folded away. */
   calls: boolean;
+  /** It waits for the person's answer: the part of `calls` that is not only something new. */
+  asks: boolean;
   /** It is busy with something, shown or not. */
   working: boolean;
 }
@@ -113,7 +115,7 @@ export const openRows = computed<OpenRow[]>(() => {
     const name = app.manifest.name;
     const title = [said?.title, said?.subtitle].find((t) => t && t !== name) ?? "";
     const kind = islands.value[o.appId]?.kind;
-    out.push({ appId: o.appId, name, at: o.at, title, shown: shown.has(o.appId), front: o.appId === front, calls: kind === "needs" || !!badges.value[o.appId], working: kind === "working" || working.has(o.appId) });
+    out.push({ appId: o.appId, name, at: o.at, title, shown: shown.has(o.appId), front: o.appId === front, calls: kind === "needs" || !!badges.value[o.appId], asks: kind === "needs", working: kind === "working" || working.has(o.appId) });
   }
   return out;
 });
@@ -183,6 +185,12 @@ export function closeOpenApp(appId: string): void {
     },
   });
 }
+
+/** The open apps that can go together: not on screen, not at work, nothing new in them and nothing unsaved. */
+export const idleApps = computed<readonly string[]>(() => {
+  const unsaved = new Set(parked.value.filter((p) => unsavedViews.value.has(p.item.id)).map((p) => p.item.appId));
+  return openRows.value.filter((r) => !r.shown && !r.calls && !r.working && !unsaved.has(r.appId)).map((r) => r.appId);
+});
 
 /**
  * Close several apps nobody is looking at, as closing each from its row does, with one Undo for all of them: their rows come back

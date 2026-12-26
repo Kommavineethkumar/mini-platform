@@ -30,7 +30,7 @@ Welcome is a three-card bento radio group (`For me` is the large lead card). Whe
 
 #### The finish: "What do you want to do first?"
 
-`done` asks for a goal instead of reporting on the installation. The goals are one shared list, `sdk/types/startGoals.ts` (`START_GOALS`): a thing a person wants to get done ("Plan my week"), a line on what they will have in front of them, and the one or two views that open for it, with `params.startWith` naming the app's own start option. An app that does not know the id opens as usual.
+`done` asks for a goal instead of reporting on the installation. The goals are one shared list, `sdk/types/startGoals.ts` (`START_GOALS`): a thing a person wants to get done ("Plan my week"), a line on what they will have in front of them, and the one or two views that open for it, with `params.startWith` naming the app's own start option. An app that does not know the id opens as usual. Six are in sight; the rest wait behind "More things to do", under At work and At home. The small everyday apps all take `startWith: "first"`. After "Skip for now" the goals come back at every start until an app of the person's own has been open, then never by themselves.
 
 - Six goals are in sight and the rest behind "More things to do" (`FirstGoals.tsx`). The first has the focus, arrows move, Enter picks; the picture beside the list shows the app or two the goal in hand opens. **Just look around** opens the Dashboard.
 - Nobody waits for the installation. A goal can be picked while the starter apps go in: `installQueue.ts` puts that goal's apps first (also ones outside the starter pack, such as Schedule and Reader), the row says "Getting Schedule ready…", and Mini opens it as soon as its own apps are in. The rest go on installing behind it; if one of them fails after the person has left, a toast says which.
@@ -39,6 +39,10 @@ Welcome is a three-card bento radio group (`For me` is the large lead card). Whe
 - With a sentence kept from "Fifteen seconds" (labs), or with no goal that can start, `done` is the earlier summary with Open Dashboard.
 
 The same goals are in two more places. The **command bar** finds them by words ("plan week", "read pdf", "sketch"): at most two rows, under "Get something done", never in the empty bar and always below an app or a command named by the same words (`frame/goalCommands.ts`; the matching rule is `searchGoals`). After **Skip for now**, they stand in for the blank first page until something is open (`FirstRunChoice.tsx`). Both add a missing app from the apps that come with Mini first, and say so (`state/startGoals.ts`).
+
+**What it can lead to.** After the first real thing in an app (a trip with days, a project set up, a third bill, three to-dos in a note, three planned dinners, a first habit) Mini may offer the one step that follows in another place: the trip's days or the dinners in Schedule, an hour for the project, the bills on the Dashboard, the to-dos on the Board, the habit in the sidebar. The app says what was finished once the person has paused (`@mini/sdk/firstDone`); `ui/shell/src/frame/nextSteps.ts` looks whether it would be new to them and does it, with an Undo; the tips decide whether it shows (`state/momentsModel.ts`: once ever, one a day, never in the way). A button that adds an app says so.
+
+The Dashboard's first card moves on too: after the first goal, wherever it was started, it shows the one goal that goes well with it (`nextGoal`, `apps/dashboard/src/core/firstCard.ts`), with the rest behind "More to do"; after the second it is one line.
 
 The recovery key is **no longer a wall**. It is "Save recovery key", with the other things that can wait, on `done` (shown while `needsRecovery(status)`), opening the same `RecoveryBody` in a dialog. Settings, Privacy and data keeps the full flow.
 
@@ -81,7 +85,7 @@ An empty state is a failure of setup, not a design opportunity. Each app must op
 | Dashboard | a blank canvas | "What do you want to do first?": four goals that open the right apps, with the setup steps under them, plus one widget from each installed app that declares a default widget (System Monitor, Team Board, Recipes) |
 | Agent | a bare prompt box | 3 starter prompts that use installed apps ("Summarise my open tabs", "Make a note from this page", "Plan my week on the board"); with no model, the ways to one (this computer, a key, the free local app) over a box that already takes the message and sends it once a model is connected |
 | Notes | "No notes" | a "Welcome to Notes" note with markdown, a checklist and a link to the agent |
-| Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Choose a folder" action |
+| Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Set up a folder" action, whose sheet says where the folder goes and makes it with one press (`ui/shell/src/frame/FolderSetup.tsx`) |
 | Recipes | an empty list | 3 built-in recipes (Morning brief, Clean up downloads, Page to note) marked "Sample" |
 | Team Board | an empty board | with `seedDemo`: the sample board; personal: a "My week" board with To do / Doing / Done and two example cards |
 | Vault | "No items" | an explanation of what is stored, "Import from browser" and "Add API key", and any keys the person added themselves |

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { Button, Dialog, frameHidden, Segmented, Spinner, TextArea } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
 import { MAX_ASK, NO_DIAGRAM } from "./diagramAsk";
-import { costWords } from "./mermaidBoard";
+import { costWords, unreadWords } from "./mermaidBoard";
 import "./mermaid.css";
 import "./diagram.css";
 
@@ -129,7 +129,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
         <div class="canvas-diagram-row"><Segmented kind="choice" label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
       {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{pathNote(p.path, p.under ?? null)}</p>}
-      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
+      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Agent › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
         <div class="canvas-diagram-wait">
           <p role="status" aria-live="polite"><Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}</p>
@@ -143,13 +143,16 @@ export function DiagramPanel(p: DiagramPanelProps) {
             ? `${ready.read.kind === "mindmap" ? "Mind map" : "Flowchart"}: adds ${costWords(ready.read.cost)}.`
             : nothing ? "The answer changes nothing." : p.change?.words ? `Applying: ${p.change.words}.` : ""}
           {ready.repaired ? " Read on the second try." : ""}
+          {/* The lines are listed further down; the count is said here, where a screen reader is told of a change. */}
+          {ready.read.warnings.length > 0 && <span class="sr-only"> {unreadWords(ready.read.warnings.length)}.</span>}
         </p>
       )}
       {problem && <p class="canvas-mermaid-error" role="alert">{problem}</p>}
       {ready && ready.read.warnings.length > 0 && (
         <div class="canvas-mermaid-warnings">
-          <p>{ready.read.warnings.length === 1 ? "1 line was not read:" : `${ready.read.warnings.length} lines were not read:`}</p>
-          <ul aria-label="Warnings">
+          <p>{unreadWords(ready.read.warnings.length)}:</p>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          <ul aria-label="Warnings" tabIndex={0}>
             {ready.read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}:</span> {w.message}</li>)}
           </ul>
         </div>

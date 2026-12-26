@@ -1,7 +1,7 @@
 // Photos of papers to a PDF (Labs): one page on its card, and dragging cards into order.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, useFlip } from "@mini/kit";
+import { Icon, IconButton, personActed, SETTLE_SM, settle, useFlip, useListMotion } from "@mini/kit";
 import { MAX_PICTURE_BYTES } from "../previews/pictures";
 import { usePicture } from "../previews/usePicture";
 import type { Page } from "./plan";
@@ -55,10 +55,32 @@ export function PageCard({ page, at, number, total, shown, before, still, held, 
 /** A photo that is not in the PDF, small: its name alone (IMG_2033) does not say which one it is. */
 export function OutPhoto({ page, photo, disabled, onAdd }: { page: Page; photo: string | undefined; disabled: boolean; onAdd: () => void }) {
   const [state, undrawable] = usePicture(photo || page.size > MAX_PICTURE_BYTES ? null : page.path, page.size, { small: true }), url = photo ?? (state.kind === "ready" ? state.url : undefined);
-  return <li><button type="button" class="papers-add" title={page.name} disabled={disabled} aria-label={`Add ${page.name}`} onClick={onAdd}>
+  return <li data-flip-key={page.path}><button type="button" class="papers-add" title={page.name} disabled={disabled} aria-label={`Add ${page.name}`} onClick={onAdd}>
     {url ? <img src={url} alt="" draggable={false} onError={undrawable} /> : <Icon name="image" size={18} />}
     <span><Icon name="plus" size={12} /></span>
   </button></li>;
+}
+
+export interface LeftOutMotion { box: RefObject<HTMLElement>; list: RefObject<HTMLUListElement> }
+
+/**
+ * The strip of pages left out comes with the first and goes with the last, and it follows the pages above it as they take another row.
+ * Called by the sheet itself, whose render still finds the old pages in place. `still`: they come by themselves.
+ */
+export function useLeftOut(ids: readonly string[], still = false): LeftOutMotion {
+  const box = useRef<HTMLElement>(null), list = useRef<HTMLUListElement>(null), some = ids.length > 0, had = useRef(some);
+  useListMotion(list, ids, { still });
+  useLayoutEffect(() => {
+    if (had.current === some) return;
+    had.current = some;
+    if (box.current && !still && personActed()) settle(box.current, SETTLE_SM);
+  }, [some]);
+  return { box, list };
+}
+
+/** The pages that are left out, small, under the ones that go in. */
+export function LeftOut({ motion, label, title, says, some, children }: { motion: LeftOutMotion; label: string; title: string; says: string; some: boolean; children: ComponentChildren }) {
+  return some ? <section ref={motion.box} class="papers-out" aria-label={label}><h3>{title}<span>{says}</span></h3><ul ref={motion.list}>{children}</ul></section> : null;
 }
 
 /** How far the pointer goes before a press becomes a drag. */

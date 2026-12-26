@@ -6,8 +6,9 @@
 // there already. All of it was checked where it came in (parseShelfEntry, parseEntry, parseActivity, parseLive); how much of it is
 // looked through is bounded here.
 import { ago } from "@mini/kit";
+import type { Actor } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import { agoWords, type ActivityEntry } from "./teamActivityLogic";
+import { ACTIVITY_KEEP, agoWords, type ActivityEntry } from "./teamActivityLogic";
 import { namesOf, teamLine } from "./homeTeam";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
@@ -39,6 +40,22 @@ export interface TeamItem {
   discussed?: number;
   /** The last change by a teammate. */
   changed?: { name: string; at: number };
+  /** Only this person's own changes brought it here: no row by its name, since it is in their own lists. */
+  own?: true;
+}
+
+/** Something somebody did with an item, for "what Priya shared last week" (byTeam.ts). */
+export interface TeamEvent {
+  item: TeamItem;
+  /** `kept`: put on the team shelf. `said`: the last comment. `decided`: marked as what was agreed. */
+  did: "kept" | "handed" | "changed" | "said" | "decided";
+  by: Actor;
+  at: number;
+  /** Who it was handed to. */
+  to?: Actor;
+  /** What the app said was done, oldest first; empty for a change nobody described. */
+  words?: readonly string[];
+  decision?: { id: string; text: string };
 }
 
 export interface TeamSources {
@@ -60,14 +77,20 @@ export interface TeamIndex {
   items: ReadonlyMap<string, TeamItem>;
   /** What the words are looked for in. A row of its own for each title and each decision, the same object while it reads the same, so ranking it again is cheap. */
   rows: PaletteItem[];
+  /** Everything known that somebody did, this person's own too, the newest first. */
+  events: readonly TeamEvent[];
+  /** Everyone who did or has something here, by id, this person among them. */
+  people: ReadonlyMap<string, string>;
+  /** The room of changes is full: what happened before this (ms) may be gone from it. */
+  changesFrom?: number;
 }
-export const NO_TEAM: TeamIndex = { items: new Map(), rows: [] };
+export const NO_TEAM: TeamIndex = { items: new Map(), rows: [], events: [], people: new Map() };
 
 const newest = <T>(all: Iterable<T>, at: (x: T) => number): T[] => [...all].sort((a, b) => at(b) - at(a)).slice(0, LOOKED_THROUGH);
 
 /** `was`: the list before this one, whose rows are used again where nothing about them changed. */
 export function teamIndex(from: TeamSources, was: TeamIndex = NO_TEAM): TeamIndex {
-  const items = new Map<string, TeamItem>(), decisions: { item: string; id: string; text: string }[] = [];
+  const items = new Map<string, TeamItem>(), decisions: { item: string; id: string; text: string }[] = [], events: TeamEvent[] = [];
   const at = (appId: string, key: string, title: string, viewId?: string): TeamItem | null => {
     if (appId === CORE) return null;
     const id = discussionEntryId(appId, key), have = items.get(id);
@@ -82,28 +105,41 @@ export function teamIndex(from: TeamSources, was: TeamIndex = NO_TEAM): TeamInde
     const i = at(e.app, e.key, e.title, e.view);
     if (!i) continue;
     i.discussed = e.lastAt;
-    for (const d of e.decided ?? []) if (d.text) decisions.push({ item: i.id, id: d.id, text: d.text });
+    if (e.count > 0) events.push({ item: i, did: "said", by: e.last, at: e.lastAt });
+    if (e.with) events.push({ item: i, did: "handed", by: e.with.by, at: e.with.at, to: e.with.to });
+    for (const d of e.decided ?? []) if (d.text) { decisions.push({ item: i.id, id: d.id, text: d.text }); events.push({ item: i, did: "decided", by: d.by, at: d.at, decision: { id: d.id, text: d.text } }); }
   }
-  for (const e of from.shelf) { const i = at(e.app, e.key, e.title, e.view); if (i) i.shelved = true; }
+  for (const e of from.shelf) { const i = at(e.app, e.key, e.title, e.view); if (i) { i.shelved = true; events.push({ item: i, did: "kept", by: e.by, at: e.at }); } }
   const there = new Map<string, Person[]>();
   for (const p of from.people) {
     const i = p.app && p.item ? at(p.app.id, p.item.key, p.item.title, p.item.viewId) : null;
     if (i) there.set(i.id, [...(there.get(i.id) ?? []), p]);
   }
   for (const [id, people] of there) { const i = items.get(id); if (i) i.open = `${namesOf(people)} ${people.length === 1 ? "has" : "have"} it open`; }
-  for (const e of newest(from.activity, (x) => x.at)) {
-    if (e.by.id === from.me) continue;
-    const i = at(e.app, e.key, e.title, e.view);
-    if (i && !i.changed) i.changed = { name: teamLine(e.by.name, "A teammate"), at: e.at };
+  const changes = newest(from.activity, (x) => x.at);
+  for (const e of changes) {
+    const had = items.has(discussionEntryId(e.app, e.key)), i = at(e.app, e.key, e.title, e.view);
+    if (!i) continue;
+    events.push({ item: i, did: "changed", by: e.by, at: e.at, words: e.did });
+    if (e.by.id === from.me) { if (!had) i.own = true; continue; }
+    delete i.own;
+    i.changed ??= { name: teamLine(e.by.name, "A teammate"), at: e.at };
   }
   for (const v of from.views) { const i = items.get(discussionEntryId(v.appId, v.key)); if (i && v.title) i.title = v.title; }
+
+  const people = new Map<string, string>();
+  const known = (p: Actor): void => { if (p.id && !people.has(p.id)) people.set(p.id, teamLine(p.name, "A teammate")); };
+  for (const p of from.people) known(p);
+  events.sort((a, b) => b.at - a.at);
+  for (const e of events) { known(e.by); if (e.to) known(e.to); }
 
   const old = new Map(was.rows.map((r) => [r.id, r]));
   const row = (id: string, title: string, data: Candidate): PaletteItem => { const r = old.get(id); return r?.title === title ? r : { id, kind: "shared", title, data }; };
   return {
-    items,
+    items, events, people,
+    ...(changes.length >= ACTIVITY_KEEP ? { changesFrom: changes.at(-1)?.at ?? 0 } : {}),
     rows: [
-      ...[...items.values()].filter((i) => i.title).map((i) => row(`${TEAM_ROW}${i.id}`, i.title, { item: i.id })),
+      ...[...items.values()].filter((i) => i.title && !i.own).map((i) => row(`${TEAM_ROW}${i.id}`, i.title, { item: i.id })),
       ...decisions.map((d) => row(`${TEAM_DECISION}${d.item}:${d.id}`, d.text, { item: d.item, decision: true })),
     ],
   };
@@ -173,3 +209,13 @@ export function foldFound<H extends Found>(rows: readonly PaletteItem[], hits: r
 }
 
 export const teamOf = (it: PaletteItem | undefined): TeamRowData | null => (it?.kind === "shared" ? (it.data as TeamRowData) : null);
+
+// ---------------------------------------------------------------- choosing one, to put in words (teamPick.ts)
+
+/** How well a name fits what was typed: from its start (0), from the start of its words (1), or not at all. Every typed word must start one. */
+export function nameFits(title: string, query: string): 0 | 1 | null {
+  const t = title.toLocaleLowerCase(), q = query.trim().toLocaleLowerCase();
+  if (t.startsWith(q)) return 0;
+  const words = t.split(/[^\p{L}\p{N}]+/u);
+  return q.split(/\s+/).every((w) => words.some((x) => x.startsWith(w))) ? 1 : null;
+}

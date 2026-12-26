@@ -2,11 +2,15 @@
 // device's own time, worked out from what the Routines tab already holds. The times come from core.ts `nextRuns`, so each
 // routine keeps its own time zone and daylight saving rules; here they are only sorted into days. Pure: reads nothing,
 // changes nothing.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
+import { saidAt } from "./saidClock";
 import { afterWords } from "./chainWords";
+import { recordWhen } from "./recordStart";
 import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
+import { ended } from "./skip";
 import { whenWords } from "./when";
 
-export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "skipUntil" | "when" | "ranOnce">> & {
+export type WeekRoutine = Pick<Routine, "id" | "label" | "enabled" | "schedule" | "tzOffsetMinutes"> & Partial<Pick<Routine, "triggerOnEvent" | "after" | "record" | "skipUntil" | "endsAt" | "when" | "ranOnce">> & {
   history?: RunRecord[];
   host?: { nextAt?: number | null };
 };
@@ -50,13 +54,12 @@ const BAND_STEP = 6 * 60 * MINUTE;
 export const CLASH_WINDOW = 5 * MINUTE;
 const CLASH_MIN = 3;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The device's clock: its zone when it can tell, else its fixed offset from UTC. */
 export interface Clock { zone?: string; tz: number }
 const partsAt = (c: Clock, ms: number) => (validZone(c.zone) ? zonedParts(ms, c.zone) : localParts(ms, c.tz));
-export const clockTime = (c: Clock, ms: number): string => { const p = partsAt(c, ms); return `${pad(p.h)}:${pad(p.min)}`; };
+export const clockTime = (c: Clock, ms: number): string => { const p = partsAt(c, ms); return saidAt(`${pad(p.h)}:${pad(p.min)}`); };
 
 /** When each of `n` calendar days from today starts, and when the last one ends: days of 23 and 25 hours included. */
 export function dayStarts(c: Clock, now: number, n = 7): number[] {
@@ -85,7 +88,7 @@ function ownClock(f: ScheduleForm, at: number, c: Clock): string | undefined {
   const zone = effectiveZone(f);
   if (!zone || zone === c.zone) return undefined;
   const p = zonedParts(at, zone);
-  const there = `${pad(p.h)}:${pad(p.min)}`;
+  const there = saidAt(`${pad(p.h)}:${pad(p.min)}`);
   if (there === clockTime(c, at)) return undefined;
   return `${there} in ${(zone.split("/").pop() ?? zone).replace(/_/g, " ")}`;
 }
@@ -95,7 +98,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
   const first = starts[0] as number, last = starts[starts.length - 1] as number;
   const days: WeekDay[] = starts.slice(0, -1).map((start, i) => {
     const p = partsAt(c, start + 12 * 60 * MINUTE); // midday is always inside the day, whatever the clocks do at midnight
-    return { start, end: starts[i + 1] as number, today: i === 0, name: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${WEEKDAYS[p.wd]} ${p.d} ${MONTHS[p.m - 1]}`, entries: [], bands: [] };
+    return { start, end: starts[i + 1] as number, today: i === 0, name: i === 0 ? "Today" : i === 1 ? "Tomorrow" : sayDate(p.d, SHORT_MONTHS[p.m - 1] ?? "", undefined, WEEKDAYS[p.wd]), entries: [], bands: [] };
   });
   const put = (at: number, e: Omit<WeekEntry, "at" | "time">) => {
     const day = days.find((d) => at >= d.start && at < d.end);
@@ -107,8 +110,9 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
   const today = days[0] as WeekDay;
 
   for (const r of on) {
-    const base = { id: r.id, label: r.label };
-    if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: afterWords(r) || (e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}`) }); }
+    const base = { id: r.id, label: r.label }, until = Math.min(last, r.endsAt ?? last);
+    if (r.record) events.push({ ...base, what: `${r.record.app}: ${recordWhen(r.record)}` });
+    else if (r.triggerOnEvent) { const e = eventChoice(r.triggerOnEvent); events.push({ ...base, what: afterWords(r) || (e.label === e.event ? `${e.app}: ${e.event}` : `${e.app}: ${e.label.toLowerCase()}`) }); }
     if (r.when) events.push({ ...base, what: whenWords(r.when) });
     const earlier = (r.history ?? []).filter((h) => !h.missed && h.at >= first && h.at <= now);
     const step = stepOf(r.schedule);
@@ -118,7 +122,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       for (const d of days) {
         if (start === undefined) break;
         const from = Math.max(0, Math.ceil((d.start - start) / step));
-        const count = Math.max(0, Math.ceil((d.end - start) / step) - from);
+        const count = Math.max(0, Math.ceil((Math.min(d.end, r.endsAt ?? d.end) - start) / step) - from);
         if (count || (d.today && failed)) d.bands.push({ ...base, every: describeSchedule(r.schedule), count, failed: d.today ? failed : 0, kept: d.today ? earlier.length : 0 });
       }
       continue;
@@ -127,7 +131,7 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
     if (r.schedule.kind === "cron") {
       patterns.push(base);
       const at = r.host?.nextAt;
-      if (typeof at === "number" && at > runsFrom(r, now)) put(at, base);
+      if (typeof at === "number" && at > runsFrom(r, now) && at < until) put(at, base);
       continue;
     }
     let times: number[];
@@ -136,13 +140,13 @@ export function planWeek(routines: readonly WeekRoutine[], c: Clock, now: number
       for (let t = firstOf(r, step, now) ?? last; t < last; t += step) times.push(t);
     } else times = nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 9); // a week holds at most eight of a once-a-day time
     for (const at of times) {
-      if (at >= last) continue;
+      if (at >= until) continue;
       const own = ownClock(r.schedule, at, c);
       put(at, { ...base, ...(own ? { own } : {}) });
     }
   }
   for (const d of days) d.entries.sort((a, b) => a.at - b.at || a.label.localeCompare(b.label));
-  return { days, now: clockTime(c, now), events, patterns, clashes: clashesIn(days), paused: routines.filter((r) => !r.enabled && r.ranOnce === undefined).length, on: on.length };
+  return { days, now: clockTime(c, now), events, patterns, clashes: clashesIn(days), paused: routines.filter((r) => !r.enabled && r.ranOnce === undefined && !ended(r, now)).length, on: on.length };
 }
 
 /** Runs still to come that crowd together, the same group on several days told once. Runs of a band are everywhere, so they don't count. */

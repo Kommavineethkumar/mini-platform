@@ -1,7 +1,8 @@
 // Excerpts leave the Reader (study/share.ts): what Notes, the Agent and the clipboard are given, and what stays.
 import { describe, expect, it } from "vitest";
 import { addExcerpt, setNote, studyMap, type NewExcerpt, type Study } from "../src/study/model";
-import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsFile, excerptsMarkdown, mapDoc, notesCapture, sessionSend, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { SHARE_LIMITS, agentAsk, boardInput, excerptMarkdown, excerptsFile, excerptsMarkdown, excerptsTable, mapDoc, notesCapture, sessionSend, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { readTable } from "@mini/bring/csv";
 import { citesOf } from "../../notes/src/sources/parse";
 import { must } from "./labs-kit";
 
@@ -147,5 +148,18 @@ describe("Save as a file", () => {
     expect(one).toContain("> Mitosis has four phases.\n>\n> — Cells (2nd ed.), p. 12");
     expect(one).not.toContain("papers/");
     expect(excerptsFile([cells(), other()])).toMatch(/^# Excerpts from 2 PDFs\n\n## Cells/);
+  });
+});
+
+describe("Save as a table", () => {
+  it("has a row for each passage, says nothing of where the PDF is kept, and keeps a formula as words", () => {
+    const text = excerptsTable([cells(), other()]), t = readTable(text);
+    expect(t.columns).toEqual(["Highlight", "Title", "Page", "Chapter", "Note", "Date"]);
+    expect(t.rows).toHaveLength([cells(), other()].flatMap((d) => d.chapters.flatMap((c) => c.excerpts)).length);
+    expect(t.rows.map((r) => r.cells[0])).toContain("Mitosis has four phases.");
+    expect(text).not.toContain("papers/");
+    const [first] = cells().chapters[0]?.excerpts ?? [];
+    if (!first) throw new Error("no excerpt");
+    expect(excerptsTable([{ title: "=HYPERLINK(1)", path: "a.pdf", chapters: [{ title: "", excerpts: [{ ...first, quote: "=1+1" }] }] }])).toContain("'=1+1,'=HYPERLINK(1)");
   });
 });

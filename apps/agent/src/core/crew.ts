@@ -34,7 +34,7 @@ export const CREW_COLORS: readonly string[] = [
   "var(--crew-3, #f08a24)",
   "var(--crew-4, #22b07d)",
 ];
-export const crewColor = (i: number): string => CREW_COLORS[((i % CREW_COLORS.length) + CREW_COLORS.length) % CREW_COLORS.length]!;
+export const crewColor = (i: number): string => CREW_COLORS[((i % CREW_COLORS.length) + CREW_COLORS.length) % CREW_COLORS.length];
 
 export type CrewPhase = "queued" | "working" | "retrying" | "returned" | "failed" | "stopped";
 

@@ -390,7 +390,7 @@ async function appLabs(s) {
     await f.locator("#intention").fill("Write the labs plan");
     await f.getByRole("button", { name: "Plan hour" }).click();
     await f.getByRole("button", { name: "Close out" }).first().click();
-    await f.getByLabel("Actual activity").fill("Wrote the labs plan");
+    await f.getByLabel("What happened").fill("Wrote the labs plan");
     await f.getByRole("button", { name: "Save close-out" }).click();
     await f.getByText("completed", { exact: false }).first().waitFor();
     await f.getByRole("button", { name: "7-day patterns" }).click();
@@ -643,7 +643,7 @@ try {
     const host = await startRealHost(binary, packages);
     try {
       const s = await session(browser, host);
-      if (only.has("page")) { console.log("Settings › Labs"); await labsPage(s); }
+      if (only.has("page")) { console.log("Settings › Advanced › Labs"); await labsPage(s); }
       if (only.has("apps")) { console.log("App labs"); await appLabs(s); }
       await s.page.close();
     } finally { await host.close(); }

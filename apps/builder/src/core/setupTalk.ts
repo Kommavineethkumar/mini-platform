@@ -4,7 +4,7 @@
 // person presses Create app. The first answer is read the same way "Draft with Agent" reads a sentence (`planFromPrompt`, or
 // Mini's agent through `parseAgentPlan`), so the agent only picks among Builder's blueprints and words; it never writes code or
 // permissions. Pure: no I/O, so every step is a plain function of the talk so far.
-import { BLUEPRINTS, blueprint } from "./blueprints";
+import { BLUEPRINTS, blueprint, MAKER_UNSAID } from "./blueprints";
 import { parseHosts } from "./edit";
 import { slugify } from "./generate";
 import { applyPlan, widgetTitlesFor, type Plan } from "./scaffold";
@@ -67,7 +67,7 @@ const keepPublisher = (id: string, name: string) => /^[a-z0-9-]{2,30}$/.test(id)
 /** A fresh talk. The publisher starts as the project's own (not Mini's). */
 export function startTalk(current: Pick<Draft, "publisherId" | "publisherName">): Talk {
   const keep = keepPublisher(current.publisherId, current.publisherName);
-  const t: Talk = { plan: null, publisherId: keep ? current.publisherId : "acme", publisherName: keep ? current.publisherName : "Acme", answered: [], lines: [] };
+  const t: Talk = { plan: null, publisherId: keep ? current.publisherId : "acme", publisherName: keep ? current.publisherName : MAKER_UNSAID, answered: [], lines: [] };
   return { ...t, lines: [{ who: "builder", text: question(t)?.text ?? "" }] };
 }
 
@@ -108,7 +108,7 @@ export function question(t: Talk): Question | null {
     offers.push({ label: "None yet", value: "" });
     return { step, text: "Which sites should it check? It may reach only the ones you list, and you can add more later.", offers, placeholder: "status.example.com, api.example.com" };
   }
-  return { step, text: `Who publishes it? I'll put ${t.publisherName} unless you say otherwise.`, offers: [{ label: `Keep ${t.publisherName}`, value: t.publisherName }], placeholder: "Your name or your team's…" };
+  return { step, text: `Who publishes it? I'll put “${t.publisherName}” unless you say otherwise.`, offers: [{ label: `Keep ${t.publisherName}`, value: t.publisherName }], placeholder: "Your name or your team's…" };
 }
 
 /** What Builder says once an answer is in, then the next question (or that it is ready). */
@@ -186,7 +186,7 @@ export function answer(t: Talk, said: string): Talk {
     return reply({ ...heard, plan, answered: mark(t, "hosts") }, hosts.length ? `It may reach ${list(hosts)}.` : "No sites yet; you can list them in Compose.");
   }
   const named = withPublisher(heard, text);
-  return reply({ ...named, answered: mark(t, "publisher") }, `${named.publisherName} publishes it.`);
+  return reply({ ...named, answered: mark(t, "publisher") }, named.publisherName === MAKER_UNSAID ? `It will say “${MAKER_UNSAID}”.` : `${named.publisherName} publishes it.`);
 }
 
 function withPublisher(t: Talk, name: string): Talk {

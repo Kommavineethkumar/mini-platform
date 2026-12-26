@@ -62,6 +62,21 @@ const press = async (el: HTMLElement) => { await act(async () => { el.focus(); e
 const search = async (text: string) => { const f = need(root.querySelector<HTMLInputElement>(".rc-bar input")); await act(async () => { f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); }); };
 
 describe("the recipes, by chore", () => {
+  it("shows what a search finds, and another tab, from the top when the page was scrolled down", async () => {
+    await open();
+    const page = need(root.querySelector<HTMLElement>(".rc-scroll"));
+    page.scrollTop = 900;
+    await search("folder");
+    expect(page.scrollTop).toBe(0);
+    page.scrollTop = 300;
+    await press(need([...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Routines"))));
+    expect(page.scrollTop).toBe(0);
+    // Nothing else moves the page.
+    page.scrollTop = 200;
+    await settle();
+    expect(page.scrollTop).toBe(200);
+  });
+
   it("shows three to start with, then a heading for each chore, every recipe once, and no filters", async () => {
     await open();
     expect(heads()[0]).toBe("Start here");
@@ -85,7 +100,7 @@ describe("the recipes, by chore", () => {
     expect(card("Pages I read").textContent).toContain("Needs Browser");
     expect(under("Reading and web").at(-1)).toBe("Pages I read");
     expect(card("Review a file").querySelector(".rc-tile.agent")).toBeNull();
-    expect(root.textContent).not.toMatch(/\d steps?\b|Full mode/);
+    expect(root.textContent).not.toMatch(/\d steps?\b|Full mode|Run every step/);
     expect(card("Daily log").querySelector(".desc")?.textContent).toBe("Daily log does it.");
     expect(card("Daily log").getAttribute("aria-label")).toBe("Daily log. Daily log does it. And more.");
   });

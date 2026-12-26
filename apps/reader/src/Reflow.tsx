@@ -13,6 +13,7 @@ import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { TableBlock } from "./labs/useTables";
 import type { TermIndex, TermUse } from "./labs/terms";
 import type { PassApi, PassPage } from "./passon/switch";
+import { StudySpans, StudySpots, studyRanges, type ReadingSpot, type StudyReading } from "./study/ReadingMarks";
 import { TeamSpans, TeamSpots, teamRanges, type TeamReading, type TeamSpot } from "./team/ReadingMarks";
 import { normalizeText, type Block, type ReadingModel, type Span } from "./reading/model";
 import { fold } from "./reading/queries";
@@ -24,7 +25,7 @@ export function Spans({ spans, query }: { spans: Span[]; query?: string }): JSX.
     let node: ComponentChildren = content;
     if (s.i) node = <i>{node}</i>;
     if (s.b) node = <b>{node}</b>;
-    return <>{node}</>;
+    return <Fragment key={key}>{node}</Fragment>;
   };
   if (!q) return <>{spans.map((s, i) => wrap(s, s.t, i))}</>;
   // Match across the whole run of text so a phrase split between styled spans is still found.
@@ -60,36 +61,40 @@ const HEADING = { 1: "h2", 2: "h3", 3: "h4" } as const;
 interface BlockNotes { marks: readonly NoteMark[]; current: string | null }
 
 /** A run of text with find's matches marked, or else (Terms explained) its terms' first uses, or else the passages with
- *  review notes underlined, or else those teammates highlighted washed. */
-function Run({ spans, query, uses, notes, team }: { spans: Span[]; query: string; uses?: TermUse[]; notes?: BlockNotes; team?: readonly TeamSpot[] }) {
+ *  review notes underlined, or else those teammates highlighted washed, or else the person's own excerpts. */
+function Run({ spans, query, uses, notes, team, own }: { spans: Span[]; query: string; uses?: TermUse[]; notes?: BlockNotes; team?: readonly TeamSpot[]; own?: readonly ReadingSpot[] }) {
   if (!query && uses?.length) return <TermSpans spans={spans} uses={uses} />;
   const ranges = !query && notes ? noteRanges(spans, notes.marks, notes.current) : [];
   if (ranges.length) return <NoteSpans spans={spans} ranges={ranges} />;
   const washed = !query && team ? teamRanges(spans, team) : [];
-  return washed.length ? <TeamSpans spans={spans} ranges={washed} /> : <Spans spans={spans} query={query} />;
+  if (washed.length) return <TeamSpans spans={spans} ranges={washed} />;
+  const kept = !query && own ? studyRanges(spans, own) : [];
+  return kept.length ? <StudySpans spans={spans} ranges={kept} /> : <Spans spans={spans} query={query} />;
 }
 
-function BlockView({ block, query, lit, uses, notes, team, onTable }: { block: Block; query: string; lit?: boolean; notes?: BlockNotes; team?: readonly TeamSpot[]; uses?: TermUse[][]; onTable?: (b: TableBlock) => void }): JSX.Element | null {
+function BlockView({ block, query, lit, uses, notes, team, own, onTable }: { own?: readonly ReadingSpot[]; block: Block; query: string; lit?: boolean; notes?: BlockNotes; team?: readonly TeamSpot[]; uses?: TermUse[][]; onTable?: (b: TableBlock) => void }): JSX.Element | null {
   const common = { "data-block-id": block.id, "data-lit": lit ? "" : undefined,
     // A line beside the block, for what cannot be underlined (code, a table, or words that Find or a term marks already).
     "data-noted": notes ? (notes.marks.some((m) => m.key === notes.current) ? "current" : "") : undefined,
-    "data-teamed": team ? "" : undefined, "data-peer-hue": team?.[0]?.peer.hue };
+    "data-kept": own?.[0]?.hue, "data-teamed": team ? "" : undefined, "data-peer-hue": team?.[0]?.peer.hue };
   switch (block.type) {
     case "heading": {
       const Tag = HEADING[block.level];
-      return <Tag class={`rh rh${block.level}`} {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} notes={notes} team={team} /></Tag>;
+      return <Tag class={`rh rh${block.level}`} {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} notes={notes} team={team} own={own} /></Tag>;
     }
-    case "paragraph": return <p {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} /></p>;
-    case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} /></p>;
-    case "quote": return <blockquote {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} /></blockquote>;
+    case "paragraph": return <p {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></p>;
+    case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></p>;
+    case "quote": return <blockquote {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></blockquote>;
     case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}><Spans spans={[{ t: block.text }]} query={query} /></div>;
     case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
-      return <Tag {...common}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} team={team} /></li>)}</Tag>;
+      // Room for the longest number: the page clips what stands left of it (`content-visibility`), and a list may start at 98.
+      const digits = block.ordered ? String(Math.max(block.items.length, ...(block.numbers ?? []))).length : undefined;
+      return <Tag {...common} style={digits ? { "--digits": digits } : undefined}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} team={team} own={own} /></li>)}</Tag>;
     }
     case "table": {
-      const table = <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;
+      const table = <section class="tablewrap" tabIndex={0} aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></section>;
       return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="copy" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
     }
   }
@@ -112,6 +117,8 @@ export interface ReflowProps {
   notes?: ReviewMarks | null;
   /** Team highlights (Labs): the passages teammates highlighted, and their marks. */
   team?: TeamReading | null;
+  /** Study (Labs): the person's excerpts, and their dots. */
+  own?: StudyReading | null;
   /** Turn words into a task, event or card (Labs): what came of passages, before their paragraph and over the page. */
   pass?: PassApi | null;
   /** Read to here (Labs): the line to stop at, after its page. */
@@ -124,21 +131,23 @@ const Markers = ({ marks, current, onPick }: { marks: readonly NoteMark[]; curre
   <div class="note-side">{marks.map((m) => <Marker key={m.key} mark={m} current={m.key === current} onPick={onPick} />)}</div>
 );
 
-const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick, team, onTeam, pass, end }: { pass?: PassPage; end?: JSX.Element; team?: ReturnType<TeamReading["page"]>; onTeam?: TeamReading["onPick"]; notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
+const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, lit, terms, onTable, notes, current = null, onPick, team, onTeam, own, onOwn, pass, end }: { own?: ReturnType<StudyReading["page"]>; onOwn?: StudyReading["onPick"]; pass?: PassPage; end?: JSX.Element; team?: ReturnType<TeamReading["page"]>; onTeam?: TeamReading["onPick"]; notes?: ReturnType<ReviewMarks["reading"]>; current?: string | null; onPick?: ReviewMarks["pick"]; page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean; lit?: string | null; terms?: TermIndex | null; onTable?: (b: TableBlock) => void }) {
   const first = terms?.first(page);
   return (
     <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
       <div class="pagemark" aria-hidden="true">Page {page.label}</div>
       {notes && notes.top.length > 0 && onPick && <Markers marks={notes.top} current={current} onPick={onPick} />}
       {team && team.top.length > 0 && onTeam && <TeamSpots spots={team.top} onPick={onTeam} />}
+      {own && own.top.length > 0 && onOwn && <StudySpots spots={own.top} onPick={onOwn} />}
       {pass?.top}
       {page.pending ? <p class="small pending">{incomplete ? "Text couldn't be prepared for this page." : "Reading this page…"}</p> : page.blocks.map((b) => {
-        const marks = notes?.blocks.get(b.id), spots = team?.blocks.get(b.id), passed = pass?.blocks.get(b.id);
-        const block = <BlockView key={b.id} block={b} query={query} lit={b.id === lit} uses={first?.get(b.id)} notes={marks && { marks, current }} team={spots} onTable={onTable} />;
-        return (marks && onPick) || (spots && onTeam) || passed ? (
+        const marks = notes?.blocks.get(b.id), spots = team?.blocks.get(b.id), kept = own?.blocks.get(b.id), passed = pass?.blocks.get(b.id);
+        const block = <BlockView key={b.id} block={b} query={query} lit={b.id === lit} uses={first?.get(b.id)} notes={marks && { marks, current }} team={spots} own={kept} onTable={onTable} />;
+        return (marks && onPick) || (spots && onTeam) || (kept && onOwn) || passed ? (
           <Fragment key={b.id}>
             {marks && onPick && <Markers marks={marks} current={current} onPick={onPick} />}
             {spots && onTeam && <TeamSpots spots={spots} onPick={onTeam} />}
+            {kept && onOwn && <StudySpots spots={kept} onPick={onOwn} />}
             {passed}
             {block}
           </Fragment>
@@ -150,7 +159,7 @@ const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete, l
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team, pass, stop, beside }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete, lit = null, terms, onTable, notes, team, own, pass, stop, beside }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
@@ -160,7 +169,7 @@ export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHe
       {model.pages.map((page, i) => [
         beside?.(page.pageNumber),
         <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} onTable={onTable}
-          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} pass={pass?.reading(page.pageNumber)} end={stop?.page === page.pageNumber ? stop.line : undefined} />,
+          notes={notes?.reading(page.pageNumber)} current={notes?.index.page(page.pageNumber).some((m) => m.key === notes.current) ? notes.current : null} onPick={notes?.pick} team={team?.page(page.pageNumber)} onTeam={team?.onPick} own={own?.page(page.pageNumber)} onOwn={own?.onPick} pass={pass?.reading(page.pageNumber)} end={stop?.page === page.pageNumber ? stop.line : undefined} />,
       ])}
     </article>
   );
@@ -213,8 +222,10 @@ export function reflowPageAt(scroller: HTMLElement): number {
 }
 
 /** Scroll `el` so `target`'s top sits on the reading line. Never `scrollIntoView`: it also scrolls the document root (even
- *  with overflow hidden), which shifts the whole app inside its Mini frame. */
+ *  with overflow hidden), which shifts the whole app inside its Mini frame. The first page goes to the very top: its title
+ *  is above it, and would stand half under the floating toolbar. */
 export function scrollWithin(el: HTMLElement, target: HTMLElement) {
+  if (target.matches(".rpage") && target.previousElementSibling?.matches(".rtitle")) { el.scrollTop = 0; return; }
   el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - READING_LINE;
 }
 

@@ -42,7 +42,8 @@ pub fn asked_here(r: &ApprovalRequest) -> bool {
 pub fn kept_by_update(g: &Grant, next: &mini_contract::Manifest) -> bool {
     let asks_local = next.declares("net.fetch").is_some_and(|c| c.constraints.get("askLocal").and_then(Value::as_bool) == Some(true));
     let sends = next.declares("net.fetch").is_some() && next.declares("vault").is_some();
-    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends))
+    // An old "always allow" for one kind of vault use (caps.rs `vault_yes_op`) is kept beside the install's answer, never as it.
+    g.granted_by == GRANTED_BY_REQUEST && ((g.capability == LOCAL && asks_local) || (g.capability == SEND && sends) || (g.capability == "vault" && next.declares("vault").is_some()))
 }
 
 /// The place a grant is for, as a person reads it: `10.0.0.5:8080`, `api.stripe.com (“Stripe test”)`.

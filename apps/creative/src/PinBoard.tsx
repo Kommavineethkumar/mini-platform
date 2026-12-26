@@ -6,7 +6,7 @@
 // place in its lane. Pins closer than a fingertip gather into one round bubble that fans them out when pressed.
 import type { JSX, RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, motionLevel, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
+import { ErrorNote, Icon, IconButton, motionLevel, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
   clusterPoints, fanOut, insertMention, mentionAt, mentionsIn, newNoteId, newPinId, openText, PIN_LIMITS, pinHue, pinsLab, pinsRoomOf,
@@ -632,7 +632,7 @@ function ThreadView({ t, me, people, hueOf, canWrite, layer, others, writers, on
       </ol>
       {writers.length > 0 && <p class="pin-writing muted" aria-live="polite"><span class="pin-typing" aria-hidden="true"><i /><i /><i /></span>{`${writers.map((w) => w.name).join(" and ")} ${writers.length === 1 ? "is" : "are"} replying`}</p>}
       {canWrite && !t.done && <Composer people={people} me={me} placeholder="Reply. Type @ to mention someone." onWriting={onWriting} onSend={onReply} />}
-      {problem && <p class="pin-problem" role="alert">{problem}</p>}
+      <ErrorNote error={problem} />
       {(others.length > 0 || (canWrite && t.mineAlone)) && (
         <div class="pin-thread-foot">
           {others.length > 0 && <button type="button" class="btn sm ghost" onClick={() => { if (others[0]) onPick(others[0].id); }}>{others.length === 1 ? "1 more comment on this card" : `${others.length} more comments on this card`}</button>}
@@ -713,8 +713,8 @@ function Composer({ people, me, placeholder, first = false, onWriting, onSend, o
           ))}
         </div>
       )}
+      <ErrorNote error={problem} />
       <div class="pin-compose-foot">
-        {problem && <span class="pin-problem" role="alert">{problem}</span>}
         <span class="grow" />
         <button type="submit" class="btn sm primary" disabled={!text.trim() || sending}>{first ? "Pin comment" : "Reply"}</button>
       </div>

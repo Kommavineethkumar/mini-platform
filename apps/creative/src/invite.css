@@ -1,5 +1,6 @@
 /* Invite people to a session (Labs, InviteSheet.tsx). */
-.invite-sheet .invite-body { display: grid; gap: var(--sp-3); justify-items: stretch; }
+/* One column no wider than the sheet: the link is one long line, and would widen it past the edge with the code and Copy link on it. */
+.invite-sheet .invite-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); justify-items: stretch; }
 .invite-qr-wrap { display: grid; place-items: center; padding: var(--sp-2) 0 var(--sp-1); }
 
 /* The code is dark dots on light paper in both themes: a reader cannot be trusted with a light-on-dark code. */
@@ -61,3 +62,7 @@
   z-index: var(--z-lightbox);
 }
 @media (forced-colors: active) { .creative-hop-ring { display: none; } }
+/* The host alone at the start (AloneLine.tsx): a quiet row under the live bar, words first. */
+.creative-app .alone-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: var(--sp-1) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .alone-line p { flex: 0 1 auto; min-width: 0; margin: 0; }
+.creative-app .alone-link { color: var(--ink); overflow-wrap: anywhere; user-select: all; }

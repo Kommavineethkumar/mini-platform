@@ -62,6 +62,21 @@ it("keeps to the people of a meeting, tells a guest from a teammate, and says wh
   expect(p.sent).toEqual([]);
 });
 
+it("tells whose work the person looks after, with what is due before they are back", async () => {
+  const cover = { id: "u_asha", name: "Asha", note: "The demo is on Friday" }, back = new Date(NOW + 5 * 24 * H).setHours(0, 0, 0, 0);
+  const p = fakePortal({
+    given: [], mine: [], theirs: { u_ben: [mine("later", ASHA, NOW, { due: day(5) }), mine("second", ASHA, NOW, { due: day(4) }), mine("first", ASHA, NOW, { due: day(-1), projectId: "p1" }), mine("none", ASHA, NOW), mine("done", ASHA, NOW, { due: day(1), done: true }), mine("else", ASHA, NOW, { due: day(1), workspaceId: "w9" })] },
+    status: [["u_ben", { v: 1, text: "Away", at: 1, until: back, day: day(5), cover }], ["u_vic", { v: 1, text: "Out", at: 1, until: back, cover: { id: "u_ben", name: "Ben" } }], ["u_sam", { v: 1, text: "Gone", at: 1, until: NOW - H, cover }]],
+  });
+  const r = await waiting(p);
+  expect(r.covering).toEqual([{ for: "Ben", says: "Away", until: day(5), note: "The demo is on Friday", tasks: [expect.objectContaining({ task: "first", due: day(-1), late: true, where: "Launch", link: expect.stringContaining("task%3Afirst") }), expect.objectContaining({ task: "second", due: day(4) })] }]);
+  expect(await waiting(p, { limit: 1 })).toMatchObject({ covering: [{ tasks: [{ task: "first" }] }], more: { "covering.Ben": 1 } });
+  expect(await waiting(p, { person: "Vic" })).not.toHaveProperty("covering");
+  // That part is not everything: without it, the rest is still told.
+  const q = fakePortal({ given: [], mine: [], refuse: { "core/status": { status: 503, code: "unavailable", message: "Not now." } } });
+  expect(await waiting(q)).toMatchObject({ gaps: [expect.stringMatching(/looks after could not be read: Not now/)] });
+});
+
 it("says what is with the person, and keeps to one teammate when asked", async () => {
   const p = fakePortal({
     given: [given("g1", BEN, NOW - H), given("g2", VIC, NOW - H)],
@@ -77,6 +92,24 @@ it("says what is with the person, and keeps to one teammate when asked", async (
   const few = await waiting(p, { limit: 1 });
   expect([few.onYou.tasks.length, few.more]).toEqual([1, { "onOthers.tasks": 1, "onOthers.items": 1, "onYou.tasks": 2 }]);
   await expect(waiting(p, { person: "me" })).rejects.toThrow(/Say a teammate/);
+});
+
+it("lists the invitations nobody answered yet, the person's and those to their own meetings", async () => {
+  const p = fakePortal({ mine: [], given: [] }), at = Math.floor(NOW / H) * H + 30 * H, asha = { id: "u_asha", name: "Asha" }, ben = { id: "u_ben", name: "Ben" }, vic = { id: "u_vic", name: "Vic" };
+  const event = (title: string, host: object, attendees: object[], over: object = {}): [string, { value: unknown; seq: number; by: string; at: number }] => [title, { value: { title, kind: "meeting", start: at, end: at + H, host, attendees, ...over }, seq: 1, by: "u_ben", at: 1 }];
+  p.rooms.schedule = new Map([event("Weekly", ben, [asha], { repeat: "daily" }), event("Mine", asha, [ben, vic]), event("Theirs", ben, [vic]), event("Far", ben, [asha], { start: at + 30 * 24 * H, end: at + 31 * 24 * H }), event("Said", vic, [asha])]);
+  const said = (e: string, who: string, answer: string): [string, { value: unknown; seq: number; by: string; at: number }] => { const d = new Date(at); return [`${e}~${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}~${who}`, { value: { answer, start: at, of: at, name: who }, seq: 2, by: who, at: 1 }]; };
+  p.rooms["schedule-replies"] = new Map([said("Mine", "u_vic", "no"), said("Said", "u_asha", "maybe")]);
+  const r = await waiting(p);
+  expect(r.onYou.meetings).toEqual([{ event: "Weekly", title: "Weekly", start: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/), end: expect.any(String), host: "Ben" }]);
+  expect(r.onOthers.meetings).toEqual([expect.objectContaining({ title: "Mine", notYet: ["Ben"] })]);
+  const vics = await waiting(p, { person: "Vic" });
+  expect([vics.onYou.meetings, vics.onOthers.meetings, vics.gaps]).toEqual([undefined, undefined, []]);
+  // Without the answers, nobody is said to owe one.
+  const q = fakePortal({ mine: [], given: [], refuse: { "schedule-replies": { status: 500, code: "internal", message: "No." } } });
+  q.rooms.schedule = p.rooms.schedule;
+  const blind = await waiting(q);
+  expect([blind.onYou.meetings, blind.onOthers.meetings, blind.gaps]).toEqual([undefined, undefined, ["Who is coming could not be read just now."]]);
 });
 
 it("says what could not be read, and fails only when nothing could", async () => {

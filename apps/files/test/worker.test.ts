@@ -157,6 +157,13 @@ describe("Files actions", () => {
     const text = await worker["files.search.v1"]({ query: "keyword" }, ctx);
     expect(text.results[0]).toMatchObject({ path: "src/app.ts", match: "text", snippet: expect.stringContaining("keyword") });
   });
+  it("looks only at names when asked to, and opens no file", async () => {
+    const { ctx } = fakeCtx({ "a/Invoices/x.txt": "Invoices", "b/list.txt": "Invoices" });
+    const cap = vi.spyOn(ctx, "cap");
+    const found = await worker["files.search.v1"]({ query: "Invoices", folders: true, namesOnly: true }, ctx);
+    expect(found).toMatchObject({ results: [{ path: "a/Invoices", kind: "dir", match: "name" }], truncated: false, bytesScanned: 0 });
+    expect(cap.mock.calls.some(([, op]) => op === "read")).toBe(false);
+  });
   it("finds Greek sigma in both forms in Files names and text", async () => {
     const { ctx } = fakeCtx({
       "docs/ΟΣ-plan.md": "File name only.",
@@ -221,6 +228,25 @@ describe("Files actions", () => {
     expect((await worker["files.read.v1"]({ path: "data.json" }, ctx)).preview).toMatchObject({ kind: "json", tree: { ok: true } });
     expect((await worker["files.read.v1"]({ path: "rows.csv" }, ctx)).preview).toMatchObject({ kind: "csv", rows: [["a", "b"], ["1", "2"]] });
     expect((await worker["files.read.v1"]({ path: "large.txt", maxBytes: 2 }, ctx)).preview.kind).toBe("oversize");
+  });
+  it("answers the text as it was read only when it is asked for, a table's too, with its revision and within the same limits", async () => {
+    const csv = `\ufeffa;b\r\n${'"x\ny";1\r\n'.repeat(400)}no break`;
+    const { ctx, files } = fakeCtx({ "rows.csv": csv, "data.json": '{"ok":true}', "guide.md": "# T", "odd.csv": "a\0b", "big.csv": "x".repeat(50) });
+    const read = (path: string, more: object = {}) => worker["files.read.v1"]({ path, trackRecent: false, ...more }, ctx);
+    const plain = await read("rows.csv"), asked = await read("rows.csv", { source: true });
+    expect(plain.preview).not.toHaveProperty("source");
+    expect(asked).toEqual({ ...plain, preview: { ...plain.preview, source: csv } });
+    expect(asked.preview.rows?.length).toBeLessThan(400);
+    expect((await read("guide.md")).preview).not.toHaveProperty("source");
+    expect((await read("guide.md", { source: true })).preview).toMatchObject({ content: "# T", source: "# T" });
+    expect((await read("data.json", { source: "yes" })).preview.source).toBe('{"ok":true}');
+    expect((await read("rows.csv", { source: "yes" })).preview).not.toHaveProperty("source");
+    expect((await read("odd.csv", { source: true })).preview).toMatchObject({ kind: "binary" });
+    expect((await read("odd.csv", { source: true })).preview).not.toHaveProperty("source");
+    expect((await read("big.csv", { source: true, maxBytes: 10 })).preview).toEqual(expect.not.objectContaining({ source: expect.anything() }));
+    // The revision that came with the text is the one a change is guarded with.
+    files.set("rows.csv", { content: `${csv}!`, kind: "file", mtime: 2 });
+    await expect(worker["files.write.v1"]({ path: "rows.csv", content: "mine", expectedRevision: asked.revision }, ctx)).rejects.toMatchObject({ code: "conflict" });
   });
   it.each(["docs.v1/pdf", "png", "json", "csv"])("opens an extensionless text file named %s as editable text", async (path) => {
     const content = "My plain-text notes";
@@ -664,4 +690,19 @@ it("looks at an item in Trash by its id only, and changes nothing", async () => 
   const odd = (await worker["files.trash.v1"]({ path: "odd.dat" }, ctx)).item;
   unreadable.add(`.mini-trash/${odd.id}/odd.dat`);
   expect(await worker["files.trash.look.v1"]({ id: odd.id }, ctx)).toEqual({ id: odd.id, kind: "file" });
+});
+
+describe("bookmarks that cannot be read", () => {
+  it("a change leaves the list as it is and says so; a bad row stays beside the others", async () => {
+    const { ctx, store } = fakeCtx({ "Trip/a.txt": "a" });
+    const cut = { v: 2, folders: ["Money", "Trip"] };
+    store.set(BOOKMARK_KEY, cut);
+    for (const action of ["files.bookmark.add.v1", "files.bookmark.remove.v1"] as const)
+      await expect(worker[action]({ path: "Trip" }, ctx)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Nothing was changed") });
+    expect(store.get(BOOKMARK_KEY)).toEqual(cut);
+    expect(await worker["files.bookmark.list.v1"](undefined, ctx)).toEqual({ bookmarks: [] });
+    store.set(BOOKMARK_KEY, ["Money", { path: "Home" }, null]);
+    expect(await worker["files.bookmark.add.v1"]({ path: "Trip" }, ctx)).toMatchObject({ bookmarks: ["Money", "Trip"] });
+    expect(store.get(BOOKMARK_KEY)).toEqual(["Money", "Trip", { path: "Home" }]);
+  });
 });

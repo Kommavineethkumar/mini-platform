@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxOf, CORNERS, freeCorner, KEPT_MARGIN as M, moveBy, parseKept, placeAt, placeWords, roomFor, serializeKept, SNAP, STEP, stepAside, type Box, type KeptPlace } from "./keptModel";
+import { asideFrom, boxOf, CORNERS, freeCorner, KEPT_MARGIN as M, moveBy, parseKept, placeAt, placeWords, roomFor, serializeKept, SNAP, STEP, stepAside, type Box, type KeptPlace } from "./keptModel";
 
 const AREA: Box = { x: 240, y: 40, w: 1000, h: 700 };
 const CARD = { w: 300, h: 200 };
@@ -79,6 +79,21 @@ describe("stepping aside", () => {
 
   it("says so where nothing is free, and keeps its place", () => {
     expect(stepAside(at, [AREA], AREA)).toEqual({ box: at, clear: false });
+  });
+
+  it("stays where it went while that is clear, so a line that moves on under it does not move it at every step", () => {
+    const line = (y: number): Box => ({ x: 500, y, w: 700, h: 40 });
+    const first = asideFrom(at, null, [line(600)], AREA).box;
+    expect(first).toEqual(stepAside(at, [line(600)], AREA).box);
+    expect(asideFrom(at, first, [line(640)], AREA).box).toEqual(first);
+    // In its way again, it goes on; with nothing in the way it goes back.
+    expect(asideFrom(at, first, [line(first.y + 20)], AREA).box).not.toEqual(first);
+    expect(asideFrom(at, first, [], AREA).box).toEqual(at);
+  });
+
+  it("leaves room between two cards side by side in a narrow window", () => {
+    const narrow = { x: 0, y: 0, w: 900, h: 800 };
+    expect([roomFor(CARD, narrow, 0, 0), roomFor(CARD, narrow, 0, 300), roomFor(CARD, { ...narrow, w: 1000 }, 0, 300)]).toEqual([true, false, true]);
   });
 
   it("asks for the pill where the card would take most of the stage", () => {

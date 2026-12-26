@@ -1,12 +1,15 @@
 // One person: title, who they report to, who reports to them, what is between them and the reader, and their teams. Org owners and admins set the title and
 // the manager; anyone sets their own title. A manager that would make a loop is refused by the portal in plain words,
 // shown here as it comes.
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Section, Select, Sheet } from "@mini/kit";
 import * as api from "../portal";
 import { Avatar, CopyButton, toast } from "../kitx";
 import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL, canOpenSection } from "../perms";
+import { mayStart } from "../answerHere";
+import { meOf } from "./answerParts";
 import { useSession } from "../session";
 import { bare } from "../util";
 import type { OrgTask, Person } from "../types";
@@ -16,7 +19,9 @@ import { StatusSays } from "./StatusSays";
 
 export const TITLE_MAX = 80;
 
-export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { person: Person; people: Person[]; onOpen: (p: Person) => void; onClose: () => void; onSaved: () => Promise<void> }) {
+export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, leaving }: { person: Person; people: Person[]; onOpen: (p: Person) => void; onClose: () => void; onSaved: () => Promise<void>;
+  /** What an admin sees and changes of this person's access, under who they are. Members gives it; the People page has none. */ access?: ComponentChildren;
+  /** The button that starts their leaving, on its own at the start of the footer. */ leaving?: ComponentChildren }) {
   const s = useSession();
   const self = person.userId === s.me.user.id;
   const mayTitle = s.isAdmin || self;
@@ -88,7 +93,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
     setError(null);
   };
   const close = () => leave(onClose);
-  const canMessage = !self && canOpenSection("messages", s.role, s.isOperator);
+  const canMessage = !self && canOpenSection("messages", s.role, s.isOperator) && mayStart(meOf(s));
   /** Opens a new message to this person in Messages. An address names one person where a name may not; nothing is sent until it is written. */
   const message = () => leave(() => { onClose(); s.go("messages", { to: person.email || person.name }); });
   /** The board opens and the sheet stays, so a title being written is still there on the way back. */
@@ -97,7 +102,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const cover = (c: { id: string; name: string }) => { const p = people.find((x) => bare(x.userId) === c.id); return p ? link(p) : c.name; };
   return (
     <Sheet title={<span class="pt-sheet-who"><Avatar name={person.name} size={28} />{person.name}</span>} label={person.name} sub={[person.title, person.role ? ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role : null].filter(Boolean).join(" · ")} width={460} onClose={close}
-      footer={mayTitle ? <><span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : "changes"}</Button></> : <Button onClick={close}>Close</Button>}>
+      footer={mayTitle ? <>{leaving}<span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : "changes"}</Button></> : <Button onClick={close}>Close</Button>}>
       <StatusSays s={s} id={person.userId} name={person.name} people={people} cover={cover} />
       {(canMessage || person.email) && (
         <div class="portal-toolbar">
@@ -108,8 +113,9 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
       <KV keyWidth={110} rows={[
         ...(person.email ? [["Email", person.email] as [string, string]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],
-        ["Reports", reports.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span> : <span class="muted">None</span>],
+        ...(reports.length ? [["Reports", <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span>] as [string, ComponentChildren]] : []),
       ]} />
+      {access}
       {/* Your own work is on Home, and a guest is given names only. */}
       {!self && s.role !== "guest" && <BetweenYou person={person} onOpen={openTask} />}
       <Section title="Teams">

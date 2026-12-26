@@ -78,11 +78,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a line one person writes is on the othe
     await b.write("Invoices");
     await until("Asha reads Ben's", () => a.rows()[0]?.startsWith("BenInvoices"));
 
-    // The Portal says who wrote: a line put under another person's name is nobody's, and a viewer cannot write at all.
+    // The Portal takes no line from Ben under another person's name, and a viewer cannot write at all.
     const raw = await mb.collab.room<TeamLine>(TEAM_ROOM), look = await mv.collab.room<TeamLine>(TEAM_ROOM);
     expect(raw.get(asha.id)?.by).toBe(asha.id);
-    await raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) });
-    await until("it reaches Asha's host", async () => (await ma.collab.room(TEAM_ROOM)).get(vic.id));
+    await expect(raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) })).rejects.toThrow("not_yours");
     await expect(look.update(vic.id, { text: "x", name: "Vic", until: dayEnd(now) })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(a.text()).not.toContain("Not from Vic");
 
@@ -215,13 +214,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
     expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["notice", "seen"]);
     expect(raw.presence()).toEqual([]);
 
-    // Ben's page written over hers, or saying Got it for Vic, shows nowhere as hers or his; a viewer can write nothing.
+    // The Portal takes no notice from Ben in her name, and no Got it for Vic; a viewer can write nothing.
     const mine = raw.entries().find((e) => e.id.startsWith("notice."));
     if (!mine) throw new Error("no notice");
     const key = mine.id.split(".")[1];
-    await raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" });
-    await raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" });
-    await until("it reaches Asha's host", async () => (await a.m.collab.room("notices", { presenceMs: 0 })).get(`notice.fake.${mine.by}`));
+    await expect(raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toThrow("not_yours");
+    await expect(raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" })).rejects.toThrow("not_yours");
     for (const x of [a, b, v]) expect(x.text()).not.toMatch(/Not from Asha|Got it:.*Vic/);
     await expect(look.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
 
@@ -292,6 +290,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts t
     // Removed for everyone, and back for everyone.
     await b.press("More for Release 2.4"); await b.item("Remove for everyone");
     await until("gone everywhere", () => [a, b, v].every((x) => x.card() === null));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Release 2.4 is removed for everyone."));
     await b.press("Undo");
     await until("back everywhere", () => [a, b, v].every((x) => x.lines() === "in 3 days: Release 2.4"));
 
@@ -362,8 +362,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("ask the team: everyone's counts move as
     if (!asked) throw new Error("no question");
     const key = asked.id.split(".")[1], forVic = `answer.${key}.${t.of("Vic").id}`, value = { to: asked.by, rev: 1, picks: [0], name: "Vic" };
     expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["answer", "answer", "ask"]);
-    await raw.update(forVic, value); await raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" });
-    await until("it reaches Asha's host", async () => (await a.m.collab.room("questions", { presenceMs: 0 })).get(`ask.fake.${asked.by}`));
+    await expect(raw.update(forVic, value)).rejects.toThrow("not_yours"); await expect(raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" })).rejects.toThrow("not_yours");
     for (const x of [a, b, c, v]) { expect(x.text()).not.toContain("Not from Asha"); expect(x.text()).not.toContain("Vic"); }
     await expect(look.update(forVic, value)).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(raw.presence()).toEqual([]);
@@ -463,11 +462,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     // Away once more, and both type a number: one of the two is the number for everyone, and the other person is told.
     await t.portal.stop();
     for (const [x, n] of [[a, "8"], [b, "9"]] as const) { await x.press("Customers interviewed"); await x.type("to", n); await x.press("Save"); await until("their own", () => x.where() === `${n} of 20 customers`, 45_000); }
+    // The line that tells it goes away by itself, maybe before the third Mini is back: it is looked for from here on.
+    const told = new Set<unknown>(), watching = setInterval(() => { for (const x of [a, b]) if (x.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept.")) told.add(x); }, 40);
+    pages.push({ leave: () => clearInterval(watching) });
     await t.portal.start();
     const kept = await until("one number", () => { const [first = "", ...rest] = all.map((x) => x.where()); return rest.every((w) => w === first) && all.every((x) => !x.text().includes("Offline")) ? first : ""; }, 45_000);
     expect(["8 of 20 customers", "9 of 20 customers"]).toContain(kept);
     const loser = kept.startsWith("8") ? b : a;
-    await until("the other is told", () => loser.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept."));
+    await until("the other is told", () => told.has(loser));
+    clearInterval(watching);
     await loser.press("Customers interviewed"); await loser.type("to", "20.5"); await loser.press("Save");
     await until("set again", () => all.every((x) => x.where().startsWith("20.5 ")));
 
@@ -504,8 +507,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     expect(raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Asha").id).length).toBeLessThanOrEqual(20);
 
     // Nobody can add up for somebody else, and a viewer can write nothing.
-    await mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 });
-    await until("it reaches Vic's host", () => look.get(`sum.${key}.${t.of("Ben").id}`));
+    await expect(mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 })).rejects.toThrow("not_yours");
     for (const x of all) expect(x.where()).toMatch(/^55\.5 /);
     await expect(look.update(`step.${key}.vic`, { d: 1000, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(raw.presence()).toEqual([]);
@@ -673,6 +675,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn
     // Removed by Ben, gone for all; his Undo brings it back with the turns that were handed over.
     await b.pick("More for Support", "Remove for everyone");
     await until("gone", () => [a, b, v].every((x) => x.lines().length === 0));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Support is removed for everyone."));
     await b.press("Undo");
     await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
   } finally { for (const p of pages) p.leave(); await t.end(); }
@@ -814,4 +818,50 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("since you last looked: Ben comes back a
     await new Promise((r) => setTimeout(r, 500));
     expect(again.root.querySelector('[data-testid="since"]')).toBeNull();
   } finally { for (const p of pages) p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("the team's week: three people turn their cards and read the same next week, it changes as it is changed, and nobody can tell who looks", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [DASH, SCHEDULE] });
+  const pages: { leave(): void }[] = [];
+  const now = new Date(), day = (n: number) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + n, 12); return { at: d.getTime(), text: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }; };
+  const open = async (who: string) => {
+    const m = await t.of(who).mini(DASH), p = await page(m); pages.push(p);
+    const button = (name: string) => [...(p.card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === name);
+    return { m, p, title: () => p.card()?.querySelector("h2")?.textContent, press: async (name: string) => { (await until(name, () => button(name))).click(); },
+      on: (n: number) => [...(p.card()?.querySelectorAll(".wk-day") ?? [])].find((d) => d.querySelector("time")?.getAttribute("datetime") === day(n).text)?.querySelector(".wk-what")?.textContent ?? "" };
+  };
+  try {
+    sessionStorage.clear();
+    const [asha, ben] = [t.of("Asha"), t.of("Ben")], people = [{ id: asha.id, name: "Asha" }, { id: ben.id, name: "Ben" }];
+    // Next Monday the duty goes from Asha to Ben; next Tuesday has a date, an event with the team and one that is only Asha's.
+    const ma = await asha.mini(DASH), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const [turns, dates] = await Promise.all([ma.collab.room<Record<string, unknown>>("duties", { presenceMs: 0 }), ma.collab.room<Record<string, unknown>>("dates", { presenceMs: 0 })]);
+    await turns.update("duty.d", { title: "Support", people, every: "week", start: day(0).text, zone, name: "Asha" });
+    await dates.update("date.x", { title: "Launch", day: day(8).text, name: "Asha" });
+    const sched = await asha.mini(SCHEDULE), event = (title: string) => ({ title, kind: "review", start: day(8).at, end: day(8).at + 30 * 60_000, host: { id: asha.id, name: "Asha" }, attendees: [] });
+    const [shared, own] = await Promise.all([sched.collab.room("schedule"), sched.collab.room("schedule-private", { scope: "personal" })]);
+    await shared.update("evt1", event("Design review")); await own.update("evt2", event("Dentist"));
+
+    // The three are open before anybody turns a card: what is remembered is of one window, and here they share it.
+    const a = await open("Asha"); await until("her duty", () => a.p.text().includes("Your turn: Support"));
+    const b = await open("Ben"); await until("his card", () => b.p.text().includes("Support: Asha"));
+    const v = await open("Vic"); await until("Vic's card", () => v.p.text().includes("Support: Asha"));
+    for (const x of [a, b, v]) { await x.press("This week"); await until("this week", () => x.title() === "Team this week"); await x.press("Next week"); await until("next week", () => x.title() === "Team next week"); }
+    await until("whose turn it is", () => a.on(7) === "Support: Ben" && b.on(7) === "Support: you" && v.on(7) === "Support: Ben");
+    await until("the shared event, for Asha", () => a.on(8) === "Launch · 1 shared event");
+    for (const x of [a, b, v]) { await until("the date", () => x.on(8).startsWith("Launch")); expect(x.p.text()).not.toMatch(/Dentist|private/i); }
+
+    // Ben moves the date and Asha takes his turn: every open week says so at once.
+    const his = await b.m.collab.room<Record<string, unknown>>("dates", { presenceMs: 0 });
+    await until("the date reached him", () => his.get("date.x"));
+    await his.update("date.x", { title: "Launch", day: day(10).text, name: "Ben", did: "changed" });
+    await turns.update("turns.d", { turns: { [day(7).text]: { to: people[0], every: "week" } }, name: "Asha" });
+    await until("the same for all", () => [a, b, v].every((x) => x.on(10) === "Launch" && !x.on(8).includes("Launch") && x.on(7) === "Nothing to show"));
+
+    // Turning the card is written nowhere, and one press brings today back.
+    expect([...turns.entries(), ...dates.entries()].map((e) => e.id).sort()).toEqual(["date.x", "duty.d", "turns.d"]);
+    await v.press("Today");
+    await until("today again", () => v.title() === "Team today" && v.p.text().includes("Support: Asha"));
+    expect([a.title(), b.title()]).toEqual(["Team next week", "Team next week"]);
+  } finally { sessionStorage.clear(); for (const p of pages) p.leave(); await t.end(); }
 }, 90_000);

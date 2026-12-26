@@ -1,11 +1,12 @@
 // Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, a live session in Creative, an app the person picks, or the
 // clipboard, each on the person's press, and one quiet line when something did not go.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { saveMarkdown } from "@mini/bring/save";
+import { saveCsv, saveMarkdown } from "@mini/bring/save";
 import { fileTitle } from "@mini/bring/text";
 import { boardHandoff, boardLeftOut, mini, putOnBoard, sendToSession, sessionCardsHere, SESSION_CARDS_LIMITS } from "@mini/sdk";
-import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsFile, excerptsMarkdown, notesCapture, sessionSend, type ShareDoc } from "./share";
+import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsFile, excerptsMarkdown, excerptsTable, notesCapture, sessionSend, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
+import { compareInTable, useReadingTables } from "../notebook/readingTable";
 import { sendTo } from "@mini/sdk/sendTo";
 import { excerptsRequest } from "../sendTo";
 
@@ -19,14 +20,19 @@ export interface ShareDeps {
   webOf?(path: string): string | undefined;
 }
 export interface ShareApi {
-  toNotes(docs: readonly ShareDoc[]): void;
+  /** `named`: the note's title, for a whole project. */
+  toNotes(docs: readonly ShareDoc[], named?: string): void;
   ask(docs: readonly ShareDoc[]): void;
   toBoard(docs: readonly ShareDoc[]): void;
   /** Into a live session: Creative asks which cards and which session. Absent while Creative is not here, or is off. */
   session?: (docs: readonly ShareDoc[]) => void;
+  /** Their PDFs as the rows of a reading table in Notes. Absent where Notes makes none. */
+  table?: (docs: readonly ShareDoc[]) => void;
   copy(docs: readonly ShareDoc[]): void;
   /** The same words as a Markdown file. */
   save(docs: readonly ShareDoc[]): void;
+  /** A row for each, for a spreadsheet. */
+  saveTable(docs: readonly ShareDoc[]): void;
   /** "Send to…": the same words, to an app the person picks. */
   send(docs: readonly ShareDoc[]): void;
   /** One card, with its PDF and page. */
@@ -62,8 +68,8 @@ export function useShare(deps: ShareDeps): ShareApi {
     const stayed = (left: number) => { if (left) now.current.tell(`This set is too long to send at once. ${excerptWords(left)} at the end ${left === 1 ? "was" : "were"} left out.`); };
     const withWeb = (docs: readonly ShareDoc[]): ShareDoc[] => docs.map((d) => { const web = now.current.webOf?.(d.path); return web ? { ...d, web } : d; });
     return {
-      toNotes(docs) {
-        const note = notesCapture(withWeb(docs));
+      toNotes(docs, named) {
+        const note = notesCapture(withWeb(docs), named);
         if (!note) return;
         try { mini.ui.openView(note.target); } catch { now.current.problem(NO_NOTES); return; }
         stayed(note.left);
@@ -97,6 +103,7 @@ export function useShare(deps: ShareDeps): ShareApi {
         if (!sent.ok) now.current.problem(sent.message);
         else if (send.cards.length > most) now.current.tell(`The first ${most} of ${send.cards.length} went to Creative.`);
       },
+      table(docs) { try { compareInTable(docs); } catch { now.current.problem(NO_NOTES); } },
       copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
       save(docs) {
         const n = countOf(docs), first = docs[0];
@@ -105,10 +112,17 @@ export function useShare(deps: ShareDeps): ShareApi {
         if (saveMarkdown(`${fileTitle(`Excerpts from ${about}`, "Excerpts")}.md`, excerptsFile(docs))) now.current.tell(`${excerptWords(n)} saved as a file`);
         else now.current.problem("The file could not be saved.");
       },
+      saveTable(docs) {
+        const n = countOf(docs), [first] = docs;
+        if (!n || !first) return;
+        const about = docs.length === 1 ? first.title || first.path : `${docs.length} PDFs`;
+        if (saveCsv(`${fileTitle(`Excerpts from ${about}`, "Excerpts")}.csv`, excerptsTable(docs))) now.current.tell(`${excerptWords(n)} saved as a CSV file`);
+        else now.current.problem("The file could not be saved.");
+      },
       send(docs) { const req = excerptsRequest(docs); if (req) void sendTo(mini, req); },
       copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
     };
   }, []);
-  const here = useCreativeHere(deps.on);
-  return useMemo(() => { const { session, ...rest } = api; return here ? { ...rest, session } : rest; }, [api, here]);
+  const here = useCreativeHere(deps.on), tables = useReadingTables(deps.on);
+  return useMemo(() => { const { session, table, ...rest } = api; return { ...rest, ...(here ? { session } : {}), ...(tables ? { table } : {}) }; }, [api, here, tables]);
 }

@@ -31,6 +31,17 @@ it("keeps one entry, set again only when it is not right", async () => {
   expect([await ops([entry()], { ...on, on: false }), await ops([], { ...on, on: false })]).toEqual([["remove"], []]);
 });
 
+it("is set for the distance from UTC there will be when it rings next, so it is not an hour late on the day the clocks change", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  vi.setSystemTime(Date.parse("2027-03-13T08:30-05:00"));
+  try {
+    const cap = vi.fn(async (_c: string, op: string, _a?: unknown) => (op === "list" ? { schedules: [] } : {}));
+    await keepMorning(cap as never, { on: true, at: "08:30" });
+    expect(cap.mock.calls[1]?.[2]).toMatchObject({ daily: "08:30", tzOffsetMinutes: -240 });
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+});
+
 const RENT = { id: "b1", title: "Rent", day: TODAY, open: { view: "main" } };
 const world = (o: { on?: boolean; lab?: boolean; actor?: object } = {}) => {
   const kv = new Map<string, unknown>([[MORNING_KEY, { on: o.on ?? true, at: "08:30" }], ["schedule:dates-from", ["dev.mini.bills"]]]), done: unknown[][] = [];

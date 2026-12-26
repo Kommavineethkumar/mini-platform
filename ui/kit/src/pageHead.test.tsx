@@ -12,7 +12,7 @@ afterEach(() => { render(null, root); root.remove(); });
 
 describe("PageHead", () => {
   it("lets the right-hand buttons wrap under a title block that keeps a minimum width", () => {
-    act(() => { render(<PageHead icon="grid" title="Library" sub="Apps you can add to Mini" right={<div class="acts"><button>Install from file…</button><button>Publish…</button></div>} />, root); });
+    act(() => { render(<PageHead icon="grid" title="Library" sub="Apps you can add to Mini" right={<div class="acts"><button type="button">Install from file…</button><button type="button">Publish…</button></div>} />, root); });
     const head = root.querySelector<HTMLElement>(".mini-pagehead")!;
     expect(head.style.flexWrap).toBe("wrap");
     const title = root.querySelector<HTMLElement>(".mini-pagehead-title")!;

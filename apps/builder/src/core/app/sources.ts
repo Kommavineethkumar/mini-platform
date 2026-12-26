@@ -210,7 +210,8 @@ export function boardRules(): AppRules {
     reads: {
       "teamboard.tasks.list.v1": {
         by: all,
-        in: ({ c, input }) => ({
+        // The person chose from the board that is open, so an app they narrowed never names another project's.
+        in: ({ c, input: { project: _another, ...input } }) => ({
           ...input,
           limit: 500,
           ...(c.how === "mine" ? { assignee: "me" } : {}),
@@ -262,7 +263,7 @@ export function boardRules(): AppRules {
           return { tasks, total: tasks.length };
         },
       },
-      "teamboard.fields.list.v1": { by: all, out: ({ c }, a) => ({ columns: columns(c, a.columns), fields: a.fields, cardFields: a.cardFields, template: a.template }) },
+      "teamboard.fields.list.v1": { by: all, in: () => ({}), out: ({ c }, a) => ({ columns: columns(c, a.columns), fields: a.fields, cardFields: a.cardFields, template: a.template }) },
       // Not here, so refused: the whole board as a file, its people and projects, and what an import would find.
     },
   };

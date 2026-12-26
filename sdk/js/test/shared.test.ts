@@ -1,6 +1,7 @@
 // Shared items (`mini.shared`, CONTRACT § 5 "Shared items").
 import { describe, expect, it, vi } from "vitest";
 import { DID_MAX, SHARED_KEY_MAX, SHARED_TITLE_MAX, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem, sharedKeyOf } from "@mini/types/sharedItem";
+import { PICK_TITLE_MAX, parsePickedItem, pickTitle } from "@mini/types/sharedPick";
 import { readyMini, tick } from "./harness";
 
 const shows = (fromApp: { type?: string; item?: unknown }[]) => fromApp.filter((m) => m.type === "shared.show").map((m) => m.item);
@@ -12,6 +13,9 @@ describe("the checks (shared with the shell)", () => {
   });
   it("makes a title one line of plain text, cuts it, and drops other fields", () => {
     expect(parseSharedItem({ key: "b1", title: "  Launch\n plan\u202e ", params: { path: "/etc" } })).toEqual({ key: "b1", title: "Launch plan" });
+    // The other marks that turn or hide text, and the blank letters that make a title of nothing.
+    expect(parseSharedItem({ key: "b1", title: "La\u061cun\u00adch\u180e" })?.title).toBe("Launch");
+    expect(parseSharedItem({ key: "b1", title: "\u3164\u115f\u1160\uffa0\u2800" })).toBeNull();
     expect(parseSharedItem({ key: "b1", title: "é".repeat(400) })?.title).toHaveLength(SHARED_TITLE_MAX);
     for (const bad of [null, "b1", { key: "b1" }, { key: "b1", title: " \n " }, { title: "x" }]) expect(parseSharedItem(bad)).toBeNull();
   });
@@ -112,6 +116,15 @@ describe("mini.shared over the bridge", () => {
     expect(shell.fromApp.filter((m) => m.type === "shared.show").map((m) => m.item)).toEqual([{ key: "b1", title: "Launch" }]);
   });
 
+  it("says which item the person took back, by its key alone, and nothing for what is no key", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.gone("b1");
+    for (const bad of ["", "a\nb", "x".repeat(2000), null, { key: "b1" }]) mini.shared.gone(bad as never);
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.gone").map(({ mini: _, type, ...rest }) => ({ type, ...rest }))).toEqual([{ type: "shared.gone", key: "b1" }]);
+  });
+
   it("asks only once Mini said there is a team, and forgets that with the item", async () => {
     const { mini, shell } = await readyMini();
     const heard: number[] = [];
@@ -160,5 +173,36 @@ describe("mini.shared over the bridge", () => {
     mini.shared.onOpen((key) => { opened.push(key); });
     await tick(5);
     expect(opened).toEqual(["b2"]);
+  });
+});
+
+describe("choosing one of the team's items", () => {
+  const item = { link: "mini://open?app=dev.mini.canvas&item=a&ws=ws", title: "Launch plan", app: "Canvas" };
+
+  it("asks the shell with the app's words, and gives the chosen item and nothing beside it", async () => {
+    const { mini, shell } = await readyMini();
+    const chosen = mini.shared.pick({ title: "Link a team item" });
+    await tick(5);
+    const ask = shell.fromApp.find((m) => m.type === "shared.pick");
+    expect(ask).toMatchObject({ title: "Link a team item" });
+    shell.send({ type: "shared.picked", re: ask?.id, item: { ...item, others: ["Budget"] } });
+    expect(await chosen).toEqual(item);
+  });
+
+  it("is null when nothing was chosen, and never rejects", async () => {
+    const { mini, shell } = await readyMini();
+    const chosen = mini.shared.pick();
+    await tick(5);
+    const ask = shell.fromApp.find((m) => m.type === "shared.pick");
+    expect(ask).not.toHaveProperty("title");
+    shell.send({ type: "shared.picked", re: ask?.id, item: null });
+    expect(await chosen).toBeNull();
+  });
+
+  it("reads the words and the answer strictly", () => {
+    expect(pickTitle(" Link\n it ")).toBe("Link it");
+    expect(pickTitle("x".repeat(200))).toHaveLength(PICK_TITLE_MAX);
+    for (const none of [undefined, 4, "", " \n "]) expect(pickTitle(none)).toBeUndefined();
+    for (const bad of [null, "x", {}, { ...item, link: "https://a.example" }, { ...item, link: 4 }, { ...item, title: "" }, { ...item, app: undefined }]) expect(parsePickedItem(bad)).toBeNull();
   });
 });

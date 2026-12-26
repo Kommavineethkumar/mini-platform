@@ -94,6 +94,8 @@ describe("a time for it", () => {
     const busy = helloTimes({ events: [taken, broken], busy: [], me, them, now: NOW });
     expect(busy.slots.length).toBeGreaterThan(0);
     expect(busy.slots.every((s) => s.start >= at(18) || s.end <= at(9))).toBe(true);
+    expect(free.goes).not.toContain("could not be loaded");
+    expect(helloTimes({ events: [], busy: [], missing: true, me, them, now: NOW }).goes).toContain("The busy times people share could not be loaded.");
     const shared = helloTimes({ events: [], busy: [{ id: "computer1~ben", value: { to: at(9) + 20 * 24 * HOUR, spans: [[at(9), at(18)]] }, by: "ben", at: NOW }], me, them, now: NOW });
     expect(shared.slots.some((s) => s.start < at(18) && s.end > at(9))).toBe(false);
   });

@@ -19,7 +19,7 @@ describe("mini.sidebar", () => {
   it("answers sidebar commands through mini.on and mini.sidebar.on", async () => {
     const { mini, shell } = await readyMini();
     const seen: unknown[] = [];
-    mini.on("sidebar.activate", (a: any) => { seen.push(["on", a]); });
+    mini.on("sidebar.activate", (a: unknown) => { seen.push(["on", a]); });
     const off = mini.sidebar.on("activate", (a) => { seen.push(["sb", a]); return { opened: a.id }; });
     mini.sidebar.on("snooze", ({ id, until }) => ({ id, until }));
     shell.send({ type: "command", name: "sidebar.activate", args: { id: "c1" }, id: "k1" });

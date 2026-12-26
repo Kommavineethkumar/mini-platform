@@ -37,6 +37,7 @@ describe("why an answer failed, in plain words", () => {
     ["invalid x-api-key", "did not accept your key", "settings"],
     ["You exceeded your current quota, please check your plan and billing details.", "no credit left", "settings"],
     ["Your credit balance is too low to access the API.", "no credit left", "settings"],
+    ["You exceeded your current quota, please check your plan and billing details. Please retry in 32.1s.", "too many requests", "retry"],
     ["Rate limit reached for requests per min.", "too many requests", "retry"],
     ["The server is overloaded. Please try again later.", "busy right now", "retry"],
     ["error sending request for url (http://127.0.0.1:9/v1)", "could not reach the AI service", "retry"],

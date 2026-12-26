@@ -104,7 +104,9 @@ export class ShortRun {
 
   /** One press: the lines that are kept already, and AT_MOST new ones for what has none. */
   private async press(): Promise<void> {
-    const visit = this.visit, missing = this.missing().filter((p) => !this.asked.has(p.id));
+    const visit = this.visit, all = this.missing().filter((p) => !this.asked.has(p.id)), missing = all.filter((p) => !p.plays);
+    // Something to watch or to hear stands with its title, and no line is asked for.
+    if (missing.length < all.length) this.set({ lines: { ...this.state.lines, ...this.inOwnWords(all.filter((p) => p.plays)) } });
     for (const p of missing) this.asked.add(p.id);
     this.missed = 0;
     const settled = new Set<string>(), kept: Record<string, Line> = {};

@@ -78,7 +78,7 @@ function notesHere(now: number): TeamNote[] {
     const n = v.item.note, app = "packageId" in n;
     return {
       id: v.id, stamp: n.id, at: n.createdAt, who: v.who, what: v.what, title: v.title, inline: !app, appId: targetOf(v.item).appId,
-      ...("taskId" in n ? { thing: { appId: TEAMBOARD_APP, key: n.taskId, title: v.title } } : {}),
+      ...(n.kind === "task_assigned" ? { given: true as const } : {}), ...("taskId" in n ? { thing: { appId: TEAMBOARD_APP, key: n.taskId, title: v.title } } : {}),
     };
   });
 }

@@ -69,11 +69,11 @@ export function tileNeeds(ref: { t: string; id?: string }): FollowedCap | null {
   return null;
 }
 
-/** The area's name in a sentence, as the map names its tile ("Other apps' actions", "Activity log"). */
-export const AREA_WORDS: Readonly<Record<FollowedCap, string>> = { [INVOKE_CAP]: "other apps' actions", [ACTIVITY_CAP]: "the activity log" };
+/** The area's name in a sentence, as the map names its tile ("Other apps", "Activity log"). */
+export const AREA_WORDS: Readonly<Record<FollowedCap, string>> = { [INVOKE_CAP]: "the use of other apps", [ACTIVITY_CAP]: "the activity log" };
 
 /**
- * The one line a stopped tile shows in place of Couldn't refresh and Retry: "You took back other apps' actions from the
+ * The one line a stopped tile shows in place of Couldn't refresh and Retry: "You took back the use of other apps from the
  * Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31." The last sentence only when the tile still
  * shows something read before; "It looked again at 15:40 and it is still not allowed." when the person's Refresh was refused.
  */
@@ -89,7 +89,7 @@ export const stoppedPart = (cap: FollowedCap): string => `Stopped: you took back
 
 /** What a pinned action or an item's button says when pressed while other apps' actions are taken back. Nothing was run. */
 export const pressRefused = (): string =>
-  "Nothing was run: you took back other apps' actions from the Dashboard. You can allow it again on the Dashboard's page in the Library.";
+  "Nothing was run: you took back the use of other apps from the Dashboard. You can allow it again on the Dashboard's page in the Library.";
 
 /** Where "Open in Library" goes: the Dashboard's own page in the Library, at what it can reach. It only opens the page. */
 export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.dashboard", now);

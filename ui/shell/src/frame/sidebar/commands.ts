@@ -14,7 +14,7 @@ import { activeContext, appById, contexts, focusView, focused, hiddenFrames, lay
 import { columns, type ViewItem } from "../../state/layout";
 import { discarding, mountedFrames, parked } from "../../state/frames";
 import { isNoHandler, orderFrames, saysNoHandler } from "../../state/uiFrames";
-import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
+import { appName, hideOptimistically, isSynthetic, showKept, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { opensPlace as goesToPlace, placeOf } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
@@ -99,21 +99,47 @@ function openAnother(appId: string, viewId: string | undefined, answer: unknown)
   return true;
 }
 
-/** "New …" on an open app's row (the `create` words of its `shell.sidebar` capability): the app comes to the front and makes one. */
-export async function sidebarCreate(appId: string): Promise<void> {
+/** A view of the workspace in front, or one that has not said which it works in. */
+const inFront = (c: FrameCtx | undefined): boolean => !c?.context || !activeContext.value || sameContext(c.context, activeContext.value);
+
+/** The view of `appId` in use comes to the front (its main view opens when there is none), and answers its frame once it is ready. */
+async function bringForward(appId: string): Promise<{ ctx: FrameCtx; mainView: string } | null> {
   const app = appById.value.get(appId);
   const mainView = app?.manifest.views[0]?.id;
-  if (!app?.enabled || !mainView) return;
-  // The view of it in use, else one on screen, else a hidden one or a new one.
-  const views = layout.value.items.filter((i) => i.appId === appId && i.slot !== "sidebar-panel");
+  if (!app?.enabled || !mainView) return null;
+  // The view of it in use, else one on screen, else a hidden one or a new one. One that works in another workspace (D103) is not asked.
+  const views = layout.value.items.filter((i) => i.appId === appId && i.slot !== "sidebar-panel" && inFront(frameById(i.id)));
   const here = views.find((i) => i.id === focused.value?.id) ?? views[0];
   if (here) focusView(here.id);
   const id = here?.id ?? openView({ appId, viewId: mainView });
   const ctx = id ? await frameFor(id, 8000) : null;
-  if (!ctx) return;
-  const res = await callFrame(ctx, "sidebar.create", {}, 5000);
-  if (res.error) { if (!isNoHandler(res.error)) toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return; }
-  openAnother(appId, mainView, res.output);
+  return ctx ? { ctx, mainView } : null;
+}
+
+/** "New …" on an open app's row (the `create` words of its `shell.sidebar` capability): the app comes to the front and makes one. */
+export async function sidebarCreate(appId: string): Promise<void> {
+  const front = await bringForward(appId);
+  if (!front) return;
+  const res = await callFrame(front.ctx, "sidebar.create", {}, 5000);
+  if (res.error) { if (!isNoHandler(res.error)) toast(res.error.message ?? `${appName(appId)} could not do that.`, { private: true, icon: "warn" }); return; }
+  openAnother(appId, front.mainView, res.output);
+}
+
+/**
+ * Hand one view of an app something the person just pressed for, in front of them. `args` is asked for once that view is ready, and null
+ * then means that it may not be said any more: nothing is sent. Answers the app's own answer, or null.
+ */
+export async function handToView(appId: string, name: string, args: (ctx: FrameCtx) => unknown): Promise<unknown> {
+  const ctx = (await bringForward(appId))?.ctx;
+  if (!ctx || !inFront(ctx)) return null;
+  for (;;) {
+    const say = args(ctx);
+    if (!say) return null;
+    const res = await callFrame(ctx, name, say);
+    if (saysNoHandler(res.error) && starting(ctx)) { await new Promise((r) => setTimeout(r, AGAIN_MS)); continue; }
+    if (res.error) { toast(saysNoHandler(res.error) ? `${appName(appId)} needs an update to do that.` : res.error.message ?? `${appName(appId)} could not do that.`, { private: true, icon: "warn" }); return null; }
+    return res.output ?? null;
+  }
 }
 
 // The rows pressed last, so a press that still waits for its app gives way to a later one. Rows opened together count as one press.
@@ -127,14 +153,17 @@ let hn = 0;
 /**
  * Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. `into` (activate only) names a
  * pane of the row's app to show it in (Kin's "Open beside" with two rows of one app): only that pane's frame is asked, so the
- * row never lands in the other pane of the app instead; a row whose own view is on screen still goes there.
+ * row never lands in the other pane of the app instead; a row whose own view is on screen still goes there. `refused` is told why
+ * the app did not do it, in place of a notice, for a caller that says it in one of its own (palette/groupRun.ts).
  */
-export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}, into?: string): Promise<unknown> {
+export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}, into?: string, refused?: (why: string) => void): Promise<unknown> {
+  const no = (why: string, o: { private?: boolean } = {}): null => { if (refused) refused(why); else toast(why, { ...o, icon: "warn" }); return null; };
   const app = appById.value.get(e.appId);
-  if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
+  if (!app || !app.enabled) return no("That app is not available in this workspace.");
   const mainView = app.manifest.views[0]?.id;
   const mine = cmd === "activate" ? newPress() : 0;
-  if (cmd === "close") hideOptimistically(e);
+  // An open page that repeats is not gone when it is closed: it waits under Later until its next time, so its row is not hidden.
+  if (cmd === "close" && !(e.snoozeRepeat && !e.snoozedUntil)) hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
   // A tab another window holds stays there: that window comes forward, on that tab (tabFromWindow.ts is its side).
@@ -214,10 +243,15 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
     if (saysNoHandler(res.error) && starting(next.ctx)) again.add(next.ctx.itemId);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
-    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
+    if (res.error) return no(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true });
     if (cmd === "activate" || opensPlace) openAnother(e.appId, mainView, res.output);
     // A hidden view that keeps its row ("Discard your changes?") is asking something: it comes to the front, so the person can answer.
-    if (cmd === "close" && hiddenHome?.id === next.ctx.itemId && (res.output as { closed?: unknown } | null | undefined)?.closed === false) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
+    // Not every row names its view (a Terminal session is the app's, whichever view shows it), so it goes by the one that answered.
+    if (cmd === "close" && (res.output as { closed?: unknown } | null | undefined)?.closed === false) {
+      showKept(e);
+      const asks = parked.value.find((p) => p.item.id === next.ctx.itemId)?.item;
+      if (asks) openView({ appId: e.appId, viewId: asks.viewId, back: asks.id });
+    }
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;
@@ -234,7 +268,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
       res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
     }
     // The app's refusal is said here too: with the app not open, this is the only place its words can reach the person.
-    if (res.error && !isNoHandler(res.error) && res.error.code !== "timeout") { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
+    if (res.error && !isNoHandler(res.error) && res.error.code !== "timeout") return no(res.error.message ?? `${app.manifest.name} could not do that.`);
     return res.output ?? null;
   } finally {
     setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);

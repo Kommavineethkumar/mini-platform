@@ -20,7 +20,7 @@ export function RecallSection() {
     <SettingGroup id="layout-history" title="Layout history" sub={`Which apps were open side by side, kept on this computer for ${RECALL_DAYS} days.`}>
       <Setting id="forget-layout-history" title="Delete layout history"
         sub={n === 0 ? "Nothing is kept yet." : `${n} ${n === 1 ? "layout" : "layouts"} kept.`}
-        help={`No page text or private views are kept: only the apps, their places and the time${titlesOn ? ", and titles while Keep titles too is on" : ""}. Deleting it can't be undone. To take out one layout, press Forget on it in Layouts I had. To take out one file, site or note, press Forget on it in the sketch. In the palette, Forget (or Shift+Delete) does the same on a found layout or thing. Delete browsing data also takes the sites and page titles kept in that range out of these layouts.`}
+        help={`No page text or private views are kept: only the apps, their places and the time${titlesOn ? ", and titles while Keep titles too is on" : ""}. Deleting it can't be undone. To take out one layout, press Forget on it in Layouts I had. To take out one file, site or note, press Forget on it in the sketch. In the command bar, Forget (or Shift+Delete) does the same on a found layout or thing. Delete browsing data also takes the sites and page titles kept in that range out of these layouts.`}
         control={<Button kind="danger" disabled={n === 0} onClick={() => setConfirm(true)}>Delete layout history</Button>} />
       <Setting id="layout-history-titles" title="Keep titles too"
         sub={titlesOn ? (titled ? `Titles kept for ${titled} ${titled === 1 ? "layout" : "layouts"}.` : "Titles are kept from the next layout.") : "Off. Only apps, places and times are kept."}

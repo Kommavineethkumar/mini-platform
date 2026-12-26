@@ -27,10 +27,10 @@ describe("rows that take what was typed", () => {
     expect(titles()).toEqual(["Shelve a book: “buy milk”", "Define: “buy milk”", "Look in Books for “buy milk”"]);
     expect(titles({ query: "  " })).toEqual([]);
     expect(titles({ query: "b" })).toEqual(["Shelve a book: “b”", "Define: “b”"]);
-    expect(titles({ query: `${"long ".repeat(30)}\nend` })[1]!.length).toBeLessThan(60);
+    expect(titles({ query: `${"long ".repeat(30)}\nend` })[1].length).toBeLessThan(60);
   });
   it("leave out one that is listed for the words anyway, or whose alias was typed", () => {
-    expect(titles({ listed: [rows[0]!] })).toEqual(["Define: “buy milk”", "Look in Books for “buy milk”"]);
+    expect(titles({ listed: [rows[0]] })).toEqual(["Define: “buy milk”", "Look in Books for “buy milk”"]);
     expect(titles({ query: "d milk", aliases: { "own:define": "d" } })).not.toContain("Define: “d milk”");
   });
   it("are six at most, those used most first", () => {
@@ -56,7 +56,7 @@ describe("which apps are asked", () => {
   it("is none that is off, whose action is not offered, or changes something", () => {
     expect(appSearches([{ ...books, enabled: false }], actions, NO_LAUNCHER_SETTINGS)).toEqual([]);
     expect(appSearches([books], [], NO_LAUNCHER_SETTINGS)).toEqual([]);
-    expect(appSearches([books], [{ ...actions[0]!, sideEffect: "local" }], NO_LAUNCHER_SETTINGS)).toEqual([]);
+    expect(appSearches([books], [{ ...actions[0], sideEffect: "local" }], NO_LAUNCHER_SETTINGS)).toEqual([]);
   });
 });
 

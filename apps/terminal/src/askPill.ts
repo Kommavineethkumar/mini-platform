@@ -1,5 +1,5 @@
 /**
- * The "Ask the agent" pill that floats next to a terminal selection. It is the same action as the toolbar button, the
+ * The "Ask the Agent" pill that floats next to a terminal selection. It is the same action as the toolbar button, the
  * context menu and the shortcut (`askAgent` in App.tsx), placed where the eye already is once a block is selected.
  * Nothing is sent by showing it: the click opens the Agent app with the output attached and the prompt prefilled.
  */
@@ -81,8 +81,8 @@ export class AskPill {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "askpill";
-    b.textContent = "Ask the agent";
-    b.title = "Ask the agent about the selection";
+    b.textContent = "Ask the Agent";
+    b.title = "Ask the Agent about the selection";
     // A press must not collapse the selection it is about to send.
     b.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
     b.addEventListener("click", (e) => { e.stopPropagation(); this.onAsk(); });

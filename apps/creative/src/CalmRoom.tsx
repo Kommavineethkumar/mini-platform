@@ -263,7 +263,7 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
                     </span>
                   ) : (
                     <span class="calm-acts">
-                      <Button size="sm" kind="ghost" icon={quiet ? "play" : "pause"} pressed={quiet} onClick={() => person(who, { quiet: !quiet })}>
+                      <Button size="sm" kind="ghost" icon={quiet ? "play" : "pause"} pressed={quiet} label={`${quiet ? "Resume reactions" : "Pause reactions"} from ${p.name}`} onClick={() => person(who, { quiet: !quiet })}>
                         {quiet ? "Resume reactions" : "Pause reactions"}
                       </Button>
                       <IconButton icon="logout" label={`Ask ${p.name} to leave`} onClick={() => setAsking(p.id)} />
@@ -282,7 +282,7 @@ export function CalmPanel({ state, live, lanes, me, onClose }: {
                 <li key={p.person.id} class="calm-person">
                   <span class="calm-dot" aria-hidden="true" />
                   <span class="calm-name">{p.person.name}<span class="muted"> · asked to leave</span></span>
-                  <span class="calm-acts"><Button size="sm" kind="ghost" onClick={() => person(p.person, { out: false })}>Let back in</Button></span>
+                  <span class="calm-acts"><Button size="sm" kind="ghost" label={`Let back in: ${p.person.name}`} onClick={() => person(p.person, { out: false })}>Let back in</Button></span>
                 </li>
               ))}
             </ul>

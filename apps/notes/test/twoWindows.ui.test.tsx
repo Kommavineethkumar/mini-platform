@@ -1,0 +1,138 @@
+// @vitest-environment happy-dom
+// One note of this device open in two places at once: another window, or the Agent adding a line while the person types. The view
+// runs against the real worker on a storage in memory, and the other writer is a second caller of the same worker.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+
+const at = vi.hoisted(() => ({ ctx: undefined as unknown, noteId: "", saves: 0, gate: undefined as Promise<void> | undefined, fail: undefined as number | undefined, lose: false, listeners: new Map<string, Set<(v: unknown) => void>>() }));
+const lost = () => Object.assign(new Error("Can't reach Mini"), { code: "network_error" });
+const ctx = () => at.ctx as ReturnType<typeof fakeCtx>["ctx"];
+vi.mock("@mini/sdk", async (actual) => ({
+  ...(await actual<object>()),
+  mini: {
+    context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return { noteId: at.noteId }; }, slot: "full-page" },
+    on: (name: string, cb: (v: unknown) => void) => { const all = at.listeners.get(name) ?? new Set(); at.listeners.set(name, all); all.add(cb); return () => { all.delete(cb); }; },
+    handle: () => () => {}, sidebar: { on: () => () => {} },
+    ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
+    typed: () => ({ call: async (action: keyof typeof worker, input: unknown) => {
+      if (action === "notes.update.v1") {
+        at.saves++; await at.gate;
+        if (at.fail !== undefined && at.fail-- <= 0) throw lost();
+      }
+      const out = structuredClone(await (worker[action] as (i: unknown, c: unknown) => unknown)(input, ctx()));
+      if (action === "notes.update.v1" && at.lose) throw lost();
+      return out;
+    } }),
+    kv: { get: async () => null, set: async () => {} },
+  },
+}));
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+import { mini } from "@mini/sdk";
+import { App } from "../src/App";
+
+let root: HTMLElement;
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const editor = () => root.querySelector("textarea") as HTMLTextAreaElement;
+const type = (text: string) => act(async () => { const ta = editor(); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+const stored = async () => (await worker["notes.get.v1"]({ id: at.noteId }, ctx())).note;
+/** The other window saves: the same action, on what it read. */
+const otherWindow = async (change: (text: string) => string) => { await vi.advanceTimersByTimeAsync(5); await worker["notes.update.v1"]({ id: at.noteId, text: change((await stored()).text) }, ctx()); };
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  at.ctx = fakeCtx().ctx; at.saves = 0; at.gate = undefined; at.fail = undefined; at.lose = false; at.listeners.clear();
+  at.noteId = (await worker["notes.create.v1"]({ text: "Trip\n- tickets\n- hotel\n" }, ctx())).id;
+  root = document.body.appendChild(document.createElement("div"));
+  await act(async () => { render(<App />, root); });
+  await pass(50);
+  expect(editor().value).toBe("Trip\n- tickets\n- hotel\n");
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.clearAllMocks(); vi.useRealTimers(); });
+
+it("keeps what another window saved while words here were waiting to be saved", async () => {
+  await type("Trip to Rome\n- tickets\n- hotel\n");
+  await otherWindow((t) => `${t}- insurance\n`);
+  await pass(2_000);
+  expect((await stored()).text).toBe("Trip to Rome\n- tickets\n- hotel\n- insurance\n");
+  expect(editor().value).toBe("Trip to Rome\n- tickets\n- hotel\n- insurance\n");
+  expect(root.textContent).toContain("Saved");
+});
+
+it("keeps what is typed while a save is on its way, too", async () => {
+  await type("Trip to Rome\n- tickets\n- hotel\n");
+  let open = () => {};
+  at.gate = new Promise((r) => { open = r; });
+  await pass(800);
+  await otherWindow((t) => `${t}- insurance\n`);
+  await type("Trip to Rome\n- tickets booked\n- hotel\n");
+  await act(async () => { open(); await vi.advanceTimersByTimeAsync(2_000); });
+  expect((await stored()).text).toBe("Trip to Rome\n- tickets booked\n- hotel\n- insurance\n");
+  expect(editor().value).toBe("Trip to Rome\n- tickets booked\n- hotel\n- insurance\n");
+});
+
+it("keeps the other version in History when both changed the same words", async () => {
+  await type("Trip to Rome\n- tickets\n- hotel\n");
+  await otherWindow((t) => t.replace("Trip", "Trip to Lisbon"));
+  await pass(2_000);
+  expect((await stored()).text).toBe("Trip to Rome\n- tickets\n- hotel\n");
+  const { revisions } = await worker["notes.revisions.list.v1"]({ id: at.noteId }, ctx());
+  expect(revisions.map((r) => r.text)).toContain("Trip to Lisbon\n- tickets\n- hotel\n");
+  expect(vi.mocked(mini.ui.toast).mock.calls.flat().join(" ")).toContain("History");
+});
+
+it("saves as before when only a pin changed elsewhere, and asks nothing extra of a note nobody else touched", async () => {
+  await type("Trip\n- tickets\n- hotel\n- food\n");
+  await pass(2_000);
+  expect(at.saves).toBe(1);
+  await worker["notes.update.v1"]({ id: at.noteId, pinned: true }, ctx());
+  await type("Trip\n- tickets\n- hotel\n- food\n- maps\n");
+  await pass(2_000);
+  expect(await stored()).toMatchObject({ text: "Trip\n- tickets\n- hotel\n- food\n- maps\n", pinned: true });
+  expect(root.textContent).toContain("Saved");
+});
+
+it("keeps the newest words when the save after laying both together fails", async () => {
+  await type("Trip to Rome\n- tickets\n- hotel\n");
+  let open = () => {};
+  at.gate = new Promise((r) => { open = r; });
+  await pass(800);
+  await otherWindow((t) => `${t}- insurance\n`);
+  await type("Trip to Rome\n- tickets booked\n- hotel\n");
+  at.fail = 1; // the first save is refused as changed since; the one after it does not arrive
+  await act(async () => { open(); await vi.advanceTimersByTimeAsync(2_000); });
+  expect(root.textContent).toContain("Not saved");
+  expect(editor().value).toBe("Trip to Rome\n- tickets booked\n- hotel\n- insurance\n");
+  at.fail = undefined;
+  await act(async () => { window.dispatchEvent(new Event("pagehide")); await vi.advanceTimersByTimeAsync(100); });
+  expect((await stored()).text).toBe("Trip to Rome\n- tickets booked\n- hotel\n- insurance\n");
+});
+
+it("does not say a word twice when the answer to a save was lost and typing went on", async () => {
+  await type("Trip\n- tickets\n- hotel booked\n");
+  at.lose = true;
+  await pass(800);
+  expect(root.textContent).toContain("Not saved");
+  at.lose = false;
+  await type("Trip\n- tickets\n- hotel booked in May\n");
+  await pass(2_000);
+  expect((await stored()).text).toBe("Trip\n- tickets\n- hotel booked in May\n");
+});
+
+it("keeps a line the Agent added while a line was being typed, with nothing left unsaved", async () => {
+  await type("Trip\n- tickets\n- hotel\n- sun cream\n");
+  await vi.advanceTimersByTimeAsync(5);
+  await worker["notes.append.v1"]({ id: at.noteId, text: "Flight is at 9:40" } as never, { ...ctx(), actor: { kind: "agent" } } as never);
+  await pass(2_000);
+  expect((await stored()).text).toContain("- sun cream");
+  expect((await stored()).text).toContain("Flight is at 9:40");
+  expect(editor().value).toBe((await stored()).text);
+});
+
+it("saves what was typed last when Mini quits or a new version of Notes comes in, without waiting for a pause in the typing", async () => {
+  await type("Trip\n- tickets\n- hotel\n- the last words\n");
+  await act(async () => { for (const tell of [...(at.listeners.get("lifecycle") ?? [])]) tell({ state: "discarding" }); await vi.advanceTimersByTimeAsync(20); });
+  expect((await stored()).text).toBe("Trip\n- tickets\n- hotel\n- the last words\n");
+});

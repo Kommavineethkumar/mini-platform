@@ -1,5 +1,6 @@
 // The import window as App opens it: which room the events go to, the record of the last import, and its way back, both from
 // the message right after it and from the window later (docs/design/bring-and-keep.md).
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
@@ -15,8 +16,8 @@ const SAVE_EVERY = 250;
 
 export interface CalendarImportProps<R extends ImportRoom> {
   open: boolean;
-  /** A file brought to Schedule from elsewhere in Mini: read as soon as the window is open. */
-  file?: File | null;
+  /** Files brought to Schedule from elsewhere in Mini: read as soon as the window is open. */
+  files?: BroughtFile[] | null;
   onClose: () => void;
   /** Where an import goes here: this person's Only me events, their own personal schedule, or nowhere. Never a shared one. */
   to: "private" | "own" | null;
@@ -27,9 +28,17 @@ export interface CalendarImportProps<R extends ImportRoom> {
   othersSeeBusy: boolean;
   /** Filled in with what the message's button does. */
   back: MutableRef<(() => void) | null>;
+  /** Bring this day in sight: the first of what was added that is still to come, else the last of it. */
+  show: (day: number) => void;
   explain: (e: unknown) => string;
   /** Clears what was said before, and says something: `wrong` as a problem. */
   say: (text: string | null, wrong?: boolean) => void;
+}
+
+/** The day to look at after an import: of the first event still to come, else of the latest one. */
+export function dayToShow(events: readonly IcsEvent[], now: number): number | null {
+  const starts = events.map((e) => e.value.start), coming = events.filter((e) => e.value.end > now).map((e) => e.value.start);
+  return coming.length ? coming.reduce((a, b) => Math.min(a, b)) : starts.length ? starts.reduce((a, b) => Math.max(a, b)) : null;
 }
 
 /** Always there while the schedule is, so the message's button works after the window has closed. */
@@ -68,6 +77,8 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
     if (!here(t)) return;
     if (items.length) await keep({ ...record, items });
     close();
+    const day = items.length ? dayToShow(events.slice(0, items.length), Date.now()) : null;
+    if (day !== null) now.current.show(day);
     const { say, explain } = now.current;
     if (failure !== undefined || items.length < events.length) {
       say(`${items.length.toLocaleString()} of ${eventsSaid(events.length)} ${items.length === 1 ? "was" : "were"} added. ${failure !== undefined ? `The rest could not be saved: ${explain(failure)}` : "The rest could not be saved."}`, true);
@@ -100,7 +111,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
   // The room it was opened for went away (another workspace, a closed schedule): the window goes with it.
   const showing = o.open && target && here(target) ? target : null;
   return showing && (
-    <ImportDialog file={o.file ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
+    <ImportDialog files={o.files ?? null} host={o.host} existing={(id) => showing.room.get(id)?.value} held={o.held(showing.private)} onlyMe={showing.private} othersSeeBusy={o.othersSeeBusy}
       last={last} onAdd={(events, from, left, onProgress) => add(showing, events, from, left, onProgress)} onTakeBack={() => void takeBack()} onClose={close} />
   );
 }

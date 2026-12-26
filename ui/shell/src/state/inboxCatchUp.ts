@@ -8,6 +8,7 @@ import { CATCH_UP_AFTER_MS, catchUp, since } from "./inboxCatchUpLogic";
 import { arrivalSentence, flatten, group, noteTitle, workKey } from "./inboxLogic";
 import { backWords, snoozeKey } from "./inboxSnoozeLogic";
 import { noteWords } from "./itemDiscussions";
+import { onNativeFocus, onWindowFront } from "./menusCore";
 import { contexts, toast, windowAttended } from "./store";
 
 /** When a Mini window on this computer was last in front: a time, shared by the windows, so going from one to another is not being away. */
@@ -29,8 +30,9 @@ function leave(): void {
   left ??= { at: Date.now(), team: teamKey(), keys: new Set(inboxItems.peek().filter((i) => !asleep.has(workKey(i))).map((i) => i.key)) };
 }
 
-function back(): void {
-  if (!left || !windowAttended()) return;
+/** `front`: the desktop said this window is in front (the keyboard may be in a native page, where this page has no focus). */
+function back(front = false): void {
+  if (!left || !(front || windowAttended())) return;
   clearTimeout(coming);
   coming = setTimeout(() => { const was = left; left = null; if (was) void say(was); }, SETTLE_MS);
 }
@@ -59,6 +61,9 @@ export function wireCatchUp(): void {
   if (wired || typeof window === "undefined") return;
   wired = true;
   window.addEventListener("blur", leave);
-  window.addEventListener("focus", back);
+  window.addEventListener("focus", () => back());
+  // Left or came back while working inside an app: only the desktop says so, this page gets no `blur` or `focus`.
+  onNativeFocus((why) => { if (why === "blur") leave(); });
+  onWindowFront(() => back(true));
   document.addEventListener("visibilitychange", () => { leave(); back(); });
 }

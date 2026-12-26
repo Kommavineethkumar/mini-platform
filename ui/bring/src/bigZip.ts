@@ -2,7 +2,7 @@
 // for are read, and each one comes as a stream. Meant for the exports of chat services, which carry gigabytes of pictures beside
 // the one file that matters. The same care as unzip.ts: sizes are counted as they unpack, and a path that climbs is left out.
 import { FileRefusal, megabytes } from "./text";
-import { safePath } from "./unzip";
+import { damaged, packing, safePath } from "./unzip";
 
 export interface BigZipLimits {
   /** Largest ZIP to open at all. */
@@ -16,8 +16,6 @@ export interface BigZipLimits {
 
 export interface StreamedEntry { path: string; name: string; /** What it takes inside the ZIP. */ packed: number; stream(): ReadableStream<Uint8Array> }
 
-const damaged = (): FileRefusal => new FileRefusal("This file is damaged, so it could not be opened.", "damaged");
-const packing = (): FileRefusal => new FileRefusal("This file is packed in a way Mini can't read. Unpack it first, then choose the files inside.", "packing");
 const DIRECTORY_MAX = 32 * 1024 * 1024;
 
 const bytesOf = async (blob: Blob): Promise<Uint8Array> => new Uint8Array(await blob.arrayBuffer());

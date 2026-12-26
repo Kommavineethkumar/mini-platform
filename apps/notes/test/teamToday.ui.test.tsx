@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope, type WireOp } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
@@ -201,6 +202,7 @@ describe("Today", () => {
     await ben.update(ID, note(ID, `${T}- Ben: copy`)); await tick();
     expect(said()).toBeUndefined();
     await press(way());
+    await showWords(host);
     expect(box().value).toBe(`${T}- Ben: copy`);
     expect(button("Write my line")).toBeUndefined();
   });

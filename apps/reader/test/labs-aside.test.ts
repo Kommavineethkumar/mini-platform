@@ -55,7 +55,7 @@ describe("readAside", () => {
     await expect(s.readAside({ path: "../x.pdf" })).rejects.toThrow();
     put("b.pdf", [["x"]]);
     h.openPdf.mockRejectedValueOnce(new Error("Invalid PDF structure"));
-    await expect(s.readAside({ path: "b.pdf" })).rejects.toThrow("This file could not be opened as a PDF.");
+    await expect(s.readAside({ path: "b.pdf" })).rejects.toThrow("This PDF could not be opened.");
     h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
     await expect(s.readAside({ path: "b.pdf" })).rejects.toBeInstanceOf(PdfPasswordError);
     // None of it stops the next read.

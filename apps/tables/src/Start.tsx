@@ -1,12 +1,15 @@
 // The screen with no table open: the files opened here lately, the table files found in the workspace, and a way to open one from
 // this computer. It says what to do when there is nothing to choose from.
-import { ago, Button, Empty, Icon, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
+import { ago, Button, Empty, Icon, LinkButton, platformKind, Skeleton, Spinner, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
+import { FindFile } from "./FindFile";
 import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
+import type { Listed } from "./teamTables";
+import type { TeamTables } from "./useTeamTables";
 import { findTables, type Found, type Walked } from "./walk";
 import { count, isNoFolder } from "./words";
 
@@ -38,8 +41,12 @@ export function useTables(place: Place, turn: number, taken: boolean): Tables {
 }
 
 /** `turn` changes when the person comes back, and the list is looked up again under what is on screen. */
-export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade }: {
+export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade, first, onExample, team, onTeam }: {
   place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void; onNew: () => void; onPaste: () => void; onMade: (m: Made) => void;
+  /** How often Mini asked for the first step, and the example for someone with no table at hand. */
+  first: number; onExample: () => void;
+  /** The team's tables; undefined in a personal workspace. */
+  team?: TeamTables; onTeam: (t: Listed) => void;
 }) {
   const { recent, setRecent, made, setMade, look } = useTables(place, turn, taken);
   const [words, setWords] = useState("");
@@ -56,11 +63,18 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const known = new Set((recent ?? []).map((r) => r.path));
   const rest = look.files.filter((f) => !known.has(f.path) && fits(f.path));
   const latelyShown = wanted || all ? lately : lately.slice(0, 5), restShown = wanted || all ? rest : rest.slice(0, FIRST);
-  const hidden = lately.length - latelyShown.length + rest.length - restShown.length;
   const drafts = made.filter((m) => fits(m.name));
-  const total = made.length + known.size + look.files.filter((f) => !known.has(f.path)).length;
+  // A few, the newest first; the box finds the others, as it does for files.
+  const shared = (team?.tables ?? []).filter((t) => fits(t.name)), sharedShown = wanted || all ? shared : shared.slice(0, 5);
+  const total = (team?.tables?.length ?? 0) + made.length + known.size + look.files.filter((f) => !known.has(f.path)).length;
+  const hidden = lately.length - latelyShown.length + rest.length - restShown.length + shared.length - sharedShown.length;
   const waiting = recent === null || (look.state === "looking" && !look.files.length);
   const slow = useDelayed(waiting);
+  // A file taken out of "Opened lately" goes to the others of the workspace, and a deleted table fades where it stood. The box moves nothing.
+  useListMotion(box, [...sharedShown.map((t) => `team:${t.id}`), ...drafts.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
+
+  const none = !waiting && !total;
+  useEffect(() => { if (first && none) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, [first, none]);
 
   const forget = (path: string) => { setRecent((r) => r?.filter((x) => x.path !== path) ?? null); void place.keep.forget(path).catch(() => {}); };
 
@@ -70,22 +84,33 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
     place.undo(`Deleted ${m.name}`, () => { void place.keep.keepMade(m).then(() => setMade((l) => [m, ...l.filter((x) => x.key !== m.key)])); });
   };
 
-  if (!waiting && !total) {
-    const say = look.state === "no-folder" ? "This workspace has no folder yet. You can still open a CSV or Excel file from this computer."
-      : look.state === "failed" ? "The workspace folder could not be looked through. You can still open a CSV or Excel file from this computer."
-        : "Put a CSV or Excel file in your workspace folder and it shows up here. You can also drop one on this page.";
-    return <div class="start start-none"><Empty level={1} icon="grid" title="No tables yet" sub={say} action={<div class="start-ways"><Button kind="primary" onClick={onNew}>New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>Open a file from this computer</Button></div>} /></div>;
+  if (none) {
+    const say = look.state === "no-folder" || look.state === "failed" ? "Open a CSV or Excel file, or paste cells, and ask in plain words, like “total by month”."
+      : "Open a CSV or Excel file, or paste cells, and ask in plain words, like “total by month”. Files in your workspace folder show up here.";
+    return <div class="start start-none" ref={box}><Empty level={1} icon="grid" title="Ask a table a question" sub={say}
+      action={<>
+        <div class="start-ways"><Button kind="primary" onClick={onPick}>Open a file from this computer</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onNew}>New table</Button></div>
+        <p class="start-example">No table at hand? <LinkButton size="inline" onClick={onExample}>Try an example</LinkButton></p>
+      </>} /></div>;
   }
+  // On Linux the window is not given a file that is dropped on it (App.tsx `mayBeUngiven`).
+  const drops = platformKind() !== "linux";
   return (
     <div class="start" ref={box}>
       <header class="start-head">
-        <div><h1>Open a table</h1><p>CSV and Excel files. You can also drop one here.</p></div>
+        <div><h1>Open a table</h1><p>CSV and Excel files.{drops && " You can also drop one here."}</p></div>
         <div class="start-ways"><Button onClick={onNew} icon="plus">New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>From this computer</Button></div>
       </header>
-      {total >= FILTER_FROM && <div class="start-find"><Icon name="search" size={14} />
-        <input class="inp" type="text" value={words} placeholder="Find a file" aria-label="Find a file" spellcheck={false} onInput={(e) => setWords(e.currentTarget.value)} /></div>}
+      {total >= FILTER_FROM && <FindFile words={words} onWords={setWords} list=".start" />}
+      {team && sharedShown.length > 0 && <section aria-label={`Shared with ${team.place}`}><h2>Shared with {team.place}</h2><ul class="files" onKeyDown={moveRows}>
+        {sharedShown.map((t) => <li key={t.id} data-flip-key={`team:${t.id}`}>
+          <button type="button" class="files-open" data-col="open" onClick={() => onTeam(t)}>
+            <Icon name="users" size={15} /><span class="files-name">{t.name}</span><span class="files-folder">{t.by.id === team.me.id ? "Shared by you" : `From ${t.by.name || "a teammate"}`}</span><span class="files-time num">{ago(t.at)}</span>
+          </button>
+        </li>)}
+      </ul></section>}
       {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files" onKeyDown={moveRows}>
-        {drafts.map((m) => <li key={m.key}>
+        {drafts.map((m) => <li key={m.key} data-flip-key={`made:${m.key}`}>
           <button type="button" class="files-open" data-col="open" onClick={() => onMade(m)}>
             <Icon name="grid" size={15} /><span class="files-name">{m.name}</span><span class="files-folder">{count(m.rows.filter((r) => r.some((c) => c.trim())).length, "row")}{m.source?.site ? `, from ${m.source.site}` : ""}</span><span class="files-time num">{ago(m.at)}</span>
           </button>
@@ -99,7 +124,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
         {restShown.length > 0 ? <ul class="files" onKeyDown={moveRows}>{restShown.map((f) => <Row key={f.path} path={f.path} note="" time={found.get(f.path)?.mtime ? ago(f.mtime) : ""} onOpen={onOpen} />)}</ul>
           : slow && <div class="files-wait" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} height={14} width={`${62 - i * 9}%`} />)}</div>}
       </section>}
-      {wanted && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
+      {wanted && !shared.length && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
       {hidden > 0 && <button type="button" class="start-more" onClick={() => setAll(true)}>Show {hidden} more</button>}
       {look.part && (all || wanted) && <p class="start-note">Only part of the workspace was looked through. A file that is not listed can be opened from Files.</p>}
     </div>
@@ -109,7 +134,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
 export function Row({ path, note, time, onOpen, onForget }: { path: string; note: string; time: string; onOpen: (path: string) => void; onForget?: () => void }) {
   const name = basename(path);
   return (
-    <li>
+    <li data-flip-key={path}>
       <button type="button" class="files-open" data-col="open" onClick={() => onOpen(path)} title={path}>
         <Icon name="grid" size={14} />
         <span class="files-name">{name}</span>

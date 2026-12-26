@@ -3,7 +3,7 @@
 // people who change different things both keep theirs; of two who change the same thing at once, the second is told.
 import type { CollabOp, CollabRoom, CollabStatus, MiniCollab } from "@mini/sdk";
 import { sha256Hex } from "@mini/sdk/sha256";
-import { MINE_MOST, ROWS_MOST, rowsOf, valueProblem, VALUE_MOST, type Changes, type Place, type ValueEntry, type ValueRow } from "./core/together";
+import { MINE_MOST, readEntry, ROWS_MOST, rowsOf, valueProblem, VALUE_MOST, type Changes, type Place, type ValueEntry, type ValueRow } from "./core/together";
 import { cleanLine } from "./core/teamPages";
 
 /** Changes one person may make in ten seconds. */
@@ -82,7 +82,7 @@ export class TeamValue implements Place {
 
   close(): void { for (const off of this.offs) off(); this.listeners.clear(); this.room.close(); }
 
-  private ids(): string[] { return this.room.entries().filter((e) => !valueProblem(e.id, e.value)).map((e) => e.id); }
+  private ids(): string[] { return this.room.entries().filter((e) => readEntry(e.id, e.value)).map((e) => e.id); }
   private refused(writes: readonly { id: string; op: string; value?: unknown }[]): void {
     const last = writes.at(-1);
     if (!last) return;

@@ -21,7 +21,9 @@ Mini's apps are many small documents in panes, not one window, so Molt works per
 3. **The veil travels.** A ring with an uneven, moving edge closes from where you pressed. It reaches each pane of
    that app in turn by its distance from the press, and enters each one from the side that faces the press, so two
    Notes panes on opposite sides of the window go dark one after the other, like the change passing through the room.
-   Panes of other apps are never covered: they keep running.
+   Panes of other apps are never covered: they keep running. A pane that is not showing is never covered either: an
+   app kept alive behind Library (or another page in its place) changes unseen, and the Island and Voice, which are not
+   panes, change at once.
 4. **The swap happens under the shut veil.** The old documents soften (blur) as the veil closes, the frames swap, and
    the veil opens from the same side once each pane's new document says hello, or after five seconds for an app
    without the SDK.
@@ -50,6 +52,6 @@ The edge splits into three offset bands (the chromatic edge in the reference) an
 
 ## Not done
 
-- Not yet seen in a running Mini; covered by `state/molt.test.ts` and `frame/molt.ui.test.ts`.
+- Not yet seen in a running Mini; covered by `state/molt.test.ts`, `state/moltShell.ui.test.ts` and `frame/molt.ui.test.ts`.
 - An app's live state is not carried across: the new document opens from what the app saved. Carrying in-memory state
   across versions would need a new SDK message and is left for later.

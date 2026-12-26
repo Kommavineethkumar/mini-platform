@@ -1,6 +1,6 @@
 //! Token authentication and actor resolution.
 
-use crate::error::{forbidden, unauthenticated, ApiError};
+use crate::error::{forbidden, token_refused, unauthenticated, ApiError};
 #[cfg(test)]
 use crate::state::hash_token;
 use crate::state::S;
@@ -475,8 +475,9 @@ impl FromRequestParts<S> for Caller {
         let mut caller = if let Some(cached) = parts.extensions.get::<Caller>() {
             cached.clone()
         } else {
-            let token = token_from_parts(parts).ok_or_else(unauthenticated)?;
-            resolve(state, &token)?
+            // Refused here, the request has done nothing yet: the mark lets a view that slept past its token's end ask again.
+            let token = token_from_parts(parts).ok_or_else(|| token_refused(unauthenticated()))?;
+            resolve(state, &token).map_err(token_refused)?
         };
         if caller.read_only {
             let path = parts.extensions.get::<axum::extract::OriginalUri>().map(|uri| uri.0.path()).unwrap_or(parts.uri.path());
@@ -858,6 +859,41 @@ mod live_check_tests {
         assert!(check.is_live());
         std::thread::sleep(std::time::Duration::from_millis(60));
         assert!(!check.is_live(), "expiry needs no deletion or event");
+    }
+
+    /// A view that slept past its token's end may send again only what was refused for that token, so exactly that is marked.
+    #[tokio::test]
+    async fn a_request_refused_for_its_own_token_says_so_and_nothing_else_does() {
+        let (_dir, state) = host();
+        let refusal = |auth: Option<String>| {
+            let state = state.clone();
+            async move {
+                let mut request = axum::http::Request::post("/api/v1/cap/storage.kv/set");
+                if let Some(token) = auth {
+                    request = request.header("authorization", format!("Bearer {token}"));
+                }
+                Caller::from_request_parts(&mut request.body(()).unwrap().into_parts().0, &state).await.map(|_| ()).map_err(|e| e.0)
+            }
+        };
+        let (live, _) = state.mint_token(TokenKind::App, Some("dev.test"), None, json!({}), Some(60_000)).unwrap();
+        assert!(refusal(Some(live.clone())).await.is_ok());
+        let (old, _) = state.mint_token(TokenKind::App, Some("dev.test"), None, json!({}), Some(-1)).unwrap();
+        let (gone, _) = state.mint_token(TokenKind::App, Some("dev.test"), None, json!({}), None).unwrap();
+        state.store.token_delete(&hash_token(&gone)).unwrap();
+        let mut told = Vec::new();
+        for token in [Some(old), Some(gone), Some("mapp_made_up".to_string()), None] {
+            let e = refusal(token).await.unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::Unauthenticated);
+            assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some(crate::error::TOKEN_REFUSED));
+            told.push(e.to_body().to_string());
+        }
+        told.dedup();
+        assert_eq!(told.len(), 1, "too old, revoked, made up and missing read the same: {told:?}");
+        // A refusal for another reason, and an `unauthenticated` met once the work began, are not marked.
+        let e = token_refused(forbidden("This remote session is read-only."));
+        assert!(e.0.detail.is_none());
+        let e = live_token(&state, "not a token").unwrap_err();
+        assert!(e.0.detail.is_none());
     }
 
     #[tokio::test]

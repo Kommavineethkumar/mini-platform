@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Address } from "@mini/types";
 import type { Session } from "./session";
 
-const me = "user:amy" as Address;
 const world = vi.hoisted(() => ({ sent: [] as Record<string, unknown>[], refuse: false, members: ["user:amy", "user:bea"], mine: true, asked: [] as unknown[],
   pins: [] as string[], words: "Call the florist, @{user:amy}", can: true, old: false, reads: 0, put: [] as unknown[], on: {} as Record<string, ((e: unknown) => void)[]> }));
 const msg = (n: number, from: string, body: string, more: object = {}) => ({ id: `m${n}`, conversation: "c1", seq: n, from, body, mentions: [], hops: 0, at: n, ...more });

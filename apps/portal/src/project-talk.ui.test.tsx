@@ -96,6 +96,20 @@ describe("Conversations on a project's Home", () => {
     expect(rows()[0]).toMatch(/^Channel: launch-day, 1 unread\. Ben: Last of a/);
   });
 
+  it("reads the last words again when they are corrected or taken back, and no other message's", async () => {
+    fx.list.mockResolvedValue([conv("a", "launch-day", HOUR), conv("b", "press", 2 * HOUR)]);
+    await show();
+    const changed = async (id: string, seq: number, account = "acct") => { for (const f of [...fx.on.get("portal.event") ?? []]) f({ action: "message.changed", account, orgId: "org_1", targetId: id, detail: { conversation: id, message: "m", seq } }); await settle(); };
+    fx.history.mockClear();
+    fx.history.mockImplementation(async (id: string, after: number) => [{ id: `m-${id}`, conversation: id, seq: after + 1, from: "user:ben", body: "This message was taken back.", at: 1 }]);
+    await changed("a", 1);
+    await changed("a", 2, "other");
+    expect(fx.history).not.toHaveBeenCalled();
+    await changed("a", 2);
+    expect(fx.history.mock.calls).toEqual([["a", 1]]);
+    expect(rows().map((r) => r?.split(". ")[1])).toEqual(["Ben: This message was taken back.", "Ben: Last of b"]);
+  });
+
   it("says when it could not be checked, and tries again", async () => {
     fx.list.mockRejectedValue(new MiniApiError("internal", "no"));
     await show();

@@ -21,8 +21,10 @@ export interface NoFolderView {
   title: string;
   /** One plain sentence: why there is nothing to show (and, where the person cannot choose, who can). */
   body: string;
-  /** Whether "Choose folder" is offered. Never a disabled button: where the person cannot choose, there is none. */
+  /** Whether the button is offered. Never a disabled button: where the person cannot choose, there is none. */
   canChoose: boolean;
+  /** Its words: a workspace that never had a folder can have one made. */
+  verb: "Set up a folder" | "Choose folder";
 }
 
 type Wire = { code?: unknown; message?: unknown; detail?: unknown };
@@ -55,24 +57,21 @@ export function noFolderView(input: { workspace?: string; reason: NoFolderReason
     kind: "team",
     title: "No folder in this workspace",
     body: "This team workspace doesn't have a folder on this computer yet, so Files has nothing to show.",
-    canChoose: true,
+    canChoose: true, verb: "Choose folder",
   };
   if (input.hadFolder && !input.reason.unboundWorkspace) return {
     kind: "gone",
     title: "This workspace's folder is missing",
     body: "The folder this workspace used was moved, renamed or removed, so Files can't find it.",
-    canChoose: true,
+    canChoose: true, verb: "Choose folder",
   };
   return {
     kind: "never",
     title: "No folder in this workspace",
     body: "This workspace doesn't have a folder yet, so Files has nothing to show.",
-    canChoose: true,
+    canChoose: true, verb: "Set up a folder",
   };
 }
 
-/** Where "Choose folder" goes: the existing folder pick, Settings › Workspaces, opened on this workspace's folder field. */
-export function chooseFolderTarget(workspace: string, now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the dialog opens it again.
-  return { app: "core", view: "settings", params: { section: "workspaces", edit: workspace, focus: "folder", n: now } };
-}
+/** Where the button goes: Mini's own sheet for this workspace's folder, or Settings › Workspaces for a team's. */
+export { folderTarget as chooseFolderTarget } from "@mini/sdk/workspaceFolder";

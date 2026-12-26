@@ -241,7 +241,7 @@ test('main: bad arguments exit 2', () => {
 });
 
 test('scope agrees with lint-style: every CSS file it counts is listed here, or excluded on purpose', () => {
-  const lintCss = Object.keys(scanTree(root, readAllowlist(ALLOW_PATH)).counts).filter((f) => f.endsWith('.css'));
+  const lintCss = Object.keys(scanTree(root, readAllowlist(ALLOW_PATH), { cssOnly: true }).counts);
   const ours = new Set(listFiles());
   const excluded = new Set(EXCLUDED_FILES.map((e) => e.path));
   for (const f of lintCss) assert.ok(ours.has(f) || excluded.has(f), `${f} is counted by lint-style but not reachable by the codemod`);

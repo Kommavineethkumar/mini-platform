@@ -4,7 +4,7 @@
 // folds away after its day. Without a goal there is no card at all; the first one is added from Team today's menu (MoreMenu.tsx).
 // What counts is in core/goals.ts, the room in goalsState.ts, writing one in GoalDialog.tsx.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, MenuItem, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Checkbox, MenuItem, SETTLE_SM, personActed, settle, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { ONE_MORE } from "../core/amounts";
 import { lookWords } from "../core/goalTasks";
 import { foldsAway, movedWords, type Goal } from "../core/goals";
@@ -29,7 +29,10 @@ function Card({ store, team, list, now }: { store: Store; team: TeamGoals; list:
   const [unfolded, setUnfolded] = useState(false);
   const box = useRef<HTMLElement>(null), rows = useRef<HTMLUListElement>(null);
   const folded = list.filter((g) => foldsAway(g, now)), open = list.filter((g) => !folded.includes(g)), writes = team.canWrite.value;
-  useListMotion(rows, open.map((g) => g.key));
+  useListMotion(rows, open.map((g) => g.key), { layout: open.map((g) => (team.refused.value[g.key] ? 1 : 0)).join("") });
+  useMakesRoom(box, unfolded && folded.length ? "reached" : "", ".tt-all ~ .gl-list");
+  // The first goal brings the card.
+  useLayoutEffect(() => { if (box.current && personActed()) settle(box.current, SETTLE_SM); }, []);
   useEffect(() => { if (!folded.length) setUnfolded(false); }, [folded.length]);
   useWanted("goals", (key) => { if (folded.some((g) => g.key === key)) setUnfolded(true); });
   // A goal can go under the keyboard: removed here or by somebody else. The next one takes it over, and after the last one the bar.

@@ -8,11 +8,12 @@ import "./styles.css";
 
 const root = document.getElementById("app") as HTMLElement;
 
-/** What a link into Tests may ask for: a collection to show, or a request to fill in. Nothing here sends or runs anything. */
+/** What a link into Tests may ask for: a collection or a request to show, or a request to fill in. Nothing here sends or runs anything. */
 function take(m: Tests, params: unknown): void {
-  const p = (params && typeof params === "object" ? params : {}) as { text?: unknown; new?: unknown; collection?: unknown };
+  const p = (params && typeof params === "object" ? params : {}) as { text?: unknown; new?: unknown; collection?: unknown; request?: unknown };
   if (typeof p.text === "string" && p.text.trim()) m.draft(p.text.slice(0, 200_000));
   else if (p.new === true || p.new === "true") m.blank();
+  else if (typeof p.request === "string") m.show(p.request);
   else if (typeof p.collection === "string" && m.setOf(p.collection)) { m.showRun(p.collection); void m.refreshBooks(); }
 }
 
@@ -38,7 +39,7 @@ mini.ready().then(async () => {
   });
   // What runs by itself may have a new result while this view is looked at.
   setInterval(() => { if (document.visibilityState !== "hidden" && Object.keys(m.state.watches).length) void m.refreshBooks(); }, 30_000);
-  addEventListener("pagehide", () => void m.flush());
+  addEventListener("pagehide", () => { void m.flush(); void m.pretend.stop(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void m.flush(); else { void m.refreshBooks(); if (m.state.pages || Date.now() - asked > 60_000) { asked = Date.now(); void m.loadPages(); } } });
 }, (e: unknown) => {
   const p = document.createElement("p");

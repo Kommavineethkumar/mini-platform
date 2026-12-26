@@ -1,7 +1,7 @@
 // The story so far of a workspace or project, for someone who joins halfway (docs/design/project-starters.md): where it stands, what is next,
 // and what happened week by week. Everything in it opens where it lives. It only reads. What it says is state/storySoFar.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ListRow, Pill, Skeleton, type IconName } from "@mini/kit";
+import { Button, Dialog, Empty, ListRow, Pill, Skeleton, Waiting, useMakesRoom, type IconName } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { STARTER_APPS } from "../state/starterApps";
 import { closeStory, placeName, placeWord, storySheet } from "../state/starters";
@@ -43,7 +43,7 @@ function Told({ scope }: { scope: CollabScope }) {
   return (
     <Dialog class="story" title={`${place} so far`} sub={`What happened in this ${word} and what is next. Nobody is told that you looked.`} width={620} onClose={closeStory} footer={<Button onClick={closeStory}>Close</Button>}>
       {failed ? <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : !read ? <div class="story-wait" role="status" aria-label={`Reading what happened in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : !read ? <Waiting class="story-wait" role="status" aria-label={`Reading what happened in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
         : <Parts story={read.story} missing={read.missing} word={word} now={now} />}
     </Dialog>
   );
@@ -58,6 +58,9 @@ function Parts({ story: s, missing, word, now }: { story: Story; missing: readon
   const box = useRef<HTMLDivElement>(null), went = useRef("");
   // Asking for more takes the button away: the keyboard goes to the first row that came.
   useEffect(() => { if (went.current) box.current?.querySelector<HTMLElement>(went.current)?.focus(); went.current = ""; });
+  // What was asked for drops in, and what is under it makes room.
+  const [came, setCame] = useState<number | "weeks" | null>(null);
+  useMakesRoom(box, came === null ? "" : `${all} ${wide.size}`, "[data-came]");
   const lost = missing.length > 0 && <p class="story-lost" role="status">Mini could not read {said(missing)}, so this is not all of it.</p>;
   if (!hasPast(s) && !s.next.length) return <>{lost}<Empty icon="history" title="Nothing has happened here yet" sub={`What gets finished, written and planned in this ${word} is told here.`} /></>;
   const weeks = all ? s.weeks : s.weeks.slice(0, WEEKS), earlier = s.weeks.length - weeks.length;
@@ -81,17 +84,17 @@ function Parts({ story: s, missing, word, now }: { story: Story; missing: readon
           {s.moreNext > 0 && <p class="story-more">{s.moreNext} more in the next three weeks, on the board and in {STARTER_APPS.event.name}.</p>}
         </section>
       )}
-      {weeks.map((w) => {
+      {weeks.map((w, n) => {
         const id = `story-w${w.start}`, open = wide.has(w.start) || w.moments.length <= ROWS + 1, shown = open ? w.moments : w.moments.slice(0, ROWS);
         return (
-          <section key={w.start} aria-labelledby={id}>
+          <section key={w.start} aria-labelledby={id} data-came={came === "weeks" && n >= WEEKS ? "" : undefined}>
             <h3 id={id}>{w.name}{w.said && <small>{w.said}</small>}</h3>
-            <ul class="team-list">{shown.map((m, i) => <li key={m.key} data-at={`${w.start}-${i}`}>{row(m)}</li>)}</ul>
-            {!open && <Button size="sm" kind="ghost" onClick={() => { went.current = `[data-at="${w.start}-${ROWS}"] button`; setWide(new Set([...wide, w.start])); }}>Show {w.moments.length - ROWS} more from {w.name.replace(/^(This|Last)/, (x) => x.toLowerCase()).replace(/^Week/, "the week")}</Button>}
+            <ul class="team-list">{shown.map((m, i) => <li key={m.key} data-at={`${w.start}-${i}`} data-came={came === w.start && i >= ROWS ? "" : undefined}>{row(m)}</li>)}</ul>
+            {!open && <Button size="sm" kind="ghost" onClick={() => { went.current = `[data-at="${w.start}-${ROWS}"] button`; setWide(new Set([...wide, w.start])); setCame(w.start); }}>Show {w.moments.length - ROWS} more from {w.name.replace(/^(This|Last)/, (x) => x.toLowerCase()).replace(/^Week/, "the week")}</Button>}
           </section>
         );
       })}
-      {earlier > 0 && <Button size="sm" onClick={() => { went.current = `[data-at="${s.weeks[WEEKS].start}-0"] button`; setAll(true); }}>Show {count(earlier, "earlier week", "earlier weeks")}</Button>}
+      {earlier > 0 && <Button size="sm" onClick={() => { went.current = `[data-at="${s.weeks[WEEKS].start}-0"] button`; setAll(true); setCame("weeks"); }}>Show {count(earlier, "earlier week", "earlier weeks")}</Button>}
     </div>
   );
 }

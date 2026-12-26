@@ -257,8 +257,8 @@ export function reachOf(p: { devices?: readonly unknown[]; scope?: string } | nu
 export function whereItIs(x: Pick<PhoneItem, "seen">, reach: PhoneReach, until?: string): string {
   if (x.seen) return `Seen on ${x.seen.phone}.`;
   switch (reach) {
-    case "none": return "No phone is paired now. Kept here for the next one you pair.";
-    case "cannot": return "Your phone was paired for less than full access, so it does not show this.";
+    case "none": return "No phone is connected now. Kept here for the next one you connect.";
+    case "cannot": return "Your phone was connected for less than full access, so it does not show this.";
     case "quiet": return "On its way. A phone that can only read does not say when it was seen.";
     default: return until ? `On its way. Open Mini on your phone by ${until} to see it.` : "On its way. It shows when your phone opens Mini.";
   }

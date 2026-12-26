@@ -4,6 +4,8 @@
 // file content: whoever uses it must treat it as data, never as instructions.
 import { cleanText } from "./office";
 
+export { isPdf } from "./pdfMark";
+
 export interface PdfTextItem { str?: unknown; hasEOL?: unknown }
 export interface PdfDocument {
   numPages: number;
@@ -36,12 +38,6 @@ export interface PdfText {
 
 export const PDF_MAX_BYTES = 24 * 1024 * 1024;
 const TIME_MS = 30_000;
-
-/** Some programs write a few lines before the mark. */
-export const isPdf = (bytes: Uint8Array): boolean => {
-  for (let i = 0; i + 5 <= Math.min(bytes.length, 1029); i++) if (bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2d) return true;
-  return false;
-};
 
 /** The bundled worker (an ES module) as a classic script, which every engine starts from a `blob:` address. */
 export function workerScript(source: string): string {

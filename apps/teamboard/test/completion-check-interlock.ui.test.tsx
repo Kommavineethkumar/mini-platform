@@ -40,6 +40,8 @@ it("does not forget the only local completion check or read it twice while its r
     const check = control("Check again");
     const forget = control("Forget on this device");
     if (!check || !forget) throw new Error("Missing pending completion actions");
+    // With several moves waiting, each button says which task it is for.
+    for (const one of [check, forget]) expect(document.getElementById(one.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Task not shown on this board");
     await act(() => { check.click(); forget.click(); check.click(); });
     expect(mocks.clear).not.toHaveBeenCalled();
     expect(mocks.receipt).toHaveBeenCalledExactlyOnceWith("task", "task-rev", "flow-rev");

@@ -15,8 +15,8 @@ import "./reviewwork.css";
 /** A review with more comments than this says how many are settled in words only: its segments would be too thin to tell apart. */
 const SEGMENTS_MAX = 80;
 
-export function ReviewWork({ view, marks, onApi }: { view: ReviewView; marks: TasksApi["marks"]; onApi(api: WorkApi | null): void }) {
-  const { lives, settled, progress, all, toMeet, meet } = useWork(view, marks);
+export function ReviewWork({ view, marks, resolved, onApi }: { view: ReviewView; marks: TasksApi["marks"]; /** Somebody resolved the comment (tasks/). */ resolved?: (comment: string) => boolean; onApi(api: WorkApi | null): void }) {
+  const { lives, settled, progress, all, toMeet, meet } = useWork(view, marks, resolved);
   const api = useMemo<WorkApi>(() => ({
     settled,
     head: progress && <Progress each={progress} all={all} />,

@@ -4,6 +4,7 @@ import { SseParser } from "./core/stream";
 import { AgentStore } from "./core/store";
 import type { Conversation, KvStore, Run } from "./core/types";
 import { splitBlocks } from "./ui/markdown";
+import worker from "./worker";
 
 function makeStreamingMarkdown(): string {
   const sections: string[] = [];
@@ -305,5 +306,143 @@ describe("agent perf baseline", () => {
       tokens: total / runs,
     }));
     expect(total).toBeGreaterThan(0);
+  });
+
+  it("benchmarks agent.widget.runs.v1 and agent.widget.needs.v1 KV reads & wire bytes across 25 bots", async () => {
+    const store = new Map<string, string>();
+    const stats = { get: 0, getMany: 0, bytesRead: 0 };
+    const now = 1_700_000_000_000;
+
+    // Seed 25 bots with 40KB conversation transcripts each + 10 waiting runs + 50 dead letters.
+    const convSummaries: Record<string, unknown>[] = [];
+    for (let i = 0; i < 25; i++) {
+      const id = `bot_${i}`;
+      const look = { hue: (i * 37) % 360, glyph: "B" };
+      convSummaries.push({
+        id,
+        title: `Bot ${i}`,
+        updatedAt: now - i * 1000,
+        bot: true,
+        botIdentity: { look },
+      });
+      store.set(
+        `conv:${id}`,
+        JSON.stringify({
+          id,
+          title: `Bot ${i}`,
+          bot: true,
+          createdAt: now - 100_000,
+          updatedAt: now - i * 1000,
+          botIdentity: { look },
+          items: [{ kind: "user", id: "u1", text: "transcript ".repeat(2000), at: now }],
+          history: [{ role: "user", content: [{ type: "text", text: "x".repeat(20_000) }] }],
+        }),
+      );
+    }
+    store.set("conversations", JSON.stringify(convSummaries));
+    store.set(
+      "bot:dlq",
+      JSON.stringify(
+        Array.from({ length: 50 }, (_, i) => ({
+          id: `dlq_${i}`,
+          botId: `bot_${i % 25}`,
+          status: "open",
+          at: now - i * 100,
+          reason: "timeout",
+        })),
+      ),
+    );
+    const runSummaries: Record<string, unknown>[] = [];
+    for (let i = 0; i < 10; i++) {
+      const id = `run_w_${i}`;
+      const convId = `bot_${i % 3}`;
+      runSummaries.push({
+        id,
+        conversationId: convId,
+        title: `Waiting run ${i}`,
+        status: "waiting",
+        startedAt: now - i * 500,
+        steps: 1,
+        origin: "bot",
+      });
+      store.set(
+        `run:${id}`,
+        JSON.stringify({
+          id,
+          conversationId: convId,
+          title: `Waiting run ${i}`,
+          prompt: "Check status",
+          status: "waiting",
+          startedAt: now - i * 500,
+          mode: "ask",
+          research: false,
+          maxSteps: 10,
+          steps: [{ id: "s1", kind: "tool", status: "waiting", title: "Send report", request: `req_${i}`, startedAt: now - i * 500 }],
+          segments: [],
+          tokens: { inputTokens: 100, outputTokens: 20 },
+          grantsUsed: [],
+          sources: [],
+          origin: "bot",
+        }),
+      );
+    }
+    store.set("runs", JSON.stringify(runSummaries));
+
+    const ctx = {
+      actor: { kind: "user" },
+      context: { workspace: "local:personal" },
+      settings: {},
+      cap: async (cap: string, op: string, args: Record<string, unknown>) => {
+        if (cap !== "storage.kv") throw new Error(`unexpected cap ${cap}.${op}`);
+        if (op === "get") {
+          stats.get++;
+          const raw = store.get(String(args.key));
+          if (raw === undefined) return { value: null };
+          stats.bytesRead += raw.length;
+          return { value: JSON.parse(raw) };
+        }
+        if (op === "getMany") {
+          stats.getMany++;
+          const keys = args.keys as string[];
+          const values: Record<string, unknown> = {};
+          for (const k of keys) {
+            const raw = store.get(k);
+            if (raw !== undefined) {
+              stats.bytesRead += raw.length;
+              values[k] = JSON.parse(raw);
+            }
+          }
+          return { values };
+        }
+        throw new Error(`unexpected kv op ${op}`);
+      },
+      invoke: async () => { throw new Error("unexpected invoke"); },
+    } as never;
+
+    const reset = () => { stats.get = 0; stats.getMany = 0; stats.bytesRead = 0; };
+    const tRuns0 = performance.now();
+    const runsW = await worker["agent.widget.runs.v1"]({}, ctx);
+    const runsMs = performance.now() - tRuns0;
+    const runsStats = { ...stats, totalRpcs: stats.get + stats.getMany };
+
+    reset();
+    const tNeeds0 = performance.now();
+    const needsW = await worker["agent.widget.needs.v1"]({}, ctx);
+    const needsMs = performance.now() - tNeeds0;
+    const needsStats = { ...stats, totalRpcs: stats.get + stats.getMany };
+
+    console.log(JSON.stringify({
+      bench: "agent.widgets_25bots_10waiting",
+      runsMs: +runsMs.toFixed(2),
+      runsStats,
+      needsMs: +needsMs.toFixed(2),
+      needsStats,
+    }));
+    expect((runsW as { kind: string }).kind).toBe("list");
+    expect((needsW as { kind: string }).kind).toBe("list");
+    expect(runsStats.totalRpcs).toBeLessThanOrEqual(8);
+    expect(runsStats.bytesRead).toBeLessThan(10_000);
+    expect(needsStats.totalRpcs).toBeLessThanOrEqual(10);
+    expect(needsStats.bytesRead).toBeLessThan(15_000);
   });
 });

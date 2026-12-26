@@ -62,6 +62,26 @@ async function burst() {
 beforeEach(() => { vi.useFakeTimers(); sdk.setVisible(true); });
 afterEach(() => { render(null, root); vi.useRealTimers(); sdk.handlers.clear(); sdk.active.clear(); vi.clearAllMocks(); });
 
+it("an open task of your own follows its status and day when they change elsewhere, and keeps what you were changing", async () => {
+  const board = data(true);
+  board.board.columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
+  const show = (t: Task) => act(async () => {
+    render(<TaskSheet task={t} data={{ ...board, tasks: [t] }} meId="p" api={api} today="2026-12-03" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  const status = () => must([...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "done")), "the status");
+  await show(task);
+  expect(status().value).toBe("todo");
+  await show({ ...task, column: "done", due: "2026-12-05", updatedAt: 2 }); // ticked on the Dashboard
+  expect(status().value).toBe("done");
+  expect(must(root.querySelector<HTMLInputElement>('input[type="date"]')).value).toBe("2026-12-05");
+  expect(must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save")).disabled).toBe(true);
+  await act(async () => { status().value = "doing"; status().dispatchEvent(new Event("change", { bubbles: true })); });
+  await show({ ...task, column: "todo", due: "2026-12-05", updatedAt: 3 });
+  expect(status().value).toBe("doing");
+});
+
 it("retries a private held bot report read without posting or declining the report", async () => {
   const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
   const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
@@ -244,15 +264,21 @@ describe("task sheet comments", () => {
     const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Reply");
     const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
     const post = must(root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]'));
-    await act(() => must(buttons()[0]).click());
+    expect(buttons().map(b => b.getAttribute("aria-label"))).toEqual(Array(2).fill(`Reply to ${first.author.name}`));
+    await act(async () => { must(buttons()[0]).click(); await vi.advanceTimersByTimeAsync(20); });
+    expect(document.activeElement).toBe(input);
+    const went = [...root.querySelectorAll('.sr-only[role="status"]')].find(e => e.previousElementSibling === root.querySelector(".cm-list + div, .cm-list ~ div"));
     await act(() => {
       input.value = body;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       must(buttons()[1]).click(); // May happen before the typed value has repainted.
     });
     expect(input.value).toBe(body);
+    expect(went?.textContent).toBe("");
     await act(() => post.click());
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(went?.textContent).toBe("Reply posted");
   });
 
   const sharedTask: Task = { ...task, projectId: "p1" };
@@ -290,7 +316,7 @@ describe("task sheet comments", () => {
     await mountReply(request)();
     const comments = () => root.querySelector(".comments")?.textContent;
     const draft = "  My unsent message  ";
-    expect(comments()).toContain("No comments yet.");
+    expect(comments()).toContain("No comments yet");
     await act(() => {
       input().value = draft;
       input().dispatchEvent(new Event("input", { bubbles: true }));
@@ -299,12 +325,12 @@ describe("task sheet comments", () => {
     next = () => new Promise<Results>((_resolve, reject) => { refuse = reject; });
     await refresh();
     expect(reads(request)).toBe(2);
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).toContain("Checking comments…");
 
     await act(async () => { refuse(new Error("The connection timed out.")); await vi.advanceTimersByTimeAsync(0); });
     expect(comments()).toContain("Could not load comments.");
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).not.toContain("Showing the last loaded comments.");
     expect(input().value).toBe(draft);
 
@@ -315,13 +341,13 @@ describe("task sheet comments", () => {
     expect(retry).toBeDefined();
     await act(async () => { retry?.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(reads(request)).toBe(3);
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).toContain("Checking comments…");
 
     const teammate = { ...earlier, id: "first", body: "Sam's first comment on this task" };
     await act(async () => { finish({ comments: [teammate] }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector(".cm-body")?.textContent).toBe(teammate.body);
-    expect(comments()).not.toContain("No comments yet.");
+    expect(comments()).not.toContain("No comments yet");
     expect(comments()).not.toContain("Checking comments…");
     expect(input().value).toBe(draft);
     expect(request.mock.calls.filter(([, path]) => path.endsWith("/comments")))
@@ -335,7 +361,7 @@ describe("task sheet comments", () => {
     const request = vi.fn(async (_method: string, path: string) =>
       path.endsWith("/comments") ? next() : { members: [] });
     await mountReply(request)();
-    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).toContain("No comments yet");
     let finishEarlier!: (rows: Results) => void;
     let finishCurrent!: (rows: Results) => void;
     next = () => new Promise<Results>(resolve => { finishEarlier = resolve; });
@@ -343,10 +369,10 @@ describe("task sheet comments", () => {
     next = () => new Promise<Results>(resolve => { finishCurrent = resolve; });
     await refresh();
     await act(async () => { finishEarlier({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
-    expect.soft(root.textContent).not.toContain("No comments yet.");
+    expect.soft(root.textContent).not.toContain("No comments yet");
     expect.soft(root.textContent).toContain("Checking comments…");
     await act(async () => { finishCurrent({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
-    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).toContain("No comments yet");
     expect(root.textContent).not.toContain("Checking comments…");
     expect(reads(request)).toBe(3);
     expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
@@ -820,7 +846,7 @@ describe("task sheet comments", () => {
     });
     await burst();
     expect(root.textContent).toContain(original.body);
-    expect(root.textContent).not.toContain("No comments yet.");
+    expect(root.textContent).not.toContain("No comments yet");
     const retry = must([...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments"));
     await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(root.textContent).toContain(original.body);
@@ -913,6 +939,8 @@ it("shows only this Board's exact scoped task events in its activity stream", as
     emit("Release task", {});
   });
   expect([...root.querySelectorAll(".collab-disclosure li")].map(row => row.textContent)).toEqual(["Release task: updated"]);
+  // The list has a height of its own: it takes the keyboard so that it can be scrolled.
+  expect(root.querySelector<HTMLElement>('.collab-disclosure ul[aria-label="Recent activity"]')?.tabIndex).toBe(0);
 });
 
 describe("board mentions", () => {
@@ -938,6 +966,8 @@ describe("board mentions", () => {
     expect(onOpen).not.toHaveBeenCalled();
     const open = rows.find(row => row.textContent?.includes(task.body))?.querySelector("button");
     expect(open?.textContent).toBe("Open task");
+    // Several of these stand in one list: each says which mention it is about.
+    expect(document.getElementById(open?.getAttribute("aria-describedby") ?? "")?.textContent).toContain(task.body);
     await act(() => open?.click());
     expect(onOpen).toHaveBeenCalledExactlyOnceWith(task.taskId, expect.any(Function));
     expect(sdk.mini.portal.request.mock.calls).toEqual([["acct", "GET", "orgs/org_1/notifications"]]);
@@ -1083,7 +1113,7 @@ it.skipIf(!process.env.MINI_P187_PORTAL)("keeps one reply on a real Portal when 
     return result;
   });
   sdk.mini.context.org = `acct/${org}`;
-  const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org, workspace: initial.workspaceId! });
+  const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org, workspace: initial.workspaceId });
   const commented = vi.fn();
   const open = () => act(async () => {
     render(<TaskSheet task={initial} data={{ ...data(), tasks: [initial] }} meId={initial.createdBy.id} api={api}

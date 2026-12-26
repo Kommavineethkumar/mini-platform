@@ -202,10 +202,10 @@ function words(kind: FailureKind, r: Read, o: KindOptions): Omit<KindFailure, "k
       return { happened, todo: ms ? `Wait ${waitWords(ms)}, then try again.` : "Wait a moment, then try again.", fix: again, retryHelps: true };
     }
     case "rule": return {
-      happened: own ?? "A rule in Agent and access blocks this.",
+      happened: own ?? "A rule in Settings › Agent › Access blocks this.",
       safe: "Nothing was done.",
-      todo: "You can see the rule in Settings, in Agent and access.",
-      fix: { id: "settings", label: "Open Agent and access", section: "agent" }, retryHelps: false,
+      todo: "You can see the rule in Settings › Agent › Access.",
+      fix: { id: "settings", label: "Open agent access", section: "agent" }, retryHelps: false,
     };
     case "forbidden": return { happened: own ?? "You don’t have permission to do that here.", safe: "Nothing was changed.", todo: "Ask whoever manages this Mini or your organisation.", retryHelps: false };
     case "grant": {
@@ -222,8 +222,8 @@ function words(kind: FailureKind, r: Read, o: KindOptions): Omit<KindFailure, "k
     case "notfound": return { happened: own ?? "That no longer exists. It may have been removed.", todo: o.canRetry ? "Try again to load what is there now." : undefined, fix: again, retryHelps: true };
     case "conflict": return { happened: own ?? "Something changed this at the same time.", todo: "Try again with what is there now.", fix: again, retryHelps: true };
     case "invalid": return { happened: own ?? "Mini could not use what was given.", todo: "Check what you entered, then try again.", retryHelps: false };
-    case "model": return { happened: "No model is connected, so the agent has nothing to answer with.", todo: "Connect one in Settings, in Models.", fix: MODELS, retryHelps: false };
-    case "key": return { happened: "The model provider refused Mini’s key, or there is no key for it.", todo: "Check the provider’s key in Settings, in Models.", fix: MODELS, retryHelps: false };
+    case "model": return { happened: "No model is connected, so the agent has nothing to answer with.", todo: "Connect one in Settings › Agent › Models.", fix: MODELS, retryHelps: false };
+    case "key": return { happened: "The model provider refused Mini’s key, or there is no key for it.", todo: "Check the provider’s key in Settings › Agent › Models.", fix: MODELS, retryHelps: false };
     case "upstream": return { happened: "The service on the other end didn’t answer properly.", todo: "Try again in a moment.", fix: again, retryHelps: true };
     case "app": return { happened: "The app failed while running that.", todo: "Try again. If it keeps failing, the app may need an update.", fix: again, retryHelps: true };
     case "unsupported": return { happened: own ?? "This Mini can’t do that.", retryHelps: false };

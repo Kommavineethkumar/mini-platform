@@ -109,6 +109,7 @@ describe("reading who is in the team", () => {
     await show(); await open();
     expect([names().length, names()[0], dialog().textContent?.includes("And 22 more. Type a name to find them.")]).toEqual([40, "Person 59", true]);
     await type("Find a teammate", "sound"); expect(names()).toEqual(["Person 59"]);
+    await vi.waitFor(() => expect(dialog().querySelector('[role="status"]')?.textContent).toBe("1 found"), { timeout: 2000 });
     await type("Find a teammate", "zzz"); expect(dialog().textContent).toContain("Nobody here goes by “zzz”.");
     await click("Close");
     const r = must(paletteCommands().find((c) => c.name === "starter.mate:u_59"));

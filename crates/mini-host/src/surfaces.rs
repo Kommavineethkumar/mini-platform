@@ -45,7 +45,7 @@ fn setting_key(app_id: &str) -> String {
 
 /// The raw choice record of an app: `{<surfaceId>: {on?, placement?}}`.
 fn choices(state: &HostState, app_id: &str) -> Map<String, Value> {
-    state.store.setting_get(&setting_key(app_id)).ok().flatten().and_then(|v| v.as_object().cloned()).unwrap_or_default()
+    state.setting_cached(&setting_key(app_id)).ok().flatten().and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
 /// Is the surface on? The person's switch, else the app's `defaultOn`.
@@ -120,7 +120,10 @@ pub fn router(state: S) -> Router {
 
 async fn list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    Ok(Json(Value::Array(list_json(&s)?)))
+    let rows = tokio::task::spawn_blocking(move || list_json(&s))
+        .await
+        .map_err(|e| err(ErrorCode::Internal, format!("Surfaces list failed: {e}")))??;
+    Ok(Json(Value::Array(rows)))
 }
 
 /// `PUT /api/v1/apps/{id}/surfaces/{surface}` `{on?: bool, placement?: string}`: the person's switch and placement.
@@ -196,7 +199,7 @@ async fn status(State(s): State<S>, c: Caller, Path((app_id, surface)): Path<(St
     }
     let action = def.action.clone().unwrap_or_default();
     let claim = Claim::new(&app, &def);
-    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     let resp = with_claim(claim, dispatch::invoke(&s, Actor::App { app_id: app.id.clone() }, req)).await?;
     let output = match resp {
         InvokeResponse::Ok { output, .. } => output,
@@ -269,6 +272,10 @@ impl Claim {
 
     /// `Ok` when the surface lists `capability` (and the field or `manage` flag the call uses); else the `forbidden` error.
     pub fn check(&self, capability: &str, op: &str, args: &Value) -> MiniResult<()> {
+        // A helper started in the workspace folder reaches its files, so the surface must list `host.fs` as well.
+        if crate::service::asks_workspace(capability, op, args) {
+            self.check("host.fs", "stat", &Value::Null)?;
+        }
         surface_allows(&self.surface, capability, op, args).map_err(|d| {
             MiniError::forbidden(denied_message(&self.app_name, &self.surface, capability, &d))
                 .with_detail(json!({ "reason": d.reason(), "surface": self.surface.id, "capability": capability }))
@@ -449,6 +456,9 @@ impl HostEnv for NarrowedEnv {
     fn app_settings(&self, app_id: &str, context: &Context) -> MiniResult<Value> {
         self.inner.app_settings(app_id, context)
     }
+    fn person_country(&self) -> Option<String> {
+        self.inner.person_country()
+    }
     fn org_policy(&self, context: &Context) -> Value {
         self.inner.org_policy(context)
     }
@@ -514,6 +524,20 @@ mod tests {
             let e = status_data(&bad, &app).unwrap_err();
             assert!(e.contains(why), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn a_surface_starts_a_helper_in_the_workspace_only_when_it_lists_host_fs() {
+        let claim = |needs: Value| Claim {
+            app_id: "dev.t.a".into(),
+            app_name: "A".into(),
+            surface: def(json!({ "id": "s", "type": "status", "title": "S", "action": "a.b.v1", "needs": needs })),
+        };
+        let (plain, workspace) = (json!({ "id": "ls", "command": "x" }), json!({ "id": "ls", "command": "x", "workspace": true }));
+        assert!(claim(json!(["host.service"])).check("host.service", "start", &plain).is_ok());
+        let e = claim(json!(["host.service"])).check("host.service", "start", &workspace).unwrap_err();
+        assert_eq!((e.code, &e.detail.unwrap()["capability"]), (ErrorCode::Forbidden, &json!("host.fs")));
+        assert!(claim(json!(["host.service", "host.fs"])).check("host.service", "start", &workspace).is_ok());
     }
 
     #[test]

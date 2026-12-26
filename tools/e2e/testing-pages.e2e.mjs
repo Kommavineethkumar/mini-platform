@@ -116,7 +116,7 @@ try {
   await check("a page that changed: the step that failed, and Show in Browser", async () => {
     site.broken = true;
     await b("Run").click();
-    await f.getByText("Failed at step 3", { exact: true }).waitFor({ timeout: 45000 });
+    await f.getByRole("region", { name: "Result" }).getByText("Failed at step 3", { exact: true }).waitFor({ timeout: 45000 });
     await snap(page, "pages-failed");
     await b("Run all in My requests").click();
     await f.getByRole("heading", { name: "1 of 3 passed." }).waitFor({ timeout: 45000 });
@@ -145,8 +145,13 @@ try {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /Search, open or ask/ }).first().click();
     await page.waitForTimeout(400);
-    await page.getByPlaceholder("Do something here, or search everything").fill("run test"); await page.waitForTimeout(900);
+    await page.getByRole("combobox", { name: "Search, open or ask" }).fill("run test"); await page.waitForTimeout(900);
     await snap(page, "pages-launcher");
+    // Mini's own schedule starts this one, and the worker refuses everybody else: it is no command, also by its whole name.
+    await page.getByRole("combobox", { name: "Search, open or ask" }).fill("Run a collection by itself"); await page.waitForTimeout(900);
+    const rows = await page.getByRole("option").allInnerTexts();
+    assert.ok(rows.length > 0, "the command bar shows nothing"); assert.deepEqual(rows.filter((r) => /by itself\s*(\n|$)/.test(r) && /Tests/.test(r)), []);
+    await snap(page, "pages-launcher-alone");
   });
 } catch (e) { console.log(`  FAIL ${e.stack}`); process.exitCode = 1; } finally {
   const mine = t.errors.filter((e) => !/Failed to load resource|Permissions policy|preload|invalid source/.test(e));

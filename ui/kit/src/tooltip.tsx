@@ -58,10 +58,12 @@ export interface TooltipAnchor {
 
 /**
  * Spread `anchor` on the control and render `tip` beside it. In `"native"` mode, and while the control is disabled, the
- * anchor carries the plain `title` and nothing else happens, so two tooltips never show.
+ * anchor carries the plain `title` and nothing else happens, so two tooltips never show. `always`: drawn in either mode, for one
+ * element with several parts to name (a strip of days), which one `title` cannot do.
+ * `above`: over the element where there is room, for one whose words stand under it.
  */
-export function useTooltip(opts: { label: string; shortcut?: string; disabled?: boolean }): { anchor: TooltipAnchor; tip: ComponentChildren } {
-  const { label, shortcut, disabled } = opts;
+export function useTooltip(opts: { label: string; shortcut?: string; disabled?: boolean; always?: boolean; above?: boolean }): { anchor: TooltipAnchor; tip: ComponentChildren } {
+  const { label, shortcut, disabled } = opts, kit = opts.always || mode === "kit";
   const text = shortcut ? shortcutTitle(label, shortcut) : label;
   const [phase, setPhase] = useState<Phase>("closed");
   const [id] = useState(() => `mini-tip-${++seq}`);
@@ -98,7 +100,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   };
   const show = (el: HTMLElement, rects?: DOMRect[]) => {
     if (pending === r.slot) pending = null;
-    if (mode !== "kit" || disabled || el.getAttribute("aria-expanded") === "true") return;
+    if (!kit || disabled || el.getAttribute("aria-expanded") === "true") return;
     if (r.phase !== "closed" && r.phase !== "hidden") return;
     if (current && current !== r.slot) current.close();
     current = r.slot;
@@ -108,7 +110,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
     setPhase("measuring");
   };
   const request = (el: HTMLElement, now: boolean) => {
-    if (mode !== "kit" || disabled || r.hushed || el.getAttribute("aria-expanded") === "true") return;
+    if (!kit || disabled || r.hushed || el.getAttribute("aria-expanded") === "true") return;
     window.clearTimeout(r.timer);
     if (pending && pending !== r.slot) pending.close();
     if (r.onKey) window.addEventListener("keydown", r.onKey, true);
@@ -141,7 +143,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   useEffect(() => { if (disabled) hide(); }, [disabled]);
   // Preact clears a removed `title` by writing "", which leaves an empty attribute behind; drop it so the control has none. Also when
   // the control goes from disabled (which carries the title) to enabled with the phase still closed: the element is the one the ref gave.
-  useLayoutEffect(() => { if (phase !== "title" && r.el?.getAttribute("title") === "" && !(mode === "native" || disabled)) r.el.removeAttribute("title"); }, [phase, disabled]);
+  useLayoutEffect(() => { if (phase !== "title" && r.el?.getAttribute("title") === "" && !(!kit || disabled)) r.el.removeAttribute("title"); }, [phase, disabled]);
   useEffect(() => () => {
     window.clearTimeout(r.timer);
     if (r.onKey) window.removeEventListener("keydown", r.onKey, true);
@@ -160,10 +162,10 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
     onBlur: () => { r.hushed = false; hide(); },
   };
   if (phase === "open") anchor["aria-describedby"] = id;
-  if (mode === "native" || disabled || phase === "title") anchor.title = text;
+  if (!kit || disabled || phase === "title") anchor.title = text;
 
   const tip = (phase === "hidden" || phase === "measuring" || phase === "open") && r.el
-    ? <Portal><Bubble anchor={r.el} id={id} label={label} shortcut={shortcut} rects={r.rects} visible={phase !== "hidden"} placed={placed} /></Portal>
+    ? <Portal><Bubble anchor={r.el} id={id} label={label} shortcut={shortcut} rects={r.rects} visible={phase !== "hidden"} above={opts.above} placed={placed} /></Portal>
     : null;
   return { anchor, tip };
 }
@@ -171,7 +173,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
 // Until it is shown the bubble is `hidden` the way the kit hides a menu that has not been placed (`data-ready="0"`, see
 // `.mini-menu[data-ready="0"]`: invisible, no pointer events), and also `visibility: hidden` and `aria-hidden`, with no role, so it is
 // not in the accessibility tree and nothing counts it as a tooltip. `getBoundingClientRect` still measures it.
-function Bubble({ anchor, id, label, shortcut, rects, visible, placed }: { anchor: HTMLElement; id: string; label: string; shortcut?: string; rects: DOMRect[]; visible: boolean; placed(blocked: boolean): void }) {
+function Bubble({ anchor, id, label, shortcut, rects, visible, above, placed }: { above?: boolean; anchor: HTMLElement; id: string; label: string; shortcut?: string; rects: DOMRect[]; visible: boolean; placed(blocked: boolean): void }) {
   const ref = useRef<HTMLDivElement>(null);
   // Before paint: measure, place (centred under the anchor, above it when it would leave the window, 8 px in from the edges: the
   // same clamp as `Popover`), test the placed box against the listed native pages, then hand over to the title or (when it is
@@ -186,6 +188,7 @@ function Bubble({ anchor, id, label, shortcut, rects, visible, placed }: { ancho
     const bottom = window.innerHeight - h - EDGE;
     let left = Math.max(EDGE, Math.min(a.left + (a.width - w) / 2, right));
     let top = a.bottom + GAP;
+    if (above && a.top - GAP - h >= EDGE) top = a.top - GAP - h;
     if (top > bottom) top = Math.max(EDGE, a.top - GAP - h);
     const overlaps = (x: number, y: number) => rects.some(o => x < o.right && x + w > o.left && y < o.bottom && y + h > o.top);
     // On a menu's row the tip goes beside the menu, level with the row: below the row it lay over the next one, which is where the

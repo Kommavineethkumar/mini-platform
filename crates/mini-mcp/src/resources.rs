@@ -56,7 +56,7 @@ impl McpServer {
     /// Runs a read for a resource. `None` when a rule of the person has them decide first: a list does not wait for that.
     async fn read_quietly(&self, actor: &Actor, session: Option<&str>, action: &str, input: Value) -> Result<Option<Value>, String> {
         let request = InvokeRequest {
-            action: action.into(), input, context: None, task: session.map(String::from), wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false,
+            action: action.into(), input, context: None, task: session.map(String::from), wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false,
         };
         match self.gateway.invoke(actor.clone(), request).await {
             Ok(InvokeResponse::Ok { output, .. }) => Ok(Some(output)),

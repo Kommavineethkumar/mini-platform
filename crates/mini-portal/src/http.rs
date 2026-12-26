@@ -312,11 +312,15 @@ pub fn enable_fast_kdf_for_tests() {
 }
 
 #[cfg(debug_assertions)]
-fn test_fast_argon2() -> Option<argon2::Argon2<'static>> {
-    if cfg!(test)
+pub(crate) fn fast_test_mode() -> bool {
+    cfg!(test)
         || FAST_KDF_FOR_TESTS.load(std::sync::atomic::Ordering::Relaxed)
         || std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some()
-    {
+}
+
+#[cfg(debug_assertions)]
+fn test_fast_argon2() -> Option<argon2::Argon2<'static>> {
+    if fast_test_mode() {
         let params = argon2::Params::new(64, 1, 1, Some(32)).expect("valid test argon2 params");
         return Some(argon2::Argon2::new(
             argon2::Algorithm::Argon2id,
@@ -594,6 +598,9 @@ pub fn router(state: PortalState) -> Router {
         .route("/listings/pending", get(pending_listings))
         .route("/listings/{id}/decide", post(decide_listing))
         .route("/listings/{id}/withdraw", post(withdraw_listing))
+        .route("/listings/{id}/vibe", post(answer_vibe))
+        .route("/vibe", get(vibe_place))
+        .route("/orgs/{org}/vibe/work", get(vibe_work))
         .route("/orgs/{org}/listings", get(org_listings))
         .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
         .route("/rollouts/{id}", get(get_rollout))
@@ -751,13 +758,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
         .route("/orgs/{org}/conversations/search", get(search_messages))
         .route("/orgs/{org}/conversations/questions", get(asked_questions))
-        .route("/orgs/{org}/conversations/{id}", get(get_conversation))
+        .route("/orgs/{org}/conversations/{id}", get(get_conversation).patch(rename_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
         .route("/orgs/{org}/conversations/{id}/reactions", get(conversation_reactions))
         .route("/orgs/{org}/conversations/{id}/pins", get(conversation_pins))
         .route("/orgs/{org}/conversations/{id}/messages/{message}/pin", post(pin_message))
-        .route("/orgs/{org}/conversations/{id}/messages/{message}", axum::routing::patch(correct_message).delete(take_back_message))
+        .route("/orgs/{org}/conversations/{id}/messages/{message}", get(conversation_message).patch(correct_message).delete(take_back_message))
         .route("/orgs/{org}/conversations/{id}/messages/{message}/reactions", post(react_to_message))
         .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
         .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
@@ -922,6 +929,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/work-orders/{id}/verification-checkpoints/{checkpoint}/approve", post(approve_verification_checkpoint))
         .route("/work-orders/{id}/deliverable/{step}", post(step_deliverable))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
+        .route("/workspaces/{ws}/board/deleted", get(ws_deleted_tasks))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
         .route("/workspaces/{ws}/workshop-publication", post(publish_ws_workshop))
         .route("/workspaces/{ws}/workshop-publication/{key}", get(read_ws_workshop_receipt))
@@ -929,6 +937,7 @@ pub fn router(state: PortalState) -> Router {
             "/projects/{p}/board",
             get(project_board).put(put_project_board),
         )
+        .route("/projects/{p}/board/deleted", get(project_deleted_tasks))
         .route("/projects/{p}/tasks", post(create_project_task))
         .route("/projects/{p}/workshop-publication", post(publish_project_workshop))
         .route("/projects/{p}/workshop-publication/{key}", get(read_project_workshop_receipt))
@@ -939,6 +948,8 @@ pub fn router(state: PortalState) -> Router {
             get(get_task).patch(patch_task).delete(delete_task),
         )
         .route("/tasks/{id}/deletion-review", get(preview_task_delete).post(delete_reviewed_task))
+        .route("/tasks/{id}/restore", post(restore_task))
+        .route("/tasks/{id}/deleted", axum::routing::delete(forget_deleted_task))
         .route("/tasks/{id}/edit-proposals", get(list_task_text_proposals).post(propose_task_text))
         .route("/tasks/{id}/edit-proposals/preview", post(preview_task_text))
         .route("/tasks/{id}/edit-proposals/apply", post(apply_task_text))
@@ -1056,7 +1067,8 @@ pub fn router(state: PortalState) -> Router {
         .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
-        .fallback(not_found);
+        .fallback(not_found)
+        .layer(middleware::from_fn_with_state(state.clone(), crate::guest_view::hide_addresses));
 
     Router::new()
         .route("/", get(crate::setup_page::front))
@@ -1136,7 +1148,8 @@ async fn health() -> Json<Value> {
             // `listing.people`: a listing can name who it is for. A Mini must see it here before it names anyone, because an older
             // Portal would ignore the names and share with everyone.
             // `policy.keys`: one key of a policy can be changed by itself (`PATCH /orgs/{org}/policies/{area}`), which Settings needs.
-            "features": ["listing.people", "policy.keys"]}),
+            // `listing.vibe`: it knows the vibe check, so a Mini may send one with a share.
+            "features": ["listing.people", "policy.keys", "listing.vibe"]}),
     )
 }
 
@@ -1701,9 +1714,9 @@ tx_handlers! {
     write delete_project(Path(p): Path<String>) |tx, u| orgs::delete_project(tx, u, &p);
     read project_members(Path(p): Path<String>) |tx, u| orgs::scope_members( tx, u, MemberScope::Project, &p );
     write add_ws_member(Path(ws): Path<String>, JsonIn(b): JsonIn<orgs::MemberIn>) |tx, u| orgs::add_scope_member(tx, u, MemberScope::Workspace, &ws, b);
-    write remove_ws_member(Path((ws, user)): Path<(String, String)>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user);
+    write remove_ws_member(Path((ws, user)): Path<(String, String)>, Q(q): Q<orgs::MemberOut>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Workspace, &ws, &user, q.from.as_deref());
     write add_project_member(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::MemberIn>) |tx, u| orgs::add_scope_member(tx, u, MemberScope::Project, &p, b);
-    write remove_project_member(Path((p, user)): Path<(String, String)>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user);
+    write remove_project_member(Path((p, user)): Path<(String, String)>, Q(q): Q<orgs::MemberOut>) |tx, u| orgs::remove_scope_member(tx, u, MemberScope::Project, &p, &user, q.from.as_deref());
     write put_project_members(Path(p): Path<String>, JsonIn(b): JsonIn<orgs::MembersIn>) |tx, u| orgs::put_scope_members( tx, u, MemberScope::Project, &p, b );
     read project_access(Path(p): Path<String>) |tx, u| service::project_access::access(tx, u, &p);
     read preview_project_access(Path(p): Path<String>, JsonIn(b): JsonIn<service::project_access::Change>) |tx, u| service::project_access::preview(tx, u, &p, b);
@@ -1833,6 +1846,7 @@ fn publish_in(
     scope_id: Option<String>,
     availability: Option<&str>,
     people: Option<Vec<String>>,
+    vibe: Option<service::vibe::VibeIn>,
 ) -> MiniResult<packages::PublishIn> {
     let scope_kind = parse_scope(scope_kind.unwrap_or("user"))?;
     let availability = Availability::parse(
@@ -1846,6 +1860,7 @@ fn publish_in(
         scope_id,
         availability,
         people,
+        vibe,
     })
 }
 
@@ -1854,7 +1869,7 @@ async fn upload_package(
     Auth(c): Auth,
     mut mp: Multipart,
 ) -> ApiResult {
-    let (mut file, mut scope_kind, mut scope_id, mut availability, mut people) = (None, None, None, None, None);
+    let (mut file, mut scope_kind, mut scope_id, mut availability, mut people, mut vibe) = (None, None, None, None, None, None);
     while let Some(field) = mp
         .next_field()
         .await
@@ -1869,7 +1884,7 @@ async fn upload_package(
                     .map_err(|e| MiniError::invalid(format!("bad upload: {e}")))?;
                 file = Some(b.to_vec());
             }
-            "scopeKind" | "scopeId" | "availability" | "people" => {
+            "scopeKind" | "scopeId" | "availability" | "people" | "vibe" => {
                 let t = field
                     .text()
                     .await
@@ -1880,6 +1895,8 @@ async fn upload_package(
                     "scopeId" => scope_id = Some(t),
                     // user ids separated by commas: who in the workspace or project it is for
                     "people" => people = Some(t.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()),
+                    // the vibe check whoever shares it ran, as JSON (service/vibe.rs)
+                    "vibe" => vibe = Some(serde_json::from_str(&t).map_err(|e| MiniError::invalid(format!("bad vibe check: {e}")))?),
                     _ => availability = Some(t),
                 }
             }
@@ -1888,7 +1905,7 @@ async fn upload_package(
     }
     let bytes =
         file.ok_or_else(|| MiniError::invalid("Attach the .minipkg as the 'file' field."))?;
-    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref(), people)?;
+    let input = publish_in(scope_kind.as_deref(), scope_id, availability.as_deref(), people, vibe)?;
     Ok(Json(publish_bytes(&s, &c.user, bytes, input).await?))
 }
 
@@ -2037,6 +2054,8 @@ struct ListingIn {
     availability: Option<String>,
     #[serde(default)]
     people: Option<Vec<String>>,
+    #[serde(default)]
+    vibe: Option<service::vibe::VibeIn>,
 }
 
 async fn request_listing(
@@ -2045,7 +2064,7 @@ async fn request_listing(
     Path((id, v)): Path<(String, String)>,
     JsonIn(b): JsonIn<ListingIn>,
 ) -> ApiResult {
-    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref(), b.people)?;
+    let input = publish_in(Some(&b.scope_kind), b.scope_id, b.availability.as_deref(), b.people, b.vibe)?;
     write!(s, c, |tx, u| packages::request_listing(
         tx, u, &id, &v, input
     ))
@@ -2088,6 +2107,15 @@ tx_handlers! {
     write change_rollout_stage(Path((id, action)): Path<(String, String)>, JsonIn(b): JsonIn<rollouts::StageIn>) |tx, u| rollouts::change_stage(tx, u, &id, &action, b);
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VibeQ {
+    scope_kind: String,
+    scope_id: String,
+    #[serde(default)]
+    style: Option<String>,
+}
+
 #[derive(Deserialize, Default)]
 struct PendingQ {
     org: Option<String>,
@@ -2098,6 +2126,9 @@ struct PendingQ {
 tx_handlers! {
     read pending_listings(Q(q): Q<PendingQ>) |tx, u| packages::pending( tx, u, q.org.as_deref(), q.scope.as_deref(), q.project.as_deref() );
     write decide_listing(Path(id): Path<String>, JsonIn(b): JsonIn<packages::DecideIn>) |tx, u| packages::decide(tx, u, &id, b);
+    write answer_vibe(Path(id): Path<String>, JsonIn(b): JsonIn<service::vibe::AnswerIn>) |tx, u| service::vibe::answer(tx, u, &id, b);
+    read vibe_work(Path(org): Path<String>) |tx, u| service::vibe::work(tx, u, &org);
+    read vibe_place(Q(q): Q<VibeQ>) |tx, u| service::vibe::place(tx, u, &q.scope_kind, &q.scope_id, q.style.as_deref());
     write withdraw_listing(Path(id): Path<String>) |tx, u| packages::withdraw(tx, u, &id);
 }
 
@@ -2838,6 +2869,10 @@ tx_handlers! {
     write request_task_approval(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApprovalIn>) |tx, u| tasks::request_approval(tx, u, &id, b);
     write decide_task_approval(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApprovalIn>) |tx, u| tasks::decide_approval(tx, u, &id, b);
     write reject_task_approval(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApprovalIn>) |tx, u| tasks::reject_approval(tx, u, &id, b);
+    private_read ws_deleted_tasks(Path(ws): Path<String>) |tx, u| tasks::deleted::list(tx, u, &ScopeRef::Workspace(ws));
+    private_read project_deleted_tasks(Path(p): Path<String>) |tx, u| tasks::deleted::list(tx, u, &ScopeRef::Project(p));
+    write restore_task(Path(id): Path<String>) |tx, u| tasks::deleted::restore(tx, u, &id);
+    write forget_deleted_task(Path(id): Path<String>) |tx, u| tasks::deleted::forget(tx, u, &id);
     write delete_task(Path(id): Path<String>) |tx, u| tasks::delete_task(tx, u, &id);
     private_read preview_task_delete(Path(id): Path<String>) |tx, u| tasks::preview_task_delete(tx, u, &id);
     private_write delete_reviewed_task(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReviewedTaskDelete>) |tx, u| tasks::delete_reviewed_task(tx, u, &id, b);
@@ -3002,6 +3037,9 @@ async fn collab_load(
         }
         if collab::is_workshop_room(&p) && answer.get("entries").is_some() {
             answer["canvasWorkshopCloseEpoch"] = json!(epoch);
+        }
+        if collab::is_creative_room(&p) {
+            answer["features"] = json!([collab::UNSIGNED_FEATURE]);
         }
         Ok(answer)
     })
@@ -3250,6 +3288,7 @@ tx_handlers! {
     read get_conversation(Path((org, id)): Path<(String, String)>) |tx, u| messages::get(tx, u, &org, &id);
     read conversation_reactions(Path((org, id)): Path<(String, String)>, Q(q): Q<message_marks::MarksQ>) |tx, u| message_marks::list(tx, u, &org, &id, q);
     read conversation_pins(Path((org, id)): Path<(String, String)>) |tx, u| message_pins::list(tx, u, &org, &id);
+    read conversation_message(Path((org, id, message)): Path<(String, String, String)>) |tx, u| messages::one(tx, u, &org, &id, &message);
     read conversation_messages(Path((org, id)): Path<(String, String)>, Q(q): Q<messages::HistoryQ>) |tx, u| messages::history(tx, u, &org, &id, q);
 }
 async fn conversation_message_receipt(
@@ -3377,6 +3416,28 @@ async fn read_conversation(
 ) -> ApiResult {
     let fed = s.federation().ctx();
     write!(s, c, |tx, u| messages::mark_read(tx, u, &org, &id, b, &fed))
+}
+
+async fn rename_conversation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(b): JsonIn<messages::RenameIn>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| messages::rename(tx, &user, &org, &id, b),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_conversation_renamed(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
 }
 
 async fn conversation_members_change(

@@ -56,7 +56,7 @@ describe("allow_task_site", () => {
     expect(taskSite(action({ whereKind: "site", where: "shop.example" }, { task: undefined }))).toBeUndefined();
     const r = action({ whereKind: "site", where: "shop.example" });
     expect(decisionsFor("action", r).map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task_site", "allow_task", "allow_always"]);
-    expect(decisionsFor("action", r)[2]!.label).toBe("Allow shop.example for this task");
+    expect(decisionsFor("action", r)[2].label).toBe("Allow shop.example for this task");
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
   });
   it("labels the decision", () => { expect(decisionLabel("allow_task_site", "allowed")).toMatch(/site/); });
@@ -72,8 +72,8 @@ describe("MCP servers settings", () => {
     expect(primaryAction(server({ status: "error" }))!.label).toBe("Try again");
   });
   it("says what consent runs", () => {
-    expect(consentText(server())).toContain("run npx -y srv");
-    expect(consentText(server({ transport: "http", url: "https://x.example/mcp" }))).toContain("connect to https://x.example/mcp");
+    expect(consentText(server())).toBe("npx -y srv");
+    expect(consentText(server({ transport: "http", url: "https://x.example/mcp" }))).toBe("https://x.example/mcp");
   });
   it("validates the form", () => {
     const d = { ...emptyMcpDraft(), name: "Bad Name" };
@@ -82,7 +82,7 @@ describe("MCP servers settings", () => {
     expect(validateMcp({ ...d, name: "files", command: "npx" }, ["files"], false).name).toMatch(/already/);
     expect(validateMcp({ ...d, name: "files", command: "npx" }, ["files"], true)).toEqual({});
     expect(validateMcp({ ...d, name: "h", transport: "http", url: "ftp://x" }, [], false).url).toBeDefined();
-    expect(validateMcp({ ...d, name: "h", command: "x", env: "API_KEY=sk-live-123" }, [], false).env).toMatch(/Vault/);
+    expect(validateMcp({ ...d, name: "h", command: "x", env: "API_KEY=sk-live-123" }, [], false).env).toBeUndefined(); // the host moves it to the Vault
     expect(validateMcp({ ...d, name: "h", command: "x", env: "API_KEY=vault:vi_1" }, [], false).env).toBeUndefined();
     expect(validateMcp({ ...d, name: "h", command: "x", env: "oops" }, [], false).env).toMatch(/NAME=value/);
     expect(validateMcp({ ...d, name: "h", transport: "http", url: "https://a.example", headers: "Authorization: Bearer abc" }, [], false).headers).toMatch(/Vault/);

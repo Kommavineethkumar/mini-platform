@@ -1,5 +1,5 @@
 // "Add to…" on a message: a small form that puts it on a board, in the reader's own Schedule or in their own Notes, each with the
-// way back to the message, or pins it to the top of its conversation. It says who will see it, and adds nothing until its button is pressed.
+// way back to the message, pins it to the top of its conversation, or copies the link to it. It says who will see it, and adds nothing until its button is pressed.
 import { useId, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, DateField, Icon, Popover, Segmented, Select, TimeField } from "@mini/kit";
 import { TITLE_MAX } from "@mini/briefs";
@@ -8,9 +8,11 @@ import type { Address, Conversation, Message } from "@mini/types";
 import * as api from "../portal";
 import { addProblem, backLine, boardAt, forWhom, messageLink, noteText, startOf, usualBoard, type AddAs, type Draft } from "../fromMessage";
 import { mini, toPortalError } from "../host";
-import { toast } from "../kitx";
+import { copyText, toast } from "../kitx";
 import { isoDay } from "../projects";
+import { Panel } from "../moves";
 import type { Session } from "../session";
+import { mayWriteTo } from "./answerParts";
 import { openBoard } from "./Projects";
 import { StatusSays } from "./StatusSays";
 
@@ -34,7 +36,7 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
     const button = e.currentTarget as HTMLElement, r = button.getBoundingClientRect(), row = button.closest(".msg-item");
     const sel = window.getSelection?.(), from = sel && !sel.isCollapsed ? sel.anchorNode : null;
     const said = from && row?.contains(from) && sel?.focusNode && row.contains(sel.focusNode) ? String(sel) : "";
-    setAt(at ? null : { x: r.right - WIDTH, y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
+    setAt(at ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)), y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
   };
   return <>
     <button type="button" class="msg-add" data-add="add" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
@@ -58,7 +60,9 @@ const VERB: Record<AddAs, string> = { task: "Add task", event: "Add event", note
 const ASKS: Record<AddAs, string> = { task: "What needs doing", event: "What it is", note: "What to keep" };
 
 function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; draft: Draft; onDone: () => void }) {
-  const { s, conv, names, me, boards, say, pinned } = tools;
+  const { s, conv, names, me, say, pinned } = tools;
+  // A task goes only on a board this person may write on; the way back to the message may be through any place they see.
+  const boards = tools.boards.filter((b) => mayWriteTo(s, b.value));
   const [as, setAs] = useState<AddAs | "pin">(boards.length ? "task" : "event");
   const up = pinned?.has(m.id) === true;
   const [d, setD] = useState(draft);
@@ -72,6 +76,13 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   const change = (part: Partial<Draft>) => { setError(""); setD((was) => ({ ...was, ...part })); };
   const place = boards.find((b) => b.value === board)?.label ?? "", people = forWhom(conv.members, me);
   const here = boardAt(board, s.org.workspaces);
+  // The conversation's own place, whichever board is picked above: that is where the message is.
+  const home = boardAt(usualBoard(conv, mini.context?.workspace ?? "", tools.boards), s.org.workspaces), way = home && messageLink(conv.id, m.id, home);
+  const copy = async (link: string) => {
+    if (!await copyText(link)) { setError("The link was not copied. Try again."); return; }
+    toast("Link copied. It opens only for people in this conversation.", "ok");
+    onDone();
+  };
 
   const addTask = async (): Promise<Sent> => {
     if (!here) return { error: "Pick a board." };
@@ -86,10 +97,9 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     return { note: up ? "Unpinned for everyone here" : "Pinned for everyone here" };
   };
   const addOwn = async (as: "event" | "note"): Promise<Sent> => {
-    const link = here && messageLink(conv.id, m.id, here);
     const r = as === "event"
-      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(link ? { notes: backLine(link) } : {}) })
-      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, link), kind: "note", app: "dev.mini.portal" });
+      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(way ? { notes: backLine(way) } : {}) })
+      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, way), kind: "note", app: "dev.mini.portal" });
     if (r.status === "pending") return { note: WAITS };
     if (r.status !== "ok") return { error: (r as { error?: { message?: string } }).error?.message ?? `The ${as} was not added. Try again.` };
     if (as === "note") return { note: "Added to your Notes." };
@@ -125,6 +135,8 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
       {as !== "pin" && <textarea class="inp" autofocus rows={2} maxLength={as === "event" ? TITLE_MAX.event : TITLE_MAX.task} aria-label={ASKS[as]} aria-describedby={id} value={as === "event" ? d.title.slice(0, TITLE_MAX.event) : d.title}
         onInput={(e) => change({ title: e.currentTarget.value })}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void add(); } }} />}
+      {/* Another place has its own fields, words and button: they settle as one, and the pop-up takes their size. */}
+      <Panel shows={as}>
       {as === "task" && <>
         {boards.length > 1 && <Select label="On" value={board} options={boards} onChange={(v) => { setError(""); setBoard(v); }} />}
         <div class="brief-keep-when">
@@ -141,9 +153,11 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
       <p id={id} class="brief-keep-who">{seen[as]}</p>
       {error && <p class="brief-keep-error" role="alert"><Icon name="warn" size={12} /> {error}</p>}
       <div class="brief-box-acts">
+        {way && <Button size="sm" kind="ghost" class="msg-copy-link" icon="link" title="Paste it in a task, a note or another conversation" onClick={() => void copy(way)}>Copy link</Button>}
         <Button size="sm" onClick={onDone}>Cancel</Button>
         <Button size="sm" type="submit" kind="primary" disabled={busy}>{as === "pin" ? (up ? "Unpin message" : "Pin message") : busy ? "Adding…" : VERB[as]}</Button>
       </div>
+      </Panel>
     </form>
   );
 }

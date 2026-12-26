@@ -7,9 +7,9 @@ import { act } from "preact/test-utils";
 
 const PLAN = { id: "n_1", text: "Plan\nfirst line", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 };
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]), search: vi.fn(async () => []), create: vi.fn(async (input: { text: string }) => ({ id: "n_new", text: input.text, title: "x", pinned: false, createdAt: 5, updatedAt: 5 })),
+  list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(async (input: { text: string }) => ({ id: "n_new", text: input.text, title: "x", pinned: false, createdAt: 5, updatedAt: 5 })),
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
-  remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as any[]), revisions: vi.fn(async () => [] as any[]), restoreRevision: vi.fn(),
+  remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 const view = vi.hoisted(() => ({ params: { noteId: "n_1" } as Record<string, unknown>, slot: "pane" }));
@@ -23,7 +23,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
@@ -52,7 +52,7 @@ describe("Notes takes a patch cable", () => {
     expect(editor().value).toBe("Plan\nfirst line\nfrom the page second");
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     await tick();
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", expect.objectContaining({ text: "Plan\nfirst line\nfrom the page second" }), expect.anything());
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", expect.objectContaining({ text: "Plan\nfirst line\nfrom the page second" }), expect.anything(), expect.any(Number));
   });
 
   it("takes the line back out on undo, and says so when it is gone", async () => {

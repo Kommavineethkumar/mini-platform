@@ -66,7 +66,7 @@ async function setup(...chats: Conversation[]) {
     const before = s.sent.length;
     await act(async () => { await c.send(text); });
     await vi.waitFor(() => { expect(s.sent.length).toBe(before + 1); expect(c.state.session.running).toBe(false); }, { timeout: 8000 });
-    return s.sent[before]!;
+    return s.sent[before];
   };
   const show = () => act(async () => { render(<Composer c={c} s={c.state} />, root); });
   return { c, say, show, ...s };
@@ -174,7 +174,7 @@ describe("choosing it in the message box", () => {
   });
 
   it("keeps a long list short, and says what to do when there is nothing to choose", async () => {
-    const { c, show, folders } = await setup();
+    const { show, folders } = await setup();
     folders(listing(Array.from({ length: 12 }, (_, i) => `app-${i}`)));
     await show();
     await press("Add");

@@ -29,6 +29,7 @@ import { jobBootSource } from "./jobs";
 import { toolBootSource } from "./tools";
 import { linkBootSource, type OpenAnswer } from "./links";
 import type { OpenedAt } from "./openRecord";
+import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
 import { watchBootSource } from "./watch";
@@ -59,7 +60,7 @@ export interface AppHost {
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
-  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
   /** For an app whose records can be shared: answers its actions that need the page. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** For an app that keeps records: what Mini opened the app at (openRecord.ts), also while it is open. */
@@ -102,7 +103,7 @@ export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders"
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts) or `mini.watch` (watch.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches ? watchBootSource() : ""}`;
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches ? watchBootSource() : ""}${agentWorkBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -381,6 +382,9 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
           const rows = Array.from(data, ([key, value]) => ({ key, value })).filter((r) => r.key.startsWith(prefix));
           return { entries: rows.slice(0, Number(args.limit ?? rows.length)) };
         }
+        // What Mini answers for more than one `getPrefix` holds: without these a preview would show the first 2,000 records as all of them.
+        if (op === "list") return { keys: Array.from(data.keys()).filter((k) => k.startsWith(String(args.prefix ?? ""))).sort() };
+        if (op === "getMany") return { values: Object.fromEntries(((args.keys ?? []) as string[]).filter((k) => data.has(k)).map((k) => [k, data.get(k)])) };
         if (op === "setMany") for (const [k, v] of Object.entries((args.entries ?? {}) as object)) data.set(k, v);
         if (op === "deleteMany") for (const k of (args.keys ?? []) as string[]) data.delete(k);
         return { ok: true };

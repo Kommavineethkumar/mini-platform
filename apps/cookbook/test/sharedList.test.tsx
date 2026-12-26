@@ -5,13 +5,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { gotKey, lineKey } from "../src/shared";
+import { boughtKey } from "../src/buyAgain";
+import { getsKey, gotKey, lineKey } from "../src/shared";
 import worker from "../src/worker";
 import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -23,7 +24,7 @@ vi.mock("@mini/sdk", () => {
   return { mini: {
     call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: () => () => {}, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
-    shared: { show: h.show, did: h.did, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
+    shared: { show: h.show, did: h.did, linkable: h.linkable, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -56,6 +57,57 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
+
+describe("buying again", () => {
+  const got = async (id: string, name: string, more = {}): Promise<void> => { await put(lineKey(id), thing(name, more)); await put(gotKey(id), { name: "Asha" }); };
+  const boxes = (): string[] => [...document.querySelectorAll('[role="dialog"] li')].map((e) => e.textContent ?? "");
+  it("offers what people wrote themselves once it was bought and cleared, and puts it back with its amount", async () => {
+    await put(lineKey("a"), thing("Bread", { group: "bakery" }));
+    await open(); await press("More"); expect(has("Buy again")).toBe(false); await press("More");
+    await got("m", "Milk", { group: "dairy", parts: [{ text: "2 l milk", n: 2, unit: "l", who: asha }] });
+    await got("p", "Paneer", { parts: [{ text: "200 g paneer", n: 200, unit: "g", dish: "Palak paneer", who: asha }] });
+    await press("More"); await press("More"); await press("Clear ticked");
+    expect(team.all("shopping").find((e) => e.id === boughtKey("milk"))?.value).toEqual({ name: "Milk", group: "dairy", day: "2026-12-24", times: 1, amount: "2 l" });
+    expect(ids()).toEqual([boughtKey("milk"), lineKey("a")].sort());
+    await press("More"); await press("Buy again");
+    expect(boxes()).toEqual(["Milk2 l, last bought today"]);
+    await press("Milk"); await press("Add 1 thing");
+    expect(items().sort()).toEqual(["Bread", "Milk, 2 l"]);
+    expect(h.did).toHaveBeenLastCalledWith("added a thing");
+    await press("More"); expect(has("Buy again")).toBe(false); await press("More");
+    await press("Undo"); expect(items()).toEqual(["Bread"]);
+  });
+  it("puts what is bought most often first, and stops offering a thing for everyone", async () => {
+    const b = (name: string, more = {}) => ({ name, group: "other", day: "2026-12-10", times: 1, ...more });
+    await put(boughtKey("Bin bags"), b("Bin bags")); await put(boughtKey("Coffee"), b("Coffee", { times: 4, day: "2026-12-22" }));
+    await put("b:zz", { name: "Broken", group: "other", day: "soon", times: 1 }, "me1");
+    await open(); await press("Buy something again");
+    expect(boxes()).toEqual(["CoffeeLast bought 2 days ago", "Bin bagsLast bought 2 weeks ago"]);
+    expect((find("Stop offering") as HTMLButtonElement).disabled).toBe(true);
+    await press("Bin bags"); await press("Stop offering");
+    expect(text()).toContain("Bin bags is not offered any more.");
+    expect(ids()).not.toContain(boughtKey("Bin bags"));
+    await press("Undo"); expect(ids()).toContain(boughtKey("Bin bags"));
+  });
+  it("keeps what is ticked, and says so, when it cannot be saved", async () => {
+    await put(boughtKey("Coffee"), { name: "Coffee", group: "other", day: "2026-12-22", times: 1 }); await put(boughtKey("Tea"), { name: "Tea", group: "other", day: "2026-12-22", times: 1 });
+    await open(); await press("Buy something again"); await press("Coffee"); await press("Tea");
+    // Someone stops offering the tea meanwhile.
+    await act(async () => { team.drop("shopping", boughtKey("Tea")); }); await settle();
+    expect(boxes()).toHaveLength(1);
+    team.state.refuse = new Error("no answer");
+    await press("Add 1 thing");
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBeTruthy();
+    expect(items()).toEqual([]);
+    team.state.refuse = undefined;
+    await press("Add 1 thing"); expect(items()).toEqual(["Coffee"]);
+  });
+  it("offers nothing to someone who only looks", async () => {
+    await put(boughtKey("Coffee"), { name: "Coffee", group: "other", day: "2026-12-22", times: 1 });
+    team.say(team.scope({ role: "viewer" }));
+    await open(); expect(text()).toContain("Nothing is on it yet."); expect(has("Buy something again")).toBe(false);
+  });
+});
 
 describe("whose list", () => {
   it("says nothing of sharing in a personal workspace, and opens no room", async () => {
@@ -159,7 +211,7 @@ describe("shopping together", () => {
     await put(lineKey("a1"), thing("Leeks")); await put(gotKey("a1"), { name: "Asha" }); await put(gotKey("gone"), { name: "Asha" });
     await open();
     await press("Clear ticked");
-    expect(ids()).toEqual([]);
+    expect(ids()).toEqual([boughtKey("Leeks")]);
     await press("Undo");
     expect(items()).toEqual(["x Leeks"]);
   });
@@ -187,6 +239,77 @@ describe("shopping together", () => {
     await press("Add");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");
     expect((find("Add something to buy") as HTMLInputElement).value).toBe("milk");
+  });
+});
+
+describe("who gets what", () => {
+  const more = (name: string): Promise<void> => press(`What ${name} is for, and changes`);
+  it("is said for one thing, seen by all, and left to others again", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(lineKey("a2"), thing("Limes", { at: 2, group: "other" }));
+    await open(); await more("Leeks"); await press("I’ll get it");
+    expect(items()).toEqual(["Leeks, You get it", "Limes"]);
+    expect(text()).toContain("You get 1 of them");
+    expect(text()).toContain("Everyone in Flat 4 sees that you get Leeks.");
+    expect(team.all("shopping").at(-1)).toMatchObject({ id: getsKey("a1"), by: "me1" });
+    expect(nameOf(document.activeElement as Element)).toBe("Leave it to others");
+    await press("Leave it to others");
+    expect(items()).toEqual(["Leeks", "Limes"]);
+    expect(h.did.mock.calls.map(([w]) => w)).toEqual(["said what they get", "left something to others"]);
+  });
+  it("is said for all of a group that nobody gets yet, and Undo takes only that back", async () => {
+    for (const [n, name] of ["Leeks", "Limes", "Onions"].entries()) await put(lineKey(`a${n}`), thing(name, { at: n + 1 }));
+    await put(getsKey("a0"), { name: "Asha" });
+    await open(); await press("I’ll get the other 2");
+    expect(items()).toEqual(["Leeks, Asha gets it", "Limes, You get it", "Onions, You get it"]);
+    expect(nameOf(document.activeElement as Element)).toContain("Leave these to others");
+    await press("Undo");
+    expect(items()).toEqual(["Leeks, Asha gets it", "Limes", "Onions"]);
+  });
+  it("stays with whoever said it since, when a word is taken back", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await open(); await more("Leeks"); await press("I’ll get it"); await put(getsKey("a1"), { name: "Asha" });
+    await press("Undo"); expect(items()).toEqual(["Leeks, Asha gets it"]);
+    await put(getsKey("a1"), { name: "Ben" }, "me1"); await press("Leave it to others"); await put(getsKey("a1"), { name: "Asha" });
+    await press("Undo"); expect(items()).toEqual(["Leeks, Asha gets it"]);
+  });
+  it("can be taken over from someone, without a way to put their word back", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Asha" });
+    await open(); await more("Leeks"); await press("I’ll get it instead");
+    expect(items()).toEqual(["Leeks, You get it"]);
+    expect(has("Undo")).toBe(false);
+  });
+  it("goes when the thing is got or taken off", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Asha" });
+    await open(); await press("Leeks");
+    expect(items()).toEqual(["x Leeks, You got it"]);
+    await more("Leeks");
+    expect(has("I’ll get it")).toBe(false);
+    await press("Clear ticked");
+    expect(ids()).toEqual([boughtKey("Leeks")]);
+  });
+  it("comes back with Undo when I take my thing off, unless someone else said it meanwhile", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Ben" }, "me1"); await put(lineKey("a2"), thing("Limes", { at: 2 })); await put(getsKey("a2"), { name: "Asha" });
+    await open(); await more("Leeks"); await press("Remove"); expect(items()).toEqual(["Limes, Asha gets it"]);
+    // The focus goes to what is beside it, so the arrow keys go on working.
+    expect(document.activeElement?.closest("[data-item]")?.getAttribute("data-item")).toBe("a2");
+    await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes, Asha gets it"]);
+    // Whose word it was is theirs to say again.
+    await more("Limes"); await press("Remove"); await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes"]);
+  });
+  it("is not offered on one's own list, nor to someone who may only look", async () => {
+    await run("cookbook.shopping.add.v1", { text: "2 leeks, onions" });
+    await open("Yours");
+    expect(controls().some((e) => nameOf(e).startsWith("I’ll get"))).toBe(false);
+    await more("Leeks");
+    expect(has("I’ll get it")).toBe(false);
+  });
+  it("says so when someone took the thing off in the meantime", async () => {
+    await put(lineKey("a1"), thing("Leeks"));
+    await open(); await more("Leeks");
+    const button = find("I’ll get it");
+    await act(async () => { team.drop("shopping", lineKey("a1")); button.click(); }); await settle();
+    expect(text()).toContain("That is not on the shopping list any more.");
+    expect(ids()).toEqual([]);
   });
 });
 
@@ -279,6 +402,12 @@ describe("moving one's own list", () => {
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Mini is not answering.");
     expect(ids()).toEqual([]);
   });
+  it("says why it could not be moved also when a teammate got one of the things meanwhile", async () => {
+    await plan(); await open(); await press("Move 2 things from your list"); h.refuse = "shopping.remove";
+    team.state.first = () => queueMicrotask(() => { const e = team.all("shopping").find((x) => x.value.name === "Milk"); if (e) team.put("shopping", "asha", gotKey(e.id.slice(2)), { name: "Asha" }); });
+    await press("Move 2 things");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Mini is not answering."); expect(items()).toEqual(["x Milk, Asha got it"]);
+  });
 });
 
 describe("when the list cannot be changed or reached", () => {
@@ -304,5 +433,60 @@ describe("when the list cannot be changed or reached", () => {
     team.state.unreachable = true;
     await open();
     expect(text()).toContain("Mini cannot reach your team just now");
+  });
+});
+
+describe("two people at the shared list in the same moment", () => {
+  const more = (name: string): Promise<void> => press(`What ${name} is for, and changes`);
+  const line = (id: string) => team.all("shopping").find((e) => e.id === lineKey(id))?.value;
+  const CHANGED = "It was changed again since, so it was left as it is.", FIRST = "Someone else just changed this. Look at it again, then try once more.";
+  it("does not take off a thing whose amount a teammate changes just then", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await open(); await more("Leeks");
+    const now = thing("Leeks", { parts: [{ text: "5 leeks", n: 5, who: asha }] }); team.state.first = () => team.put("shopping", "asha", lineKey("a1"), now);
+    await press("Remove"); expect(text()).toContain(FIRST); expect(line("a1")).toEqual(now);
+  });
+  it("keeps a ticked thing that a teammate puts back just as the rest is cleared", async () => {
+    for (const [id, name] of [["a1", "Leeks"], ["a2", "Limes"]] as const) { await put(lineKey(id), thing(name)); await put(gotKey(id), { name: "Asha" }); }
+    await open(); team.state.first = () => team.drop("shopping", gotKey("a1"));
+    await press("Clear ticked"); expect(items()).toEqual(["Leeks"]); expect(text()).toContain("Took Limes off the list.");
+    await press("Undo"); expect(items().sort()).toEqual(["Leeks", "x Limes"]);
+  });
+  it("adds each thing once when one of them has to be tried again", async () => {
+    await put(lineKey("a1"), thing("Leeks", { parts: [{ text: "2 leeks", n: 2, who: asha }] })); await open();
+    team.state.first = () => team.put("shopping", "asha", lineKey("a1"), thing("Leeks", { parts: [{ text: "3 leeks", n: 3, who: asha }] }));
+    await write("Add something to buy", "1 leek, 4 eggs"); await press("Add");
+    expect(items().sort()).toEqual(["Eggs, 4", "Leeks, 4"]); await press("Undo"); expect(items()).toEqual(["Leeks, 3"]);
+  });
+  it("leaves a thing that a teammate got, or will get, when it is taken back, and says so", async () => {
+    await open(); await write("Add something to buy", "leeks, limes, eggs"); await press("Add");
+    const id = (name: string) => team.all("shopping").find((e) => e.value.name === name)?.id.slice(2) ?? "";
+    await put(gotKey(id("Leeks")), { name: "Asha" }); await put(getsKey(id("Limes")), { name: "Kim" }, "kim");
+    await press("Undo"); expect(items().sort()).toEqual(["Limes, Kim gets it", "x Leeks, Asha got it"]); expect(text()).toContain("2 of them were changed since, so they stay.");
+  });
+  it("says so when an amount was changed again before Undo", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await open(); await more("Leeks"); await press("Change"); await write("Amount", "3"); await press("Save");
+    await put(lineKey("a1"), thing("Leeks", { parts: [{ text: "9 leeks", n: 9, who: asha }] }));
+    await press("Undo"); expect(text()).toContain(CHANGED); expect(items()).toEqual(["Leeks, 9"]);
+  });
+  it("keeps what a teammate says they get in the very moment it is left to others, or taken back", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Ben" }, "me1"); await open(); await more("Leeks");
+    team.state.first = () => team.put("shopping", "asha", getsKey("a1"), { name: "Asha" }); await press("Leave it to others"); expect(items()).toEqual(["Leeks, Asha gets it"]);
+    await press("I’ll get it instead"); await put(getsKey("a1"), { name: "Ben" }, "me1"); await press("Leave it to others"); expect(items()).toEqual(["Leeks"]);
+    team.state.first = () => team.put("shopping", "asha", getsKey("a1"), { name: "Asha" }); await press("Undo"); expect(items()).toEqual(["Leeks, Asha gets it"]);
+  });
+  it("leaves a thing nobody gets to whoever says first that they get it", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(lineKey("a2"), thing("Limes", { at: 2 })); await open(); await more("Leeks");
+    const said = (id: string) => () => team.put("shopping", "asha", getsKey(id), { name: "Asha" });
+    team.state.first = said("a1"); await press("I’ll get it"); expect(items()).toEqual(["Leeks, Asha gets it", "Limes"]); expect(text()).toContain("Someone else just said that they get it.");
+  });
+  it("leaves the tick to whoever was first", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await open(); team.state.first = () => team.put("shopping", "asha", gotKey("a1"), { name: "Asha" });
+    await press("Leeks"); expect(items()).toEqual(["x Leeks, Asha got it"]); expect(text()).toContain("Someone got that already.");
+  });
+  it("offers a thing as a teammate bought it since, when it is taken back that it is not offered", async () => {
+    const milk = { name: "Milk", group: "dairy", day: "2026-12-20", times: 1 }, since = { ...milk, day: "2026-12-24", times: 2, amount: "2 l" };
+    await put(boughtKey("milk"), milk); await open(); await press("More"); await press("Buy again"); await press("Milk"); await press("Stop offering");
+    expect(ids()).toEqual([]); await put(boughtKey("milk"), since); await press("Undo");
+    expect(team.all("shopping").map((e) => e.value)).toEqual([since]);
   });
 });

@@ -8,8 +8,7 @@ import { cleanLines } from "@mini/types/teamStatus";
 import { findTopics, inOrder, parseAsk } from "@mini/types/whoToAsk";
 import { bounded, coded } from "./core";
 import { abouts, doesIt, type Wrote } from "./teamAbout";
-import { TEAM_WORDS, orgPath, placeOf, portal, type Place, type Untrusted } from "./team";
-import { membersOf } from "./teamPeople";
+import { TEAM_WORDS, membersOf, orgPath, placeOf, portal, type Place, type Untrusted } from "./team";
 import { statuses, type Says } from "./teamStatus";
 import { agentName } from "./teamWrite";
 

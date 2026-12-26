@@ -1036,6 +1036,20 @@ pub fn configure_island_panel(window: &Window) {
     win.setBackgroundColor(Some(&NSColor::clearColor()));
 }
 
+/// Move and size a window in one step, at once. `r` is in Tao logical top-left coordinates. Tao's own calls are queued on
+/// the main thread, one for the size and one for the place, so the window is seen between the two.
+pub fn place_window(window: &Window, r: crate::magnet::Rect) {
+    let Some(primary_h) = MainThreadMarker::new().and_then(primary_screen_height) else { return };
+    if let Some(win) = ns_window(window) {
+        let mut frame = win.frame();
+        frame.origin.x = r.x;
+        frame.origin.y = primary_h - (r.y + r.h);
+        frame.size.width = r.w;
+        frame.size.height = r.h;
+        win.setFrame_display(frame, true);
+    }
+}
+
 /// Put a window on screen without making it the key window or bringing Mini to the front.
 pub fn show_without_focus(window: &Window) {
     if let Some(win) = ns_window(window) {

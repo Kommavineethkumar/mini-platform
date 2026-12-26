@@ -21,20 +21,21 @@ export function partAt(now: number): Part {
   return h < 12 ? "morning" : h < 17 ? "day" : "evening";
 }
 
-const ID = /^[\w-]{1,100}$/;
+/** An id a tile can have. */
+export const TILE_ID = /^[\w-]{1,100}$/;
 /** What is read back: only known parts under ids a tile can have. */
 export function parseParts(v: unknown): PartRecord {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
-  return Object.fromEntries(Object.entries(v).filter((e): e is [string, Part] => ID.test(e[0]) && isPart(e[1])).slice(0, 200));
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, Part] => TILE_ID.test(e[0]) && isPart(e[1])).slice(0, 200));
 }
 
-export function withPart(r: PartRecord, id: string, part: Part | null): PartRecord {
+export function withPart<V = Part>(r: Readonly<Record<string, V>>, id: string, part: V | null): Readonly<Record<string, V>> {
   const rest = Object.fromEntries(Object.entries(r).filter(([k]) => k !== id));
   return part ? { ...rest, [id]: part } : rest;
 }
 
 /** Only the tiles still on the dashboard: a removed one is forgotten. */
-export function partsOf(r: PartRecord, items: readonly Instance[]): PartRecord {
+export function partsOf<V>(r: Readonly<Record<string, V>>, items: readonly Instance[]): Readonly<Record<string, V>> {
   const ids = new Set(items.map((i) => i.id));
   return Object.fromEntries(Object.entries(r).filter(([id]) => ids.has(id)));
 }

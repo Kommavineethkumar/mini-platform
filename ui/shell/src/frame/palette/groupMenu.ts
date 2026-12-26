@@ -7,6 +7,7 @@ import type { RowAction } from "../picker/Actions";
 import { keyIs } from "../picker/keys";
 import type { Place } from "../picker/Place";
 import { plain } from "../picker/rows";
+import { holdFloating } from "./floating";
 import { isRisky, riskSentence } from "./barRows";
 import { groupVerbs, namesOf, type GroupVerb } from "./groupActions";
 import { elsewhere, hitForPayload } from "./hitRun";
@@ -28,6 +29,8 @@ export interface GroupMenuDeps {
   /** Let one go. */
   drop: (h: CrossHit) => void;
   fail: (e: unknown) => void;
+  /** Put them into the question in the field. False when they cannot stand there: then the question is asked in a form, with their names. */
+  mention?: (hits: readonly CrossHit[]) => boolean;
 }
 
 /** One thing's own keys: with several picked they do what fits all, or nothing. */
@@ -40,7 +43,8 @@ export function groupMenu(d: GroupMenuDeps, hits: readonly CrossHit[]) {
   const act = (v: GroupVerb): void => {
     const x = v.does, no = hits.map(elsewhere).find(Boolean);
     if (no) { d.notice(no); return; }
-    if (x.do === "copy") { void navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that.")); d.close(); return; }
+    if (x.do === "copy") { void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that."))); d.close(); return; }
+    if (x.do === "ask" && d.mention?.(hits)) return;
     const a = v.action ? d.actions.find((i) => i.id === v.action) : undefined;
     const go = (asked: boolean, text?: string) => {
       const more = { ...(text !== undefined ? { text } : {}) };
@@ -57,7 +61,7 @@ export function groupMenu(d: GroupMenuDeps, hits: readonly CrossHit[]) {
       });
     };
     if (!v.form) { ask(); return; }
-    d.push({ kind: "form", title: v.title.replace(/…$/, ""), icon: v.icon, fields: [{ key: "text", label: v.form.label, type: "string", required: true }], values: { text: v.form.value }, submit: v.form.submit, done: (given) => ask(String(given.text)) });
+    d.push({ kind: "form", title: v.title.replace(/…$/, ""), icon: v.icon, fields: [{ key: "text", label: v.form.label, type: "string", required: true }], values: { text: v.form.value }, submit: v.form.submit, done: (given) => { ask(String(given.text)); } });
   };
 
   /** What is picked, one row each: Return lets that one go. */

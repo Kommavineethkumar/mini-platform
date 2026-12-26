@@ -4,7 +4,7 @@ import type { JoinMode, OrgAccess, SsoProvider } from "./types";
 export const JOIN_MODES: { value: JoinMode; label: string; sub: string }[] = [
   { value: "invite_only", label: "Invitation only", sub: "People join with an invitation from an admin. Each has its own code and expiry." },
   { value: "domain_auto_join", label: "Auto-join by email domain", sub: "Anyone who registers with an address at a listed domain joins as a member." },
-  { value: "domain_request", label: "Request to join by email domain", sub: "People with a listed domain can ask to join; an admin decides. Recorded for now." },
+  { value: "domain_request", label: "Request to join by email domain", sub: "People with a listed domain could ask to join, and an admin decides. Not in use yet: they still need an invitation." },
 ];
 export const joinModeLabel = (m: string) => JOIN_MODES.find((x) => x.value === m)?.label ?? m;
 

@@ -136,7 +136,7 @@ describe("canRetry", () => {
     for (const state of ["started", "completed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
   });
 
-  it("gives no retry when the organization blocked the download", () => {
+  it("gives no retry when the organisation blocked the download", () => {
     expect(canRetry(failedRow("a.zip", { blocked: true }), onTab, onPage)).toBe(false);
   });
 
@@ -301,7 +301,7 @@ describe("Try again on a failed download", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("offers nothing and sends nothing for an address the organization blocks or only allows over https", async () => {
+  it("offers nothing and sends nothing for an address the organisation blocks or only allows over https", async () => {
     const cases: [typeof NO_POLICY, Partial<Download>][] = [
       [{ ...NO_POLICY, blockedDomains: ["files.example"] }, {}],
       [{ ...NO_POLICY, httpsOnly: true }, { url: "http://files.example/a.zip" }],
@@ -344,7 +344,7 @@ describe("Try again on a failed download", () => {
     await mount();
     const [aRetry, bRetry] = buttons();
     try {
-      await act(() => { aRetry!.click(); bRetry!.click(); });
+      await act(() => { aRetry.click(); bRetry.click(); });
       expect(navigate).toHaveBeenCalledExactlyOnceWith("w1", a.url);
       expect(live.downloads.peek()).toEqual([a, b]);
       expect((buttons()[1] as HTMLButtonElement).disabled).toBe(true);

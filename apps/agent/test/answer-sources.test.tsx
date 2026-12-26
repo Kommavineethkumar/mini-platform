@@ -36,6 +36,16 @@ describe("the sources under an answer", () => {
     expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.reader", view: "main", slot: "pane", params: { path: "papers/ring.pdf", page: 12 } });
   });
 
+  it("opens Tables at the answer a figure came from", async () => {
+    const { c, openView } = stub();
+    const ask = { asked: { measure: { of: "sum", column: 4 } }, names: { 4: "Amount" } };
+    await act(() => render(<Sources sources={[{ title: "Orders.xlsx", how: "read", table: { path: "Money/Orders.xlsx", sheet: "Orders", say: "Add up Amount", ask } }]} c={c} />, root));
+    const chip = must(root.querySelector<HTMLButtonElement>("button.chip"));
+    expect([chip.textContent, chip.title]).toEqual(["Orders.xlsx · Add up Amount", "Orders.xlsx · Add up Amount\nOpen in Tables"]);
+    await act(() => chip.click());
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.tables", view: "main", slot: "pane", params: { path: "Money/Orders.xlsx", sheet: "Orders", ask } });
+  });
+
   it("opens the whole list, what was read apart from what only came up, and closes it again", async () => {
     await act(() => render(<Sources sources={[...rest, ...read]} c={stub().c} />, root));
     const more = must(root.querySelector<HTMLButtonElement>(".sources-more"));

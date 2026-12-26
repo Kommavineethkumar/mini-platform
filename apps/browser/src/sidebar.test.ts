@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 const caps: { cap: string; op: string; args: any }[] = [];
 let capFail: Error | null = null;
-const handlers = new Map<string, (i: any) => Promise<any>>();
+const handlers = new Map<string, (i: unknown) => Promise<any>>();
+const listeners = new Set<(m: unknown) => void>();
+/** A press on a notice's button, as the shell sends it. */
+const press = (action: string) => { for (const f of [...listeners]) f({ name: "toast.action", args: { action } }); };
 const toast = vi.fn();
 const toastError = vi.fn();
 const wv = {
@@ -16,10 +19,10 @@ vi.mock("./mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }), refreshRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }),
   hostRole: async () => "server", viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}), ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    handle: (a: string, f: any) => handlers.set(a, f), on: () => () => {},
+    handle: (a: string, f: any) => handlers.set(a, f), on: (_name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
-    cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
+    cap: vi.fn(async (cap: string, op: string, args: unknown) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
   },
 }));
 
@@ -28,10 +31,11 @@ const P = await import("./pages");
 const B = await import("./sidebar");
 const T = await import("./thumbs");
 const I = await import("./icons");
+const TI = await import("./tabIcons");
 const CL = await import("./closedTabsLab");
 const TA = await import("./tabActions");
 
-const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as any);
+const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as never);
 const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
 const cmd = (name: string, args: unknown) => handlers.get(name)!(args);
 
@@ -39,7 +43,7 @@ beforeEach(async () => {
   store.clear(); caps.length = 0; capFail = null; toast.mockClear(); toastError.mockClear(); handlers.clear();
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
-  P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {};
+  P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {}; I.movingIcons.value = {};
   P.owners.value = {}; // a holder another test left behind would own (and speak for) this test's tabs
   B.resetPublished();
   B.registerSidebarCommands();
@@ -75,7 +79,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1);
     expect(sidebarCalls()[0]).toMatchObject({ op: "set" });
-    expect(sidebarCalls()[0]!.args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
+    expect(sidebarCalls()[0].args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
 
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1); // nothing changed
@@ -84,7 +88,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await B.publishNow();
     const rest = sidebarCalls().slice(1);
     expect(rest.map((c) => c.op)).toEqual(["set"]);
-    expect(rest[0]!.args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
+    expect(rest[0].args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
   });
 
   it("closes a middle tab in one frame, preserving the order of surviving tabs", async () => {
@@ -109,10 +113,37 @@ describe("publishing tabs as shell.sidebar entries", () => {
     T.setThumb("a", "data:image/jpeg;base64,/9j/xx");
     await S.dispatch({ type: "activate", id: "b", now: Date.now() });
     await B.publishNow();
-    const entries = sidebarCalls()[0]!.args.entries as any[];
+    const entries = sidebarCalls()[0].args.entries as any[];
     const b = entries.find((e) => e.id === "b"), a = entries.find((e) => e.id === "a");
     expect(b).toMatchObject({ icon: "data:image/png;base64,AAAA", state: { active: true, loading: true, audible: true } });
     expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
+  });
+
+  it("sends the front tab's row again when its site's moving icon arrives", async () => {
+    await open("a");
+    I.siteIcons.value = { "a.example": "data:image/png;base64,AAAA" };
+    await B.publishNow();
+    I.movingIcons.value = { "a.example": "data:image/gif;base64,BBBB" };
+    await B.publishNow();
+    expect(sidebarCalls().at(-1)).toMatchObject({ op: "upsert", args: { entries: [{ id: "a", icon: "data:image/png;base64,AAAA", iconMotion: "data:image/gif;base64,BBBB" }] } });
+  });
+
+  it("shows the icon a page changed to on its tab alone, in place of the site's moving one", async () => {
+    await open("a");
+    const site = "data:image/png;base64,AAAA", count = "data:image/png;base64,CCCC";
+    I.siteIcons.value = { "a.example": site };
+    I.movingIcons.value = { "a.example": "data:image/gif;base64,BBBB" };
+    P.pages.value = { ...P.pages.value, a: { ...P.pages.value.a, loading: false, wvId: "wv-a" } };
+    await B.publishNow();
+    TI.tabIcons.value = { a: { host: "a.example", icon: count } };
+    try {
+      await B.publishNow();
+      const [entry] = (sidebarCalls().at(-1)?.args.entries ?? []) as { id: string; icon?: string; iconMotion?: string }[];
+      expect([entry?.id, entry?.icon, entry?.iconMotion]).toEqual(["a", count, undefined]);
+      expect(I.siteIcons.value).toEqual({ "a.example": site });
+    } finally { TI.tabIcons.value = {}; }
+    await B.publishNow();
+    expect(sidebarCalls().at(-1)).toMatchObject({ op: "upsert", args: { entries: [{ id: "a", icon: site, iconMotion: "data:image/gif;base64,BBBB" }] } });
   });
 
   it("publishes a pinned tab's page colour, and one change when the colour arrives later", async () => {
@@ -228,7 +259,7 @@ describe("answering the sidebar", () => {
 
   it("close removes the tab and its page", async () => {
     await open("a"); await open("b");
-    await P.ensurePage(S.tabs.value.tabs[0]!);
+    await P.ensurePage(S.tabs.value.tabs[0]);
     // The tab is kept in recently closed tabs, so the answer names the Undo the shell may offer (flow TAB-03).
     expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true, undo: "undoClose" });
     expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["b"]);
@@ -260,13 +291,94 @@ describe("answering the sidebar", () => {
     await expect(cmd("sidebar.action", { id: "p", action: "undoClose" })).rejects.toMatchObject({ code: "conflict" });
   });
 
+  describe("a page that comes back again and again", () => {
+    const EVERY_DAY = { at: "09:00" };
+    const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id);
+    const until = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 9).getTime(); };
+    const away = async () => { await open("a"); await open("b"); await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY }); };
+
+    it("is snoozed with its rule, says it, and publishes it to the sidebar", async () => {
+      await away();
+      expect(tab("b")).toMatchObject({ snoozedUntil: until(), snoozeRepeat: EVERY_DAY });
+      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Title b snoozed until .+, then every day at 9:00/), "Undo snooze");
+      const row = B.currentEntries().find((e) => e.id === "b");
+      expect(row).toMatchObject({ snoozedUntil: until(), snoozeRepeat: EVERY_DAY });
+      expect(row?.actions?.map((x) => x.id)).toEqual(expect.arrayContaining(["unsnooze", "snooze:stop"]));
+    });
+
+    it("closing it while it is open puts it away until its next time, with a way to stop", async () => {
+      await away();
+      await cmd("sidebar.activate", { id: "b" });
+      expect(tab("b")).toMatchObject({ snoozedUntil: null, snoozeRepeat: EVERY_DAY });
+      caps.length = 0;
+      expect(await cmd("sidebar.close", { id: "b" })).toEqual({ ok: true }); // nothing was closed, so there is no Undo close
+      expect(tab("b")?.snoozedUntil).toBeGreaterThan(Date.now());
+      expect(S.tabs.value.activeId).toBe("a");
+      expect(store.get("browser.closed") ?? []).toEqual([]);
+      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Title b comes back /), "Stop repeating");
+      await vi.waitFor(() => expect(caps.some((c) => c.cap === "schedule" && c.op === "set")).toBe(true));
+      press("Stop repeating");
+      await vi.waitFor(() => expect(tab("b")).toBeUndefined());
+      expect((store.get("browser.closed") as { tabId: string }[]).map((c) => c.tabId)).toEqual(["b"]);
+      await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith("Title b no longer comes back by itself"));
+    });
+
+    it("closing it while it is away closes it for good", async () => {
+      await away();
+      expect(await cmd("sidebar.close", { id: "b" })).toEqual({ ok: true, undo: "undoClose" });
+      expect(tab("b")).toBeUndefined();
+    });
+
+    it("reads the place in the page it was at, and nothing of a private one", async () => {
+      await open("a"); await open("b"); await open("c", { private: true });
+      P.pages.value = { ...P.pages.value, b: { wvId: "wv_b", loading: false }, c: { wvId: "wv_c", loading: false } };
+      wv.eval.mockClear();
+      const read = () => (wv.eval.mock.calls as unknown[][]).map((c) => c[0]);
+      await cmd("sidebar.snooze", { id: "b", until: until() });
+      expect(read()).toContain("wv_b");
+      await cmd("sidebar.snooze", { id: "c", until: until() });
+      expect(read()).not.toContain("wv_c");
+    });
+    it("Undo takes the last snooze back: open and in front again, or away until the time before", async () => {
+      await open("a"); await open("b"); // b is in front
+      await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY });
+      expect(S.tabs.value.activeId).toBe("a");
+      press("Undo snooze");
+      await vi.waitFor(() => expect(S.tabs.value.activeId).toBe("b"));
+      expect(tab("b")?.snoozedUntil).toBeNull();
+      expect(tab("b")?.snoozeRepeat ?? null).toBeNull();
+      await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY });
+      await cmd("sidebar.snooze", { id: "b", until: until() + 60_000, repeat: null, quiet: true });
+      expect(await cmd("sidebar.action", { id: "b", action: "snooze:undo" })).toEqual({ ok: true });
+      expect(tab("b")).toMatchObject({ snoozedUntil: until(), snoozeRepeat: EVERY_DAY });
+      await expect(cmd("sidebar.action", { id: "b", action: "snooze:undo" })).rejects.toMatchObject({ code: "conflict" });
+    });
+
+    it("a short choice puts it off and it goes on repeating; Stop repeating ends that", async () => {
+      await away();
+      await cmd("sidebar.action", { id: "b", action: "snooze:nextweek" });
+      expect(tab("b")?.snoozeRepeat).toEqual(EVERY_DAY);
+      await cmd("sidebar.action", { id: "b", action: "snooze:stop" });
+      expect(tab("b")?.snoozeRepeat ?? null).toBeNull();
+      expect(tab("b")?.snoozedUntil).toBeGreaterThan(Date.now());
+      expect(toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Title b comes back once more, /));
+    });
+
+    it("refuses a rule that is not one, and a repeat for a private tab", async () => {
+      await open("a"); await open("p", { private: true });
+      await expect(cmd("sidebar.snooze", { id: "a", until: until(), repeat: { at: "nine" } })).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(cmd("sidebar.snooze", { id: "p", until: until(), repeat: EVERY_DAY })).rejects.toMatchObject({ code: "conflict" });
+      expect(tab("a")?.snoozedUntil ?? null).toBeNull();
+    });
+  });
+
   it("snooze hides the tab until the time, tells the person, and sets the headless wake-up", async () => {
     await open("a"); await open("b");
     const until = Date.now() + 2 * 3_600_000;
     await cmd("sidebar.snooze", { id: "b", until });
     expect(S.tabs.value.tabs.find((t) => t.id === "b")!.snoozedUntil).toBe(until);
     expect(S.tabs.value.activeId).toBe("a");
-    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Title b snoozed until/));
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Title b snoozed until/), "Undo snooze");
     await vi.waitFor(() => expect(caps.some((c) => c.cap === "schedule" && c.op === "set" && c.args.action === "browser.snooze.wake.v1")).toBe(true));
     // it is stored, so the worker and other views see it
     expect((store.get("browser.tabs") as any).tabs.find((t: any) => t.id === "b").snoozedUntil).toBe(until);
@@ -295,6 +407,23 @@ describe("answering the sidebar", () => {
     expect(await S.wakeSnoozed(soon + 2)).toEqual([]);
   });
 
+  it("a tab that the worker or another view brought back first is not told of again here", async () => {
+    await open("a"); await open("b");
+    const soon = Date.now() + 40_000, asked = soon + 30;
+    await S.dispatch({ type: "snooze", id: "a", until: soon, now: Date.now() });
+    S.noteSnoozed();
+    const held = store.get("browser.tabs") as import("./core/types").TabsState;
+    store.set("browser.tabs", { ...(await import("./core/tabs")).tabsReducer(held, { type: "wakeDue", now: soon + 5 }) });
+    await S.refreshTabs();
+    const back = await S.wakeSnoozed(asked);
+    expect(back.map((t) => t.id)).toEqual(["a"]); // the new tab page still names it
+    expect(S.backByThisView(back, asked)).toEqual([]);
+    // One that this view brings back itself is told of here.
+    await S.dispatch({ type: "snooze", id: "b", until: soon + 60_000, now: Date.now() });
+    S.noteSnoozed();
+    expect(S.backByThisView(await S.wakeSnoozed(soon + 60_001), soon + 60_001).map((t) => t.id)).toEqual(["b"]);
+  });
+
   it("move puts a tab in a group (made on the fly), and null takes it out: the Stacks pile operations", async () => {
     await open("a"); await open("b");
     await cmd("sidebar.move", { id: "a", groupId: "pile1" });
@@ -307,7 +436,7 @@ describe("answering the sidebar", () => {
     await cmd("sidebar.move", { id: "b", groupId: null });
     expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBeNull();
     await cmd("sidebar.move", { id: "b", order: 0 });
-    expect(S.tabs.value.tabs[0]!.id).toBe("b");
+    expect(S.tabs.value.tabs[0].id).toBe("b");
   });
 
   it("actions: pin, new group, duplicate, copy link, sleep", async () => {
@@ -316,7 +445,7 @@ describe("answering the sidebar", () => {
     expect(S.tabs.value.tabs.find((t) => t.id === "a")!.pinned).toBe(true);
     await cmd("sidebar.action", { id: "b", action: "group:new" });
     expect(S.tabs.value.groups).toHaveLength(1);
-    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0]!.id);
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0].id);
     await cmd("sidebar.action", { id: "a", action: "duplicate" });
     expect(S.tabs.value.tabs.filter((t) => t.url === "https://a.example/")).toHaveLength(2);
   });
@@ -463,7 +592,7 @@ describe("Labs, Ask from where it asked: a waiting permission card on the tab's 
     const L = await import("./live");
     await open("a"); await open("b");
     L.prompts.value = [];
-    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as any);
+    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as never);
     expect(B.currentEntries().find((e) => e.id === "a")?.state?.badge).toBeUndefined();
     S.settings.value = { ...S.settings.value, labsAskWhere: true };
     try {

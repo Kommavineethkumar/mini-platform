@@ -7,7 +7,7 @@ import { ID } from "@mini/types/discussionIndex";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { bounded } from "./core";
 import { abouts, type Wrote } from "./teamAbout";
-import { TEAM_WORDS, linkTo, placeOf, portal, type Place, type Untrusted } from "./team";
+import { TEAM_WORDS, linkTo, membersOf, placeOf, type Member, type Place, type Untrusted } from "./team";
 import { statuses, type Says } from "./teamStatus";
 
 export interface TeamPerson {
@@ -59,12 +59,6 @@ export function heardFrom(raw: unknown, at: Place, now: number): Map<string, Win
     if (w && (!was || w.since > was.since || (w.since === was.since && w.seenAt > was.seenAt))) best.set(w.id, w);
   }
   return best;
-}
-
-interface Member { id: string; name: string; email: string; role: string }
-export async function membersOf(ctx: WorkerCtx, path: string): Promise<Member[]> {
-  const r = await portal<{ members?: unknown }>(ctx, "GET", `${path}/members`);
-  return list(r?.members).flatMap((m) => (ID.test(str(m.userId)) ? [{ id: str(m.userId), name: str(m.name) || str(m.email) || "A teammate", email: str(m.email), role: str(m.role) }] : []));
 }
 
 export async function teamPeople(ctx: WorkerCtx, input: { limit?: unknown }): Promise<TeamPeople> {

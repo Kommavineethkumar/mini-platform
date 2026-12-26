@@ -4,7 +4,7 @@ import { CollabError, CollabPermissionError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, ben, button, buttons, click, lab, me, need, openFolds, press, root, row, setUp, tearDown, type } from "./labsHarness";
+import { asha, ben, button, buttons, click, handOver, lab, me, need, openFolds, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -397,4 +397,71 @@ it("removes this person's old points once, and leaves everyone else's", async ()
   await start();
   await settle();
   expect(lab.talk.rows.map((r) => r.id)).toEqual([pid(2, ben), pid(3)]);
+});
+
+const AT = { eventId: "a", day: "2024-02-07" };
+it("another app opens a meeting with something to talk about: it stands in the field, and only a press adds it", async () => {
+  await start();
+  await handOver({ ...AT, talk: "Ship the beta" });
+  await settle();
+  expect(dialog()?.textContent).toContain("Hosted by Asha");
+  expect(area()?.value).toBe("Ship the beta");
+  expect(document.activeElement).toBe(area());
+  expect(lab.talk.rows).toEqual([]);
+  // Opened with it once more, it is not there twice.
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()?.value).toBe("Ship the beta");
+  await press("Add", talk());
+  expect(words()).toEqual(["Ship the beta · You"]);
+  // On the list already: there is nothing to add.
+  await handOver({ ...AT, talk: "ship the  beta" });
+  expect(area()?.value).toBe("");
+  expect(lab.talk.rows).toHaveLength(1);
+});
+
+it("what was typed there stays, and the new words go on a line of their own", async () => {
+  await start();
+  await openEvent();
+  await press("Add something to talk about");
+  await fill(area(), "Budget for March");
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()?.value).toBe("Budget for March\nShip the beta");
+  expect(lab.talk.rows).toEqual([]);
+  // Taken out of the field again, it does not come back with the next look at the event.
+  await fill(area(), "Budget for March");
+  await press("Cancel");
+  await openEvent();
+  expect(area()?.value).toBe("Budget for March");
+});
+
+it("waits for another event's form that is open, and for the points to be read", async () => {
+  let opens = () => {};
+  lab.talkOpens = new Promise((r) => { opens = r; });
+  await start();
+  await press("New event");
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()).toBeNull();
+  await press("Cancel");
+  await settle();
+  expect(dialog()?.textContent).toContain("Hosted by Asha");
+  await act(async () => { opens(); });
+  await settle(); await settle();
+  expect(area()?.value).toBe("Ship the beta");
+});
+
+it("a viewer, an Only me event and a time that is over get no field from it, and nothing is written", async () => {
+  lab.shared.rows = [planning(), row("b", { title: "Yesterday", host: asha, attendees: [me], start: on(6, 12), end: on(6, 13) })];
+  lab.mine.rows = [row("own", { title: "Dentist", start: on(7, 16), end: on(7, 17) })];
+  await start();
+  await handOver({ eventId: "own", day: "2024-02-07", talk: "Ship the beta" });
+  expect(dialog()?.textContent).not.toContain("Ship the beta");
+  await press("Cancel");
+  await handOver({ eventId: "b", day: "2024-02-06", talk: "Ship the beta" });
+  expect(area()).toBeNull();
+  await press("Cancel");
+  lab.talk.readOnly = true;
+  await act(async () => { lab.talk.tell(); });
+  await handOver({ ...AT, talk: "Ship the beta" });
+  expect(area()).toBeNull();
+  expect(lab.talk.rows).toEqual([]);
 });

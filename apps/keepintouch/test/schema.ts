@@ -1,7 +1,11 @@
 // The part of JSON Schema the manifest uses, strictly: a field the schema does not name is a problem too. Null when it fits.
-export type Schema = { type?: string; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[] };
+export type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[] };
 export function misfit(value: unknown, schema: Schema, at = "output"): string | null {
   if (schema.enum && !schema.enum.includes(value)) return `${at} is ${JSON.stringify(value)}`;
+  if (Array.isArray(schema.type)) {
+    const all = schema.type.map((type) => (type === "null" ? (value === null ? null : `${at} is not null`) : misfit(value, { ...schema, type }, at)));
+    return all.includes(null) ? null : all[0] ?? null;
+  }
   switch (schema.type) {
     case "object": {
       if (typeof value !== "object" || value === null || Array.isArray(value)) return `${at} is not an object`;

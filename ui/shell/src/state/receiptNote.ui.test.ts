@@ -33,12 +33,12 @@ it("the palette lists See what Mini keeps on this device only with the lab on, a
   const cmd = RECEIPT_PALETTE_COMMANDS.find((c) => c.name === RECEIPT_SHOW)!;
   expect(cmd.title).toBe("See what Mini keeps on this device");
   expect(cmd.available()).toBe(false);
-  RECEIPT_COMMANDS[RECEIPT_SHOW]!();
+  RECEIPT_COMMANDS[RECEIPT_SHOW]();
   expect(layout.value.items.some((i) => i.viewId === "settings")).toBe(false); // off: nothing happens
   labReceipt.value = true;
   expect(cmd.available()).toBe(true);
   paletteOpen.value = true;
-  RECEIPT_COMMANDS[RECEIPT_SHOW]!();
+  RECEIPT_COMMANDS[RECEIPT_SHOW]();
   expect(paletteOpen.value).toBe(false);
   expect(route.value).toBe("settings/privacy");
   const item = layout.value.items.find((i) => i.viewId === "settings")!;

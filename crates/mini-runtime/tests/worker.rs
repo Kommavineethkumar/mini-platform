@@ -35,6 +35,8 @@ struct FakeEnv {
     cap_calls: Mutex<Vec<(Actor, String, String, String)>>,
     /// What `HostEnv::app_settings` returns (the person's saved settings); `None` = trait default.
     saved_settings: Mutex<Option<Value>>,
+    /// What `HostEnv::person_country` returns.
+    country: Mutex<Option<String>>,
     /// `(app, widget, data)` of every `ctx.widgets.update` (AK19).
     pushed: Mutex<Vec<(String, String, Value)>>,
     nested: Mutex<Option<NestedWorker>>,
@@ -97,6 +99,9 @@ impl HostEnv for FakeEnv {
     }
     fn vault_secret(&self, _: &str, _: &str) -> MiniResult<String> {
         Err(MiniError::forbidden("no vault in tests"))
+    }
+    fn person_country(&self) -> Option<String> {
+        self.country.lock().unwrap().clone()
     }
     fn app_settings(&self, _: &str, _: &Context) -> MiniResult<Value> {
         Ok(self
@@ -259,7 +264,7 @@ fn app(worker: &str, actions: Value) -> App {
     let app = InstalledApp {
         id: manifest.id.clone(),
         version: manifest.version.clone(),
-        manifest,
+        manifest: manifest.into(),
         scope: Scope {
             kind: ScopeKind::User,
             id: None,
@@ -310,6 +315,35 @@ async fn run(
         env,
     )
     .await
+}
+
+/// A computer that travels: the hours a worker sees are those of the zone the machine is in now, not of the one Mini was started in.
+/// The zone belongs to the whole process, so the test runs itself again in a process of its own.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dates_follow_a_time_zone_that_changes_while_running() {
+    const ALONE: &str = "MINI_TEST_ZONE_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "dates_follow_a_time_zone_that_changes_while_running", "--nocapture"])
+            .env(ALONE, "1")
+            .env("TZ", "UTC0")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    let a = app(
+        r#"export default { "calc.hour.v1": () => ({ hour: new Date(1798132800000).getHours(), offset: new Date(1798132800000).getTimezoneOffset() }) };"#,
+        json!([action("calc.hour.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let was = run(&exec, &a, "calc.hour.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(was, json!({ "hour": 17, "offset": 0 }));
+    std::env::set_var("TZ", "IST-5:30");
+    let now = run(&exec, &a, "calc.hour.v1", json!({}), env).await.unwrap();
+    assert_eq!(now, json!({ "hour": 22, "offset": -330 }));
 }
 
 /// An app's own tests run in Node, which has more than a worker here does. A worker that trips over the difference while it loads takes
@@ -436,6 +470,67 @@ async fn ctx_settings_merge_saved_values_over_defaults() {
         .await
         .unwrap();
     assert_eq!(out["unit"], "cm");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_is_told_the_country_at_each_call() {
+    let a = app(
+        r#"export default { async "calc.where.v1"() { const said = globalThis.miniCountry ?? null; try { globalThis.miniCountry = "XX"; } catch {} return { said, after: globalThis.miniCountry ?? null }; } };"#,
+        json!([action("calc.where.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    // Nothing chosen: there is no such name.
+    let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(out["said"], Value::Null);
+    // Chosen while Mini runs: the next call has it, and a worker cannot change it.
+    for country in ["US", "IN"] {
+        *env.country.lock().unwrap() = Some(country.to_owned());
+        let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(out, json!({ "said": country, "after": country }));
+    }
+}
+
+/// A date a worker writes without naming a locale goes in the order of the person's country, as a page's does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_date_with_no_locale_named_goes_in_the_countrys_order() {
+    let a = app(
+        r#"const at = new Date(Date.UTC(2026, 11, 5, 16, 5)), zone = { timeZone: "UTC" };
+        // Made before the call begins, so before the country is told.
+        const early = new Intl.DateTimeFormat(undefined, { ...zone, day: "numeric", month: "short" });
+        export default { async "calc.when.v1"() { return {
+            early: early.format(at),
+            long: at.toLocaleDateString([], { ...zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+            digits: at.toLocaleDateString(undefined, zone),
+            clock: at.toLocaleString(undefined, { ...zone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+            order: early.formatToParts(at).map((p) => p.type).filter((t) => t !== "literal"),
+            named: at.toLocaleDateString("en-US", { ...zone, day: "numeric", month: "short" }),
+            number: (1234.5).toLocaleString(),
+        }; } };"#,
+        json!([action("calc.when.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let us = json!({
+        "early": "Dec 5", "long": "Saturday, December 5, 2026", "digits": "12/5/2026", "clock": "Dec 5, 4:05 PM",
+        "order": ["month", "day"], "named": "Dec 5", "number": "1,234.5"
+    });
+    for country in [None, Some("US"), Some("PH")] {
+        *env.country.lock().unwrap() = country.map(str::to_owned);
+        assert_eq!(run(&exec, &a, "calc.when.v1", json!({}), env.clone()).await.unwrap(), us, "{country:?}");
+    }
+    for country in ["IN", "DE"] {
+        *env.country.lock().unwrap() = Some(country.to_owned());
+        let out = run(&exec, &a, "calc.when.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(
+            out,
+            json!({
+                "early": "5 Dec", "long": "Saturday 5 December 2026", "digits": "05/12/2026", "clock": "5 Dec, 4:05 PM",
+                "order": ["day", "month"], "named": "Dec 5", "number": "1,234.5"
+            }),
+            "{country}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -948,7 +1043,7 @@ async fn cache_invalidates_on_change_and_paths_are_confined() {
         json!(22)
     );
 
-    a.app.manifest.entry.worker = Some("../escape.js".into());
+    Arc::make_mut(&mut a.app.manifest).entry.worker = Some("../escape.js".into());
     let e = run(&exec, &a, "calc.v.v1", json!({}), env)
         .await
         .unwrap_err();
@@ -991,7 +1086,7 @@ async fn a_widgets_action_runs_from_the_small_worker() {
     }
     assert_eq!(exec.compiles(), 2, "each file is compiled once");
 
-    a.app.manifest.entry.widget_worker = Some("../escape.js".into());
+    Arc::make_mut(&mut a.app.manifest).entry.widget_worker = Some("../escape.js".into());
     let e = exec
         .run(
             a.app.clone(),
@@ -1091,6 +1186,47 @@ async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host()
             "live".to_string(),
             json!({ "kind": "metric", "value": 9 })
         )
+    );
+}
+
+/// The first call after an install, an update or a start compiles the worker. That is not what the action used: a widget of a big
+/// app would be called over its budget for being new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_measured_leaves_the_first_calls_compile_out() {
+    let _serial = serial().await;
+    // Much to compile and next to nothing to run: one function of many statements that no call reaches.
+    let mut never = String::new();
+    for i in 0..20_000 {
+        never.push_str(&format!("if (a === {i}) {{ b = [a + {i}, \"v{i}\"]; }}\n"));
+    }
+    let a = app(
+        &format!(
+            r#"function never(a) {{ let b; {never} return b; }}
+            export default {{ async "calc.first.v1"(i) {{ return i.never ? never(i.never) : 1; }} }};"#
+        ),
+        json!([action("calc.first.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let call = || {
+        exec.run_measured(
+            a.app.clone(),
+            "calc.first.v1".into(),
+            json!({}),
+            Actor::User,
+            ctx(),
+            None,
+            env.clone(),
+        )
+    };
+    let t = Instant::now();
+    let (_, first) = call().await.unwrap();
+    let wall = t.elapsed().as_micros() as u64;
+    let (_, second) = call().await.unwrap();
+    assert_eq!(exec.compiles(), 1);
+    assert!(
+        first.cpu_micros < wall / 2,
+        "the compile is most of the {wall} us the first call took, and must not be in {first:?} (the second: {second:?})"
     );
 }
 

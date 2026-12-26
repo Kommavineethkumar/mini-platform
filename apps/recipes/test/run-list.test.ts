@@ -133,3 +133,7 @@ it("a long list does not push the other recipes out of the runs kept", () => {
   const all = Array.from({ length: 21 }, (_, i) => ({ recipeId: `r${i}` }));
   expect(keepRuns(all, 20)).toEqual(all.slice(0, 20));
 });
+
+it("a row says what its run made or changed, by name", () => {
+  expect(gave({ steps: [{ action: "notes.append.v1", status: "ok", ms: 1, output: { id: "n1", created: false, note: { id: "n1", title: "Daily log" } }, made: { name: "Daily log" } }] } as never)).toBe("Daily log");
+});

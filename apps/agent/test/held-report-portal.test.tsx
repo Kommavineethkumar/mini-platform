@@ -16,7 +16,7 @@ it.skipIf(!process.env.MINI_P211_BASE)("keeps an earlier report draft private an
   expect(base.hostname).toBe("127.0.0.1");
   expect(base.port).not.toBe("");
   const id = env.MINI_P211_TASK!, owner = env.MINI_P211_OWNER!, reader = env.MINI_P211_READER!;
-  const taskPath = "tasks/" + encodeURIComponent(id);
+  const taskPath = `tasks/${encodeURIComponent(id)}`;
   const workPath = `${taskPath}/work`;
   const declinePath = `${workPath}/decline-report`;
   const decline = env.MINI_P211_DECISION === "decline";

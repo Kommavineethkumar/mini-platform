@@ -40,6 +40,16 @@ for (const canEdit of [true, false]) {
   });
 }
 
+it("puts what a peer covers under its name in a narrow pane, with the policy still in view", async () => {
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 440, height: 0, top: 0, left: 0, right: 440, bottom: 0, x: 0, y: 0 } as DOMRect);
+  try {
+    setAccount("acct");
+    await act(async () => { render(<FederationSettings />, root); });
+    await vi.waitFor(() => expect([...(table()?.querySelectorAll("th") ?? [])].map((h) => h.textContent)).toEqual(["Peer", "Policy"]));
+    expect(table()?.querySelector("tbody tr dd")?.textContent).toBe("Every organisation there");
+  } finally { box.mockRestore(); }
+});
+
 it("says there are no peers yet when nothing is allowed", async () => {
   world.allow = [];
   world.deny = [];

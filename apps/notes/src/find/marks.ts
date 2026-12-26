@@ -8,7 +8,7 @@ export interface Ink { all: string; here: string; layer?: string }
 const FIND: Ink = { all: "note-find", here: "note-find-here" };
 /** Marks drawn at once, around the one the person is at: a letter that is everywhere must not slow the note down. */
 const MOST = 1000;
-const TYPE = ["font-family", "font-size", "font-weight", "font-style", "font-kerning", "font-feature-settings", "font-variant-ligatures", "line-height", "letter-spacing", "word-spacing", "word-break", "line-break", "text-indent", "text-align", "text-rendering", "direction", "tab-size", "padding-top", "padding-right", "padding-bottom", "padding-left"] as const;
+const TYPE = ["font-family", "font-size", "font-weight", "font-style", "font-kerning", "font-feature-settings", "font-variant-ligatures", "line-height", "letter-spacing", "word-spacing", "word-break", "line-break", "text-indent", "text-align", "text-rendering", "direction", "unicode-bidi", "tab-size", "padding-top", "padding-right", "padding-bottom", "padding-left"] as const;
 
 /** Whether the page can paint ranges of text itself (older WebKit cannot). */
 const painted = (): HighlightRegistry | null => (typeof Highlight === "function" && typeof CSS !== "undefined" && CSS.highlights ? CSS.highlights : null);

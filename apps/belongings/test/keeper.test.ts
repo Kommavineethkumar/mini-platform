@@ -28,7 +28,7 @@ it("lets whoever looks after it ask, and any teammate take it over", () => {
 it("is over once somebody else looks after it, also when the ask is still there", () => {
   const mine = at("o:1", offer()), taken = at("i:1", lookedAfterBy(drill, ben), "u2");
   expect(first([taken, mine]).offer).toBeUndefined();
-  expect([leftOver([at("i:1", drill), mine], "u1"), leftOver([taken, mine], "u1"), leftOver([mine], "u1"), leftOver([taken, mine], "u2")]).toEqual([[], [mine], [mine], []]);
+  expect([leftOver([at("i:1", drill), mine], "u1", DAY), leftOver([taken, mine], "u1", DAY), leftOver([mine], "u1", DAY), leftOver([taken, mine], "u2", DAY)]).toEqual([[], [mine], [mine], []]);
 });
 it("says who can not any more, and to whom", () => {
   const own = first([at("i:1", drill), at("o:1", offer())]), left = first([at("i:1", drill), at("o:1", offer(boss))]);

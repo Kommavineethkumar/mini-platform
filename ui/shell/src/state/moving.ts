@@ -22,7 +22,7 @@ export const SOURCES: readonly Source[] = [
   { id: "safari", name: "Safari", kind: "browser" },
   { id: "firefox", name: "Firefox", kind: "browser" },
 ];
-export const sourceOf = (id: SourceId): Source => SOURCES.find((s) => s.id === id) ?? SOURCES[0]!;
+export const sourceOf = (id: SourceId): Source => SOURCES.find((s) => s.id === id) ?? SOURCES[0];
 
 export interface Box {
   kind: BoxKind;
@@ -181,7 +181,7 @@ export function undoable(b: Box): "Undo" | "Pack again" | null {
 export function visitAsk(m: Move, url: string): string | null {
   const b = boxOf(m, "passwords");
   const site = siteOf(url);
-  if (!b || b.state !== "sealed" || !site) return null;
+  if (b?.state !== "sealed" || !site) return null;
   return b.sites.includes(site) && !b.opened.includes(site) && !b.kept.includes(site) ? site : null;
 }
 

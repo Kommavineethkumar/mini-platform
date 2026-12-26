@@ -1,7 +1,8 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { shortLinks } from "./CardWords";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
 import { carryShape, takeCarry, TAKE_SHAPE, type Told } from "./carry";
@@ -50,6 +51,7 @@ export function startFailedWhy(e: unknown): string | null {
   if (!(e instanceof MiniApiError)) return offline ? "You seem to be offline." : null;
   if (e.code === "network_error" || offline) return "You seem to be offline.";
   if (e.code === "forbidden" || e.code === "unauthenticated" || e.status === 401 || e.status === 403) return "You do not have access to start a session here.";
+  if ((e.detail as { lock?: unknown } | undefined)?.lock !== undefined) return "Mini is locked. Unlock it first.";
   if (e.status === 410 || e.status === 413) return "This list cannot take new sessions any more.";
   return null;
 }
@@ -71,9 +73,20 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   const [ready, setReady] = useState(false);
   const hintId = useFieldId("kind-hint");
   useLayoutEffect(() => {
-    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-    if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
-    setBox({ x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight });
+    const node = group.current;
+    if (!node) return;
+    const measure = () => {
+      const on = node.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
+      const next = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+      setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next));
+    };
+    measure();
+    // The row folds into two by two on a phone: the indicator follows its kind there.
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
   }, [value]);
   // The indicator takes its first place without moving; only later choices slide it.
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
@@ -219,8 +232,10 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
-  row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
+function SessionRow({ row, flip, own, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
+  row: Listed; flip: string; on: boolean;
+  /** This person started it, on this device or another. */
+  own: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** Changes when that has been read again. */
@@ -309,9 +324,9 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         onKeyDown={(e) => { if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); } }}>
         {mark}
         <span class="session-title">
-          <span class="t">{row.title}</span>
-          {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
-          {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
+          <span class="t">{shortLinks(row.title)}</span>
+          {/* A session somebody started in the last few minutes says so, so a newcomer to the list stands out. One's own is no news. */}
+          {isFresh(row, now) && !own && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
@@ -321,7 +336,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
       {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
       <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
       {!readOnly && <span class="row-tools">
-        <IconButton icon="more" label={`More for ${row.title}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
+        <IconButton icon="more" label={`More for ${shortLinks(row.title)}`} haspopup="menu" expanded={menu !== null} onClick={openMenu} />
       </span>}
       {menu && !readOnly && (
         <Popover x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
@@ -842,7 +857,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
-            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
+            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} own={row.by.id === (room?.scope.self ?? ME).id} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
               marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} onTakeShape={carryOn ? takeShape : undefined} />
           ))}
         </ul>
@@ -883,7 +898,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         {templatesOn && room && !rs.readOnly && (
           <Button size="sm" kind="ghost" icon="layers" haspopup="dialog" onClick={() => { setTplFailed(null); setGallery(true); }}>Templates</Button>
         )}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />}
         {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
@@ -907,12 +922,12 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         : null}
 
       {welcome && room && rs.status !== "loading" && (
-        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} />
+        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} canStart={!rs.readOnly} />
       )}
       {tiles && <LiveTiles rows={all.now} fresh={fresh} inside={occupied} insideCount={inside} now={now} onOpen={onOpen} here={tileHere} />}
       {soon.length > 0 && <SoonTiles rows={soon} now={now} onOpen={onOpen} />}
       {room && (rs.readOnly ? (
-        <p class="hint">You can join the sessions here. Your role cannot start one.</p>
+        <p class="hint">You can join the sessions here, but not start one. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
       ) : (
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true, e.currentTarget.querySelector<HTMLButtonElement>(".start-go")); }}>
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
@@ -984,10 +999,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && !(welcome && !rs.readOnly) && (
-        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Choose Join in Mini on a live event in the Schedule." /> : (
+        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Sessions your team starts show up here, for you to join." /> : (
           <section class="first-session" aria-label="No sessions yet">
             <h2>No sessions yet</h2>
-            <p class="muted">Name one above and its words pick the kind, or open one now.</p>
+            <p class="muted">Name one above, or open one of these.</p>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
             <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,

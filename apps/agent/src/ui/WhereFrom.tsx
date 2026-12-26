@@ -6,15 +6,18 @@
 // It says what was looked at and what was found there, never that something is true or false. The answer itself is not marked:
 // a sentence is lit only while the person goes to it from the list.
 import { Button, Icon, IconButton, Spinner, reducedMotion } from "@mini/kit";
-import { parseSource, sourceOpenLabel, sourceView } from "@mini/sdk";
+import { parseSource, placedSource, sourceOpenLabel, sourceView } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { runPlace } from "../core/madeThings";
+import { REF_ICON } from "../core/sources";
 import type { Run } from "../core/types";
 import { checkAnswer, indexReads, isFound, whereFrom, type CheckedSentence, type Origin, type Passage, type ReadText } from "../core/whereFrom";
 import { SourceIcon } from "./AnswerLink";
 import { toastError } from "./common";
 import type { Controller } from "./controller";
+import { onToNew } from "./keyFocus";
 import { openClaimToNotes } from "./notesFromChat";
 import { shownMasked } from "./numbersShown";
 import { openFileAt } from "./openPlace";
@@ -37,7 +40,7 @@ interface Props {
   onClose: () => void;
 }
 
-type Result = { got: Gathered; whole: boolean } & ({ origin: Origin } | { sentences: CheckedSentence[] });
+type Result = { got: Gathered; whole: boolean; run: Run } & ({ origin: Origin } | { sentences: CheckedSentence[] });
 
 const LIT = "ag-where";
 /** Sources named when nothing was found, and sentences shown before the rest are counted. */
@@ -51,7 +54,7 @@ async function look(c: Controller, run: Run, reply: string, ask: WhereAsk): Prom
   await turn();
   const got = await gatherReads(run, { conv: c.state.conv, kv: c.store?.kv, getRun: async (id) => c.state.runs[id] ?? c.store?.getRun(id, { readOnly: true }) });
   const index = await indexReads(got.reads, turn);
-  const base = { got, whole: index.whole && !got.elsewhere };
+  const base = { got, run, whole: index.whole && !got.elsewhere };
   return ask.kind === "words" ? { ...base, origin: whereFrom(ask.text, index) } : { ...base, sentences: await checkAnswer(reply, index, turn) };
 }
 
@@ -122,20 +125,19 @@ function Marked({ p }: { p: Passage }) {
   return <>{out}{p.text.slice(last)}</>;
 }
 
-const PLACE_ICON = { document: "book", file: "image", note: "note", chat: "chat" } as const;
 function PlaceIcon({ read }: { read: ReadText }) {
   if (read.ref?.kind === "page") return <SourceIcon url={read.ref.url} />;
-  return <Icon name={read.ref ? PLACE_ICON[read.ref.kind] : "file"} size={12} />;
+  return <Icon name={read.ref ? REF_ICON[read.ref.kind] : "file"} size={12} />;
 }
 
-/** Open a read at a passage: the Browser and the Reader look for its words, and say so when they are no longer there. */
-function open(c: Controller, read: ReadText, passage?: string): void {
-  if (!read.ref) { if (read.file) openFileAt(c, read.file); return; }
+/** Open a read at a passage, where the run read it: the Browser and the Reader look for its words, and say so when they are no longer there. */
+function open(c: Controller, read: ReadText, run: Run, passage?: string): void {
+  if (!read.ref) { if (read.file) openFileAt(c, read.file, undefined, undefined, undefined, run); return; }
   const ref = parseSource({ ...read.ref, quote: passage?.replace(/^…|…$/g, "") });
-  try { if (ref) c.mini.ui.openView(sourceView(ref) as never); } catch { toastError(c, "Could not open that source."); }
+  try { if (ref) c.mini.ui.openView(sourceView(placedSource(ref, runPlace(run)), c.mini.context) as never); } catch { toastError(c, "Could not open that source."); }
 }
 
-function PassageRow({ c, p, claim, chat, keep }: { c: Controller; p: Passage; claim: string; chat: Props["chat"]; keep: boolean }) {
+function PassageRow({ c, run, p, claim, chat, keep }: { c: Controller; run: Run; p: Passage; claim: string; chat: Props["chat"]; keep: boolean }) {
   const { from } = p;
   const name = shownMasked(from.name);
   const save = () => { const problem = openClaimToNotes(c, chat, claim, shownMasked(p.text), from.ref ?? name); if (problem) toastError(c, problem); };
@@ -151,7 +153,7 @@ function PassageRow({ c, p, claim, chat, keep }: { c: Controller; p: Passage; cl
       {p.missing.length > 0 && <p class="wf-line">Not in this passage: {p.missing.join(", ")}</p>}
       {(from.ref || from.file || keep) && (
         <div class="wf-acts">
-          {(from.ref || from.file) && <Button size="sm" onClick={() => open(c, from, p.text)}>{from.ref ? sourceOpenLabel(from.ref) : "Open the file"}</Button>}
+          {(from.ref || from.file) && <Button size="sm" onClick={() => open(c, from, run, p.text)}>{from.ref ? sourceOpenLabel(from.ref) : "Open the file"}</Button>}
           {keep && <Button size="sm" kind="ghost" icon="note" onClick={save}>Save to Notes</Button>}
         </div>
       )}
@@ -162,8 +164,8 @@ function PassageRow({ c, p, claim, chat, keep }: { c: Controller; p: Passage; cl
 // ---------------------------------------------------------------- what was looked at
 
 /** The sources there were to look through. A part that was not kept is said by name. */
-function LookedAt({ c, got }: { c: Controller; got: Gathered }) {
-  const places = placesOf(got.reads);
+function LookedAt({ c, r }: { c: Controller; r: Result }) {
+  const places = placesOf(r.got.reads);
   const [all, setAll] = useState(false);
   if (!places.length) return null;
   const shown = all || places.length <= PLACES + 1 ? places : places.slice(0, PLACES);
@@ -174,12 +176,12 @@ function LookedAt({ c, got }: { c: Controller; got: Gathered }) {
         {shown.map(({ read, whole }, i) => (
           <li key={i}>
             <PlaceIcon read={read} />
-            {read.ref ? <button type="button" class="sources-row" title={sourceOpenLabel(read.ref)} onClick={() => open(c, read)}>{shownMasked(read.name)}</button> : <span>{shownMasked(read.name)}</span>}
+            {read.ref ? <button type="button" class="sources-row" title={sourceOpenLabel(read.ref)} onClick={() => open(c, read, r.run)}>{shownMasked(read.name)}</button> : <span>{shownMasked(read.name)}</span>}
             {!whole && <span class="muted">{read.text ? "part of it saved" : "text not saved"}</span>}
           </li>
         ))}
       </ul>
-      {shown.length < places.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${places.length - shown.length} more`}</Button>}
+      {shown.length < places.length && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, "div", ".wf-places button"); setAll(true); }}>{`Show ${places.length - shown.length} more`}</Button>}
     </>
   );
 }
@@ -201,13 +203,13 @@ function Words({ c, r, origin, text, chat }: { c: Controller; r: Result; origin:
         <>
           <p class="wf-say" role="status">Mini did not find this in what it read.</p>
           <p class="wf-line">It may be in other words, in another language, or something the assistant knew or worked out.</p>
-          <LookedAt c={c} got={r.got} />
+          <LookedAt c={c} r={r} />
         </>
       ) : (
         <>
           <p class="visually-hidden" role="status">{plural(passages.length, "passage")} found</p>
           {sentences > 1 && <p class="wf-line">Found for {found} of the {sentences} sentences you selected.{found > passages.length ? ` The first ${passages.length} passages are here.` : ""}</p>}
-          <ul class="wf-hits">{passages.map((p, i) => <PassageRow key={i} c={c} p={p} claim={text} chat={chat} keep={!r.got.wasPrivate} />)}</ul>
+          <ul class="wf-hits">{passages.map((p, i) => <PassageRow key={i} c={c} run={r.run} p={p} claim={text} chat={chat} keep={!r.got.wasPrivate} />)}</ul>
         </>
       )}
       <Limits r={r} />
@@ -239,7 +241,7 @@ function Answer({ c, r, sentences, chat, item }: { c: Controller; r: Result; sen
   const press = (i: number, s: CheckedSentence) => { setAt(at === i ? undefined : i); if (!goTo(item(), s.text)) unlight(); };
   const row = ({ s, i }: { s: CheckedSentence; i: number }) => (
     <SentenceRow key={i} s={s} onPress={() => press(i, s)} {...(s.passages.length ? { open: at === i } : {})}>
-      {at === i && s.passages.length > 0 && <ul class="wf-hits">{s.passages.map((p, k) => <PassageRow key={k} c={c} p={p} claim={s.text} chat={chat} keep={!r.got.wasPrivate} />)}</ul>}
+      {at === i && s.passages.length > 0 && <ul class="wf-hits">{s.passages.map((p, k) => <PassageRow key={k} c={c} run={r.run} p={p} claim={s.text} chat={chat} keep={!r.got.wasPrivate} />)}</ul>}
     </SentenceRow>
   );
   if (!sentences.length) return <p class="wf-say" role="status">There is no sentence here to look for.</p>;
@@ -252,7 +254,7 @@ function Answer({ c, r, sentences, chat, item }: { c: Controller; r: Result; sen
         <>
           <h4 class="wf-head">Not found in what it read</h4>
           <ul class="wf-sentences">{shown.map(row)}</ul>
-          {shown.length < not.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${not.length - shown.length} more`}</Button>}
+          {shown.length < not.length && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, "div", ".wf-sentences .wf-sentence > button"); setAll(true); }}>{`Show ${not.length - shown.length} more`}</Button>}
         </>
       )}
       {found.length > 0 && (
@@ -261,7 +263,7 @@ function Answer({ c, r, sentences, chat, item }: { c: Controller; r: Result; sen
           <ul class="wf-sentences">{found.map(row)}</ul>
         </details>
       )}
-      <details class="wf-found"><summary>What it read</summary><LookedAt c={c} got={r.got} /></details>
+      <details class="wf-found"><summary>What it read</summary><LookedAt c={c} r={r} /></details>
     </>
   );
 }

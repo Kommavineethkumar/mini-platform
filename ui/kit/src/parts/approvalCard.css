@@ -47,7 +47,7 @@
 .mini-approval[data-kind="delete"] .mini-approval-title svg, .mini-approval[data-kind="pay"] .mini-approval-title svg { color: var(--danger-ink); }
 
 .mini-approval-because {
-  margin: 0; padding-left: var(--sp-25); border-left: var(--bw-strong) solid var(--accent);
+  margin: 0; padding-inline-start: var(--sp-25); border-inline-start: var(--bw-strong) solid var(--accent);
   color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere;
 }
 
@@ -107,7 +107,7 @@
   .mini-approval { border: var(--bw) solid CanvasText; }
   .mini-approval[data-who="guest"] { border-width: var(--bw-strong); }
   .mini-approval-badge, .mini-approval-cells { border: var(--bw) solid CanvasText; }
-  .mini-approval-because { border-left-color: Highlight; }
+  .mini-approval-because { border-inline-start-color: Highlight; }
   .mini-approval-cell[data-undo="no"] dd, .mini-approval-cell[data-undo="no"] dd svg { color: CanvasText; }
   .mini-approval .mini-approval-verbs .btn[aria-disabled="true"] { color: GrayText; }
 }

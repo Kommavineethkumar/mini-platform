@@ -3,7 +3,7 @@
 // Mermaid, and nothing reaches the board until Insert or Apply. The model is a fake `mini.model.complete`: each test
 // says what it streams, in the chunks the host sends (docs/HOST_API.md, `model/complete`), so these cover the Canvas's
 // side of the ask and not the platform's.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabScope } from "@mini/types";
@@ -28,7 +28,11 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isConnector, validShape, type BoxShape as Shape, type Shape as AnyShape } from "../src/model";
+import { loadEvery } from "../src/late";
 import { moreOffers, moreRow } from "./fixtures/boardMenus";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -218,6 +222,15 @@ describe("describing a diagram", () => {
     await key("z", { ctrlKey: true });
     await tick(40);
     expect(await shapes()).toHaveLength(0);
+  });
+
+  it("says with the count that some lines of the answer were not read", async () => {
+    call.mockReturnValueOnce(answer(`${FLOW}\n  end`));
+    await mount();
+    await describe_("How we ship a release");
+    expect(need(panel(), "the panel").querySelector('ul[aria-label="Warnings"]')?.textContent).toContain("Line 4");
+    expect(need(panel(), "the panel").querySelector<HTMLElement>('ul[aria-label="Warnings"]')?.tabIndex).toBe(0);
+    expect(status()).toMatch(/^Flowchart: adds .* 1 line was not read\.$/);
   });
 
   it("opens from the command menu, and Back returns to the description without inserting", async () => {

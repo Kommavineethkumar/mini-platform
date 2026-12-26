@@ -1,11 +1,12 @@
 // "Check-in" on the paired phone: a check-in for the project that is in front on the computer, started from the person's own tasks. One
 // row until it is pressed. Only on a paired phone. The computer drafts and posts. The pure part is ../checkinpad.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Button, Segmented, TextArea } from "@mini/kit";
 import { CHECKIN_TEXT_MAX, HEALTHS, PARTS, saysNothing, type CheckinDigest, type CheckinWire, type Health, type Words } from "../checkinpad";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
 import { usePress } from "./usePress";
+import { useKept } from "./kept";
 
 export interface CheckinCardProps {
   /** What the computer publishes; null when no project of a team is in front. */
@@ -19,22 +20,22 @@ export interface CheckinCardProps {
 }
 
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to check in from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to check in from it.";
 const LABEL: Words = { done: "Completed", next: "Up next", blockers: "Blockers" };
 
 /** What the person changed. The rest is the draft's. */
 type Mine = Partial<Words & { health: Health }>;
 
 export function CheckinCard({ digest, online, send, haptic, newId = newCmdId }: CheckinCardProps) {
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useKept("checkin:open", "");
   /** By project: what was written for one is never shown, or posted, for another. */
-  const [written, setWritten] = useState<Record<string, Mine>>({});
-  const asked = useRef("");
+  const [written, setWritten] = useKept<Record<string, Mine>>("checkin", {});
+  const [asked, setAsked] = useKept("checkin:draft", "");
   const box = useRef<HTMLElement>(null);
-  const { busy, done, said, press } = usePress({ last: digest?.last, online, newId, mayNot: MAY_NOT });
+  const { busy, done, said, press } = usePress({ card: "checkin", last: digest?.last, online, newId, mayNot: MAY_NOT });
   const place = digest?.place ?? "", writing = !!place && open === place;
   useEffect(() => {
-    if (!done || done === asked.current) return;
+    if (!done || done === asked) return;
     setOpen("");
     setWritten(({ [place]: _, ...rest }) => rest);
   }, [done]);
@@ -54,7 +55,7 @@ export function CheckinCard({ digest, online, send, haptic, newId = newCmdId }: 
   const show = () => {
     haptic?.();
     setOpen(place);
-    if (online && !draft) press((cmd) => { asked.current = cmd; return send({ checkin: 1, place, cmd, press: "draft" }); });
+    if (online && !draft) press((cmd) => { setAsked(cmd); return send({ checkin: 1, place, cmd, press: "draft" }); });
   };
   const post = () => {
     if (!online || busy || saysNothing(form)) return;

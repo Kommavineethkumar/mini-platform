@@ -4,7 +4,7 @@ import {
 } from "../src/core";
 import { addDays, dateText, daysBetween, isDay, localDay, monthsOn, whenText } from "../src/days";
 import { guessKind } from "../src/kinds";
-import { type Cash, plainMoney, readMoney } from "../src/money";
+import { type Cash, plainMoney, readMoney } from "@mini/sdk/money";
 import { asText, billOut, billPage, costs, decisions, groups, overview, type Say, stillToCome, year } from "../src/outlook";
 
 const INR: Cash = { code: "INR", scale: 2 }, JPY: Cash = { code: "JPY", scale: 0 };
@@ -45,6 +45,11 @@ describe("payment dates", () => {
   it("keep the 31st when only the rhythm changes in a short month", () => {
     const b = edit(make({ next: "2026-12-31" }), { howOften: "3 months" }, "2027-02-10");
     expect(dates(b, "2027-02-10", "2027-09-01")).toEqual(["2027-02-28", "2027-05-31", "2027-08-31"]);
+  });
+  it("keep the day of the next payment when a weekly one becomes monthly", () => {
+    const b = edit(make({ howOften: "1 week", next: "2026-10-31" }, "2026-10-28"), { howOften: "1 month" });
+    expect(dates(b, TODAY, "2027-03-31")).toEqual(["2026-12-26", "2027-01-26", "2027-02-26", "2027-03-26"]);
+    expect(row(b).lastDayOfMonth).toBe(false);
   });
   it("can mean the last day of the month from a short one on", () => {
     const b = make({ next: "2027-02-28", lastDayOfMonth: true });
@@ -94,7 +99,7 @@ describe("what a person types", () => {
     expect(readMoney("$12", INR)).toEqual({ help: "Amounts here are in Indian rupees. Type it in ₹, without $." });
     expect(parseAmount("12.50", INR)).toBe(1250);
     expect(() => parseAmount("", INR)).toThrow("Type the amount");
-    expect(() => parseAmount("rent", INR)).toThrow("as a number, like 12.50");
+    expect(() => parseAmount("rent", INR)).toThrow("as a number, like 600");
     expect(() => parseAmount(0, INR)).toThrow("above 0");
     expect(() => parseAmount(9.999, INR)).toThrow("at most 2 decimals");
     expect(() => parseAmount(9.5, JPY)).toThrow("whole number");
@@ -172,6 +177,12 @@ describe("a price that changes", () => {
     const up = edit(b, { amount: 549, priceFrom: "2026-04-01" });
     expect(edit(up, { amount: 499, priceFrom: "2026-04-01" }).terms).toHaveLength(1);
     expect(prices(edit(up, { amount: 559, correction: true })).map((p) => p.amount)).toEqual([49_900, 55_900]);
+  });
+  it("is not what one payment came to, when its rhythm or day changes", () => {
+    const b = payBill(make(), { amount: 200, date: "2026-12-27" }, INR, TODAY).bill;
+    expect(amounts(b, TODAY, "2027-02-28")).toEqual([200, 119, 119]);
+    expect(amounts(edit(b, { howOften: "3 months" }), TODAY, "2027-06-30")).toEqual([200, 119, 119]);
+    expect(amounts(edit(b, { next: "2026-12-29" }), TODAY, "2027-02-28")).toEqual([200, 119, 119]);
   });
   it("cannot begin before the bill does", () => {
     expect(() => edit(b, { amount: 1, priceFrom: "2025-12-31" })).toThrow("counted from 5 January 2026");

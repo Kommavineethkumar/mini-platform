@@ -1,12 +1,13 @@
 // What the person put in the menu bar popover (and so the notch island): placed widgets, pinned quick actions, and the apps whose
 // activities or status items they hid there. One core setting, saved the way the top bar saves its choices. The glance relay
 // (glanceBoot.ts) turns this into what is drawn; nothing here draws.
+import * as MINI from "@mini/types/appIds";
 import { computed, signal } from "@preact/signals";
 import type { Manifest } from "@mini/types";
 import { supportsPlacement } from "@mini/types";
 import { api } from "../api/client";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { appById, eventTaps, readSetting, failToast, toast } from "./store";
+import { appById, eventTaps, readSetting, failToast } from "./store";
 
 export const MENUBAR_KEY = "menubar.surface";
 
@@ -30,9 +31,9 @@ export const EMPTY_MENUBAR: MenubarPrefs = { widgets: [], actions: [], hideActiv
  * next event, the focus timer and my tasks. In the order they are drawn.
  */
 export const MENUBAR_DEFAULT_WIDGETS: readonly MenubarWidgetRef[] = [
-  { app: "dev.mini.schedule", widget: "next" },
-  { app: "dev.mini.focus", widget: "active" },
-  { app: "dev.mini.teamboard", widget: "my-open" },
+  { app: MINI.schedule, widget: "next" },
+  { app: MINI.focus, widget: "active" },
+  { app: MINI.teamboard, widget: "my-open" },
 ];
 const HIDDEN_MAX = 200;
 const ID_MAX = 200;
@@ -165,30 +166,61 @@ export const menubarPrefs = signal<MenubarPrefs>(EMPTY_MENUBAR);
 export const menubarChoices = computed(() => withMenubarDefaults(menubarPrefs.value, appById.value));
 
 let wired = false;
+/** The choices were read once: before that, what is here is not what the person has. */
+let known = false;
+let generation = 0, pending = 0;
+let saveQueue = Promise.resolve();
+async function readStored(): Promise<MenubarPrefs> {
+  return parseMenubarPrefs(readSetting<unknown>(await api.coreSettings() as Record<string, unknown>, MENUBAR_KEY, null));
+}
+const show = (next: MenubarPrefs): void => { if (JSON.stringify(next) !== JSON.stringify(menubarPrefs.peek())) menubarPrefs.value = next; };
+async function load(): Promise<void> {
+  if (pending) return; // what is being saved is newer than any answer
+  const mine = ++generation;
+  try {
+    const next = await readStored();
+    if (mine !== generation) return;
+    known = true;
+    show(next);
+  } catch { /* offline: keep what is shown */ }
+}
 /** Read the saved choices and keep them fresh (another window may change them). */
 export function wireMenubarPrefs(): void {
   if (wired) return;
   wired = true;
-  const load = async () => {
-    const s = await api.coreSettings().catch(() => null);
-    if (!s) return;
-    const next = parseMenubarPrefs(readSetting<unknown>(s as Record<string, unknown>, MENUBAR_KEY, null));
-    if (JSON.stringify(next) !== JSON.stringify(menubarPrefs.peek())) menubarPrefs.value = next;
-  };
   void load();
   eventTaps.add((ev) => {
+    if (ev.type === "hello" && !known) void load();
     if (ev.type !== "settings.changed") return;
     const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
     if (!keys.length || keys.includes(MENUBAR_KEY)) void load();
   });
 }
 
-/** Keep `next` and store it; on failure the earlier choices come back and the person is told. */
-export async function saveMenubar(next: MenubarPrefs): Promise<void> {
-  const before = menubarPrefs.peek();
-  if (next === before) return;
+/** Choices made before the stored ones were read knew of none of them: they join those. */
+const joined = (had: MenubarPrefs, next: MenubarPrefs): MenubarPrefs => parseMenubarPrefs({
+  widgets: [...had.widgets, ...next.widgets], offWidgets: [...(had.offWidgets ?? []), ...(next.offWidgets ?? [])], actions: [...had.actions, ...next.actions],
+  hideActivities: [...had.hideActivities, ...next.hideActivities], hideStatus: [...had.hideStatus, ...next.hideStatus],
+});
+let stored: MenubarPrefs = EMPTY_MENUBAR;
+/** Show `next` and store it, one save after the other; on failure the choices the host has come back and the person is told. */
+export function saveMenubar(next: MenubarPrefs): Promise<void> {
+  if (next === menubarPrefs.peek()) return saveQueue;
+  if (!pending) stored = menubarPrefs.peek();
+  const mine = ++generation, early = !known;
   menubarPrefs.value = next;
-  try { await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(next) ? null : next }); } catch (e) { menubarPrefs.value = before; failToast(e); }
+  ++pending;
+  saveQueue = saveQueue.then(async () => {
+    let to = next;
+    if (early) {
+      if (!known) { stored = await readStored(); known = true; }
+      to = joined(stored, next);
+      if (mine === generation) show(to);
+    }
+    await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(to) ? null : to });
+    stored = to;
+  }).catch((e: unknown) => { if (mine === generation) show(stored); failToast(e); }).finally(() => { --pending; });
+  return saveQueue;
 }
 /** Nothing placed, nothing pinned, nothing hidden, and the default widgets back. */
 export const resetMenubar = () => saveMenubar(EMPTY_MENUBAR);

@@ -3,23 +3,33 @@
 import type { ComponentChildren, JSX, RefObject, VNode } from "preact";
 import { h, Fragment, isValidElement, render, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ICONS, type IconName } from "./icons";
+import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
+import { useIconChange } from "./iconChange";
+import { emptiesFirst } from "./searchClear";
+import { sayMainKey, sendsWithMod } from "./sendKey";
+import { lettersLeft, NO_ROOM, useGrowing } from "./growing";
+import { useDialogRoom, useFootRoom } from "./dialogRoom";
+import { withRound } from "./turn";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
+import { useFootClear } from "./keepClear";
 import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
+import { groundBack, growGround, type MenuBox } from "./menuSize";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
-import { textPx } from "./textScale";
+import { textPx, textScaleNow } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops, useKeepFocus } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, startOnceRead, tabStops, useKeepFocus } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
+import { stacksMarkThemselves } from "./toastsBehind";
+import { useUnsaved } from "./unsaved";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -70,21 +80,28 @@ function iconNodes(markup: string): ComponentChildren | null {
  * 16-unit space (the line is stroke x 1.5 units on the grid, so a given stroke renders as the same pixels as before) and
  * is floored at 1.25 rendered pixels.
  */
-export function Icon({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
+export function Icon<N extends string>({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style, svgRef }: { name: IconOf<N>; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties; svgRef?: RefObject<SVGSVGElement> }) {
   const d = ICONS[name as IconName] ?? ICONS["box"];
   const width = Math.round(Math.max(stroke * 1.5, (MIN_STROKE_PX * 24) / size) * 100) / 100;
   const nodes = iconNodes(d);
   const svgStyle = style ? { flex: "none", ...style } : ICON_BASE_STYLE;
   if (nodes !== null) {
     return (
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={svgStyle}>
+      <svg ref={svgRef} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={svgStyle}>
         {nodes}
       </svg>
     );
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={svgStyle} dangerouslySetInnerHTML={{ __html: d }} />
+    <svg ref={svgRef} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={svgStyle} dangerouslySetInnerHTML={{ __html: d }} />
   );
+}
+
+/** The icon of a button. One that turns into another with a press ("Copy" into a tick, Play into Pause) comes in, so the change is seen (iconChange.ts). */
+function ButtonIcon({ name, size }: { name: string; size: number }) {
+  const ref = useRef<SVGSVGElement>(null);
+  useIconChange(ref, name);
+  return <Icon name={name} size={size} svgRef={ref} />;
 }
 
 /** Raw SVG markup (e.g. a package's icon.svg) rendered at a size, forced to currentColor strokes. */
@@ -99,18 +116,18 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
  * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
  * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
+export function Button<N extends string>(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconOf<N>; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={withRound(props.icon, props.onClick)} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={menuState(props.expanded, props.haspopup)} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined} aria-keyshortcuts={ariaKeyShortcuts(props.shortcut)}>
-      {props.icon && <Icon name={props.icon} size={14} />}
+      {props.icon && <ButtonIcon name={props.icon} size={14} />}
       {props.children}
     </button>
   );
 }
 
-type IconButtonProps = { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
+type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
 
 function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: IconButtonProps) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
@@ -118,9 +135,9 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
-      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
         style={color ? { color } : undefined}>
-        <Icon name={icon} size={size} />
+        <ButtonIcon name={icon} size={size} />
       </button>
       {tip}
     </>
@@ -130,14 +147,14 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
 /** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
  *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
  *  it on, else the OS `title`; a disabled button always keeps the `title`. */
-export function IconButton(props: IconButtonProps) {
-  if (getTooltipMode() === "kit") return <KitIconButton {...props} />;
+export function IconButton<N extends string>(props: IconButtonProps<N>) {
+  if (getTooltipMode() === "kit") return <KitIconButton {...(props as unknown as IconButtonProps)} />;
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
-      <Icon name={icon} size={size} />
+      <ButtonIcon name={icon} size={size} />
     </button>
   );
 }
@@ -145,12 +162,12 @@ export function IconButton(props: IconButtonProps) {
 /** A pill longer than its place ends in an ellipsis. The padding (taken back by the margin) keeps the tails of g and y, which a line this tight would clip. */
 const PILL_WORDS: JSX.CSSProperties = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", paddingBlock: "var(--sp-05)", marginBlock: "calc(-1 * var(--sp-05))" };
 
-export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
+export function Pill<N extends string>({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconOf<N> }) {
   const [bg, fg] = KIND[kind];
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", maxWidth: "100%", boxSizing: "border-box", fontWeight: "var(--fw-semibold)" }}>
       {dot && <span style={{ width: 6, height: 6, flex: "none", borderRadius: "var(--r-round)", background: fg }} />}
-      {icon && <Icon name={icon} size={11} />}
+      {icon && <Icon name={icon} size={12} />}
       {typeof children === "string" ? <span style={PILL_WORDS}>{children}</span> : children}
     </span>
   );
@@ -367,14 +384,14 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
     const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
     if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
     const fit = () => {
-      input.style.paddingRight = "";
+      input.style.paddingInlineEnd = "";
       const room = el.offsetWidth + 12;
-      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingRight) || 0)) input.style.paddingRight = `${room}px`;
+      if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingInlineEnd) || 0)) input.style.paddingInlineEnd = `${room}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
-    return () => { ro.disconnect(); input.style.paddingRight = ""; };
+    return () => { ro.disconnect(); input.style.paddingInlineEnd = ""; };
   }, [on]);
 }
 
@@ -383,16 +400,20 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
 const FIT_WIDTH: Record<string, string> = Object.fromEntries(([["date", 10], ["month", 10], ["week", 10], ["time", 9], ["datetime-local", 18]] as const)
   .map(([type, ch]) => [type, `calc(var(--picker-room) + var(--sp-25) + ${ch}ch)`]));
 
-export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
+export function Field<N extends string>(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconOf<N>; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean; /** A search box whose Escape empties it before the page hears the key; in a dialog, a sheet or a menu every one does. */ emptiesFirst?: boolean }) {
   const id = useFieldId();
   const end = useRef<HTMLSpanElement>(null);
   useTrailingRoom(end, !!props.trailing);
+  // A box with the search glyph is a search box: it has the cross that empties it, and Escape empties it before it closes what it is in.
+  const type = props.type ?? (props.icon === "search" ? "search" : "text");
+  const search = type === "search";
+  useEffect(() => { if (search) emptiesFirst(); }, [search]);
   return (
     <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
-        {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
-        <input id={id} name={props.name} class="inp" type={props.type ?? "text"} spellcheck={fieldSpellcheck(props.type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+        {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        <input id={id} name={props.name} class="inp" type={type} data-empties={search ? props.emptiesFirst ? "first" : "" : undefined} data-own-end={search && props.trailing ? "" : undefined} spellcheck={fieldSpellcheck(type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
@@ -402,28 +423,44 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             e.preventDefault();
             if (!e.repeat) props.onEnter();
           }}
-          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
-        {props.trailing && <span ref={end} style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+        {props.trailing && <span ref={end} style={{ position: "absolute", insetInlineEnd: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
-      {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
+      {props.error ? <div key="error" id={`${id}-d`} class="hint mini-field-error" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div key="hint" id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
 
+/** A group of fields under one name: a `<fieldset>` with its `<legend>` and no box. In a flex column WebKit counts a plain legend's height twice
+ *  and leaves that much empty room under the group; `.mini-fieldset` (controls.css) takes the legend out of that sum. */
+export function Fieldset({ legend, children, disabled, class: extra }: { legend: ComponentChildren; children?: ComponentChildren; disabled?: boolean; class?: string }) {
+  return <fieldset class={extra ? `mini-fieldset ${extra}` : "mini-fieldset"} disabled={disabled}><legend class="lbl">{legend}</legend><div class="mini-fieldset-in">{children}</div></fieldset>;
+}
+
 export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean; invalid?: boolean; resizable?: boolean; error?: string; describedBy?: string; required?: boolean }) {
   const id = useFieldId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  const rows = props.rows ?? 4;
+  useGrowing(box, props.value, !props.resizable);
+  // Typing used to stop at the limit with nothing said. Near it the box says how much room is left, level with its label.
+  const left = lettersLeft(props.value, props.maxLength);
+  const room = left && <span class={props.label ? "mini-left num" : "hint num"} aria-hidden="true">{left}</span>;
   return (
-    <div>
+    <div style={room && props.label ? { position: "relative" } : undefined}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <textarea spellcheck={fieldSpellcheck("textarea", props.mono)} data-resizable={props.resizable ? "" : undefined} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
+      {props.label && room}
+      <textarea ref={box} data-grows="" spellcheck={fieldSpellcheck("textarea", props.mono)} data-resizable={props.resizable ? "" : undefined} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} id={id} class="inp" rows={rows} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
         // `mono` is text a program reads (a diagram, JSON, a list of domains), so it is kept as typed: with spell
         // checking on, the desktop webview on macOS turns `--` into a dash and `"` into curly quotes as the person types.
         // `fieldSpellcheck` above turns the checking off; these two stop the capitalising and the correcting.
         autocapitalize={props.mono ? "off" : undefined} autocorrect={props.mono ? "off" : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
-        style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />
-      {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
+        style={{ height: "auto", "--rows": rows, padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined } as JSX.CSSProperties} />
+      {!props.label && room}
+      {/* On the page before it has anything to say, or a screen reader misses it. */}
+      {left && <span class="sr-only" role="status">{left === NO_ROOM ? left : ""}</span>}
+      {props.error ? <div key="error" id={`${id}-d`} class="hint mini-field-error" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div key="hint" id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
@@ -457,7 +494,7 @@ const LISTBOX_MIN_WIDTH = 220;
  * typing a name move between rows, Enter or Space chooses, Escape leaves the value as it was.
  * Use `Select` when the rows are plain text: a native select is better on a phone.
  */
-export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
+export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; /** The least width of the open list, when its second lines say more than the field is wide. */ menuWidth?: number; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
   const id = useFieldId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -465,7 +502,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   const shown = chosen?.label ?? props.placeholder ?? "";
   const open = () => {
     const r = ref.current?.getBoundingClientRect();
-    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, LISTBOX_MIN_WIDTH) });
+    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, props.menuWidth ?? 0, LISTBOX_MIN_WIDTH) });
   };
   const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
   return (
@@ -481,7 +518,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
         <span class="mini-listbox-caret" aria-hidden="true"><Icon name="down" size={13} /></span>
       </button>
       {at && (
-        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} onClose={() => setAt(null)}>
+        <Popover role="listbox" x={at.x} y={at.y} width={at.width} label={props.label ?? props.ariaLabel ?? "Options"} from={ref.current} onClose={() => setAt(null)}>
           {props.options.map((o) => (
             <button key={o.value} type="button" role="option" aria-selected={o.value === props.value ? "true" : "false"} class={`mi mini-opt${o.value === props.value ? " sel" : ""}`} disabled={o.disabled} onClick={() => choose(o.value)}>
               {o.lead && <span class="mini-opt-lead" aria-hidden="true">{o.lead}</span>}
@@ -519,8 +556,9 @@ export function avatarInk(fill: string): string {
   return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
 }
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
-  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
-  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
+  // Whole characters, and letters or digits only: half of an emoji ("Zoë 🎨") drew as an empty box beside the letter.
+  const initials = name.split(/\s+|@/).map((p) => [...p].find((ch) => /[\p{L}\p{N}]/u.test(ch))).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
+  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
   return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
 
@@ -528,11 +566,11 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25, minWidth: 0, overflowWrap: "break-word" }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
-export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
+export function Tile<N extends string>({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconOf<N>; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
   // color, bg and radius are the caller's choice and inline only when given; otherwise the class (and the look) draws the tile.
   return (
     <span class="mini-tile" data-tone={tone} style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, color }}>
-      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={icon ?? "box"} size={Math.round(size * 0.52)} />}
+      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={(icon ?? "box") as string} size={Math.round(size * 0.52)} />}
     </span>
   );
 }
@@ -667,7 +705,7 @@ export function SettingRow({ title, sub, control, first }: { title: ComponentChi
 
 /** A page's title row. In a narrow pane `right` (its buttons) wraps under the title instead of squeezing the title and
  *  subtitle to a word per line: the title block asks for at least about 16 characters' room before it shares the row. */
-export function PageHead({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconName | string; count?: ComponentChildren }) {
+export function PageHead<N extends string>({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconOf<N>; count?: ComponentChildren }) {
   return (
     <div class="mini-pagehead" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-3)" }}>
       {icon && <Tile icon={icon} size={34} radius={10} />}
@@ -845,7 +883,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
 }
 
 /** `level` makes the title a heading that looks the same: for an empty state that is the whole page, so there is a heading to jump to. */
-export function Empty({ icon, title, sub, action, level }: { icon: IconName | string; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren; level?: 1 | 2 | 3 }) {
+export function Empty<N extends string>({ icon, title, sub, action, level }: { icon: IconOf<N>; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren; level?: 1 | 2 | 3 }) {
   const Title = level ? (`h${level}` as "h1" | "h2" | "h3") : "div";
   return (
     <div class="mini-empty">
@@ -918,17 +956,26 @@ function overlayName(label: string | undefined, title: ComponentChildren, titleI
  * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last,
  * and so does Tab among those that trap it: a layer opened over a trapping one (a confirm over a sheet over a dialog, drawn in
  * the overlay root or inside the one under it) keeps Tab inside itself, and the one under it waits until it is gone.
+ * A layer the keyboard was moved into, or is trapped in, also keeps it when the control it is on goes with its own press ("Show 5
+ * more", "Try again"): it goes on to the nearest one left. `keep: false` for a layer that looks after that itself.
  */
-/** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
-const escapeScopes: { el: HTMLElement | null }[] = [];
+/**
+ * The open scopes, oldest first: the one on top answers Escape. Each listens on the document, so without this one Escape would
+ * close them all. `answers` is asked at the key, not as the scope opens: one drawn first while its work was still running has no
+ * way out yet, gets one later, and must not leave Escape to the layer under it meanwhile.
+ */
+const escapeScopes: { el: HTMLElement | null; answers: () => boolean }[] = [];
 // A pre-mounted sidebar can become inert without unmounting its document listener.
 function topEscapeScope() {
   for (const scope of [...escapeScopes].reverse()) {
-    if (scope.el && !scope.el.closest("[inert]")) return scope;
+    if (scope.el && !scope.el.closest("[inert]") && scope.answers()) return scope;
   }
 }
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
 const trapScopes: { el: HTMLElement | null }[] = [];
+
+/** The keyboard is on a notification drawn over the layer (`focusToast` put it there): it answers its own keys. */
+const onToast = (el: HTMLElement): HTMLElement | null => (el.contains(document.activeElement) ? null : document.activeElement?.closest<HTMLElement>(".mini-toasts .mini-toast") ?? null);
 
 /** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
 function openedFrom(a: Element | null) {
@@ -936,7 +983,7 @@ function openedFrom(a: Element | null) {
   return focusPlace(el instanceof Element ? el : a);
 }
 
-export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; mayRestore?: () => boolean } = {}) {
+export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; canEscape?: () => boolean; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean; mayRestore?: () => boolean; keep?: boolean } = {}) {
   // A menu's rows are every `menuitem`, `menuitemradio` and `menuitemcheckbox` (a zoom menu of radios, a View menu with a
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
@@ -949,6 +996,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
   const latest = useRef(o);
   latest.current = o;
+  // Once it had a way out Escape is its own, also while it has none.
+  const wayOut = useRef(false);
+  wayOut.current ||= !!o.onEscape;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -958,11 +1008,16 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
+      const asked: HTMLElement[] = [];
       const took = [...wanted, o.menu ? stop : `[autofocus],${FOCUSABLE}`].some((sel) => {
-        const hits = [...el.querySelectorAll<HTMLElement>(sel)];
-        return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
+        const hits = [...el.querySelectorAll<HTMLElement>(sel)], stops = hits.filter(isTabStop);
+        asked.push(...stops);
+        return focusFirst(stops) || focusFirst(hits);
       });
       if (!took) el.focus({ preventScroll: true });
+      // Refused everywhere: this frame may not move its focus yet (below). The runtime sends the first key to whatever asked
+      // last (`firstFocus.ts` in the SDK), and that must be the place to start, not the panel around it.
+      if (!took && focusFree()) (asked.find((x) => x.getClientRects().length > 0) ?? asked[0])?.focus({ preventScroll: true });
     };
     moveIn();
     // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
@@ -970,21 +1025,28 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
     const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
-    return () => { heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
+    // A body that is still being read (its grey lines show) is no place to start yet: a form would open on Cancel and stay there.
+    // One with nothing in it to press ("No polls yet") starts on the footer's main button, which may have come with it.
+    const body = Array.isArray(o.first) && !document.activeElement?.closest(".db") ? (o.first as readonly string[]).filter((sel) => !sel.startsWith(".df")) : [];
+    const read = el && o.trap && body.length
+      ? startOnceRead(el, () => !!el.querySelector(".db .mini-skel"), () => { [...body, ".df .btn.primary"].some((sel) => focusFirst([...el.querySelectorAll<HTMLElement>(sel)].filter(isTabStop))); })
+      : undefined;
+    const letGo = el && !o.menu && o.keep !== false && (o.trap || o.autofocus !== false) ? keepFocusIn(el, { wait: true }) : undefined;
+    return () => { read?.(); letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
   // dropped an Escape pressed as soon as the overlay showed: nobody answered it and the overlay stayed open.
   useLayoutEffect(() => {
     const el = ref.current;
-    const me = { el };
-    if (o.onEscape) escapeScopes.push(me);
+    const me = { el, answers: () => wayOut.current || (!!latest.current.trap && "onEscape" in latest.current) };
+    escapeScopes.push(me);
     if (o.trap) trapScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
-      if (e.key === "Escape" && o.onEscape) {
-        if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape") {
+        if (!wayOut.current || e.isComposing || e.keyCode === 229 || onToast(el)) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
         if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
         e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
@@ -1007,9 +1069,13 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         if (trapScopes[trapScopes.length - 1] !== me) return;
         // A menu opened from inside the layer is drawn outside it and answers Tab itself (PopoverBody).
         if (!el.contains(document.activeElement) && document.activeElement?.closest(".mini-menu")) return;
+        // On a notification over the layer Tab goes through its buttons, then back into the layer.
+        const card = onToast(el);
+        const its = card ? tabStops(card) : [];
+        if (its.length > 1 && document.activeElement !== its[e.shiftKey ? 0 : its.length - 1]) return;
         const f = tabStops(el);
         if (!f.length) { e.preventDefault(); return; }
-        const first = f[0]!, last = f[f.length - 1]!;
+        const first = f[0], last = f[f.length - 1];
         // Focus that is not inside the panel at all (still on the page behind it) comes in at the near end, never on to
         // the next control of the page.
         if (!el.contains(document.activeElement)) { (e.shiftKey ? last : first).focus(); e.preventDefault(); }
@@ -1050,12 +1116,19 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   }, []);
 }
 
+/** The host serves an app's icon as the sidebar draws it. A person who chose Classic icons (`data-icon-pack`, set by the SDK) sees each app's own. */
+function inPack(src: string): string {
+  const classic = typeof document !== "undefined" && document.documentElement.getAttribute("data-icon-pack") === "classic";
+  return classic && /\/api\/v1\/apps\/[^/?#]+\/icon$/.test(src) ? `${src}?pack=classic` : src;
+}
+
 /**
  * Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run.
  * From 28 px up the icon answers hover, focus and press, and `layers` (image URLs, back first) lets it come apart
  * while it does (iconStack.tsx); `play="open"` springs it once. Smaller icons are one still image.
  */
-export function AppIcon({ src, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+export function AppIcon({ src: asked, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+  const src = inPack(asked);
   const [ok, setOk] = useState<boolean | null>(() => iconKnown(src) ?? null);
   useEffect(() => {
     const hit = iconKnown(src);
@@ -1142,9 +1215,11 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
  * so `leave` looks at how things are when it is called.
  */
 function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; question: ComponentChildren } {
-  const now = typed === undefined ? "" : JSON.stringify(typed);
+  // `false` is "nothing changed", the same as saying nothing: one dialog can show a list first (no form, nothing said) and then a form.
+  const now = typed === undefined || typed === null || typed === false ? "" : JSON.stringify(typed);
   const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
   live.current = { now, onClose };
+  useUnsaved(!!onClose && now !== opened);
   if (!onClose) return { question: null };
   return {
     leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },
@@ -1154,22 +1229,44 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
   };
 }
 
+/**
+ * Words in the body that matter before anything is typed or pressed: who will see it, what goes along. The keyboard starts below
+ * them, so somebody who listens would never come across them. Mark them with `data-tells` and they are read out with the title.
+ */
+function useTells(ref: RefObject<HTMLElement>, id: string, sub: boolean): string | undefined {
+  // After every render: they can come later than the title, once it is known who is here.
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const says = [...box.querySelectorAll<HTMLElement>("[data-tells]")].map((el, i) => (el.id ||= `${id}-says${i || ""}`));
+    const ids = [sub ? id : "", ...says].filter(Boolean).join(" ");
+    if (ids) box.setAttribute("aria-describedby", ids); else box.removeAttribute("aria-describedby");
+  });
+  return sub ? id : undefined;
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, still, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** It takes another size without being seen to: for buttons that must be pressed where they are drawn. */ still?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+  stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
   const { leave, question } = useLeave(typed, onClose);
   useFocusScope(ref, { onEscape: leave, canEscape, mayRestore, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
-  useExit(ref);
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
+  // Before the exit: a dialog that closes on its way to another size leaves with its own ground.
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, still, still || alert);
+  useFootRoom(ref, typeof title === "string" ? title : undefined);
+  useExit(ref);
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
+  const described = useTells(ref, subId, Boolean(title && sub));
   // The role is written out in each branch, so what each one supports can be checked where it is set.
-  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": described, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width }, onKeyDown: sendsWithMod, onFocusIn: sayMainKey };
   const inner = (
     <>
       {title && (
@@ -1236,16 +1333,20 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   useScrollCue(body);
   const name = label ?? (typeof title === "string" ? title : "Details");
   useScrollStop(body, name);
+  const described = useTells(ref, subId, Boolean(title && sub));
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useFootClear(() => ref.current?.querySelector<HTMLElement>(":scope > .df") ?? null);
   useFreeOfArrivals(ref);
+  // A sheet is as tall as its place, so only its steps are followed.
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, true);
   useExit(ref);
   useExit(scrimRef);
   return (
     <>
       {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
-      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
+      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={described} class="mini-sheet" style={{ width }} onKeyDown={sendsWithMod} onFocusIn={sayMainKey}>
         {title && (
           <div class="dh">
             <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><OverlayTitle id={titleId}>{title}</OverlayTitle>{sub && <div class="st" id={subId}>{sub}</div>}</div>
@@ -1269,7 +1370,7 @@ let overlayRoot: HTMLElement | null = null;
  * behind the app". Here its z-index is compared with the page's, which is what the numbers in tokens.css assume.
  */
 export function overlayHost(): HTMLElement {
-  if (!overlayRoot || !overlayRoot.isConnected) {
+  if (!overlayRoot || !overlayRoot.isConnected || overlayRoot.ownerDocument !== document) {
     overlayRoot = document.createElement("div");
     overlayRoot.id = "mini-overlay-root";
     document.body.appendChild(overlayRoot);
@@ -1333,7 +1434,10 @@ export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+  // A menu of rows is as much wider as its words are with larger text, so a row that fits at the usual size still does. A list or a
+  // panel keeps the width of the field it belongs to.
+  const width = role === "menu" ? Math.round(asked * Math.max(1, textScaleNow())) : asked;
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1342,14 +1446,16 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold(onClose ? "menu-backdrop" : "menu");
+  // Before useExit: the picture a closing menu leaves is drawn with the menu's own ground.
+  useLayoutEffect(() => { const el = ref.current; return () => { if (el) groundBack(el); }; }, []);
   useExit(ref);
   useQuietTitles();
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
-    : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal }
+    : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal, keep: !ownPlace }
     : { menu: true, restore: false, trap: modal });
   // A menu that shows other rows in place ("Move to another day…" and then the days) keeps the keyboard.
-  useKeepFocus(ownPlace ? NOWHERE : ref);
+  useKeepFocus(ownPlace || role === "dialog" ? NOWHERE : ref);
   // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
   // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
   useEffect(() => {
@@ -1359,10 +1465,11 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
       const back = e.shiftKey;
       // A form inside the menu (a field to name something new) is filled in with Tab: it steps between that form's own
-      // controls, and only Tab past its first or last control leaves the menu as above.
+      // controls, and only Tab past its first or last control leaves the menu as above. A small dialog is all one such form:
+      // arrow keys do not move in it, so Tab is the only way to a button or a choice that stands beside its form.
       const at = document.activeElement as HTMLElement | null;
       const form = at?.closest("form, fieldset");
-      const scope = form && el.contains(form) ? form : isEditable(at) ? el : null;
+      const scope = role === "dialog" ? el : form && el.contains(form) ? form : isEditable(at) ? el : null;
       if (scope && at) {
         const inside = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabStop);
         const next = inside[inside.indexOf(at) + (back ? -1 : 1)];
@@ -1387,7 +1494,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     };
     document.addEventListener("keydown", onTab, true);
     return () => document.removeEventListener("keydown", onTab, true);
-  }, [modal]);
+  }, [modal, role]);
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();
@@ -1409,13 +1516,17 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     const el = ref.current;
     if (!el) return;
     const vv = window.visualViewport;
+    let box: MenuBox | null = null;
     const align = () => {
       // Layout dimensions are unaffected by the menu's entrance animation.
       el.style.maxHeight = "";
       const w = el.offsetWidth, h = el.offsetHeight;
       // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
       const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
-      const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+      // One that ended at its button's own end still does: what it grew goes the other way.
+      const by = width > asked ? popups()?.triggerOf(el) : null, end = by instanceof HTMLElement ? by.getBoundingClientRect() : null;
+      const x0 = end && end.width > 0 && Math.abs(x + asked - end.right) <= 16 && Math.abs(x - end.left) > 16 ? x - (w - asked) : x;
+      const left = Math.max(8, Math.min(x0, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
       // A menu whose box reaches into the corner under macOS's window buttons starts below it and scrolls its rows in the
       // height that is left (tokens.css .mini-menu-rows); the cap is dropped again when the menu is clear of the corner.
@@ -1423,11 +1534,13 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       const top = Math.max(minTop, Math.min(y0, bottom - h - 8));
       if (minTop > 8 && top + h > bottom - 8) el.style.maxHeight = `${Math.max(0, bottom - 8 - top)}px`;
       setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+      box = { left, top, w, h: Math.min(h, Number.parseFloat(el.style.maxHeight) || h) };
     };
     align();
     window.addEventListener("resize", align);
     vv?.addEventListener("resize", align);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(align);
+    // What it holds changed its size: the ground follows (menuSize.ts).
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { const was = box; align(); if (was && box) growGround(el, was, box); });
     observer?.observe(el);
     return () => { window.removeEventListener("resize", align); vv?.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);
@@ -1484,19 +1597,21 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  * "Ctrl+Shift+P", "K") is drawn at the end as before and told to assistive technology as `aria-keyshortcuts` ("Meta+K"),
  * not read into the name; a hint that is not a key (a time, a count, "50%") stays words, after a comma, as `sub` does.
  */
-export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
+export function MenuItem<N extends string>({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
-  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
-  const tip = longTip(plainLabel(children));
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart. Only
+  // then (cutTip.ts): the system draws it over the row below, and on Linux that row took no press while it was there.
+  const tip = longTip(plainLabel(children)) ? "" : undefined;
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
-  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
-  const stack = typeof sub === "string" && sub.length > 24;
+  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it. So does
+  // a few words that would not fit beside a long title: they broke in the middle.
+  const stack = typeof sub === "string" && (sub.length > 24 || (sub.length > 12 && (plainLabel(children) ?? "").length + sub.length > 36));
   return (
     <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
-      {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
+      <span class="t" data-cut-tip={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
+      {check && <span class="mi-ic"><Icon name="check" size={14} /></span>}
       {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>
   );
@@ -1505,10 +1620,10 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
 export const MenuSep = () => <div role="separator" class="mi-sep" />;
 
 /** One toast (the stack lives in toasts.tsx). */
-export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string; sub?: ComponentChildren; onDismiss?: () => void }) {
+export function Toast<N extends string>({ text, action, onAction, icon, sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconOf<N>; sub?: ComponentChildren; onDismiss?: () => void }) {
   return (
     <div role="status" class="mini-toast" style={{ minWidth: "min(300px, 100vw - 32px)", maxWidth: 480 }}>
-      <span class="ti"><Icon name={icon} size={15} /></span>
+      <span class="ti"><Icon name={(icon ?? "check") as string} size={15} /></span>
       <span class="tt">{sub ? <><span class="tl">{text}</span><span class="ts">{sub}</span></> : text}</span>
       {action && <span class="ta"><Button size="sm" onClick={onAction}>{action}</Button></span>}
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}
@@ -1528,12 +1643,22 @@ export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, Compone
   );
 }
 
-/** Relative time like "2 min ago", "Yesterday", "Mon". */
+/** "Dec 3", with its year once the day by itself could be taken for a newer one. */
+export const pastDay = (ms: number, now: number): string => {
+  const far = now - ms > 300 * 86_400_000 && new Date(ms).getFullYear() !== new Date(now).getFullYear();
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(far ? { year: "numeric" } : {}) });
+};
+/** Relative time like "2 min ago", "Yesterday", "Dec 3", "Dec 28, 2025". */
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 45) return "Just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 172800) return "Yesterday";
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return pastDay(ms, now);
+}
+/** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
+export function agoInline(ms: number, now = Date.now()): string {
+  const s = ago(ms, now);
+  return s === "Just now" || s === "Yesterday" ? s.toLowerCase() : s;
 }

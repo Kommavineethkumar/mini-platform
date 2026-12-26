@@ -3,7 +3,7 @@
    moving on its own: faces glide along it as the hours pass, so the session feels lived in even when nobody else is. A
    note you leave flies to the face of whoever is likely next. Under reduced motion everything simply appears. */
 .creative-app .days {
-  flex: none; display: grid; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25) var(--sp-25);
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25) var(--sp-25);
   border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm);
   transform-origin: top center; animation: days-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
 }
@@ -16,7 +16,7 @@
 
 /* The four parts: one line, each part as long as its share of the time, filled as far as the session has gone. */
 .creative-app .days-path { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
-.creative-app .days-part { display: grid; flex: var(--w, 1) 1 0; gap: var(--sp-05); min-width: 0; }
+.creative-app .days-part { display: grid; grid-template-columns: minmax(0, 1fr); flex: var(--w, 1) 1 0; gap: var(--sp-05); min-width: 0; }
 .creative-app .days-bar { position: relative; height: var(--sp-1); overflow: hidden; border-radius: var(--r-pill); background: var(--sunken, var(--hair)); }
 .creative-app .days-fill {
   position: absolute; inset: 0; border-radius: inherit; background: var(--k, var(--accent));
@@ -97,7 +97,7 @@
 .days-length:hover { background: var(--sunken, var(--raised)); }
 .days-length.on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 10%, var(--raised)); font-weight: var(--fw-semibold); }
 .days-length:active { transform: scale(.97); }
-.days-plan { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.days-plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .days-plan li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); }
 .days-plan li.now { background: color-mix(in oklab, var(--accent) 10%, transparent); }
 .days-plan li.past { opacity: .6; }

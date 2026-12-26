@@ -1,10 +1,12 @@
 // What a person's own chores and the shared ones both draw: one chore beside the list or over it, the search above it, and the
 // messages that take a change back.
-import { Chip, EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { Chip, EmptyPanel, SearchField, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast, textPx } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
 import { ChoreList, type Held, type ListedChore, type RowActions } from "./ChoreList";
+import { capital } from "./days";
 import { Counted, useSettled } from "./motion";
 import { explain } from "./useChores";
 
@@ -36,19 +38,20 @@ export function useMessages() {
     setToasts((all) => all.filter((t) => t.id !== id));
   }
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++last.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  /** `holds`: the row that keeps its old place until this message goes. */
-  function say(text: string, sub?: string, back?: () => Promise<unknown>, holds?: string) {
+  /** `holds`: the row that keeps its old place until this message goes. Gives back the message's id. */
+  function say(text: string, sub?: string, back?: () => Promise<unknown>, holds?: string, /** One more thing to do about it, beside Undo. */ more?: { label: string; run: () => void }): number {
     const id = ++last.current;
     const run = back && (async () => {
       try { await back(); } catch (e) { failed(e); }
       if (holds) hold(holds);
       setToasts((all) => all.filter((t) => t.id !== id));
     });
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(run ? { actions: [{ label: "Undo", run }] } : {}) }]);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(run ? { actions: [{ label: "Undo", run }, ...(more ? [{ label: more.label, run: () => { setToasts((now) => now.filter((t) => t.id !== id)); more.run(); } }] : [])] } : {}) }]);
+    return id;
   }
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
   const attempt = async (work: () => Promise<void>) => { try { await work(); } catch (e) { failed(e); } };
-  return { held, hold, say, failed, attempt, stack: <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} /> };
+  return { held, hold, say, drop, failed, attempt, stack: <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} /> };
 }
 
 /** The line over the list, and what comes next when nothing is due. */
@@ -59,18 +62,20 @@ export function Summary({ due, text, next, children }: { due: number; text: stri
   useSettled(line, due ? "" : next, true);
   return (
     <>
-      <header class="ch-head"><p ref={sum} class="ch-sum"><Counted text={due ? text : "Nothing due"} /></p>{children && <span class="ch-head-acts">{children}</span>}</header>
+      <header class="ch-head"><p ref={sum} class="ch-sum mini-home-figure"><Counted text={due ? text : "Nothing due"} /></p>{children && <span class="ch-head-acts">{children}</span>}</header>
       {!due && next && <p ref={line} class="ch-next">{next}</p>}
     </>
   );
 }
 
 /** `added`: the newest one added, which is shown whatever was looked for before. `above`: the words over the list, which push it when they come or go. */
-export function FilteredList({ rows, places, added, above, held, openId, ...on }: RowActions & { added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
+export function FilteredList({ rows, places, added, above, held, openId, onAdd, onPlace, ...on }: RowActions & { /** Adds what was looked for and is not there. */ onAdd?: (name: string) => void; /** The place on show, "" for all: a chore that is added goes there. */ onPlace?: (place: string) => void; added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState("");
   const [mineOnly, setMineOnly] = useState(false);
   const here = places.includes(place) ? place : "";
+  useEffect(() => { onPlace?.(here); }, [here]);
+  useEffect(() => () => onPlace?.(""), []);
   // One just marked done keeps its place here too, though the turn has gone to the next person.
   const isMine = (r: ListedChore) => !!(held.get(r.id) ?? r).mine, mine = rows.filter(isMine).length;
   const turns = mineOnly || (rows.length >= TURNS_FROM && mine > 0 && mine < rows.length);
@@ -85,14 +90,14 @@ export function FilteredList({ rows, places, added, above, held, openId, ...on }
   return (
     <>
       {(search || turns || places.length > 1) && <div class="ch-filters">
-        {search && <Field ariaLabel="Search chores" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+        {search && <SearchField label="Search chores" placeholder="Search" value={query} onInput={setQuery} />}
         {turns && <Chip pressed={mineOnly} onClick={() => setMineOnly(!mineOnly)}>Your turns</Chip>}
-        {places.length > 1 && <Select ariaLabel="Place" width={140} value={here} onChange={setPlace} options={[{ value: "", label: "All places" }, ...places.map((p) => ({ value: p, label: p }))]} />}
+        {places.length > 1 && <Select ariaLabel="Place" width={textPx(140)} value={here} onChange={setPlace} options={[{ value: "", label: "All places" }, ...places.map((p) => ({ value: p, label: p }))]} />}
       </div>}
       <p class="sr-only" role="status">{(query.trim() || here || mineOnly) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
       {shown.length === 0
-        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : "No chores fit"} action={{ label: "Show all", onClick: all }} />
-        : <ChoreList rows={shown} view={`${here}${mineOnly ? "/turns" : ""}`} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
+        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : query.trim() ? `No chores fit “${query.trim()}”` : "No chores fit"} action={{ label: "Show all", onClick: all }} secondary={onAdd && query.trim() ? { label: `Add “${capital(query.trim())}”`, onClick: () => onAdd(capital(query.trim())), haspopup: "dialog" } : undefined} />
+        : <ChoreList rows={shown} view={`${here}${mineOnly ? "/turns" : ""}`} above={above} finding={!!query.trim()} held={held} openId={openId} showPlace={!here} {...on} />}
     </>
   );
 }
@@ -104,11 +109,26 @@ export function Frame({ wide, view, open, page, onClose, children, rest }: { wid
   // The page opens after the whole list, so a chore opened with the keyboard takes it along; Escape brings it back.
   const beside = useRef<HTMLElement>(null), along = useRef(false);
   useEffect(() => { if (along.current) beside.current?.focus(); along.current = false; }, [wide && open?.id]);
+  // The open chore was deleted or shared from its page, which had the keyboard: it goes back to its row, and on to the next one with it (ChoreList), or to
+  // the one that took its place when the row went at once.
+  const near = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (wide && open) {
+      const ids = [...main.current?.querySelectorAll<HTMLElement>("li[data-id]") ?? []].map((li) => li.dataset.id ?? ""), at = ids.indexOf(open.id);
+      near.current = [open.id, ...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0)).reverse()];
+      return;
+    }
+    const left = near.current;
+    near.current = [];
+    if (!document.hasFocus()) return;
+    for (const id of left) { if (document.activeElement && document.activeElement !== document.body) return; focusRow(id); }
+  });
   useKeepFocus(main);
   // The first chore, and the last one gone: another page. Rows are moved by the list (ChoreList.tsx).
   useListMotion(main, [], { view, ready: !!view });
+  useBesidePlace(root, ".ch-main", wide ? open?.id : null);
   // A chore opens beside the list: the list slides to the side it makes room on.
-  useListMotion(root, ["list"], { selector: ":scope > .ch-main", layout: wide && open ? "beside" : "alone", ready: !!view });
+  useListMotion(root, ["list"], { selector: ":scope > .ch-main", aside: true, layout: wide && open ? "beside" : "alone", ready: !!view });
   return (
     <main ref={root} class="mini-root chores" data-beside={wide && open ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">Chores</h1>

@@ -1651,7 +1651,7 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
 
       await click(r, "Preview");
       expect(el<HTMLInputElement>(r, "What changed (optional)").value).toBe("Keep this newer revision note");
-      await choose(r, "Save as", first!.id);
+      await choose(r, "Save as", first.id);
       await click(r, "Save locally");
       expect(await c.playbooks.list()).toMatchObject([{ id: first?.id, title: "Second method title", latest: 2 }]);
       expect(save.mock.calls[1]?.[1]).toMatchObject({ id: first?.id, note: "Keep this newer revision note" });
@@ -1668,6 +1668,23 @@ describe("Prompt 42 screens: the author captures and publishes", () => {
     render(null, member); member.remove(); root = undefined;
     const viewer = await mount(<PlaybookRunPanel c={host({ role: "viewer", kv, runs: [run] }).c} run={run} />);
     expect(button(viewer, "Save as playbook")).toBeUndefined();
+  });
+
+  it("keeps the keyboard in the panel when a button goes with its press", async () => {
+    const drawn = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // no layout here: everything shows
+    const press = async (r: Element, text: string) => { button(r, text)?.focus(); await click(r, text); };
+    const run = authorRun();
+    const panel = await mount(<PlaybookRunPanel c={host({ role: "member", kv: new MemoryKv(), runs: [run] }).c} run={run} />);
+    await press(panel, "Save as playbook");
+    expect(panel.querySelector(".pb-form")?.contains(document.activeElement)).toBe(true);
+    render(null, panel); panel.remove(); root = undefined;
+    const { kv } = await seeded();
+    const page = await mount(<PlaybooksPage c={host({ role: "member", kv }).c} />);
+    await press(page, "Use");
+    expect(document.activeElement).toBe(button(page, "Playbooks"));
+    await press(page, "Playbooks");
+    expect(document.activeElement).toBe(button(page, "Use"));
+    drawn.mockRestore();
   });
 });
 

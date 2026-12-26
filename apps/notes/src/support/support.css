@@ -1,0 +1,12 @@
+/* "Find support for this" (support/): the sentence it is about, and passages shown whole, since they are to be judged. The rest is gather.css. */
+.support-of { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; padding-left: var(--sp-2); border-left: 2px solid var(--hair2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
+.notes .gather .support-of { margin-inline: var(--sp-3); }
+.support-words { display: block; white-space: normal; line-height: var(--lh); overflow-wrap: anywhere; }
+.support-row .mini-lr { align-items: flex-start; padding-block: var(--sp-15) var(--sp-05); cursor: pointer; }
+.support-row .mini-lr-lead { padding-top: 2px; } /* style-ok: the icon on the first line of the words */
+.support-row .mini-lr-title { font-weight: var(--fw-regular); }
+.support-foot { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); }
+.support-act { padding: 0 var(--sp-2) var(--sp-15) calc(var(--sp-2) + 22px); font-size: var(--fs-sm); } /* style-ok: under the words, past the icon in front of them */
+.support-act .btn { margin-left: calc(-1 * var(--sp-2)); }
+.support-act .gather-here { min-height: 26px; } /* style-ok: as tall as the button it stands in for */
+.support-looked { border-top: 1px solid var(--hair); margin-top: var(--sp-2); }

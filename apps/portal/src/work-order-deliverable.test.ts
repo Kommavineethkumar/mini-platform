@@ -40,7 +40,7 @@ const choose = async (rev:number) => {
   const node = () => root.querySelector<HTMLSelectElement>('section[aria-label="Shared delivery reports"] select');
   await vi.waitFor(() => expect([...node()?.options ?? []].some(o => o.value === String(rev))).toBe(true));
   await act(async () => { const select = need(node(), "report select"); select.value=String(rev); select.dispatchEvent(new Event("change",{bubbles:true})); });
-  await click("Open exact report");
+  await click("Open this report");
 };
 const report = () => root.querySelector('section[aria-label="Opened delivery report"]');
 const text = () => report()?.textContent ?? "";
@@ -239,7 +239,7 @@ if (base && process.env.MINI_P55_REVIEW_MODE) it("guards a stale review and reco
   await click("Confirm delivery decision");
   await vi.waitFor(() => expect(text()).toContain("A different version is current now"));
   expect((await local<{revision:{verdict:unknown}}>(portal,reviewer,path(3))).revision.verdict).toBeNull();
-  await click("Check this exact decision");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(text()).toContain("Historical report. Latest submitted revision: 3."));
   expect(text()).not.toContain("Latest fixture version three");
 
@@ -249,7 +249,7 @@ if (base && process.env.MINI_P55_REVIEW_MODE) it("guards a stale review and reco
   loseSuccess = true;
   await click("Confirm delivery decision");
   await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
-  await click("Check this exact decision");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(text()).toContain("Accepted by priya"));
   expect(text()).toContain("Portal shows the recorded decision for this exact version.");
   await showOrder("provider",to);
@@ -354,7 +354,7 @@ if (base && process.env.MINI_P55_COMPOSE_MODE) it("previews the provider draft, 
   await showOrder("provider",to);
   await click("Prepare delivery report");
   fx.kv.compareExchange.mockRejectedValueOnce(new Error("Fixture could not clear this device's check"));
-  await click("Check exact submission");
+  await click("Check whether it was sent");
   await vi.waitFor(()=>expect(composer()?.textContent).toContain("Report submitted as version 2"));
   await vi.waitFor(()=>expect(composer()?.textContent).toContain("Retry local cleanup"));
   expect(fx.receipts.size).toBe(1);
@@ -592,12 +592,12 @@ it("distinguishes an exact undecided receipt from a failed approval and checks a
   await click("Accept delivery");
   await click("Confirm delivery decision");
   await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
-  await click("Check this exact decision");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(text()).toContain("Portal has not recorded a decision for this exact version. Nothing was sent again."));
   expect(report()?.querySelector('[aria-label="Delivery review controls"]')).toBeNull();
   expect(exactReads).toBe(2);
   recorded = true;
-  await click("Check this exact decision");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(text()).toContain("Portal shows the recorded decision for this exact version."));
   expect(text()).toContain("Accepted by Reviewer");
   expect(exactReads).toBe(3);
@@ -625,7 +625,7 @@ it.each([false, true])("reconciles a delivery decision after a failed exact chec
   await click("Accept delivery");
   await click("Confirm delivery decision");
   await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
-  await click("Check this exact decision");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(text()).toContain("Fixture failed the first decision read"));
   await click("Retry report");
   await vi.waitFor(() => expect(text()).toContain("Chosen report"));
@@ -657,7 +657,7 @@ it.each([false, true])("can retry an unreadable delivery check before exposing a
   expect([...root.querySelectorAll("button")].some(b => b.textContent === "Retry delivery check"), "missing Retry delivery check").toBe(true);
   fx.kv.get.mockImplementationOnce(async () => pending ? prior : undefined);
   await click("Retry delivery check");
-  await vi.waitFor(() => expect(root.textContent).toContain(pending ? "Check exact submission" : "Report draft"));
+  await vi.waitFor(() => expect(root.textContent).toContain(pending ? "Check whether it was sent" : "Report draft"));
   if (pending) {
     expect(root.textContent).not.toContain("Report draft");
     expect(fx.request).not.toHaveBeenCalled();

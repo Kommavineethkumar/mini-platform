@@ -50,7 +50,7 @@ export function fitting(options: readonly string[], width: number, measure: (s: 
 }
 
 /** The placeholder for `input` from `options` (longest first): re-chosen when the field resizes. */
-export function useFittingPlaceholder(ref: MutableRef<HTMLInputElement | null>, options: readonly string[]): string {
+export function useFittingPlaceholder(ref: MutableRef<HTMLInputElement | HTMLTextAreaElement | null>, options: readonly string[]): string {
   const [text, setText] = useState(options[0] ?? "");
   useLayoutEffect(() => {
     const el = ref.current;

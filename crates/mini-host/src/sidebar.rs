@@ -6,8 +6,8 @@
 //! has loaded. Every change emits `sidebar.changed {appId, workspace}` to the shell.
 //!
 //! Inputs are validated and normalised: unknown fields are dropped, text is trimmed and cut to a
-//! length, icons are a small `data:` image or a path inside the app's package, thumbnails a `data:`
-//! image of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
+//! length, icons are a small `data:` image or a path inside the app's package, moving icons a `data:`
+//! image of at most 48 KB, thumbnails one of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
 
 use crate::apps;
 use crate::state::{HostState, S};
@@ -22,6 +22,8 @@ const SEP: char = '\u{1f}';
 
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_ICON_BYTES: usize = 8 * 1024;
+/// `iconMotion`, the icon as it moves: with the still icon it stays within `MAX_DELTA_BYTES`, so a row that has one is sent as it is.
+pub const MAX_ICON_MOTION_BYTES: usize = 48 * 1024;
 pub const MAX_THUMBNAIL_BYTES: usize = 64 * 1024;
 /// All of one app's entries in one workspace, serialised.
 pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
@@ -164,6 +166,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         }
         out.insert("icon".into(), json!(icon));
     }
+    if let Some(motion) = opt_text(o, "iconMotion", MAX_ICON_MOTION_BYTES + 1)? {
+        // The still formats an icon may have besides (JPEG, ICO) never move.
+        let moves = ["image/gif", "image/png", "image/webp", "image/svg+xml"].iter().any(|t| motion.strip_prefix("data:").is_some_and(|m| m.starts_with(t)));
+        if !(moves && data_image(&motion, MAX_ICON_MOTION_BYTES, true)) {
+            return Err(bad(format!("entry {id}: iconMotion must be a GIF, PNG, WebP or SVG data: URL of at most 48 KB")));
+        }
+        out.insert("iconMotion".into(), json!(motion));
+    }
     if let Some(url) = opt_text(o, "url", MAX_URL + 1)? {
         let lower = url.to_ascii_lowercase();
         let ok = url.len() <= MAX_URL
@@ -219,6 +229,17 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     for k in ["openedAt", "lastActiveAt", "snoozedUntil"] {
         if let Some(t) = opt_time(o, k)? {
             out.insert(k.into(), json!(t));
+        }
+    }
+    if let Some(r) = snooze_repeat(o.get("snoozeRepeat")).map_err(|m| bad(format!("entry {id}: {m}")))? {
+        out.insert("snoozeRepeat".into(), r);
+    }
+    // `snoozeChange` (additive): the snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest.
+    match o.get("snoozeChange") {
+        None | Some(Value::Null) => {}
+        Some(c) => {
+            let latest = c.get("latest").and_then(Value::as_bool).ok_or_else(|| bad(format!("entry {id}: snoozeChange.latest must be true or false")))?;
+            out.insert("snoozeChange".into(), json!({ "latest": latest }));
         }
     }
     // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
@@ -320,6 +341,43 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
     }
     Ok(Value::Object(out))
+}
+
+/// `snoozeRepeat` (additive): the row comes back again and again at a time of the day, on some days of the week (0 is Sunday; none:
+/// every day) or once a month. Read as `readRepeat` in sdk/types/snoozeRepeat.ts reads it. Unknown fields are dropped.
+fn snooze_repeat(v: Option<&Value>) -> Result<Option<Value>, &'static str> {
+    let r = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(r)) => r,
+        Some(_) => return Err("snoozeRepeat must be an object"),
+    };
+    let time = |s: &str| -> bool {
+        let b = s.as_bytes();
+        b.len() == 5
+            && b[2] == b':'
+            && [0, 1, 3, 4].iter().all(|i| b[*i].is_ascii_digit())
+            && s[..2].parse::<u8>().is_ok_and(|h| h < 24)
+            && s[3..].parse::<u8>().is_ok_and(|m| m < 60)
+    };
+    let at = r.get("at").and_then(Value::as_str).filter(|s| time(s)).ok_or("snoozeRepeat.at must be a time such as 09:00")?;
+    let days = r.get("days").filter(|d| !d.is_null());
+    let month_day = r.get("monthDay").filter(|d| !d.is_null());
+    match (days, month_day) {
+        (Some(_), Some(_)) => Err("snoozeRepeat takes days or monthDay, not both"),
+        (None, None) => Ok(Some(json!({ "at": at }))),
+        (None, Some(d)) => match d.as_u64() {
+            Some(d @ 1..=31) => Ok(Some(json!({ "at": at, "monthDay": d }))),
+            _ => Err("snoozeRepeat.monthDay must be 1 to 31"),
+        },
+        (Some(list), None) => {
+            const WRONG: &str = "snoozeRepeat.days must be a list of days, 0 (Sunday) to 6";
+            let list = list.as_array().filter(|l| !l.is_empty()).ok_or(WRONG)?;
+            let mut days = list.iter().map(|d| d.as_u64().filter(|d| *d < 7).ok_or(WRONG)).collect::<Result<Vec<_>, _>>()?;
+            days.sort_unstable();
+            days.dedup();
+            Ok(Some(if days.len() == 7 { json!({ "at": at }) } else { json!({ "at": at, "days": days }) }))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8)
@@ -920,6 +978,24 @@ mod kin_tests {
     use super::*;
 
     #[test]
+    fn a_moving_icon_is_a_bounded_picture_of_a_kind_that_can_move() {
+        let with = |motion: Value| normalize(&json!({"id":"web", "kind":"tab", "title":"Web", "iconMotion": motion}));
+        for mime in ["image/gif", "image/png", "image/webp", "image/svg+xml"] {
+            let motion = format!("data:{mime};base64,AAAA");
+            assert_eq!(with(json!(motion)).unwrap()["iconMotion"], motion);
+            let longest = format!("{motion}{}", "A".repeat(MAX_ICON_MOTION_BYTES - motion.len()));
+            assert_eq!(with(json!(longest)).unwrap()["iconMotion"], longest);
+            assert!(with(json!(format!("{longest}A"))).is_err());
+        }
+        for no in ["data:image/jpeg;base64,AAAA", "data:image/x-icon;base64,AAAA", "data:text/html,<b>", "icon.gif", "https://a.example/x.gif"] {
+            assert!(with(json!(no)).is_err(), "{no}");
+        }
+        assert!(with(Value::Null).unwrap().get("iconMotion").is_none());
+        // With its still icon, such a row still travels in the event itself.
+        assert!(MAX_ICON_MOTION_BYTES + MAX_ICON_BYTES < MAX_DELTA_BYTES);
+    }
+
+    #[test]
     fn ico_favicons_are_allowed_only_as_bounded_icons() {
         for mime in ["image/x-icon", "image/vnd.microsoft.icon"] {
             let icon = format!("data:{mime};base64,AAABAA==");
@@ -965,6 +1041,45 @@ mod kin_tests {
             (json!({"start": -1, "end": 2}), "start must be a time"),
             (json!({"start": 1, "end": "2"}), "end must be a time"),
             (json!({"start": 1, "end": 1e15}), "end must be a time"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn a_snooze_until_the_page_changes_says_whether_it_has_a_latest_day() {
+        let with = |c: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"Tickets", "snoozedUntil":1, "snoozeChange":c}));
+        assert_eq!(with(json!({"latest": true, "since": 5})).unwrap().get("snoozeChange"), Some(&json!({"latest": true})));
+        assert_eq!(with(json!({"latest": false})).unwrap().get("snoozeChange"), Some(&json!({"latest": false})));
+        assert_eq!(with(json!(null)).unwrap().get("snoozeChange"), None);
+        for wrong in [json!(true), json!({}), json!({"latest": "yes"})] {
+            assert_eq!(with(wrong).unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        }
+    }
+
+    #[test]
+    fn a_repeating_snooze_is_a_time_on_some_days_or_once_a_month() {
+        let with = |r: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"News", "snoozeRepeat":r}));
+        let kept = |r: Value| with(r).unwrap().get("snoozeRepeat").cloned();
+        assert_eq!(kept(json!({"at": "09:00", "by": "Ben"})), Some(json!({"at": "09:00"})));
+        assert_eq!(kept(json!({"at": "23:59", "days": [5, 1, 1]})), Some(json!({"at": "23:59", "days": [1, 5]})));
+        assert_eq!(kept(json!({"at": "09:00", "days": [0, 1, 2, 3, 4, 5, 6]})), Some(json!({"at": "09:00"})), "all seven is every day");
+        assert_eq!(kept(json!({"at": "09:00", "days": null, "monthDay": 31})), Some(json!({"at": "09:00", "monthDay": 31})));
+        assert_eq!(kept(json!(null)), None);
+        for (bad, says) in [
+            (json!("09:00"), "must be an object"),
+            (json!({}), "at must be a time"),
+            (json!({"at": "9:00"}), "at must be a time"),
+            (json!({"at": "24:00"}), "at must be a time"),
+            (json!({"at": "09:60"}), "at must be a time"),
+            (json!({"at": "0é:0"}), "at must be a time"),
+            (json!({"at": "09:00", "days": []}), "days must be a list"),
+            (json!({"at": "09:00", "days": [7]}), "days must be a list"),
+            (json!({"at": "09:00", "days": 1}), "days must be a list"),
+            (json!({"at": "09:00", "monthDay": 0}), "monthDay must be 1 to 31"),
+            (json!({"at": "09:00", "days": [1], "monthDay": 1}), "not both"),
         ] {
             let e = with(bad.clone()).unwrap_err();
             assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
@@ -1125,7 +1240,7 @@ mod kin_tests {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
             dir: dir.path().to_path_buf(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

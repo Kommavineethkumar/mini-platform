@@ -15,3 +15,4 @@
 .sb-inbox-text span, .sb-inbox-text small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .sb-inbox-text small { font-size: var(--fs-meta); color: var(--sb-label2); }
 .sb-inbox-done, .sb-inbox-later { min-width: var(--hit-sm); min-height: var(--hit-sm); border: 0; background: transparent; color: var(--sb-label2); padding: 5px; }
+@media (forced-colors: active) { .sb-inbox-tabs button[aria-pressed="true"], .sb-inbox-row.sel { outline: 2px solid Highlight; outline-offset: -2px; } }

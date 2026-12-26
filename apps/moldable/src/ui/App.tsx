@@ -176,14 +176,14 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
     // A full-layer inspector covers the surface, so the surface is not a stop then.
     const regions: Region[] = ["nav", ...(shown && layout === "full" ? [] : (["surface"] as const)), ...(shown ? (["dock"] as const) : [])];
     const here = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-region]")?.dataset.region as Region | undefined;
-    const next = regions[(regions.indexOf(here!) + dir + regions.length) % regions.length]!;
+    const next = regions[(regions.indexOf(here!) + dir + regions.length) % regions.length];
     const region = root.current?.querySelector<HTMLElement>(`[data-region="${next}"]`);
     (ENTRY[next] ? region?.querySelector<HTMLElement>(ENTRY[next]) : region)?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
     const digit = /^Digit([1-5])$/.exec(e.code)?.[1];
-    if (e.altKey && digit) { go(SURFACES[Number(digit) - 1]!.id); focusSurface(); }
+    if (e.altKey && digit) { go(SURFACES[Number(digit) - 1].id); focusSurface(); }
     else if ((e.metaKey || e.ctrlKey) && !macCtrl(e) && e.key.toLowerCase() === "k") setSpotter(true);
     else if (e.key === "F6") cycleRegion(e.shiftKey ? -1 : 1);
     else return;

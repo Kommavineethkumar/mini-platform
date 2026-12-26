@@ -22,8 +22,10 @@ import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords }
 import { isQuestion } from "./question";
 import { gateStep } from "./stepGate";
 import { fitInput, schemaOf } from "./fitInput";
+import { STARTED_BY_PERSON } from "./privateReads";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
 import { type EventAnswers, type Happened, hideEvent } from "./whenFire";
+import { FILE_TEXT, documentBlocks, documentSteps, hideDocuments, nothingRead } from "./readInside";
 
 /**
  * What became of a step in a practice:
@@ -106,19 +108,20 @@ const SIDES: readonly SideEffect[] = ["none", "local", "external", "destructive"
  * first board, move schedules), and Recipes' routine lists (keep the schedule in step).
  */
 const READS: ReadonlySet<string> = new Set([
+  "articles.recipes.highlights.v1", "articles.recipes.unread.v1",
   "belongings.coming.v1", "belongings.insurance.v1", "bills.list.v1", "bills.upcoming.v1",
   "browser.bookmarks.list.v1", "browser.history.search.v1", "browser.tabs.export.v1", "browser.tabs.list.v1",
   "capital.analytics.weekly.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "capital.task.list.v1",
   "chores.list.v1", "cookbook.shopping.needed.v1", "cookbook.week.needs.v1",
   "editor.files.recent.v1", "editor.read.v1",
-  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.tidy.plan.v1", "files.trash.list.v1",
+  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.text.read.v1", "files.tidy.plan.v1", "files.trash.list.v1",
   "flashcards.cards.read.v1", "flashcards.due.v1",
   "focus.presets.list.v1", "focus.session.digest.v1", "focus.widget.active.v1",
   "habits.list.v1", "habits.today.v1", "keepintouch.coming.v1",
   "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
   "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.meeting.find.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1", "notes.unchanged.v1",
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
-  "recipes.activity.v1", "recipes.find.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.join.v1", "recipes.text.lines.v1", "recipes.text.list.v1",
+  "recipes.activity.v1", "recipes.find.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.find.v1", "recipes.text.join.v1", "recipes.text.lines.v1", "recipes.text.list.v1",
   "schedule.event.get.v1", "schedule.events.list.v1", "sharedcosts.owed.v1", "spending.export.v1", "spending.month.v1",
   "sysmon.check.v1", "sysmon.report.v1", "sysmon.snapshot.v1",
   "teamboard.report.v1", "teamboard.task.get.v1",
@@ -127,9 +130,9 @@ const READS: ReadonlySet<string> = new Set([
 ]);
 /**
  * What a practice adds to a reading step's input so that it leaves no trace: Files puts a file it reads in Recent unless told
- * not to, and Focus ends a block that ran out before it adds up.
+ * not to, and Focus ends a block that ran out before it adds up. And who asks: a practice is always the person's own press.
  */
-const QUIET: Readonly<Record<string, Record<string, unknown>>> = { "files.read.v1": { trackRecent: false }, "focus.session.digest.v1": { asIs: true } };
+const QUIET: Readonly<Record<string, Record<string, unknown>>> = { "files.read.v1": { trackRecent: false }, "focus.session.digest.v1": { asIs: true }, "articles.recipes.highlights.v1": STARTED_BY_PERSON, "articles.recipes.unread.v1": STARTED_BY_PERSON };
 /** Agent actions that start a Bot or the agent, whatever they are listed as. */
 const STARTS_AGENT = /^agent\.(?:ask|bot\.(?:trigger|test))(?:\.|$)/;
 /** Listed as reading because they keep nothing, but they move, open or close what is on screen. */
@@ -272,6 +275,8 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const ev = d.routine;
   // The agent reads a step's name with every value from the event pointed at the quoted block, as in a run (worker.ts).
   const own = recipe.inputs.some((i) => i.name === "event");
+  // What a document says goes to it quoted, with whatever was made of it (readInside.ts).
+  const inDocs = documentSteps(recipe.steps);
   const named = (step: RecipeStep): string => (ev && step.label ? hideEvent(step.label, own) : step.label ?? step.action);
   const steps: PracticeStep[] = recipe.steps.map((s) => ({ name: stepName(s), action: s.action, fate: "todo", why: "" }));
   const tell = () => d.onSteps?.(steps.map((s) => ({ ...s })));
@@ -317,7 +322,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     }
     if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
     const { side } = known;
-    if (!mayRun(recipe.mode, side === "unknown" ? undefined : side)) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
+    // Started by something, a run waits for the person's yes where another one would leave the step out (worker.ts).
+    const waitsForYes = !!ev && recipe.mode !== "read", beyond = !mayRun(recipe.mode, side === "unknown" ? undefined : side);
+    if (beyond && !waitsForYes) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
     const gate = gateStep(step, vars, { quiet, passed, unknown, unrun: new Set(steps.flatMap((s, k) => (s.fate === "skipped" && !quiet.has(k) && !passed.has(k) && results[k]?.error ? [k] : []))) }, recipe.inputs);
     if (gate.does === "skip") { skip(needsRun(gate.needs)); continue; }
     if (gate.does === "nothing") {
@@ -326,8 +333,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       put(i, { fate: "skipped", quiet: true, why: `There is nothing for it to do now: ${gate.why}.` });
       continue;
     }
-    if (eachAsks(step, side)) { skip(EACH_ASKS); continue; }
-    if (ev && step.ask) { skip(ASK_SKIPPED); continue; }
+    const alone = eachAsks(step, side);
+    if (alone && !waitsForYes) { skip(EACH_ASKS); continue; }
+    if (ev && step.ask && !waitsForYes) { skip(ASK_SKIPPED); continue; }
     const lost = needOf([step.each, step.when?.value, takesGaps(step.action) ? undefined : step.input], passed);
     if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(named(step), false)); continue; }
     // For a step that goes through a list: how many times it would run and for what, and its input for the first of them.
@@ -353,6 +361,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     }
     const leaveHere: typeof leave = (fate, why, input, mayChange) => leave(fate, [why, ...extra].join(" "), input, mayChange);
     const right = practiceRight(step.action, known);
+    if (ev && (beyond || alone || step.ask)) { leaveHere("asks", "A real run waits here for your yes.", value, right !== "read" && right !== "screen"); continue; }
     if (step.ask) { leaveHere("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
     if (right === "held") { leaveHere("held", heldWhy(step.action, side), value); continue; }
     if (right === "screen") { leaveHere("screen", "It only moves what is on screen, so it was left alone.", value); continue; }
@@ -378,7 +387,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       if (output === aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
       results.push({ output });
       const said = typeof output === "string" ? output : JSON.stringify(output);
-      notes.push(`- ${named(step)}: ${said}`.slice(0, 4000));
+      if (!inDocs.has(i)) notes.push(`- ${named(step)}: ${said}`.slice(0, 4000));
       put(i, { fate: "read", why: [changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, ...(list ? [`It read ${list.length === 1 ? "1 thing" : `${Math.min(list.length, MAX_EACH)} things`}, one by one.`] : []), ...(gate.found ? [`It ran because ${gate.found}.`] : [])].join(" "), output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
     } catch (e) {
       if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
@@ -399,13 +408,16 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const stopped = d.signal.aborted;
   let agent: PracticeAgent | null = null;
   if (recipe.prompt.trim()) {
-    const parts = ev ? renderParts(hideEvent(recipe.prompt.trim(), own), { ...templateVars(ev.answers.prompt, d.now, d.tz), steps: results }, unknown) : renderParts(recipe.prompt.trim(), vars, unknown);
+    const text = hideDocuments(recipe.prompt.trim(), inDocs);
+    const parts = ev ? renderParts(hideEvent(text, own), { ...templateVars(ev.answers.prompt, d.now, d.tz), steps: results }, unknown) : renderParts(text, vars, unknown);
     if (ev) parts.push({ text: `\n\n${eventContextBlock(ev.event.context)}${ev.answers.note}` });
-    const tail = composePrompt(recipe, "", [...notes, ...lostNotes]);
+    const quotedDocs = documentBlocks(inDocs, results);
+    if (quotedDocs) parts.push({ text: quotedDocs });
+    const tail = composePrompt(inDocs.size ? { ...recipe, mode: recipe.mode === "full" ? "ask" : recipe.mode, actions: recipe.actions.filter((a) => a !== FILE_TEXT) } : recipe, "", [...notes, ...lostNotes]);
     const last = parts[parts.length - 1];
     if (last && "text" in last) last.text = `${last.text.trimEnd()}${tail}`; else parts.push({ text: tail });
     agent = {
-      reached: !ends && !stopped,
+      reached: !ends && !stopped && nothingRead(steps.map((s, i) => ({ action: s.action, status: s.fate === "read" ? "ok" : "skipped", output: results[i]?.output }))) === undefined,
       parts: (without(new Mixed(parts), secrets) as Mixed).parts,
       later: [...unknown].map((i) => i + 1),
     };

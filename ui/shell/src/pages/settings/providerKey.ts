@@ -2,10 +2,13 @@
 // is kept nowhere here; nothing below puts it in a message.
 import { HostError, api, type ModelProvider, type VaultItemMeta } from "../../api/client";
 import { humanError } from "../common/errors";
-import { kindLabel } from "./modelsLogic";
+import { KEY_PAGES, kindLabel } from "./modelsLogic";
 
 /** Ollama has no key; every other provider can have one. */
 export const takesKey = (p: Pick<ModelProvider, "kind">): boolean => p.kind !== "ollama";
+
+/** The page where the service makes keys. Undefined for a server of the person's own, whose page nobody here knows. */
+export const keyPage = (kind: ModelProvider["kind"]): string | undefined => (kind in KEY_PAGES ? KEY_PAGES[kind as keyof typeof KEY_PAGES] : undefined);
 
 /** When a provider's key was put in the vault or last changed there, in a few words. Undefined while the vault does not say (locked). */
 export function keyWhen(p: Pick<ModelProvider, "apiKeyItem">, items: readonly VaultItemMeta[] | undefined, now = Date.now()): string | undefined {

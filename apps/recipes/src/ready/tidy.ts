@@ -5,12 +5,12 @@
 // is in the note's history, and "Undo this run" brings it back.
 import type { Recipe, RecipeStep } from "../core";
 
-const FILES = "dev.mini.files", NOTES = "dev.mini.notes", BROWSER = "dev.mini.browser";
+const FILES = "dev.mini.files", NOTES = "dev.mini.notes", BROWSER = "dev.mini.browser", SYSMON = "dev.mini.sysmon";
 /** Only when step 1 found something, by its count. */
 export const IF_ANY: Pick<RecipeStep, "when"> = { when: { value: "{{steps.0.output.count}}", is: "some" } };
 /** A list in a note of its own, written again each time. */
 export const listNote = (title: string, label: string): RecipeStep =>
-  ({ label, action: "notes.append.v1", input: { title, heading: "The latest list", text: "Looked on {{today}}.\n\n{{steps.0.output.text}}", replace: true }, ...IF_ANY });
+  ({ label, action: "notes.append.v1", input: { title, heading: "The latest list", text: "Looked on {{date}}.\n\n{{steps.0.output.text}}", replace: true }, ...IF_ANY });
 
 type Ready = Omit<Recipe, "prompt" | "actions" | "mode" | "builtin"> & Partial<Pick<Recipe, "mode">>;
 /** Steps only, allowed no more than its own steps, and in Ask: the most any of them does is change something in Mini. */
@@ -104,7 +104,7 @@ export const TIDY: Recipe[] = [
     icon: "edit",
     category: "notes",
     inputs: [{ name: "text", label: "What to write down", type: "text", required: true, placeholder: "What you did, or want to remember" }],
-    steps: [{ label: "Add it to “Daily log”", action: "notes.append.v1", input: { title: "Daily log", heading: "{{today}}", text: "- {{time}} {{text}}" } }],
+    steps: [{ label: "Add it to “Daily log”", action: "notes.append.v1", input: { title: "Daily log", heading: "{{date}}", text: "- {{time}} {{text}}" } }],
     apps: [NOTES],
   }),
   ready({
@@ -143,7 +143,7 @@ export const TIDY: Recipe[] = [
     icon: "refresh",
     category: "notes",
     inputs: [{ name: "note", label: "Checklist", type: "note", required: true }],
-    steps: [{ label: "Copy it with the boxes unticked", action: "notes.copy.v1", input: { id: "{{note}}", addToTitle: "{{today}}", todos: "unticked" } }],
+    steps: [{ label: "Copy it with the boxes unticked", action: "notes.copy.v1", input: { id: "{{note}}", addToTitle: "{{date}}", todos: "unticked" } }],
     apps: [NOTES],
     suggested: { kind: "days", days: [1], at: "08:00" },
   }),
@@ -156,7 +156,7 @@ export const TIDY: Recipe[] = [
     inputs: [{ name: "note", label: "Note", type: "note", required: true }],
     steps: [
       { label: "Find what is still open", action: "notes.todos.open.v1", input: { noteId: "{{note}}" } },
-      { label: "Copy it without the ticked ones", action: "notes.copy.v1", input: { id: "{{note}}", addToTitle: "{{today}}", todos: "openOnly" }, ...IF_ANY },
+      { label: "Copy it without the ticked ones", action: "notes.copy.v1", input: { id: "{{note}}", addToTitle: "{{date}}", todos: "openOnly" }, ...IF_ANY },
     ],
     apps: [NOTES],
   }),
@@ -207,9 +207,10 @@ export const TIDY: Recipe[] = [
     category: "other",
     inputs: [{ name: "files", label: "Files", type: "path", multiline: true, required: true, placeholder: "docs/plan.md" }],
     steps: [
-      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}" } },
-      { label: "Put it in words", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.items}}", line: "- [ ] {{item}}", limit: 50 } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Files, {{now}}\n\n{{steps.1.output.text}}" }, ...IF_ANY },
+      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}", limit: 1000 } },
+      // All of them: a run takes no longer list than fits one note (../longList.ts).
+      { label: "Put it in words", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.items}}", line: "- [ ] {{item}}", limit: 1000 } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Files, {{date}} at {{time}}\n\n{{steps.1.output.text}}" }, ...IF_ANY },
     ],
     apps: [NOTES],
   }),
@@ -223,7 +224,7 @@ export const TIDY: Recipe[] = [
     steps: [
       { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{pages}}", kind: "web address" } },
       { label: "Find those bookmarks", action: "browser.bookmarks.list.v1", input: { urls: "{{steps.0.output.items}}" } },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Reading list, {{today}}\n\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Reading list, {{date}}\n\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
     ],
     apps: [BROWSER, NOTES],
   }),
@@ -238,8 +239,26 @@ export const TIDY: Recipe[] = [
       { label: "Look in the folder", action: "files.list.v1", input: { path: "{{folder}}" } },
       { label: "Put its folders in a list", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.entries}}", where: { field: "kind", is: "equals", value: "dir" }, line: "- {{item.name}}", empty: "None.", limit: 100 } },
       { label: "Put its files in a list", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.entries}}", where: { field: "kind", is: "equals", value: "file" }, line: "- {{item.name}}, changed {{item.mtime}}", dateFields: ["mtime"], empty: "None.", limit: 150 } },
-      { label: "Write it in a note", action: "notes.append.v1", input: { title: "What is in {{steps.0.output.name}}", heading: "{{today}}", at: "top", replace: true, text: "Folders ({{steps.1.output.count}})\n\n{{steps.1.output.text}}\n\nFiles ({{steps.2.output.count}})\n\n{{steps.2.output.text}}" }, when: { value: "{{steps.0.output.entries}}", is: "some" } },
+      { label: "Write it in a note", action: "notes.append.v1", input: { title: "What is in {{steps.0.output.name}}", heading: "{{date}}", at: "top", replace: true, text: "Folders ({{steps.1.output.count}})\n\n{{steps.1.output.text}}\n\nFiles ({{steps.2.output.count}})\n\n{{steps.2.output.text}}" }, when: { value: "{{steps.0.output.entries}}", is: "some" } },
     ],
     apps: [FILES, NOTES],
+  }),
+  // Offered from System Monitor, filled in (apps/sysmon/src/core/watch.ts names it and its choices).
+  ready({
+    id: "mini-size",
+    title: "Tell me when Mini takes too much",
+    description: "Looks at the disk space and memory Mini itself takes, and shows a message only when it is more than you allow.",
+    icon: "bell",
+    category: "other",
+    inputs: [
+      { name: "disk", label: "Most disk space", type: "choice", options: ["5 GB", "10 GB", "20 GB", "50 GB", "100 GB"], default: "10 GB", required: true },
+      { name: "memory", label: "Most of this computer’s memory", type: "choice", options: ["25 percent", "50 percent", "75 percent"], default: "50 percent", required: true },
+    ],
+    steps: [
+      { label: "See what Mini takes", action: "sysmon.check.v1", input: { diskGb: "{{disk}}", memoryPercent: "{{memory}}" } },
+      { label: "Show the message", action: "platform.notify.v1", input: { text: "{{steps.0.output.text}}" }, ...IF_ANY },
+    ],
+    apps: [SYSMON],
+    suggested: { kind: "days", days: [1], at: "09:00" },
   }),
 ];

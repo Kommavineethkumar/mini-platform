@@ -1,12 +1,14 @@
-import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
+import { Bars, Button, Card, LinkButton, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, LoadingRows, Note, Page, RiskPill, StatusPill, useResource, PageHead } from "../kitx";
-import { Fold, ShowMore } from "../fold";
+import { Fold, ShowMore, useFold } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
-import { eventsPerDayLabel } from "../chartWords";
+import { dayOfBar, eventsPerDayLabel } from "../chartWords";
+import { homeWeek } from "@mini/types/region";
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 import { healthRow, waitingRow, type HealthRow } from "../overviewRows";
 import { readWaiting, waitingTotal } from "../waitingApprovals";
@@ -21,22 +23,21 @@ function StatCard({ onClick, children }: { onClick?: () => void; children?: Comp
 }
 
 const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** Calendar heat cells: one row per week, Monday first, today is the last cell. `days` is oldest first. */
-function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number }) {
+/** Calendar heat cells: one row per week, from the day the person's weeks begin on, the day it is now is the last cell. `days` is oldest first. */
+export function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number }) {
   const max = Math.max(1, ...days);
-  const dayMs = 86_400_000;
-  const startMs = now - (days.length - 1) * dayMs;
-  const lead = (new Date(startMs).getDay() + 6) % 7; // Monday = 0
+  const dayAt = (i: number) => dayOfBar(days.length - 1 - i, now);
+  const first = homeWeek().first % 7, lead = (dayAt(0).getDay() - first + 7) % 7;
   const cells: (number | null)[] = [...new Array<null>(lead).fill(null), ...days];
   const rows: (number | null)[][] = [];
   for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
-  const dateOf = (i: number) => new Date(startMs + (i - lead) * dayMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const dateOf = (i: number) => dayAt(i - lead).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
     <div role="img" aria-label={eventsPerDayLabel(days, now)} style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
-      <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: "var(--fs-micro)", textAlign: "center" }}>{d}</span>)}</div>
+      <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((_, i) => WEEKDAYS[(first + i) % 7]).map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: "var(--fs-micro)", textAlign: "center" }}>{d}</span>)}</div>
       {rows.map((r, ri) => (
         <div key={ri} style={{ display: "flex", gap: 5 }}>
           {Array.from({ length: 7 }, (_, ci) => {
@@ -56,19 +57,22 @@ export function Overview() {
   const [view, choose] = useGlanceView();
   const shown: GlanceView = floor ? view : "numbers";
   const s = useSession();
+  // Put away by hand, for this organisation: the way back is in More actions for as long as a step is left.
+  const [away, toggleAway] = useFold(`overview-steps-away.${s.account}.${bare(s.org.id)}`);
+  const [stepsLeft, setStepsLeft] = useState(false);
   return (
     <Page>
-      <PageHead title="Overview" sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
+      <PageHead title="Overview" more={away && stepsLeft && shown === "numbers" ? [{ label: "Show first steps", icon: "check", onClick: toggleAway }] : undefined} sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
         right={floor || isAdminRole(s.role) ? <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           {floor && <Segmented<GlanceView> label="Show as" value={shown} onChange={choose} items={[{ value: "plan", label: "Floor plan" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           {isAdminRole(s.role) && <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>}
         </div> : undefined} />
-      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers /> : <OrgAtAGlance view={shown} />}</Panel>
+      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers stepsAway={away} onStepsAway={toggleAway} onStepsLeft={setStepsLeft} /> : <OrgAtAGlance view={shown} />}</Panel>
     </Page>
   );
 }
 /** The Overview in numbers: counts that are not zero, what waits for an admin, and (folded) recent activity. */
-function OverviewNumbers() {
+function OverviewNumbers({ stepsAway, onStepsAway, onStepsLeft }: { stepsAway: boolean; onStepsAway: () => void; onStepsLeft: (left: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const ov = useResource(() => api.overview(org), [org]);
@@ -92,7 +96,9 @@ function OverviewNumbers() {
   const rules = useResource(() => api.policies(org), [org, setting], !setting);
   const setup = facts && { ...facts, agentPolicy: rules.data?.some((p) => p.area === "agent" && !p.isDraft) };
   const isNew = !!setup && looksNew(setup);
-  const steps = setup && showsSteps(setup, Date.now()) ? <FirstSteps facts={setup} /> : null;
+  const stepsLeft = !!setup && showsSteps(setup, Date.now());
+  useEffect(() => { onStepsLeft(stepsLeft); }, [stepsLeft]);
+  const steps = setup && stepsLeft && !stepsAway ? <FirstSteps facts={setup} onAway={onStepsAway} /> : null;
 
   /** The kinds that are decided on a page of their own: one row each, which opens that page. */
   const others = w ? [
@@ -103,7 +109,7 @@ function OverviewNumbers() {
   ].filter(Boolean) : [];
 
   if (isNew && !w) return <LoadingRows rows={3} />;
-  if (isNew && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
+  if (isNew && steps && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
 
   return (
     <>
@@ -119,7 +125,7 @@ function OverviewNumbers() {
                 {d.devicesWaiting > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>}
               </StatCard>
             ),
-            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
+            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label={`${week === 1 ? "event" : "events"} in the last 7 days`} /></StatCard>,
             waitingNow !== 0 && <StatCard key="approvals" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
             (d.listings.approved ?? 0) > 0 && (
               <StatCard key="catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>
@@ -134,12 +140,8 @@ function OverviewNumbers() {
       {hRow && <HealthCard row={hRow} />}
 
       <Section title="Waiting for an admin" sub={oldest ?? undefined} right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
-        {w?.failed.includes("agent") && <Note icon="warn">Could not check agent requests.{" "}
-          <Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry agent requests</Button>
-        </Note>}
-        {w?.failed.includes("listings") && <Note icon="warn">Could not check catalog approvals.{" "}
-          <Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry catalog approvals</Button>
-        </Note>}
+        {w?.failed.includes("agent") && <Note icon="warn" action={<Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry agent requests</Button>}>Could not check agent requests.</Note>}
+        {w?.failed.includes("listings") && <Note icon="warn" action={<Button size="sm" disabled={waits.loading} onClick={() => void waits.reload()}>Retry catalog approvals</Button>}>Could not check catalog approvals.</Note>}
         <Async res={{ ...waits, data: w }} rows={2}>
           {(now) => now.agent.length + others.length === 0
             ? (missing ? null : <EmptyState icon="check" title="Nothing waiting" sub="Agent requests, apps, devices and people who want back into a project show up here." />) : (
@@ -205,13 +207,14 @@ function HealthCard({ row }: { row: HealthRow }) {
 }
 
 /** What a new organisation needs first, in order, each ticked once it is there. Invite people is the page's own button above, so the steps are rows and not more buttons. */
-function FirstSteps({ facts }: { facts: SetupFacts }) {
+function FirstSteps({ facts, onAway }: { facts: SetupFacts; onAway: () => void }) {
   const s = useSession();
   const done = stepsDone(facts), left = Object.values(done).filter((d) => !d).length;
   const step = (id: FirstStep, icon: string, title: string, sub: string, there: string, onClick: () => void) =>
     <ListRow key={id} icon={done[id] ? "check" : icon} wrap title={title} sub={done[id] ? there : sub} trail={done[id] ? <Pill kind="ok">Done</Pill> : undefined} onClick={onClick} />;
   return (
-    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}>
+    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}
+      right={<LinkButton tone="muted" onClick={onAway}>Hide steps</LinkButton>}>
       <div class="portal-list" data-testid="overview-first-steps">
         {step("invite", "users", "Invite your team", "They get a link by email and join from their own Mini.",
           facts.members > 1 ? `${facts.members} people are here.` : `${plural(facts.invited, "person", "people")} invited.`, () => s.go("members", done.invite ? {} : { invite: "1" }))}
