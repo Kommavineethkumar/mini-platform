@@ -19,6 +19,7 @@ import { watchCardNotes } from "./aroundPress";
 import { watchCardReady } from "./readyPress";
 import { watchCardFocus } from "./focusCard";
 import "./styles.css";
+import "./year.css";
 
 const root = document.getElementById("app")!;
 // Gravity (labs): the shell's word on the switch, heard before the first render so the one sent right after `init` is not

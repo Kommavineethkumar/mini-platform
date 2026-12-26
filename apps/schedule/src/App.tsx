@@ -88,6 +88,8 @@ import { HOUR_OF, daysHidden, hiddenEvents, hourBy, monthShown, useViewOptions, 
 import { AtTheWeekend, ViewOptionsRows } from "./ViewOptionsRows";
 import { isPast } from "./calendarPlan";
 import { MonthGrid } from "./MonthGrid";
+import { YearView } from "./YearView";
+import { nearestOf, sameDayMonthsOn, startOfYear, yearDays } from "./year";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_MIME, toIcs } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
@@ -202,7 +204,7 @@ import { useLastLive } from "./lastLive";
 import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
-type View = "week" | "day" | "month" | "agenda" | "river";
+type View = "week" | "day" | "month" | "year" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft; /** "End a little early" (Labs) shortened the draft by this. */ early?: EndEarly; /** What the form would hold had nothing been typed in the line ("Type an event", Labs). */ blank?: Draft; /** Made from another event, on a day that may not be on screen: the view goes to it once it is there. */ copied?: boolean; /** The task another app asked to plan time for. */ about?: EventAbout; /** The meeting it is a follow-up of (Labs): what was ready for that one is ready for this one too. */ follows?: BringTo; /** The hand-off it was opened for, and what was read from its words. */ sent?: { key: string; said: string; /** The days its words name, when there are several. */ many?: Many; from: Sent } };
 /** What another app sent, until the New event form can show it: one form at a time, in the order they came. */
@@ -221,7 +223,7 @@ const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 
-const VIEWS: { value: View; label: string; key?: string }[] = [{ value: "week", label: "Week", key: "W" }, { value: "day", label: "Day", key: "D" }, { value: "month", label: "Month", key: "M" }, { value: "agenda", label: "Agenda", key: "A" }];
+const VIEWS: { value: View; label: string; key?: string }[] = [{ value: "week", label: "Week", key: "W" }, { value: "day", label: "Day", key: "D" }, { value: "month", label: "Month", key: "M" }, { value: "year", label: "Year", key: "Y" }, { value: "agenda", label: "Agenda", key: "A" }];
 /** With the River lab on, one more view shows one day as a river. */
 const RIVER_VIEWS: typeof VIEWS = [...VIEWS, { value: "river", label: "At a glance" }];
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
@@ -902,7 +904,9 @@ export function App() {
   // How this person likes the week and the month drawn (viewOptions.ts).
   const looks = useViewOptions();
   const weeks = useMemo(() => (view === "month" ? monthShown(monthWeeks(anchor, weekStart), anchor, startOfDay(now), looks) : []), [anchor, view, weekStart, looks.weekend, startOfDay(now)]);
-  const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : view === "month" ? weeks.flat() : view === "week" ? weekShown(anchor, weekStart, looks) : weekDays(anchor, weekStart)), [anchor, oneDay, view, weeks, weekStart, looks.weekend, looks.few]);
+  // The days of a year stay the same list while another of them is picked, so what is counted over them is counted once.
+  const yearFrom = view === "year" ? startOfYear(anchor) : null, wholeYear = useMemo(() => (yearFrom === null ? null : yearDays(yearFrom)), [yearFrom]);
+  const days = useMemo(() => wholeYear ?? (oneDay ? [startOfDay(anchor)] : view === "month" ? weeks.flat() : view === "week" ? weekShown(anchor, weekStart, looks) : weekDays(anchor, weekStart)), [anchor, oneDay, view, weeks, weekStart, wholeYear, looks.weekend, looks.few]);
   const firstDay = days[0];
   if (firstDay === undefined) throw new Error("The schedule has no days to show.");
   const portfolioWeekStart = view === "week" && room && ownsOverlayRoom() && room.scope.kind !== "personal" &&
@@ -941,6 +945,7 @@ export function App() {
     card?.scrollIntoView?.({ block: "nearest" });
   });
   const goingTo = useRef<Pick<Occurrence, "eventId" | "day"> | null>(null);
+  const [going, setGoing] = useState(0);
   // The Agenda of the week that is going on opens at today, not at what was on Monday; the days before are above it. Once for each
   // time it is opened: an event that changes, or a search, does not move what somebody reads.
   const agendaAt = view === "agenda" && stored.length > 0 && startOfWeek(now, weekStart) === firstDay ? firstDay : null, atToday = useRef<number | null>(null);
@@ -960,7 +965,7 @@ export function App() {
     // Focus also brings the event into sight, whatever its hour, and its ring says which one it is.
     const cards = page.current?.querySelectorAll<HTMLElement>(`[data-day="${to.day}"] button[data-event]`);
     [...(cards ?? [])].find((c) => c.dataset.event === to.eventId)?.focus(BY_KEY);
-  }, [anchor]);
+  }, [anchor, going]);
   // "Dates from your apps" (Labs): what the apps the person picked have on these days (appDates.ts).
   const appDates = useAppDates(labs.appDates && room ? room : null);
   const overlays = useMemo<OverlayItem[]>(
@@ -1095,7 +1100,7 @@ export function App() {
   // Your events from other workspaces (Labs, otherPlaces.ts): the shell tells them, and they are only ever drawn, never in `stored`.
   const [looking, setLooking] = useState<Span | null>(null);
   const others = useOtherPlaces({
-    schedule: room && ownsOverlayRoom() ? room.scope.key : null, first: firstDay, last: days[days.length - 1] ?? firstDay,
+    schedule: room && ownsOverlayRoom() ? room.scope.key : null, first: view === "year" ? startOfMonth(anchor) : firstDay, last: view === "year" ? addMonths(anchor, 1) : days[days.length - 1] ?? firstDay,
     ahead: sharing ? { start: todayStart, end: addDays(todayStart, 16) } : fit.open ? { start: todayStart, end: addDays(todayStart, 42) } : looking ?? (ask && daysOfAsk(ask)),
   });
   alsoTaken.current = others.shown;
@@ -1402,15 +1407,17 @@ export function App() {
   const scope = room.scope;
   const me: Person = { id: scope.self?.id ?? "me", name: scope.self?.name ?? "You" };
   const place = scope.label.project ?? scope.label.workspace;
+  /** The events that are drawn one by one: in the year only those of the picked day are. */
+  const onScreen = view === "year" ? occurrences.filter((o) => o.value.start < addDays(anchor, 1) && o.value.end > anchor) : occurrences;
   // What clashes: an event here counts when it takes this person's time and they have not said they can't come.
   const clashes: Clash[] = awayHere.length === 0 ? [] : clashesOf(
-    occurrences.filter((o) => (scope.kind === "personal" || takesTimeOf(o, me, me)) && whoOf(o)?.mine?.answer !== "no").map((o) => ({ key: o.id, title: o.value.title, where: null, start: o.value.start, end: o.value.end })),
+    onScreen.filter((o) => (scope.kind === "personal" || takesTimeOf(o, me, me)) && whoOf(o)?.mine?.answer !== "no").map((o) => ({ key: o.id, title: o.value.title, where: null, start: o.value.start, end: o.value.end })),
     awayHere.map(takenOf), now);
   const clash = clashWords(clashes, hour12);
   /** Whoever made a shared repeating event, or leads this time of it, hears when half of those invited are away then. */
   const manyAway = (id: string, series: boolean, day: string, value: ScheduleEvent) =>
     (!series || rs.readOnly || !(samePerson(value.host, me) || turns.mine(id, day)) ? null : mostAway(teamAway.all, value, now));
-  for (const o of occurrences) {
+  for (const o of onScreen) {
     const many = o.private ? null : manyAway(o.eventId, o.repeating, o.day, o.value);
     if (many) clash.set(o.id, [clash.get(o.id), mostAwaySaid(many)].filter(Boolean).join(". "));
   }
@@ -1449,15 +1456,16 @@ export function App() {
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
   // The month's grid also holds days of the months either side: "this period" is the month, not the grid.
   const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
-  const newEventDay = showsToday ? todayStart : startOfDay(anchor);
+  // The year has a day that is picked: a new event, and a date to go to, start from that one.
+  const newEventDay = showsToday && view !== "year" ? todayStart : startOfDay(anchor);
   const plainDraft = (at: number): Draft => newDraft(at, undefined, defaultVisibility, newEventDay);
   /** "End a little early" (Labs). `exact`: the length was chosen (drawn or typed), so it is left as it is. */
   const early = (draft: Draft, exact: boolean) => (labs.endEarly && !exact ? endedEarly(draft) : null) ?? { draft };
   const openNew = (draft: Draft, exact = false) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact) });
-  const period = oneDay ? "day" : view === "month" ? "month" : view === "week" && looks.few ? "three days" : "week";
+  const period = oneDay ? "day" : view === "month" || view === "year" ? view : view === "week" && looks.few ? "three days" : "week";
   const stepBy = (direction: 1 | -1) => {
     portfolio.close();
-    setAnchor((current) => (view === "month" ? addMonths(current, direction) : view === "week" ? weekStep(current, direction, weekStart, looks) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
+    setAnchor((current) => (view === "month" ? addMonths(current, direction) : view === "year" ? sameDayMonthsOn(current, 12 * direction) : view === "week" ? weekStep(current, direction, weekStart, looks) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
   onShortcut.current = open || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
@@ -1472,7 +1480,7 @@ export function App() {
       const on = dayFromKey(document.activeElement?.closest<HTMLElement>("[data-day]")?.dataset.day ?? "");
       if (on === null) chooseView("day"); else openDay(on);
     }
-    else if (s === "week" || s === "month" || s === "agenda") chooseView(s);
+    else if (s === "week" || s === "month" || s === "year" || s === "agenda") chooseView(s);
     else stepBy(s === "previous" ? -1 : 1);
   };
   const clearSearch = () => { setQuery(""); searchRegion.current?.querySelector("input")?.focus(); };
@@ -1485,6 +1493,8 @@ export function App() {
   const goToFound = (o: Occurrence) => {
     portfolio.close();
     goingTo.current = o;
+    // On the day it is on already, nothing changes that would bring the keyboard there.
+    if (startOfDay(o.value.start) === anchor) setGoing((n) => n + 1);
     setAnchor(startOfDay(o.value.start));
   };
   /** From the answer to "am I free then" to that day. The words have done their work, and the keyboard is back in the box. */
@@ -2576,7 +2586,7 @@ export function App() {
     && (hours === null || worksOn(todayStart, hours)) ? freeLeft(occurrences.map((o) => o.value), todayStart, now, hours ?? undefined) : 0;
   /** Somebody is away, or has times to take. */
   const saysOn = (d: number) => awayOn(teamAway.all, dayKey(d)).length > 0 || openOn(meets.open, d) !== null;
-  const agenda = days
+  const agenda = (view === "year" ? [] : days)
     .map((d) => {
       const on = overlaysOnDay(overlays, d);
       return {
@@ -3035,7 +3045,7 @@ export function App() {
     if (chosen) setOpen({ mode: "ask", from: { ...from, draft, blank: from.blank ?? from.draft }, chosen });
   });
 
-  const placesShown = others.on && view !== "river";
+  const placesShown = others.on && view !== "river" && view !== "year";
   const awayProps = { all: teamAway.all, me, now, readOnly: teamAway.readOnly, onChange: (change: Away) => { setNotice(null); setInfo(null); setTeamAwayOpen({ change }); } };
   const awayLine = <><TeamAwayLine {...awayProps} days={days} /><OpenHoursLine open={meets.open} days={days} onOpen={openMeets} /></>;
   /** The same of one day, for the Month (`tabIndex`: its cells are one Tab stop) and in words for the Agenda. */
@@ -3124,7 +3134,7 @@ export function App() {
           <IconButton icon="right" label={`Next ${period}`} shortcut="ArrowRight" onClick={() => stepBy(1)} />
           {!showsToday && <Button size="sm" title="Go to today (T)" onClick={goToday}>Today</Button>}
         </div>
-        <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)} day={showsToday ? todayStart : startOfDay(anchor)}
+        <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : view === "year" ? String(new Date(anchor).getFullYear()) : rangeTitle(days, now)} day={newEventDay}
           open={dating} setOpen={setDating} onGo={(day) => { portfolio.close(); setAnchor(day); }} />
         {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3])}</Pill>}
         <AtTheWeekend count={atWeekend} onShow={() => looks.change({ weekend: true })} />
@@ -3135,7 +3145,10 @@ export function App() {
           trailing={query ? <IconButton icon="x" label="Clear search" size={13} onClick={clearSearch} /> : <Kbd>/</Kbd>} onEnter={() => {
             const to = elsewhereFound[0];
             // The first match on screen; focus also brings it into sight.
-            if (shown.length > 0) { const ids = new Set(shown.map((o) => o.eventId)); [...(page.current?.querySelectorAll<HTMLElement>("button[data-event]") ?? [])].find((b) => ids.has(b.dataset.event ?? ""))?.focus(BY_KEY); }
+            // In the year the day of the next match is picked, and the keyboard goes to it there.
+            const near = view === "year" ? nearestOf(shown, todayStart) : undefined;
+            if (near) goToFound(near);
+            else if (shown.length > 0) { const ids = new Set(shown.map((o) => o.eventId)); [...(page.current?.querySelectorAll<HTMLElement>("button[data-event]") ?? [])].find((b) => ids.has(b.dataset.event ?? ""))?.focus(BY_KEY); }
             else if (to) goToFound(to);
           }} onInput={(value) => {
           setQuery(value);
@@ -3355,6 +3368,35 @@ export function App() {
             </div>
           ))}
         </section>
+      ) : view === "year" ? (
+        <>
+          {beginning}
+          <YearView
+            rootRef={viewRoot}
+            days={days}
+            picked={startOfDay(anchor)}
+            onPick={setAnchor}
+            weekStart={weekStart}
+            entries={shown}
+            overlays={overlays}
+            marks={marks}
+            onOpenMark={openQuestion}
+            elsewhere={away}
+            onOpenElsewhere={openAway}
+            clash={clash}
+            away={teamAway.all}
+            says={saysOn(startOfDay(anchor)) ? daySays(startOfDay(anchor), { words: true }) : null}
+            now={now}
+            hour12={hour12}
+            timeSaid={(at, day) => agendaTime(at, day, hour12)}
+            onOpen={openOccurrence}
+            onOpenItem={openItem}
+            onOpenDay={openDay}
+            onOpenMonth={(day) => { setAnchor(day); chooseView("month"); }}
+            read={eventsRead}
+            search={q && query.trim()}
+          />
+        </>
       ) : view === "month" ? (
         <>
           {beginning}
