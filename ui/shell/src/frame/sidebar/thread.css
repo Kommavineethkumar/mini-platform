@@ -26,7 +26,7 @@
 .th-app .sb-ib:disabled { opacity: var(--op-disabled); }
 
 .th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: transparent; box-shadow: none; }
-.th-lens [role="radio"] { flex: 1 1 auto; min-width: var(--hit-sm, 24px); min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.th-lens [role="radio"] { position: relative; flex: 1 1 auto; min-width: var(--hit-sm, 24px); min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 /* Each view takes the room its own word needs, not a third of the row, and the chosen one never gives any up: at rest it is the only
    one drawn, so "Gro…" beside an empty row would look broken. The others keep their places while they wait, so nothing moves when the
    pointer comes. Under a finger the buttons beside the views are 40 px, so the words stand closer. */
@@ -49,7 +49,8 @@
 .th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
 .th-lens .th-reset:hover { background: var(--sb-fill2); color: var(--sb-label); }
 /* The choice came from the app, not from the person. */
-.th-auto { width: 5px; height: 5px; border-radius: var(--r-round); flex: none; background: var(--th-accent, var(--sb-accent)); }
+/* Out of the row, or the word beside it stands off centre in its pill. */
+.th-auto { position: absolute; inset-inline-end: var(--sp-15); top: 50%; translate: 0 -50%; width: 5px; height: 5px; border-radius: var(--r-round); flex: none; background: var(--th-accent, var(--sb-accent)); }
 
 /* The split as a small proportional map: a cell per column (its fr weight is inline), the dock as a strip under it. */
 .th-map { display: grid; gap: 3px; padding: 3px; border-radius: var(--r-md); background: var(--sb-fill); }
@@ -96,8 +97,8 @@
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .th-day .th-now .ln { background: var(--sb-red); }
 .th-day .th-now .ln::before { background: var(--sb-red); }
-.th-day .th-now .ln::after { content: ""; position: absolute; right: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: var(--r-round); background: var(--sb-fill3); transition: transform var(--dur-base) var(--ease); }
-.th-day .th-now[aria-expanded="true"] .ln::after { transform: scale(1.6); background: var(--sb-red); }
+.th-day .th-now .ln::after { content: ""; position: absolute; right: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: var(--r-round); background: var(--sb-red); transition: transform var(--dur-base) var(--ease); }
+.th-day .th-now[aria-expanded="true"] .ln::after { transform: scale(1.6); }
 
 /* The ribbon behind Now: tabs touched per hour, coloured by stack. */
 .th-ribbon { display: flex; align-items: flex-end; gap: var(--sp-05); height: 58px; box-sizing: border-box; margin: var(--sp-05) var(--sp-3) var(--sp-2) 50px; padding-bottom: var(--sp-35); }

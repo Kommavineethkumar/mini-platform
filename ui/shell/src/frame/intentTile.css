@@ -16,5 +16,5 @@
 .it-why.tech-disc > summary:hover { color: var(--ink); }
 .it-why ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-05); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh); }
 .lp-chip.on { border-color: var(--sys-accent); box-shadow: inset 0 0 0 1px var(--sys-accent); color: var(--accent-text); } /* style-ok: a 2px edge, so the chosen chip differs by more than hue */
-.it-note { margin: 0; padding: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
+.it-note { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 @media (forced-colors: active) { .it-plan { border-color: CanvasText; } .lp-chip.on { outline: 2px solid Highlight; } }
