@@ -147,8 +147,8 @@ export function ImportChatsDialog({ c, brought, onClose }: { c: Controller; /** 
       <div class="ag-imp">
         {/* Always here: a line that comes with its words in it is not read out. */}
         <span class="sr-only" role="status">{work ? "" : inFile}</span>
-        <BringFiles label="ChatGPT or Claude export" accept=".zip,.json,application/zip,application/json" multiple disabled={busy} fileNames={files.map((f) => f.name)} buttonLabel={files.length ? "Choose another file" : "Choose file"}
-          hint={files.length ? undefined : "The ZIP that ChatGPT or Claude made when you asked to export your data, or one from Mini. It is read on this device and sent nowhere."}
+        <BringFiles label="ChatGPT or Claude export" accept=".zip,.json,.html,.htm,.md,application/zip,application/json,text/html,text/markdown" multiple disabled={busy} fileNames={files.map((f) => f.name)} buttonLabel={files.length ? "Choose another file" : "Choose file"}
+          hint={files.length ? undefined : "The ZIP that ChatGPT or Claude made when you asked to export your data, or a chat you saved from Mini. It is read on this device and sent nowhere."}
           onFiles={(f) => void choose(f.map((x) => x.file))} />
         <ErrorNote error={error} />
         {work && <div class="ag-imp-work" role="status"><span>{work.of ? `${work.what}, ${num(work.done)} of ${num(work.of)}` : work.what}</span><ProgressLine label={work.what} {...(work.of ? { value: work.done / work.of } : {})} /></div>}

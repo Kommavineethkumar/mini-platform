@@ -1,7 +1,7 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
 import { chatFile, chatMarkdown, copyChatLink, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { openFindInChat } from "./FindInChat";
-import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
+import { Icon, IconButton, Kbd, keyNow, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
@@ -41,7 +41,7 @@ export interface PaletteCommand {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 /** "mod+shift+b" as the person's keyboard writes it. */
 export function keyLabel(keys: string, mac = isMac()): string {
-  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+");
+  return keyNow(keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+"));
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
@@ -188,6 +188,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
       const runId = conv.lastRunId;
       out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "refresh", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
     }
+    if (conv.items.length) out.push({ id: "chat.export", label: "Export this chat…", group: "This chat", icon: "download", words: "save share pdf picture image png web page html print word document style preview", run: () => c.set({ exportChat: { id: conv.id } }) });
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.link.copy", label: "Copy link to this chat", group: "This chat", icon: "link", words: "url address share ai://", run: () => copyChatLink(c, conv.id) });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "download", words: "export download with steps", run: () => exportChat(c, "file") });

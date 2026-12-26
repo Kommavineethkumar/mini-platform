@@ -7,7 +7,7 @@ import type { Services } from "../services";
 import { useFocusAfter } from "./hooks";
 import { Room } from "./Room";
 
-interface Props { services: Services; running: boolean; /** The example is the thing to press, so nothing else on the page leads. */ onLead(leads: boolean): void; onExample(): void; onLoadSample(): void }
+interface Props { services: Services; running: boolean; /** A script of the person's own ran to its end. */ ranOwn?: boolean; /** The example is the thing to press, so nothing else on the page leads. */ onLead(leads: boolean): void; onExample(): void; onLoadSample(): void }
 
 /** Not tried, tried, or changed into something of the person's own. */
 export function coachStep(tools: readonly { title: string; source: string }[]): "start" | "change" | "own" {
@@ -15,7 +15,7 @@ export function coachStep(tools: readonly { title: string; source: string }[]): 
   return tools.some((t) => !EXAMPLE_VIEW.includes(t.source.trim())) ? "own" : "change";
 }
 
-export function Coach({ services: { session, store }, running, onLead, onExample, onLoadSample }: Props) {
+export function Coach({ services: { session, store }, running, ranOwn = false, onLead, onExample, onLoadSample }: Props) {
   const [dismissed, setDismissed] = useState<boolean | null>(null); // null: not read yet
   const [step, setStep] = useState(() => coachStep(session.listTools()));
 
@@ -25,6 +25,13 @@ export function Coach({ services: { session, store }, running, onLead, onExample
     return () => { live = false; };
   }, [store]);
   useEffect(() => session.onToolsChange(() => setStep(coachStep(session.listTools()))), [session]);
+
+  // Somebody whose own script has run knows what Play is for: the first step has done its work, and its room is theirs.
+  useEffect(() => {
+    if (!ranOwn || dismissed !== false || step !== "start") return;
+    setDismissed(true);
+    void store.set("coach", { dismissed: true });
+  }, [ranOwn, dismissed, step, store]);
 
   const leads = dismissed === false && step === "start";
   useEffect(() => onLead(leads), [leads]);

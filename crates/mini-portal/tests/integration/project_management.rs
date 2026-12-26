@@ -2,7 +2,7 @@
 
 use crate::common;
 use common::*;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[test]
 fn migration_and_project_metadata_follow_project_roles() {
@@ -478,6 +478,25 @@ fn project_updates_redact_secrets_and_stream_only_to_project_members() {
 
     let outsider_events = p.ok(p.get(&format!("{feed}?since={feed_head}"), &c.outsider));
     assert!(outsider_events["events"].as_array().unwrap().is_empty());
+    // page by page, back to the first one, each of them once
+    for n in 0..4 {
+        p.post(&format!("{project}/updates"), &c.rahul, json!({"health": "on_track", "body": format!("Day {n}")}));
+    }
+    let all: Vec<Value> = p.ok(p.get(&format!("{project}/updates"), &c.rahul))["updates"].as_array().unwrap().clone();
+    let (mut seen, mut at): (Vec<Value>, String) = (vec![], String::new());
+    loop {
+        let page = p.ok(p.get(&format!("{project}/updates?limit=2{at}"), &c.rahul))["updates"].as_array().unwrap().clone();
+        let Some(last) = page.last() else { break };
+        at = format!("&before={}&beforeId={}", last["createdAt"], last["id"].as_str().unwrap());
+        seen.extend(page);
+    }
+    assert_eq!(seen.len(), 5);
+    assert_eq!(seen, all);
+    let none = p.ok(p.get(&format!("{project}/updates?before={}", all[4]["createdAt"]), &c.rahul));
+    assert!(none["updates"].as_array().unwrap().is_empty());
+    for u in &all[..4] {
+        p.ok(p.delete(&format!("/project-updates/{}", u["id"].as_str().unwrap()), &c.w.op));
+    }
     let list = p.ok(p.get(&format!("{project}/updates?limit=1"), &c.rahul));
     assert_eq!(list["updates"].as_array().unwrap().len(), 1);
     assert_eq!(list["updates"][0]["id"], update_id);

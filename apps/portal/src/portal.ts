@@ -1,6 +1,7 @@
 import type { ConversationKind } from "@mini/types";
 import { parseFound, type Found } from "./foundMessages";
 import type { Mark, Marked } from "./marks";
+import { parsePoll, type Poll, type PollInput } from "./polls";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
 import { packetHistoryOf, packetLineageOf } from "./packetHistory";
@@ -9,6 +10,7 @@ import type { BundleStatus } from "./catalogbundle";
 // every failure is a PortalError with words for people (see host.ts).
 import { botLookOf, parseAddress, parseMessage, type Address, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
+import { foundBy } from "./profile";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
@@ -1004,10 +1006,12 @@ export function normMember(r: any): Member {
     transferTo: r?.transferTo ?? undefined,
     title: typeof r?.title === "string" && r.title ? r.title : null,
     managerUserId: typeof r?.managerUserId === "string" && r.managerUserId ? r.managerUserId : null,
+    ...(r?.found && { found: foundBy(r.found) }),
   };
 }
-export async function members(o: string, f: { q?: string; role?: string } = {}): Promise<Member[]> {
-  return asList(await req("GET", `/orgs/${enc(o)}/members${qs({ q: f.q, role: f.role })}`), "members").map(normMember);
+/** `within: "profile"` also finds people by their title, what they can help with and the languages they speak. */
+export async function members(o: string, f: { q?: string; role?: string; within?: "profile" } = {}): Promise<Member[]> {
+  return asList(await req("GET", `/orgs/${enc(o)}/members${qs({ q: f.q, role: f.role, within: f.q ? f.within : undefined })}`), "members").map(normMember);
 }
 export async function memberPage(o: string, f: { q?: string; role?: string; status?: "removed"; cursor?: string }) {
   const r = await req<{ nextCursor?: string | null } | undefined>("GET", `/orgs/${enc(o)}/members${qs({ ...f, limit: 50 })}`);
@@ -2268,6 +2272,24 @@ export const messagePins = async (targetAccount: string, o: string, conversation
 /** Pins a message for everyone in the conversation, or unpins it; what is pinned then. */
 export const pinMessage = async (targetAccount: string, o: string, conversation: string, message: string, on: boolean): Promise<Pin[]> =>
   pinsOf(await req<any>("POST", `${messagePath(o, conversation, message)}/pin`, { on }, targetAccount), conversation);
+export interface PollsRead { canPoll: boolean; canBePrivate: boolean; people: number; /** The portal's clock when it answered. */ at: number; polls: Poll[] }
+const pollsPath = (o: string, conversation: string) => `/orgs/${enc(o)}/conversations/${enc(conversation)}/polls`;
+/** The polls among up to `limit` messages after `since`, asked now and never from the cache; `null` on a portal without them. */
+export const conversationPolls = async (targetAccount: string, o: string, conversation: string, since: number, limit: number): Promise<PollsRead | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `${pollsPath(o, conversation)}${qs({ since, limit })}`));
+  return r ? { canPoll: r.canPoll === true, canBePrivate: r.canBePrivate === true, people: Number(r.people) || 0, at: Number(r.at) || Date.now(), polls: asList(r, "polls").flatMap((p: unknown) => parsePoll(p) ?? []) } : null;
+};
+/** Asks a poll: the message that asks it, and the poll. The same `clientId` again is the same poll. */
+export const askPoll = async (targetAccount: string, o: string, conversation: string, input: PollInput, clientId: string): Promise<{ message: Message | null; poll: Poll | null }> => {
+  const r: any = await req("POST", pollsPath(o, conversation), { ...input, clientId }, targetAccount);
+  return { message: parseMessage(r?.message), poll: parsePoll(r?.poll) };
+};
+/** Makes `choices` all that this person chose; the poll as it is then. */
+export const votePoll = async (targetAccount: string, o: string, conversation: string, message: string, choices: readonly number[]): Promise<Poll | null> =>
+  parsePoll((await req<any>("POST", `${pollsPath(o, conversation)}/${enc(message)}/votes`, { choices }, targetAccount))?.poll);
+/** Ends a poll now, for good. */
+export const closePoll = async (targetAccount: string, o: string, conversation: string, message: string): Promise<Poll | null> =>
+  parsePoll((await req<any>("POST", `${pollsPath(o, conversation)}/${enc(message)}/close`, {}, targetAccount))?.poll);
 /** Gives a channel another name, for everyone in it; the name as the portal keeps it. */
 export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string): Promise<string> => {
   const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;

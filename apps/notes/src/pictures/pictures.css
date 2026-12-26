@@ -42,6 +42,7 @@
 .note-pic.lit { box-shadow: 0 0 0 var(--bw-md) var(--ink2); }
 .note-pic:not(.ready), .md-pic-small:not(.ready) { cursor: default; }
 .note-pic img { width: 100%; height: 100%; object-fit: cover; }
+.note-pic.drawn img { object-fit: contain; }
 .note-pics-shared { flex: none; padding-left: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .note-pics-job { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-35); font-size: var(--fs-sm); color: var(--ink2); }
 .note-pics-row + .note-pics-job, .note-pics-job + .note-pics-job { border-top: 1px solid var(--hair-0); }

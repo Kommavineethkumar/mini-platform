@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Look back</title>
+<style>
+body { --h1: #2f7d4f; --h2: #b4532a; --h3: #2b62b8; --paper: 11%; }
+:root.dark body, :root[data-theme="dark"] body { --h1: #7bcf98; --h2: #f0a077; --h3: #8db6ff; --paper: 15%; }
+.view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.example span { flex: 1 1 200px; }
+.session-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.session-head > div:first-child { flex: 1 1 240px; min-width: 0; }
+.session-head h2 { font-size: 26px; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.bar label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.bar .field { width: 150px; }
+
+/* The way you came: one line over the three columns, smooth, rough, and on. */
+.lanes { gap: 18px; padding: 4px 4px 12px; margin: 0 -4px; }
+.col { display: grid; grid-template-rows: auto auto auto 1fr; gap: 10px; align-self: stretch; min-width: 0; min-height: 260px; padding-bottom: 8px; border-radius: 14px; scroll-snap-align: start; }
+.col[data-over] { outline: 2px dashed var(--h); outline-offset: 3px; }
+.col > svg { display: block; width: calc(100% + 18px); height: 46px; color: var(--h); overflow: visible; }
+.col:last-child > svg { width: 100%; }
+.col-head { display: flex; align-items: center; gap: 6px; }
+.col-name { flex: 1; min-width: 0; min-height: 32px; padding: 0 6px; margin-inline-start: -7px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 650; text-overflow: ellipsis; }
+.col-name:hover { border-color: var(--border); }
+.col-name:focus { outline: none; border-color: var(--h); background: var(--card); }
+.col-head span { min-width: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+.jot { display: grid; gap: 6px; }
+.jot .button { justify-self: start; }
+.jot .field { field-sizing: content; max-height: 220px; }
+.notes { display: grid; gap: 8px; align-content: start; margin: 0; padding: 0; list-style: none; }
+.note { display: grid; gap: 8px; padding: 12px 12px 8px; border-radius: 4px 14px 14px 14px; background: color-mix(in srgb, var(--h) var(--paper), var(--card)); cursor: grab; }
+.note[data-held] { opacity: .45; }
+.note-text { min-height: 28px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 15px; line-height: 1.45; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+.note-foot { display: flex; align-items: center; gap: 4px; }
+.who { flex: none; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); font-size: 11px; font-weight: 700; }
+.note-foot .button { min-height: 30px; padding: 0 9px; background: none; border-color: transparent; }
+.note-foot .button:hover { background: var(--card); }
+.note-foot .votes { font-variant-numeric: tabular-nums; }
+.note-foot .votes[data-some] { background: var(--h); color: var(--card); }
+.note-foot .less { min-width: 30px; padding: 0; }
+.col .hint { padding: 14px 4px; color: var(--muted); font-size: 13px; }
+
+/* What was agreed. */
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.panel-head h2 { flex: 1; }
+.action > label { display: grid; place-items: center; width: 28px; height: 28px; flex: none; cursor: pointer; }
+.action-open { flex: 1; min-width: 0; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.action[data-done] .action-open strong { color: var(--muted); text-decoration: line-through; }
+.action-open strong { font-weight: 500; }
+.late { color: var(--danger); }
+.agree { display: grid; grid-template-columns: minmax(0, 1fr) 130px 150px auto; gap: 8px; margin-top: 12px; }
+.group + .group { margin-top: 18px; }
+.done-list { margin-top: 14px; }
+.done-list > summary { min-height: 28px; cursor: pointer; color: var(--muted); }
+
+/* Earlier ones, along the same line. */
+.trail { position: relative; display: grid; gap: 4px; margin: 0; padding: 0 0 0 26px; list-style: none; }
+.trail::before { content: ""; position: absolute; left: 7px; top: 22px; bottom: 30px; width: 2px; border-radius: 1px; background: var(--border); }
+.trail li { position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; }
+.trail li::before { content: ""; position: absolute; left: -25px; top: 20px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--page); background: var(--muted); }
+.trail li[aria-current="true"] { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.trail li[aria-current="true"]::before { background: var(--accent); }
+.trail .action-open strong { font-size: 15px; }
+.choices { display: grid; gap: 8px; }
+.choices .button { justify-content: flex-start; min-height: 42px; white-space: normal; text-align: start; }
+#sum-text { min-height: 260px; font-size: 13px; line-height: 1.5; }
+@media (max-width: 640px) {
+  .agree { grid-template-columns: 1fr 1fr; }
+  .agree > :first-child, .agree > .button { grid-column: 1 / -1; }
+  .bar label { flex: 1 1 150px; }
+  .bar .field { flex: 1; width: auto; min-width: 90px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Look back</h1><p class="sub">What went well, what was hard, and what to do about it</p></div><button class="button primary" type="button" id="new">New session</button></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="board" aria-selected="true">Board</button>
+    <button type="button" role="tab" data-view="actions" aria-selected="false">Actions</button>
+    <button type="button" role="tab" data-view="sessions" aria-selected="false">Sessions</button>
+  </nav>
+
+  <section class="view" data-tab="board" id="board-view">
+    <div class="panel empty" id="none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 14c3 0 3-4 6-4l1.500 5 2-8 2 6 2-3c2 0 3-2 5-4"></path><path d="M17 5.500l4 .3-.8 4"></path></svg>
+      <h2>Nothing to look back at yet</h2><p>Start a session when a project, a month or an event is over, and write down how it went.</p><button class="button primary" type="button" id="first">Start the first one</button>
+    </div>
+    <div class="view" id="session" hidden>
+      <p class="example" id="example" hidden><span>This is an example, so you can look around. It goes when you start your own.</span><button class="button" type="button" id="own">Start my own</button></p>
+      <div class="session-head"><div><h2 id="session-name"></h2><p class="sub" id="session-sub"></p></div>
+        <div class="toolbar"><button class="button" type="button" id="summary">Copy the summary</button><button class="button quiet" type="button" id="change">Change</button></div></div>
+      <div class="bar"><label>Writing now<input class="field" id="me" list="people" maxlength="30" autocomplete="off" placeholder="Name"></label><label>Order<select class="field" id="order"><option value="added">As written</option><option value="votes">Most votes first</option></select></label></div>
+      <datalist id="people"></datalist>
+      <div class="lanes" id="lanes"></div>
+      <section class="panel" aria-labelledby="agreed-title">
+        <div class="panel-head"><h2 id="agreed-title">What we agreed</h2><button class="button quiet" type="button" id="older" hidden></button></div>
+        <ul class="list" id="agreed"></ul>
+        <p class="sub" id="agreed-none">Turn a note into an action with its Move button, or write one here.</p>
+        <form class="agree" id="agree" autocomplete="off"><input class="field" id="agree-text" maxlength="200" aria-label="What to do" placeholder="What to do"><input class="field" id="agree-who" list="people" maxlength="30" aria-label="Who does it" placeholder="Who"><input class="field" id="agree-due" type="date" aria-label="By when"><button class="button">Add</button></form>
+      </section>
+    </div>
+  </section>
+
+  <section class="view" data-tab="actions" id="actions-view" hidden>
+    <div class="panel empty" id="actions-none" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3.500 6l1 1 1.800-2M3.500 12l1 1 1.800-2M3.500 18l1 1 1.800-2"></path></svg>
+      <h2>No actions yet</h2><p>What you agree in a session is listed here until it is done, whichever session it came from.</p><button class="button primary" type="button" id="to-board">Go to the board</button>
+    </div>
+    <div class="panel" id="actions-panel"><div id="actions"></div></div>
+  </section>
+
+  <section class="view" data-tab="sessions" id="sessions-view" hidden>
+    <div class="panel empty" id="sessions-none" hidden><h2>No sessions yet</h2><p>Each time you look back is kept here by its date.</p><button class="button primary" type="button" id="sessions-first">Start the first one</button></div>
+    <div class="panel" id="sessions-panel"><ul class="trail" id="sessions"></ul></div>
+  </section>
+</main>
+
+<dialog class="dialog" id="session-form" aria-labelledby="sf-title"><form autocomplete="off">
+  <h2 id="sf-title"></h2>
+  <label class="label">What you look back at<input class="field" id="sf-name" maxlength="80" placeholder="The spring fair"></label>
+  <label class="label">Date<input class="field" id="sf-date" type="date"></label>
+  <p class="form-error" id="sf-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button danger" type="button" id="sf-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button class="button primary" id="sf-save"></button></div>
+</form></dialog>
+<dialog class="dialog" id="note-form" aria-labelledby="nf-title"><form autocomplete="off">
+  <h2 id="nf-title">Change the note</h2>
+  <label class="label">Note<textarea class="field" id="nf-text" maxlength="600"></textarea></label>
+  <label class="label">Who wrote it<input class="field" id="nf-who" list="people" maxlength="30"></label>
+  <p class="form-error" id="nf-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button danger" type="button" id="nf-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button class="button primary">Save</button></div>
+</form></dialog>
+<dialog class="dialog" id="action-form" aria-labelledby="af-title"><form autocomplete="off">
+  <h2 id="af-title"></h2>
+  <label class="label">What to do<textarea class="field" id="af-text" maxlength="200"></textarea></label>
+  <div class="form-grid"><label class="label">Who does it<input class="field" id="af-who" list="people" maxlength="30"></label><label class="label">By when<input class="field" id="af-due" type="date"></label></div>
+  <p class="form-error" id="af-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button danger" type="button" id="af-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button class="button primary">Save</button></div>
+</form></dialog>
+<dialog class="dialog" id="move" aria-labelledby="move-title"><h2 id="move-title">Move this note</h2><p class="sub" id="move-text"></p><div class="choices" id="move-to"></div><div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button></div></dialog>
+<dialog class="dialog" id="sum" aria-labelledby="sum-title"><h2 id="sum-title">Summary</h2><textarea class="field" id="sum-text" readonly aria-label="The summary as text"></textarea><p class="sub" id="sum-said" role="status"></p><div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" data-close>Close</button><button class="button primary" type="button" id="sum-copy">Copy</button></div></dialog>
+
+<script>
+const COLUMNS = ["What went well", "What was hard", "What we try next"];
+const HINTS = ["Something to keep doing.", "Something that cost time or good mood.", "An idea to do it better."];
+const PATHS = [
+  '<path d="M0 30C50 30 64 10 118 12s96 26 182 12"></path>',
+  '<path d="M0 24l36 8 28-24 34 32 34-30 36 26 34-22 40 20 58-10"></path>',
+  '<path d="M0 24c70 0 110 16 170 6S250 14 286 8"></path>',
+];
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, "0");
+const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const freshColumns = () => COLUMNS.map((name, i) => ({ id: `c${i + 1}`, name }));
+const EXAMPLE = () => ({
+  id: "example", demo: true, name: "The open day", date: inDays(-3), columns: freshColumns(),
+  notes: [
+    ["c1", "The welcome table: nobody had to ask where to go", "Mira", 4], ["c1", "Asking the neighbours early, three of them helped", "Jonas", 2], ["c1", "Soup was ready on time", "Aylin", 0],
+    ["c2", "We found out about the missing chairs at nine in the morning", "Jonas", 5], ["c2", "Two people answered the same mails", "Mira", 1],
+    ["c3", "One list of what we borrow, with a name on each line", "Aylin", 3], ["c3", "Set up the evening before", "Mira", 2],
+  ].map(([col, text, who, votes], i) => ({ id: `n${i}`, col, text, who, votes })),
+  actions: [{ id: "a1", text: "Make one list of what we borrow", who: "Aylin", due: inDays(4), done: false }, { id: "a2", text: "Thank the three neighbours", who: "Jonas", due: inDays(-1), done: true }],
+});
+
+let sessions = load("sessions", null);
+if (!Array.isArray(sessions)) sessions = load("seeded", null) ? [] : [EXAMPLE()];
+let currentId = load("current", null);
+let view = load("view", "board");
+let order = load("order", "added");
+let me = load("me", "");
+let editing = null, held = null;
+const typed = {};
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+
+// ---- What it knows ---------------------------------------------------------------------------
+
+const byDate = () => [...sessions].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+const current = () => sessions.find((s) => s.id === currentId) || byDate()[0] || null;
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const dayOf = (iso) => new Date(`${iso}T00:00`);
+const longDate = (iso) => (iso ? new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dayOf(iso)) : "No date");
+const shortDate = (iso) => new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(dayOf(iso));
+const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => Array.from(w)[0] || "").join("").toUpperCase();
+const isLate = (a) => !a.done && !!a.due && a.due < inDays(0);
+function dueWords(a) {
+  if (!a.due) return "";
+  if (a.done) return `by ${shortDate(a.due)}`;
+  return a.due === inDays(0) ? "today" : a.due === inDays(1) ? "tomorrow" : isLate(a) ? `was due ${shortDate(a.due)}` : `by ${shortDate(a.due)}`;
+}
+/** The notes of a column as they stand on the board. */
+function notesOf(s, col) {
+  const list = s.notes.filter((n) => n.col === col);
+  return order === "votes" ? list.map((n, i) => [n, i]).sort((a, b) => b[0].votes - a[0].votes || a[1] - b[1]).map(([n]) => n) : list;
+}
+/** Every action with the session it came from: open ones first by their day, those without a day last. */
+const everyAction = () => sessions.flatMap((s) => s.actions.map((a) => ({ a, s }))).sort((x, y) => (x.a.due || "9999").localeCompare(y.a.due || "9999"));
+
+function tellMini() {
+  const mine = sessions.filter((s) => !s.demo);
+  if (!mine.length) { save("widget", null); return; }
+  const open = everyAction().filter(({ a, s }) => !a.done && !s.demo), all = mine.flatMap((s) => s.actions);
+  if (open.length) save("widget", { label: "Agreed and still open", caption: count(open.length, "action"), items: open.slice(0, 8).map(({ a }) => ({ title: a.text, subtitle: [a.who, dueWords(a)].filter(Boolean).join(", "), ...(isLate(a) ? { tint: "warn" } : {}) })) });
+  else save("widget", { value: all.length ? "All done" : count(byDate().filter((s) => !s.demo)[0].notes.length, "note"), label: all.length ? "What you agreed" : "Last look back", caption: byDate().filter((s) => !s.demo)[0].name });
+}
+function keep() { save("sessions", sessions); save("current", currentId); tellMini(); }
+/** Every change of a session: the example becomes the person's own when they work on it. With words, it can be taken back. */
+function change(act, said) {
+  const was = JSON.stringify(sessions), wasId = currentId, s = current();
+  if (s && s.demo) delete s.demo;
+  act();
+  keep();
+  draw();
+  if (said) undoToast(said, () => { sessions = JSON.parse(was); currentId = wasId; keep(); draw(); });
+}
+
+// ---- The board -------------------------------------------------------------------------------
+
+function drawBoard() {
+  const s = current();
+  $("none").hidden = !!s;
+  $("session").hidden = !s;
+  $("new").hidden = !s;
+  if (!s) return;
+  $("example").hidden = !s.demo;
+  $("session-name").textContent = s.name;
+  $("session-sub").textContent = `${longDate(s.date)} \u00b7 ${count(s.notes.length, "note")}`;
+  $("order").value = order;
+  const people = [...new Set(sessions.flatMap((x) => [...x.notes, ...x.actions].map((n) => n.who)).filter(Boolean))].sort();
+  $("people").replaceChildren(...people.map((p) => el("option", { value: p })));
+  const at = $("lanes").scrollLeft;
+  $("lanes").replaceChildren(...s.columns.map((c, i) => column(s, c, i)));
+  $("lanes").scrollLeft = at;
+  $("agreed").replaceChildren(...s.actions.map((a) => actionRow(a, s)));
+  $("agreed-none").hidden = s.actions.length > 0;
+  const older = everyAction().filter((x) => x.s !== s && !x.a.done).length;
+  $("older").hidden = older === 0;
+  $("older").textContent = `${older} still open from before`;
+}
+function column(s, c, i) {
+  const notes = notesOf(s, c.id), key = `${s.id}:${c.id}`;
+  const col = el("section", { class: "col", style: `--h:var(--h${i + 1})`, "data-col": c.id, "aria-label": c.name });
+  col.innerHTML = `<svg viewBox="0 0 300 46" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g vector-effect="non-scaling-stroke">${PATHS[i].replace("<path", '<path vector-effect="non-scaling-stroke"')}${i === 2 ? '<path vector-effect="non-scaling-stroke" d="M274 2l13 6-9 12"></path>' : ""}</g></svg>`;
+  const name = el("input", { class: "col-name", value: c.name, maxlength: 40, "aria-label": `Name of column ${i + 1}`, title: "Change the name" });
+  name.addEventListener("change", () => { const v = name.value.trim() || COLUMNS[i]; if (v === c.name) name.value = v; else change(() => { c.name = v; }); });
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+  const text = el("textarea", { class: "field", rows: 1, maxlength: 600, value: typed[key] || "", placeholder: "Write a note", "aria-label": `New note in ${c.name}` });
+  const add = el("button", { class: "button", hidden: !typed[key] }, "Add note");
+  text.addEventListener("input", () => { typed[key] = text.value; add.hidden = !text.value.trim(); });
+  text.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); put(); } });
+  const put = () => {
+    const words = text.value.trim();
+    if (!words) return;
+    delete typed[key];
+    change(() => { s.notes.push({ id: uid(), col: c.id, text: words, who: me.trim(), votes: 0 }); });
+    $("lanes").querySelector(`[data-col="${c.id}"] textarea`).focus();
+  };
+  const jot = el("form", { class: "jot" }, text, add);
+  jot.addEventListener("submit", (e) => { e.preventDefault(); put(); });
+  col.append(el("div", { class: "col-head" }, name, el("span", { class: "digits", title: count(notes.length, "note") }, String(notes.length))), jot,
+    el("ul", { class: "notes" }, notes.length ? notes.map((n) => noteCard(s, n)) : el("li", { class: "hint" }, `${HINTS[i]} Notes can be dragged here too.`)));
+  col.addEventListener("dragover", (e) => { if (!held) return; e.preventDefault(); col.setAttribute("data-over", ""); });
+  col.addEventListener("dragleave", (e) => { if (!col.contains(e.relatedTarget)) col.removeAttribute("data-over"); });
+  col.addEventListener("drop", (e) => {
+    e.preventDefault();
+    col.removeAttribute("data-over");
+    const over = e.target.closest ? e.target.closest(".note") : null, id = held;
+    held = null;
+    if (id && !(over && over.dataset.id === id)) moveNote(id, c.id, over ? over.dataset.id : null);
+  });
+  return col;
+}
+function noteCard(s, n) {
+  const vote = (by) => { change(() => { n.votes = Math.max(0, n.votes + by); }); const card = $("lanes").querySelector(`[data-id="${n.id}"]`); if (card) (by < 0 && card.querySelector(".less") || card.querySelector(".votes")).focus(); };
+  const short = n.text.length > 40 ? `${n.text.slice(0, 40)}\u2026` : n.text;
+  const card = el("li", { class: "note", draggable: "true", "data-id": n.id },
+    // Not a <button>, which some browsers will not drag by.
+    el("div", { class: "note-text", role: "button", tabindex: 0, title: "Change this note", onclick: () => openNote(n.id), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNote(n.id); } } }, n.text),
+    el("div", { class: "note-foot" }, n.who && el("span", { class: "who", title: n.who, "aria-label": `Written by ${n.who}`, role: "img" }, initials(n.who)), el("span", { class: "grow" }),
+      n.votes > 0 && el("button", { class: "button less", type: "button", "aria-label": `Take a vote back: ${short}`, title: "Take a vote back", onclick: () => vote(-1) }, "\u2212"),
+      el("button", { class: "button votes", type: "button", "data-some": n.votes > 0, "aria-label": `Vote for ${short}, ${count(n.votes, "vote")} now`, onclick: () => vote(1) }, n.votes ? count(n.votes, "vote") : "Vote"),
+      el("button", { class: "button", type: "button", "aria-label": `Move: ${short}`, onclick: () => openMove(n.id) }, "Move")));
+  card.addEventListener("dragstart", (e) => { held = n.id; if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", n.text); } card.setAttribute("data-held", ""); });
+  card.addEventListener("dragend", () => { held = null; card.removeAttribute("data-held"); for (const c of document.querySelectorAll("[data-over]")) c.removeAttribute("data-over"); });
+  return card;
+}
+/** To a column, before another note or at its end. */
+function moveNote(id, col, before) {
+  const s = current(), n = s.notes.find((x) => x.id === id);
+  if (!n) return;
+  const said = n.col === col ? "" : `Moved to ${s.columns.find((c) => c.id === col).name}`;
+  change(() => {
+    n.col = col;
+    s.notes = s.notes.filter((x) => x !== n);
+    const at = before ? s.notes.findIndex((x) => x.id === before) : -1;
+    s.notes.splice(at < 0 ? s.notes.length : at, 0, n);
+  }, said);
+}
+function openMove(id) {
+  const s = current(), n = s.notes.find((x) => x.id === id), list = notesOf(s, n.col), at = list.indexOf(n);
+  const go = (act) => () => { $("move").close(); act(); const b = $("lanes").querySelector(`[data-id="${id}"] .note-foot .button:last-child`); if (b && !document.querySelector("dialog[open]")) b.focus(); };
+  $("move-text").textContent = n.text;
+  $("move-to").replaceChildren(...[
+    ...s.columns.filter((c) => c.id !== n.col).map((c) => el("button", { class: "button", type: "button", onclick: go(() => moveNote(id, c.id, null)) }, `To ${c.name}`)),
+    order === "added" && at > 0 && el("button", { class: "button", type: "button", onclick: go(() => moveNote(id, n.col, list[at - 1].id)) }, "One place up"),
+    order === "added" && at < list.length - 1 && el("button", { class: "button", type: "button", onclick: go(() => moveNote(id, n.col, list[at + 2] ? list[at + 2].id : null)) }, "One place down"),
+    el("button", { class: "button", type: "button", onclick: go(() => openAction(null, s, n)) }, "Turn it into an action"),
+  ].filter(Boolean));
+  $("move").showModal();
+}
+$("me").value = me;
+$("me").addEventListener("input", (e) => { me = e.target.value; save("me", me); });
+$("order").addEventListener("change", (e) => { order = e.target.value; save("order", order); drawBoard(); });
+$("older").addEventListener("click", () => openView("actions"));
+
+// ---- Forms -----------------------------------------------------------------------------------
+
+function wrong(prefix, words, field) { $(`${prefix}-error`).textContent = words; $(`${prefix}-error`).hidden = false; $(`${prefix}-${field}`).focus(); }
+for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+for (const area of [$("nf-text"), $("af-text")]) area.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.target.form.requestSubmit(); } });
+
+function openSession(s) {
+  editing = s;
+  $("sf-title").textContent = s ? "Change the session" : "New session";
+  $("sf-save").textContent = s ? "Save" : "Start";
+  $("sf-remove").hidden = !s;
+  $("sf-error").hidden = true;
+  $("sf-name").value = s ? s.name : "";
+  $("sf-date").value = s ? s.date : inDays(0);
+  $("session-form").showModal();
+  $("sf-name").focus();
+}
+$("session-form").querySelector("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("sf-name").value.trim(), date = $("sf-date").value || inDays(0), s = editing;
+  if (!name) { wrong("sf", "Give it a name, like the project or the month.", "name"); return; }
+  $("session-form").close();
+  if (s) { change(() => { s.name = name; s.date = date; }); return; }
+  // The names of the columns come along from the last session.
+  const last = byDate().find((x) => !x.demo);
+  sessions = sessions.filter((x) => !x.demo);
+  const fresh = { id: uid(), name, date, columns: last ? last.columns.map((c) => ({ ...c })) : freshColumns(), notes: [], actions: [] };
+  sessions.push(fresh);
+  currentId = fresh.id;
+  keep();
+  draw();
+  openView("board");
+  (me ? $("lanes").querySelector("textarea") : $("me")).focus();
+});
+function removeSession(s) {
+  change(() => { sessions = sessions.filter((x) => x.id !== s.id); if (currentId === s.id) currentId = null; }, `${s.name} removed`);
+}
+$("sf-remove").addEventListener("click", () => { $("session-form").close(); if (editing) removeSession(editing); });
+for (const id of ["new", "first", "own", "sessions-first"]) $(id).addEventListener("click", () => openSession(null));
+$("change").addEventListener("click", () => openSession(current()));
+
+function openNote(id) {
+  editing = current().notes.find((n) => n.id === id);
+  $("nf-error").hidden = true;
+  $("nf-text").value = editing.text;
+  $("nf-who").value = editing.who;
+  $("note-form").showModal();
+  $("nf-text").focus();
+}
+$("note-form").querySelector("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const n = editing, text = $("nf-text").value.trim();
+  if (!n) return;
+  if (!text) { wrong("nf", "A note needs some words. To take it off the board, press Remove.", "text"); return; }
+  $("note-form").close();
+  change(() => { n.text = text; n.who = $("nf-who").value.trim(); });
+});
+$("nf-remove").addEventListener("click", () => {
+  const n = editing, s = current();
+  $("note-form").close();
+  change(() => { s.notes = s.notes.filter((x) => x !== n); }, "Note removed");
+});
+
+function openAction(a, s, from) {
+  editing = { a, s };
+  $("af-title").textContent = a ? "Change the action" : "Turn it into an action";
+  $("af-remove").hidden = !a;
+  $("af-error").hidden = true;
+  $("af-text").value = a ? a.text : from ? from.text.slice(0, 200) : "";
+  $("af-who").value = a ? a.who : "";
+  $("af-due").value = a ? a.due : "";
+  $("action-form").showModal();
+  (a ? $("af-text") : $("af-who")).focus();
+}
+$("action-form").querySelector("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  const { a, s } = editing, text = $("af-text").value.trim();
+  if (!text) { wrong("af", "Say what has to be done.", "text"); return; }
+  const next = { text, who: $("af-who").value.trim(), due: $("af-due").value };
+  $("action-form").close();
+  if (a) change(() => { Object.assign(a, next); });
+  else change(() => { s.actions.push({ id: uid(), ...next, done: false }); }, "Added to what we agreed");
+});
+$("af-remove").addEventListener("click", () => {
+  if (!editing) return;
+  const { a, s } = editing;
+  $("action-form").close();
+  change(() => { s.actions = s.actions.filter((x) => x !== a); }, "Action removed");
+});
+$("agree").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("agree-text").value.trim(), s = current();
+  if (!text || !s) { $("agree-text").focus(); return; }
+  const a = { id: uid(), text, who: $("agree-who").value.trim(), due: $("agree-due").value, done: false };
+  for (const id of ["agree-text", "agree-who", "agree-due"]) $(id).value = "";
+  change(() => { s.actions.push(a); });
+  $("agree-text").focus();
+});
+
+// ---- Actions and sessions --------------------------------------------------------------------
+
+function actionRow(a, s, named) {
+  const tick = el("input", { type: "checkbox", checked: a.done, "aria-label": `Done: ${a.text}`, onchange: (e) => { const on = e.target.checked; change(() => { a.done = on; }, on ? "Marked as done" : ""); } });
+  const more = [a.who, dueWords(a), named && s.name].filter(Boolean).join(" \u00b7 ");
+  return el("li", { class: "item action", "data-done": a.done }, el("label", null, tick), el("button", { class: "action-open", type: "button", title: "Change this action", onclick: () => openAction(a, s) }, el("strong", null, a.text), more && el("p", { class: isLate(a) ? "sub late" : "sub" }, more)));
+}
+function drawActions() {
+  const all = everyAction(), open = all.filter((x) => !x.a.done), done = all.filter((x) => x.a.done).reverse();
+  $("actions-none").hidden = all.length > 0;
+  $("actions-panel").hidden = all.length === 0;
+  const group = (title, rows) => rows.length > 0 && el("section", { class: "group" }, el("h2", null, title), el("ul", { class: "list" }, rows.map((x) => actionRow(x.a, x.s, true))));
+  const week = inDays(7), was = $("actions").querySelector("details");
+  $("actions").replaceChildren(...[
+    group("Late", open.filter((x) => isLate(x.a))),
+    group("In the next seven days", open.filter((x) => x.a.due && !isLate(x.a) && x.a.due <= week)),
+    group("Later", open.filter((x) => x.a.due > week)),
+    group("Without a day", open.filter((x) => !x.a.due)),
+    !open.length && el("p", null, "Everything you agreed is done."),
+    done.length > 0 && el("details", { class: "done-list", open: !!was && was.open }, el("summary", null, `${done.length} done`), el("ul", { class: "list" }, done.map((x) => actionRow(x.a, x.s, true)))),
+  ].filter(Boolean));
+}
+function drawSessions() {
+  const s = current();
+  $("sessions-none").hidden = sessions.length > 0;
+  $("sessions-panel").hidden = sessions.length === 0;
+  $("sessions").replaceChildren(...byDate().map((x) => {
+    const open = x.actions.filter((a) => !a.done).length;
+    return el("li", { "aria-current": x === s && "true" },
+      el("button", { class: "action-open", type: "button", onclick: () => { currentId = x.id; save("current", currentId); draw(); openView("board"); } }, el("strong", null, x.name), el("p", { class: "sub" }, [longDate(x.date), count(x.notes.length, "note"), x.actions.length && (open ? `${open} of ${count(x.actions.length, "action")} open` : `${count(x.actions.length, "action")}, all done`)].filter(Boolean).join(" \u00b7 "))),
+      el("button", { class: "button quiet danger", type: "button", "aria-label": `Remove ${x.name}`, onclick: () => removeSession(x) }, "Remove"));
+  }));
+}
+$("to-board").addEventListener("click", () => openView("board"));
+
+// ---- The summary -----------------------------------------------------------------------------
+
+function summaryOf(s) {
+  const note = (n) => { const more = [n.votes ? count(n.votes, "vote") : "", n.who].filter(Boolean).join(", "); return `- ${n.text.replace(/\s*\n\s*/g, " ")}${more ? ` (${more})` : ""}`; };
+  const byVotes = (c) => s.notes.filter((n) => n.col === c.id).sort((a, b) => b.votes - a.votes);
+  return [`${s.name}, ${longDate(s.date)}`,
+    ...s.columns.map((c) => [c.name, ...(byVotes(c).length ? byVotes(c).map(note) : ["- Nothing written"])].join("\n")),
+    ["What we agreed", ...(s.actions.length ? s.actions.map((a) => `- ${a.done ? "Done: " : ""}${[a.text, a.who, dueWords(a)].filter(Boolean).join(", ")}`) : ["- Nothing yet"])].join("\n")].join("\n\n");
+}
+async function copySummary() {
+  const area = $("sum-text");
+  let ok = false;
+  try { if (navigator.clipboard) { await navigator.clipboard.writeText(area.value); ok = true; } } catch { /* Not allowed here: the marked text is copied instead. */ }
+  if (!ok) {
+    area.focus();
+    area.select();
+    try { ok = !!document.execCommand && document.execCommand("copy"); } catch { ok = false; }
+  }
+  $("sum-said").textContent = ok ? "Copied. Paste it into a mail or a chat." : "The text is marked. Press Ctrl and C, or Command and C, to copy it.";
+}
+$("summary").addEventListener("click", () => { $("sum-text").value = summaryOf(current()); $("sum-said").textContent = "Notes with the most votes come first."; $("sum").showModal(); $("sum-copy").focus(); });
+$("sum-copy").addEventListener("click", copySummary);
+
+// ---- Views -----------------------------------------------------------------------------------
+
+const VIEWS = ["board", "actions", "sessions"];
+function openView(name) {
+  view = VIEWS.includes(name) ? name : "board";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    openView(VIEWS[(VIEWS.indexOf(view) + (e.key === "ArrowRight" ? 1 : 2)) % 3]);
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+function draw() { drawBoard(); drawActions(); drawSessions(); }
+draw();
+openView(view);
+</script>
+</body>
+</html>

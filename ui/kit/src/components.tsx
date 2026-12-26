@@ -26,7 +26,7 @@ import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
 import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, startOnceRead, tabStops, useKeepFocus } from "./focusPlace";
-import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
+import { ariaKeyShortcuts, keyNow, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
 import { stacksMarkThemselves } from "./toastsBehind";
@@ -1606,8 +1606,10 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  * "Ctrl+Shift+P", "K") is drawn at the end as before and told to assistive technology as `aria-keyshortcuts` ("Meta+K"),
  * not read into the name; a hint that is not a key (a time, a count, "50%") stays words, after a comma, as `sub` does.
  */
-export function MenuItem<N extends string>({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
+export function MenuItem<N extends string>({ icon, children, shortcut: given, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
+  // A bare key was written by hand, so it is the one place left to say where the person moved it (`formatShortcut` did the others).
+  const shortcut = given && /^(.|F\d+)$/u.test(given) ? keyNow(given) : given;
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart. Only
   // then (cutTip.ts): the system draws it over the row below, and on Linux that row took no press while it was there.
   const tip = longTip(plainLabel(children)) ? "" : undefined;
