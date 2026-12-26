@@ -24,7 +24,7 @@ describe("what the memory did since", () => {
   });
   it("names a part that has closed since", () => {
     expect(words({ host: 100, "engine:dev.mini.engine.chromium": 350 }, { host: 100 })).toBe("350 MB less than at 1:02 PM, mostly Chromium engine.");
-    expect(words({ host: 100, "service:dev.mini.voice/listen": 350 }, { host: 100 })).toBe("350 MB less than at 1:02 PM, mostly voice helper.");
+    expect(words({ host: 100, "service:dev.mini.voice/listen": 350 }, { host: 100 })).toBe("350 MB less than at 1:02 PM, mostly Voice helper.");
   });
   it("names no part when none did half of it, and none it cannot name", () => {
     expect(words({ host: 200, a: 200, b: 200 }, { host: 160, a: 160, b: 160 })).toBe("120 MB less than at 1:02 PM.");

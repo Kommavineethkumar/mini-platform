@@ -3,9 +3,10 @@
 // under More. It leads with the answer to "is Mini fine?", in words, then what takes memory and disk and what helps. At most one banner shows at a time. Everything here is about Mini only.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { tidyAppId } from "@mini/types/appNames";
 import type { MetricsDiskCategory, MetricsGroup, MetricsSnapshot } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from "../core/format";
-import { groupName, seriesFor, type Series } from "../core/model";
+import { groupName, recent, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
 import { Banner, Button, Chip, ChipGroup, EmptyPanel, Field, Kbd, LinkButton, RollingTally, SETTLE_SM, Segmented, Skeleton, arrive, markActed, personActed, settle, useDelayed, useHandover, useMakesRoom, useSettle } from "@mini/kit";
@@ -24,6 +25,7 @@ import { PondSection, type PondView } from "./Pond";
 import { Since } from "./Since";
 import { Spark } from "./Spark";
 import { TakenNote } from "./Taken";
+import { useHeld, useSteady } from "./useHeld";
 import { useLive } from "./useLive";
 
 export interface Actions {
@@ -48,9 +50,25 @@ const TECH_KEY = "sysmon.technicalDetails";
 const techWasOpen = () => {
   try { return localStorage.getItem(TECH_KEY) === "1"; } catch { return false; }
 };
-const rememberTech = (open: boolean) => {
-  try { localStorage.setItem(TECH_KEY, open ? "1" : "0"); } catch { /* in-memory only */ }
+const keep = (key: string, value: string) => {
+  try { localStorage.setItem(key, value); } catch { /* in-memory only */ }
 };
+const rememberTech = (open: boolean) => keep(TECH_KEY, open ? "1" : "0");
+// How the person reads this page is remembered the same way: charts or tables, and the order of the processes.
+const TABLES_KEY = "sysmon.chartsAsTables", SORT_KEY = "sysmon.processOrder";
+const kept = (key: string) => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+const sortKept = (): ProcSort => { const by = kept(SORT_KEY); return by === "cpu" || by === "memory" || by === "name" ? by : null; };
+
+/** What came of clearing the caches. A browser that runs keeps its own, and is named, or a person would look for one that is not theirs. */
+export function clearedWords(r: { freedBytes: number; folders: number; skippedRunning: string[] }): string {
+  const names = [...new Set(r.skippedRunning.map((id) => (id.includes(".") ? appName(id) : tidyAppId(id)).replace(/^(.*) engine$/, "$1")))];
+  const last = names.pop();
+  const still = last ? `${names.length ? `${names.join(", ")} and ${last} are` : `${last} is`} still running, so ${names.length ? "their caches were" : "its cache was"} kept.` : "";
+  if (r.folders > 0) return `Cleared ${bytes(r.freedBytes)} of caches.${still ? ` ${still}` : ""}`;
+  return still ? `${still} Close the pages open in ${names.length ? "them" : "it"} and try again.` : "There were no caches to clear.";
+}
 
 function Tile({ label, value, caption, spark, title }: { label: string; value: ComponentChildren; caption: ComponentChildren; spark?: { values: number[]; max: number }; title?: string }) {
   return (
@@ -233,7 +251,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   // The Processes filter. "/" anywhere on Numbers opens Technical details and jumps to it.
   const [procQ, setProcQ] = useState("");
   // The Processes order: none (as Mini reports it) until a chip is pressed; pressing it again goes back.
-  const [procSort, setProcSort] = useState<ProcSort>(null);
+  const [procSort, setProcSort] = useState<ProcSort>(sortKept);
   // Another order settles as a whole. New readings move rows by themselves, so rows are never followed one by one here.
   const procRows = useRef<HTMLTableSectionElement>(null);
   useSettle(procRows, procSort, SETTLE_SM);
@@ -256,7 +274,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     inp?.focus(); inp?.select();
     setWantFilter(false);
   });
-  const [tables, setTables] = useState(false);
+  const [tables, setTables] = useState(() => kept(TABLES_KEY) === "1");
   // What stands between the head and the numbers: a note, what Copy said, the text to copy by hand. One that is closed, or that
   // a press brought, makes room; one that comes by itself does not move the page.
   const page = useRef<HTMLElement>(null);
@@ -272,9 +290,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const hist = live.hist;
   const derived = useMemo(() => {
     if (!snap) return null;
-    const times = hist.map((p) => p.t);
-    const cpuSeries = seriesFor(hist, snap, live.colors, 0, nameOf);
-    const memSeries = seriesFor(hist, snap, live.colors, 1, nameOf);
+    const drawn = recent(hist);
+    const times = drawn.map((p) => p.t);
+    const cpuSeries = seriesFor(drawn, snap, live.colors, 0, nameOf);
+    const memSeries = seriesFor(drawn, snap, live.colors, 1, nameOf);
     const tail = hist.slice(-40);
     let cpuPeak = 0, rssPeak = 0;
     const cpuVals: number[] = [];
@@ -286,7 +305,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       if (p.rss > rssPeak) rssPeak = p.rss;
     }
     const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
-      id: g.id, label: nameOf(g), about: partAdvice(g.kind, g.appId ? { id: g.appId, name: appName(g.appId) } : null), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
+      id: g.id, label: nameOf(g), about: partAdvice(g.kind, g.appId ? { id: g.appId, name: appName(g.appId) } : null), value: g.rssBytes, display: bytes(g.rssBytes), note: `${pct(g.cpu)} processor`,
+      way: { text: plural(g.processes, "process", "processes"), label: `Show ${plural(g.processes, "process", "processes")} of ${nameOf(g)}`, go: () => { setProcQ(""); setFocusGroup(g.id); } },
     }));
     return {
       times,
@@ -295,10 +315,16 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       cpuSpark: { values: cpuVals, max: Math.max(10, cpuPeak * 1.1) },
       memSpark: { values: rssVals, max: Math.max(1, rssPeak * 1.15) },
       memRows,
-      cpuTop: peakOf(hist.map((p) => ({ t: p.t, value: p.cpu }))),
-      memTop: peakOf(hist.map((p) => ({ t: p.t, value: p.rss }))),
+      cpuTop: peakOf(drawn.map((p) => ({ t: p.t, value: p.cpu }))),
+      memTop: peakOf(drawn.map((p) => ({ t: p.t, value: p.rss }))),
     };
   }, [hist, snap, live.colors]);
+
+  // By processor or memory the rows trade places with every reading, but not under a person's hand.
+  const procHeld = useHeld();
+  const sorted = sortGroups(filterGroups(snap?.groups ?? [], procQ, nameOf), procSort, nameOf), by = `${procSort ?? ""} ${procQ}`;
+  const procs = useSteady(sorted.flatMap((g) => g.procs.map((p, i) => ({ g: g.id, id: `${g.id}/${p.pid ?? i}`, p }))), (x) => x.id, procHeld, by);
+  const procGroups = useSteady(sorted, (g) => g.id, procHeld, by).map((g) => ({ ...g, procs: procs.filter((x) => x.g === g.id).map((x) => x.p) }));
 
   /** A control that goes with its own press hands the keyboard to More, which is always there. */
   const toMore = () => headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus();
@@ -313,7 +339,6 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const caches = disk.categories.find((c) => c.id === "caches");
   // While Mini's resource use is not allowed, what would ask for it (Measure disk again, Open cache folder, Clear cache) is not offered.
   const taken = live.taken !== null;
-  const procGroups = sortGroups(filterGroups(snap.groups, procQ, nameOf), procSort, nameOf);
   const connections = snap.health.websockets.events + snap.health.websockets.terminals + snap.health.websockets.helpers;
 
   const run = async (f: () => Promise<string>) => {
@@ -337,7 +362,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const moreRows: MoreRow[] = [{ label: "Refresh", icon: "refresh", disabled: live.busy, onSelect: () => void live.tick() }];
   if (!taken && shown === "numbers") moreRows.push({ label: "Pause updates", icon: "pause", check: live.paused, onSelect: () => live.setPaused(!live.paused) });
   if (shown === "numbers") {
-    moreRows.push({ label: "Show charts as tables", icon: "chart", check: tables, onSelect: () => setTables(!tables) });
+    moreRows.push({ label: "Show charts as tables", icon: "chart", check: tables, onSelect: () => { setTables(!tables); keep(TABLES_KEY, tables ? "0" : "1"); } });
     if (!taken) {
       moreRows.push({ label: "Measure disk again", icon: "layers", disabled: live.busy || disk.scanning, onSelect: () => void live.refreshDisk() });
       if (caches) moreRows.push({ label: "Open cache folder", icon: "folder", disabled: busy, onSelect: openFolder });
@@ -410,8 +435,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             <div class="row-gap">
               <button type="button" class="btn" onClick={keepCaches} disabled={busy}>Keep caches</button>
               <button type="button" class="btn danger" disabled={busy} onClick={() => void run(async () => {
-                const r = await actions.clearCaches();
-                return r.folders > 0 ? `Cleared ${bytes(r.freedBytes)} of caches.` : r.skippedRunning.length ? "A browser Mini uses is still running, so its cache was kept. Close it and try again." : "There were no caches to clear.";
+                return clearedWords(await actions.clearCaches());
               })}>{busy ? "Clearing…" : "Clear caches"}</button>
             </div>
           </div>
@@ -442,7 +466,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         </header>
         <ChipGroup label="Sort by">
           {([["cpu", "Processor"], ["memory", "Memory"], ["name", "Name"]] as const).map(([by, label]) => (
-            <Chip key={by} pressed={procSort === by} onClick={() => setProcSort(procSort === by ? null : by)}>{label}</Chip>
+            <Chip key={by} pressed={procSort === by} onClick={() => { const next = procSort === by ? null : by; setProcSort(next); keep(SORT_KEY, next ?? ""); }}>{label}</Chip>
           ))}
         </ChipGroup>
         {procGroups.length === 0 ? (
@@ -452,7 +476,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <section class="tbl-wrap" tabIndex={0} aria-label="All processes">
           <table class="tbl" aria-label="Processes">
             <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
-            <tbody ref={procRows}>
+            <tbody ref={procRows} {...procHeld.on}>
               {procGroups.flatMap((g) => [
                 <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
