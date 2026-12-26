@@ -155,7 +155,7 @@ describe("on screen", () => {
     expect([box("When Voice hears")?.value, document.activeElement]).toEqual(["", box("When Voice hears")]);
     await press(el.querySelector<HTMLElement>('[aria-label="Remove “Pria”"]'));
     expect([el.querySelector("li"), sdk.kv.has(FIXES_KEY)]).toEqual([null, false]);
-    await press(button("Add"));
+    await press(button("Undo"));
     expect(sdk.kv.get(FIXES_KEY)).toEqual([fix("Pria", "Priya")]);
     sdk.broken = true;
     await press(el.querySelector<HTMLElement>('[aria-label="Remove “Pria”"]'));

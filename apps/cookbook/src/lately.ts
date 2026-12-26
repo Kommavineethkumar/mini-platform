@@ -1,6 +1,7 @@
 // When a dish was last on one's own plan and when it is next, and the orders the list of dishes can be in. Pure but for the hook at
 // the end, which keeps the order that was picked on this device.
 import { useEffect, useState } from "preact/hooks";
+import type { History } from "./cooked";
 import { addDays, dayInWords } from "./days";
 import { type DishRow, flat } from "./dish";
 import { here, keep, kept, OPEN } from "./unfinished";
@@ -34,12 +35,14 @@ export const whenText = (w: When | undefined, today: string, last = false): stri
 /** The first of these days that nothing is planned for. */
 export const firstFree = (on: ReadonlyMap<string, readonly string[]>, from: string, count: number): string | undefined => Array.from({ length: count }, (_, i) => addDays(from, i)).find((d) => !on.get(d)?.length);
 
-export const ORDERS = [{ value: "name", label: "A to Z" }, { value: "quick", label: "Quickest first" }, { value: "lately", label: "Not planned lately first" }] as const;
+export const ORDERS = [{ value: "name", label: "A to Z" }, { value: "quick", label: "Quickest first" }, { value: "loved", label: "Favourites first" }, { value: "lately", label: "Not planned lately first" }] as const;
 export type Order = (typeof ORDERS)[number]["value"];
 const isOrder = (v: unknown): v is Order => ORDERS.some((o) => o.value === v);
 
 /** Rows that come in the order of their names. Without a time a dish is not known to be quick, and one that is planned already comes last. */
-export function inOrderOf<T extends DishRow>(rows: readonly T[], order: Order, when: Around["when"]): readonly T[] {
+export function inOrderOf<T extends DishRow>(rows: readonly T[], order: Order, when: Around["when"], made: ReadonlyMap<string, History> = new Map()): readonly T[] {
+  // What was loved and is made often, down to what they do not want again.
+  if (order === "loved") { const rank = (r: T): number => { const h = made.get(r.id); return h ? ({ loved: 2000, good: 0, no: -2000 }[h.verdict ?? "good"] ?? 0) + Math.min(h.times, 999) : 0; }; return [...rows].sort((a, b) => rank(b) - rank(a)); }
   if (order === "quick") return [...rows].sort((a, b) => (a.minutes ?? Number.POSITIVE_INFINITY) - (b.minutes ?? Number.POSITIVE_INFINITY) || (flat(a.name) < flat(b.name) ? -1 : 1));
   if (order === "lately") return inTurn(rows, new Map([...when].flatMap(([id, w]) => { const day = w.next ?? w.last; return day ? [[id, day]] : []; }))) as T[];
   return rows;
