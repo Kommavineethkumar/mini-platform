@@ -12,7 +12,7 @@ import type { SetupInput, SetupOut, YearOut } from "./worker";
 import type { YearBy } from "./year";
 
 /** Runs the change of a dialog: a problem stays in it, beside what was typed. */
-function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
+export function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), on = useRef(false);
   const run = (work: () => Promise<void>): void => {
     if (on.current) return;
@@ -46,8 +46,8 @@ export function PaymentDialog({ of, desk, onClose }: { of: Payable; desk: Desk; 
   );
 }
 
-/** Changing what a client already has is asked first. */
-export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: RowOut; onCorrect: () => void; onAnyway: () => void; onClose: () => void }) {
+/** Changing what a client already has is asked first, for an invoice and a quote alike. */
+export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: Pick<RowOut, "number" | "client" | "sentOn" | "date">; onCorrect: () => void; onAnyway: () => void; onClose: () => void }) {
   return (
     <Dialog title={`${of.number} was sent on ${shortDay(of.sentOn ?? of.date, dayOf(new Date()))}`} width={420} onClose={onClose} first=".btn.primary"
       footer={<><Button onClick={onAnyway}>Change it anyway</Button><Button kind="primary" onClick={onCorrect}>Make a corrected copy</Button></>}>
@@ -62,7 +62,7 @@ export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompa
 
 export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
   const was = setup.details;
-  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber });
+  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber });
   const [days, setDays] = useState<number | null>(setup.dueDays), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
   const { busy, error, run, clear } = useWork(), picture = logo === undefined ? kept : logo;
   useEffect(() => { if (was.logo) void api.call("invoices.logo.v1", { logo: was.logo }).then((r) => setKept(r.image), () => { /* the dialog works without it */ }); }, [was.logo]);
@@ -73,7 +73,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
     if (image) { setBad(""); setLogo(image); } else setBad("That picture cannot be opened here. Try a PNG or JPEG.");
   };
   const save = (): void => run(async () => {
-    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber };
+    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber };
     const input: SetupInput = { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])), ...(days !== null && days !== setup.dueDays ? { dueDays: days } : {}), ...(logo === undefined ? {} : { logo }) };
     if (Object.keys(input).length) { const r = await api.call("invoices.setup.save.v1", input); onClose(); desk.did(r); await desk.reload(); } else onClose();
   });
@@ -101,6 +101,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
               <Field label="Next number" value={now.nextNumber} onInput={put("nextNumber")} hint="It counts up by itself. A year in it moves on with the year." />
               <NumberField label="Due after" unit="days" value={days} onInput={(v) => { clear(); setDays(v); }} min={0} max={365} />
             </div>
+            {setup.quotes.count > 0 && <Field label="Next number of a quote" value={now.nextQuoteNumber} onInput={put("nextQuoteNumber")} />}
             <Select label="Currency" value={now.currency} onChange={put("currency")} options={currencyOptions} />
             <Field label="Title on the paper" value={now.title} onInput={put("title")} hint="Some countries ask for another word, like Tax invoice." />
           </div>
@@ -117,7 +118,7 @@ export function ClientsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
   const list = useRef<HTMLUListElement>(null), { error, run } = useWork();
   useKeepFocus(list);
   return (
-    <Dialog title="Clients" sub="Everyone you wrote an invoice for. A client's address is changed on their next invoice." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Clients" sub="Everyone you wrote an invoice or a quote for. A client's address is changed on their next one." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <ErrorNote error={error} />
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul ref={list} class="people" role="list">
