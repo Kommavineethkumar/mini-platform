@@ -105,6 +105,8 @@ export interface HeaderProps {
   publish: ComponentChildren;
   /** The Share button (ShareButton.tsx). Absent where Mini cannot share: Builder open on its own. */
   share?: ComponentChildren;
+  /** The Vibe check button (Styles.tsx `VibeButton`), once there is an app. */
+  vibe?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
   /** Put a link to the open app on a Board task. Absent where Mini is not there, and for an app that is not kept yet. */
@@ -113,7 +115,7 @@ export interface HeaderProps {
 
 /**
  * The working screen's header: Apps (back to Start, where the other apps and a new one are), the app name with its version,
- * Undo, Redo, More, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
+ * Undo, Redo, More, Vibe check, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
  * forward, and the kit's curved arrows are the Reload glyph. Undo, Redo and Publish wait for an app to use them on.
  */
 export function Header(p: HeaderProps) {
@@ -148,6 +150,7 @@ export function Header(p: HeaderProps) {
           setSending(false);
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
+      {!p.scope.empty && p.vibe}
       {!p.scope.empty && p.share}
       {!p.scope.empty && p.publish}
       {menu && (

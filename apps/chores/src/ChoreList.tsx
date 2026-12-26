@@ -64,11 +64,11 @@ export function moveRows(e: KeyboardEvent): void {
 }
 
 /** `view`: the place it shows. `above`: words over the list, which push it when they come or go. */
-export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; rows: readonly ListedChore[]; held: Held; openId: string | null; showPlace: boolean }) {
+export function ChoreList({ rows, view, above, finding, held, openId, showPlace, ...on }: RowActions & { view: string; above: string; /** Someone looks for words: a paused chore that has them is shown too. */ finding?: boolean; rows: readonly ListedChore[]; held: Held; openId: string | null; showPlace: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
   useRowStops(list);
-  const [pausedOpen, setPausedOpen] = useState(false);
+  const [opened, setPausedOpen] = useState(false), pausedOpen = opened || !!finding;
   // The same four functions for as long as the list is there, so that a row need not be drawn for them; each does what is asked for now.
   const now = useRef(on);
   now.current = on;

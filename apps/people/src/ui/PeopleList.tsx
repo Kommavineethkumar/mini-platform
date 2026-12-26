@@ -32,6 +32,10 @@ export interface PeopleListProps {
   picks: RowPicks;
   /** What a typed letter looks for before the shown name: the last name, in that order. */
   typedFor?: (c: Contact) => string;
+  /** What stands under a name in place of the work line: why a search found them. */
+  underFor?: (c: Contact) => string;
+  /** Up from the first row. */
+  onAbove?: () => void;
 }
 
 /** Up to this many headings are all drawn. More of them (a heading for each company) are drawn like the rows: those in sight. */
@@ -40,7 +44,7 @@ const HEADS = 40;
 const GUESS = { row: 52, head: 28, view: 720 };
 const OVER = 6;
 
-export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, narrowed, picks, typedFor }: PeopleListProps) {
+export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, narrowed, picks, typedFor, underFor, onAbove }: PeopleListProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(GUESS);
   const [top, setTop] = useState(start);
@@ -133,6 +137,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     // On a heading, the arrows go on into the rows around it.
     const head = (document.activeElement as HTMLElement | null)?.dataset.head, under = head === undefined ? undefined : starts[Number(head)]?.i;
     if (under !== undefined) {
+      if (e.key === "ArrowUp" && under === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && onAbove) { e.preventDefault(); onAbove(); return; }
       if (e.key === " " || e.key === "Enter" || picks.key(e, ids[under] ?? "") || e.altKey || e.ctrlKey || e.metaKey) return;
       const to = e.key === "ArrowUp" ? Math.max(0, under - 1) : e.key === "ArrowDown" ? under : e.key === "Home" ? 0 : e.key === "End" ? flat.length - 1 : -1;
       if (to >= 0) { e.preventDefault(); picks.moved(ids[to] ?? "", ids[to] ?? "", false); focusRow(to); }
@@ -140,6 +145,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     }
     const id = (document.activeElement as HTMLElement | null)?.dataset.row ?? "", at = index.get(id) ?? -1;
     if (at < 0 || picks.key(e, id) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "ArrowUp" && at === 0 && !e.shiftKey && onAbove) { e.preventDefault(); onAbove(); return; }
     const page = Math.max(1, Math.floor(size.view / size.row) - 1);
     const next = e.key === "PageDown" ? Math.min(flat.length - 1, at + page) : e.key === "PageUp" ? Math.max(0, at - page) : listStep(e.key, at, flat.length);
     if (next !== null) { e.preventDefault(); picks.moved(id, ids[next] ?? id, e.shiftKey); focusRow(next); return; }
@@ -184,7 +190,7 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
                 const c = g.people[i] as Contact;
                 return (
                   <li key={c.id} aria-setsize={g.people.length} aria-posinset={i + 1} style={{ top: i * size.row }}>
-                    <Row c={c} open={c.id === openId} stop={c.id === stop} picks={picks} onOpen={onOpen} onFocus={setCursor} />
+                    <Row c={c} open={c.id === openId} stop={c.id === stop} picks={picks} under={underFor?.(c) || underName(c)} onOpen={onOpen} onFocus={setCursor} />
                   </li>
                 );
               })}
@@ -197,8 +203,8 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
   );
 }
 
-function Row({ c, open, stop, picks, onOpen, onFocus }: { c: Contact; open: boolean; stop: boolean; picks: RowPicks; onOpen: (id: string) => void; onFocus: (id: string) => void }) {
-  const name = shownName(c), under = underName(c), picked = picks.on && picks.has(c.id);
+function Row({ c, open, stop, picks, under, onOpen, onFocus }: { c: Contact; under: string; open: boolean; stop: boolean; picks: RowPicks; onOpen: (id: string) => void; onFocus: (id: string) => void }) {
+  const name = shownName(c), picked = picks.on && picks.has(c.id);
   // While people are being selected every row is a checkbox, and its box stands where the face was, so no name moves.
   const press = (e: MouseEvent) => { if (picks.press(e, c.id)) (e.currentTarget as HTMLElement).focus({ preventScroll: true }); else onOpen(c.id); };
   return (

@@ -213,12 +213,13 @@ async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsSta
     const hit = current.tabs.flatMap((t) => { const o = outcomes.find((x) => x.id === t.id && x.since === t.snoozeChange?.since); return o ? [{ tab: t, ...o }] : []; });
     return { state: hit.length ? tabsReducer(current, { type: "snoozeChanged", items: hit.map(({ id, since, back }) => ({ id, since, ...(back ? { back } : {}) })), now }) : current, result: hit };
   });
-  await finish();
   const back = hit.filter((h) => h.back);
+  // Before anything else is told: with this the notice speaks for the tab and for the watches of its page.
+  await keepBack(ctx, back.map((h) => ({ id: h.id, since: h.since, at: h.back?.at ?? now, ...(h.first ? { first: h.first } : {}) })));
+  await finish();
   if (back.length) {
     await showBack(ctx, next, back.map((h) => h.id), now);
     // The tab is back now. The person is told when their quiet hours let Mini, and once if they also watch the page.
-    await keepBack(ctx, back.map((h) => ({ id: h.id, since: h.since, at: h.back?.at ?? now })));
     await tellDue(ctx).catch((e) => ctx.log?.("snooze until a change: telling comes later", String((e as { code?: string })?.code ?? "error")));
   }
   for (const h of hit) if (h.why && h.tab.snoozedUntil) await ctx.cap("notify", "toast", { text: keepsDateWords(pageTitle(h.tab).slice(0, 40), h.why, h.tab.snoozedUntil) }).catch(() => {});

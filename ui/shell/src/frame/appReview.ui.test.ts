@@ -23,6 +23,7 @@ const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Pro
 const open = async () => { act(() => { appReview.value = { account: "acc", org: "org_1", note }; render(h(AppReview, {}), root); }); await settle(); };
 const text = () => document.body.textContent ?? "";
 const press = async (label: string) => { const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === label); if (!b) throw new Error(`no ${label}`); act(() => b.click()); await settle(); };
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === label);
 const sent = () => portal.mock.calls.filter((c) => c[1] === "POST").map((c) => c.slice(2));
 
 it("shows what it is, who gets it and what it can use, and lets it through", async () => {
@@ -53,4 +54,47 @@ it("a request that was answered meanwhile says so", async () => {
   pending = [];
   await open();
   expect(text()).toContain("This request was answered or taken back.");
+});
+
+const LOOK = { verdict: "look", style: { id: "house", name: "House style" }, items: [{ rule: "Say it plainly", state: "off", why: "The button says Submit.", by: "model" }], kind: "maker", by: { id: "u", name: "Ravi" }, note: "It is what we say" };
+const CLEAR = { verdict: "clear", style: { id: "house", name: "House style" }, items: [{ rule: "Say it plainly", state: "ok", by: "model" }] };
+const withCheck = (vibe: object) => { pending = [{ ...asked, packageId: "com.ravi.lunch", version: "1.0.1", scopeId: "ws_1", vibe }]; };
+
+it("shows the check that came with an app, and a yes to one with something to look at says so", async () => {
+  withCheck({ check: { mode: "admin" }, waitsFor: "admin", checks: [LOOK], guide: { id: "house", name: "House style" } });
+  await open();
+  expect(text()).toContain("Ravi checked it against House style."); expect(text()).toContain("The button says Submit."); expect(text()).toContain("It is what we say");
+  await press("It’s fine, share it");
+  expect(sent()).toEqual([["listings/lst_1/decide", { decision: "approve", acknowledged: ["net.fetch", "storage.kv"], vibe: "cleared" }]]);
+});
+
+it("an admin runs the check here, and it is kept with the request", async () => {
+  withCheck({ check: { mode: "admin" }, waitsFor: "admin", checks: [], guide: { id: "house", name: "House style" } });
+  vi.spyOn(api, "vibeCheck").mockResolvedValue({ sha256: "abc", result: CLEAR });
+  portal.mockImplementation(async (_a: string, method: string, path: string) => (method === "GET" ? { listings: pending } : path.endsWith("/vibe") ? { listing: { vibe: { check: { mode: "admin" }, waitsFor: "admin", checks: [{ ...CLEAR, kind: "admin", by: { id: "me", name: "Asha" } }] } } } : { listing: {} }));
+  await open();
+  expect(text()).toContain("Nobody has checked it against House style yet.");
+  expect(text()).toContain("Share without a check");
+  await press("Run the check");
+  expect(api.vibeCheck).toHaveBeenCalledExactlyOnceWith({ account: "acc", scope: { kind: "workspace", id: "ws_1" }, listing: { packageId: "com.ravi.lunch", version: "1.0.1" } });
+  expect(sent()).toEqual([["listings/lst_1/vibe", { as: "admin", sha256: "abc", result: CLEAR }]]);
+  expect(text()).toContain("Asha checked it against House style.");
+  await press("Let them share it");
+  expect(sent().at(-1)?.[1]).toMatchObject({ vibe: "cleared" });
+});
+
+it("says why a bot left an app to an admin", async () => {
+  withCheck({ check: { mode: "bot", bot: "b1", botName: "Taste bot", whenClear: "publish" }, waitsFor: "admin", held: "access", checks: [{ ...CLEAR, kind: "bot", botName: "Taste bot" }] });
+  await open();
+  expect(text()).toContain("Taste bot found nothing to change, but the app can reach something new.");
+});
+
+it("where only apps that pass are shared, there is no yes to one that does not, and the no says what to change", async () => {
+  const check = { mode: "admin", mustPass: true };
+  withCheck({ check, waitsFor: "admin", passes: false, checks: [{ ...CLEAR, verdict: "look", items: [{ rule: "One main button", state: "off", why: "The list has two.", by: "model" }], kind: "admin", by: { name: "Asha" } }] });
+  await open();
+  expect(text()).toContain("Only apps that pass can be shared in Sales.");
+  expect(button("It’s fine, share it")).toBeUndefined(); expect(button("Share without a check")).toBeUndefined();
+  await press("Send it back…"); await press("Say no");
+  expect(sent()).toEqual([["listings/lst_1/decide", { decision: "reject", note: "To change first: One main button (The list has two)." }]]);
 });

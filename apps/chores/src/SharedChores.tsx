@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AheadDialog } from "./AheadDialog";
 import { AwayDialog } from "./AwayDialog";
-import { ChoreForm, type FormValues } from "./ChoreForm";
+import { ChoreForm, type FormValues, type StartsWith } from "./ChoreForm";
 import type { ListedChore } from "./ChoreList";
 import { ChoreMenu, type MenuAsk, type MenuAt } from "./ChoreMenu";
 import { nextRow, summaryText, type ChoreRow } from "./core";
@@ -30,7 +30,7 @@ import { ShareSomeDialog } from "./ShareSomeDialog";
 import { LIST, show } from "./told";
 import type { Back, Shared } from "./useShared";
 
-type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "lately" } | { kind: "remind" };
+type Open = { kind: "add"; start?: StartsWith } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone; noting?: boolean } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "lately" } | { kind: "remind" };
 
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
@@ -42,6 +42,8 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const wide = useWide(), nowShared = useRef(shared); nowShared.current = shared;
   const [openId, setOpenId] = useState<string | null>(null);
   const [added, setAdded] = useState("");
+  /** The place the list shows, "" for all. */
+  const place = useRef("");
   const [dialog, setDialog] = useState<Open | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
@@ -73,7 +75,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     void attempt(async () => {
       try {
         const back = await shared.done(c);
-        say(`Marked done: ${row.name}`, !c.helps && c.line.length - c.back.size > 1 && c.turn?.id === me.id ? "The turn goes to the next person." : undefined, back, row.id);
+        say(`Marked done: ${row.name}`, !c.helps && c.line.length - c.back.size > 1 && c.turn?.id === me.id ? "The turn goes to the next person." : undefined, back, row.id, { label: "Add a note", run: () => { hold(row.id); setDialog({ kind: "entry", id: row.id, entry: { day: today, mine: true, thanks: [] }, noting: true }); } });
       } catch (e) { hold(row.id); throw e; }
     });
   }
@@ -109,7 +111,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const edit = async (was: SharedChore, changed: Parameters<Shared["edit"]>[1]) => {
     try { return await shared.edit(was, changed); } catch (e) { const id = was.chore.id, now = find(id); if (now) setDialog({ kind: "edit", id, was: now }); throw e; }
   };
-  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, nowShared.current.offline ? "It is sent once you are back online." : `Everyone in ${shared.place} sees it.`, r.back); }
+  async function add(v: FormValues, _changed: unknown, again?: boolean) { const r = await shared.add(v); if (!again) setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, nowShared.current.offline ? "It is sent once you are back online." : `Everyone in ${shared.place} sees it.`, r.back); }
   async function addIdeas(ideas: Idea[]) {
     const r = await shared.addMany(ideas);
     setDialog(null); setAdded(r.ids[0] ?? "");
@@ -132,7 +134,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   /** A paused one is not due for anybody, so it stays. */
   const mayGo = own.filter((r) => r.status !== "paused");
   const dialogs = !dialog ? null
-    : dialog.kind === "add" ? <ChoreForm form={formIn("add", shared.listKey)} parts="" sub={`Everyone in ${shared.place} sees it and can mark it done.`} places={places} today={today} onSave={add} onClose={shut} />
+    : dialog.kind === "add" ? <ChoreForm form={formIn("add", shared.listKey)} start={dialog.start} parts="" sub={`Everyone in ${shared.place} sees it and can mark it done.`} places={places} today={today} onSave={add} onClose={shut} />
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} sharedIn={shared.place} onAdd={addIdeas} onClose={shut} />
     : dialog.kind === "some" ? <ShareSomeDialog own={mayGo} have={rows.map((r) => r.name)} shared={shared} onShare={shareSome} onClose={shut} />
     : dialog.kind === "ahead" ? <AheadDialog shared={shared} today={today} onOpen={(id) => { shut(); setOpenId(id); }} onClose={shut} />
@@ -148,8 +150,8 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     : dialog.kind === "note" ? <NoteDialog form={formIn(smallForm("note", dialog.id), shared.listKey)} name={at.chore.name} was={at.notes.find((n) => n.by.id === me.id)?.note} onSave={(note) => save(`Note left: ${at.chore.name}`, shared.leaveNote(at, note))}
         onRemove={() => save(`Note taken away: ${at.chore.name}`, shared.leaveNote(at, null))} onClose={shut} />
     : dialog.kind !== "entry" ? null
-    : <EntryDialog form={formIn(smallForm("entry", dialog.id, dialog.entry.day), shared.listKey)} name={at.chore.name} entry={{ date: dialog.entry.day, ...(dialog.entry.note ? { note: dialog.entry.note } : {}) }} today={today}
-        onSave={(day, note) => save(`Entry changed: ${at.chore.name}`, shared.changeDone(at, dialog.entry.day, { day, note }))}
+    : <EntryDialog form={formIn(smallForm("entry", dialog.id, dialog.entry.day), shared.listKey)} name={at.chore.name} entry={{ date: dialog.entry.day, ...(dialog.entry.note ? { note: dialog.entry.note } : {}) }} noting={dialog.noting} today={today}
+        onSave={(day, note) => save(`${dialog.noting ? "Note kept" : "Entry changed"}: ${at.chore.name}`, shared.changeDone(at, dialog.entry.day, { day, note }))}
         onRemove={() => save(`Entry removed: ${at.chore.name}`, shared.changeDone(at, dialog.entry.day, null))} onClose={shut} />;
 
   const next = nextRow(rows), after = next ? `Next: ${next.name}, ${next.when}` : "", openMenu = mayWrite ? setMenu : () => {};
@@ -196,10 +198,10 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
             </EmptyPanel>
           ) : <>
             <Summary due={due} text={due ? summaryText(rows, today, (list ?? []).filter((c) => waitsFor(c, me.id)).length) : ""} next={after}>
-              {mayWrite && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>}
+              {mayWrite && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", start: { place: place.current } })}>Add chore</Button>}
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />
             </Summary>
-            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={resume} onMenu={openMenu} />
+            <FilteredList rows={rows} added={added} places={places} above={due ? "" : after} held={held} openId={wide ? openId : null} look={!mayWrite} onOpen={(r) => setOpenId(r.id)} onDone={done} onResume={resume} onMenu={openMenu} onAdd={mayWrite ? (name) => setDialog({ kind: "add", start: { name, place: place.current } }) : undefined} onPlace={(p) => { place.current = p; }} />
           </>}
         </>}
     </Frame>

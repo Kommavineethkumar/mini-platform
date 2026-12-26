@@ -63,9 +63,10 @@ const rows = async () => {
 };
 
 describe("find in a note", () => {
-  it("off: the key is left alone and More has no row for it", async () => {
+  it("off: the key goes to the search over the notes, and More has no row for it", async () => {
     await mount(false);
-    expect(await press(box(), "f", ctrl)).toBe(false);
+    expect(await press(box(), "f", ctrl)).toBe(true);
+    expect(document.activeElement).toBe(host.querySelector(".list-head input"));
     expect(bar()).toBeNull(); expect(layer()).toBeNull();
     expect((await rows()).some((r) => r.textContent?.includes("Find in this note"))).toBe(false);
   });
@@ -159,7 +160,7 @@ describe("find in a note", () => {
     await press(ta, "f", ctrl); expect(bar()).not.toBeNull();
     await flip(false);
     expect(bar()).toBeNull(); expect(layer()).toBeNull(); expect(box()).toBe(ta); expect(ta.value).toBe(TEXT);
-    expect(await press(ta, "f", ctrl)).toBe(false);
+    await press(ta, "f", ctrl); expect(bar()).toBeNull();
     await flip(true); expect(bar()).toBeNull();
     await press(ta, "f", ctrl); expect(bar()).not.toBeNull();
     await act(async () => { [...host.querySelectorAll<HTMLElement>(".item")].find((r) => r.textContent?.includes("Launch plan"))?.click(); }); await later();

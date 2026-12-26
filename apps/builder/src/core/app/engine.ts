@@ -33,6 +33,7 @@ import {
   reviewMessages,
   storedBrief,
 } from "./plan";
+import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
 import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
 import { armTries } from "./tries";
 import { fixingWords } from "./problemWords";
@@ -114,6 +115,8 @@ export interface TurnRequest {
   contextWindow?: number;
   /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
   appNotes?: Minded;
+  /** The style a new app is made in (vibe/styles.ts). Absent: Mini's standard. Its rules go with `appNotes`. */
+  house?: HouseStyle;
   /** What the person started a new app from, when another app handed it over (core/seed.ts `materialOf`): data, sent below the ask. Only for a new app. */
   material?: string;
   /** What the project a new app is for is about, already marked as background (core/forProject.ts). Read for the first version only. */
@@ -321,6 +324,9 @@ type Interpreted =
 
 const NOTHING_LEFT: ReadonlySet<string> = new Set();
 
+/** What the person said themselves about a new app: the ask with what they typed, and the notes they keep for it. */
+const saidAbout = (request: TurnRequest, ask: string): string => [ask, ...(Array.isArray(request.appNotes) ? request.appNotes : ((request.appNotes as { notes?: readonly string[] } | undefined)?.notes ?? []))].join("\n");
+
 export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const { draft, ask, signal } = request;
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
@@ -378,10 +384,11 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
       brief = storedBrief(app);
       if (planning && brief && isLargeChange(splitPointed(ask).said, current)) changePlan = await planChange(request, brief);
     }
-    // The style: a new app takes its brief's STYLE line (the default without one). An edit keeps the style its app was
+    // The style: a new app takes the layout its brief picked, and the rest from the style it is made in, unless the person named
+    // a colour, a size or a typeface themselves (in the ask or in their notes). An edit keeps the style its app was
     // made with, unless a large change's plan picks another; an app made before styles keeps none. Code writes it.
-    const previous = app ? readStyle(app.html) : null;
-    const style: Style | undefined = !app ? styleOf(brief) : previous && changePlan && hasStyle(changePlan) ? styleOf(changePlan) : (previous ?? undefined);
+    const previous = app ? readStyle(app.html) : null, house = request.house ?? STANDARD;
+    const style: Style | undefined = !app ? styleFor(styleOf(brief, restyled(null, house)), saidAbout(request, ask), house) : previous && changePlan && hasStyle(changePlan) ? styleOf(changePlan, previous) : (previous ?? undefined);
     const newPage = Boolean(app && previous && style && style.layout !== previous.layout);
     /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
     const plan = app ? changePlan : brief;

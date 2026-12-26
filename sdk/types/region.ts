@@ -61,15 +61,27 @@ export function homeOf({ country, clock, week }: Region): Home {
 
 const homeHere = (): Home | undefined => (globalThis as { miniHome?: Home }).miniHome;
 
+let engine: { said: string | undefined; tag: string | undefined } | undefined;
+/** The language the engine names, when it names one. On a Linux computer with none set (`LC_ALL=C.UTF-8`) it says "C", which no formatter takes: every date a page wrote threw, and the page did not open. */
+function engineLanguage(): string | undefined {
+  const said = globalThis.navigator?.language;
+  if (!engine || engine.said !== said) {
+    let tag: string | undefined;
+    try { tag = said ? new Intl.Locale(said).toString() && said : undefined; } catch { /* no language */ }
+    engine = { said, tag };
+  }
+  return engine.tag;
+}
+
 /** The first day of the person's week and their days off, 1 for Monday to 7 for Sunday. Monday where nothing says. */
 export function homeWeek(locale?: string): { first: number; off: number[] } {
   const home = homeHere();
   if (home && !locale) return { first: home.first, off: home.off };
-  return weekOf(locale ?? globalThis.navigator?.language ?? "en-GB");
+  return weekOf(locale ?? engineLanguage() ?? "en-GB");
 }
 
 /** The locale that writes the person's days and times: English names, their order and clock. */
-export const homeDates = (): string | undefined => homeHere()?.dates ?? globalThis.navigator?.language;
+export const homeDates = (): string | undefined => homeHere()?.dates ?? engineLanguage();
 
 let clockOf: { home: Home | undefined; twelve: boolean } | undefined;
 /** Whether the person's clock reads 1 to 12. Kept until the home changes: a list asks it for every row. */
@@ -84,7 +96,7 @@ export function homeHour12(): boolean {
 }
 
 /** The locale that writes the person's numbers and amounts. */
-export const homeNumbers = (): string | undefined => homeHere()?.numbers ?? globalThis.navigator?.language;
+export const homeNumbers = (): string | undefined => homeHere()?.numbers ?? engineLanguage();
 
 /** The currency to begin with, from where the person said they are, else from their languages ("ja" is "ja-Jpan-JP") and their time zone. */
 export function homeCurrency(): string {

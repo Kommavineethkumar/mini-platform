@@ -14,6 +14,11 @@ export function columnsFor(task: Pick<Task, "column">, columns: readonly Column[
   return others.filter((c) => near.has(c));
 }
 
+/** The days the open task offers beside its date: the same three, by their short names. */
+export function dueChoices(today: string): { label: string; day?: string; due: string }[] {
+  return daysFor({ due: null }, today).flatMap((d) => (d.due ? [{ label: d.label.replace(/^Due (.)/, (_m, c: string) => c.toUpperCase()), ...(d.day ? { day: d.day } : {}), due: d.due }] : []));
+}
+
 export interface DayChoice { label: string; /** The day itself, where the words do not say it. */ day?: string; due: string | null }
 /** The days to offer: not the one it has. "Next week" is its Monday; when that is tomorrow, tomorrow says it. */
 export function daysFor(task: Pick<Task, "due">, today: string): DayChoice[] {

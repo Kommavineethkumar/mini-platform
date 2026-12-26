@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 /** A message longer than this many characters, or lines, folds to a preview with "Show more". */
 export const FOLD_CHARS = 1200;
@@ -23,6 +23,17 @@ export function foldPreview(text: string): string | undefined {
 /** A long message shown folded, with "Show more" and "Show less"; a short one as it is. */
 export function LongText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  /** Where the button stood when "Show less" was pressed. */
+  const stood = useRef<number>();
+  // Folding takes away all that was read above the button. The button stays where it was pressed, with the start of the message
+  // over it: else the view was left somewhere in the answers below, and the person looked for the place they had.
+  useLayoutEffect(() => {
+    const was = stood.current, el = button.current, thread = el?.closest<HTMLElement>(".ag-scroll");
+    stood.current = undefined;
+    if (was === undefined || !el || !thread) return;
+    thread.scrollTop += el.getBoundingClientRect().top - was;
+  }, [open]);
   const preview = foldPreview(text);
   if (preview === undefined) return <>{text}</>;
   const more = text.length - (preview.length - 1);
@@ -30,7 +41,7 @@ export function LongText({ text }: { text: string }) {
     <>
       {open ? text : preview}
       <span class="msg-fold">
-        <button type="button" class="msg-fold-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button ref={button} type="button" class="msg-fold-btn" aria-expanded={open} onClick={(e) => { if (open) stood.current = e.currentTarget.getBoundingClientRect().top; setOpen(!open); }}>
           {open ? "Show less" : `Show more (${more.toLocaleString()} more characters)`}
         </button>
       </span>

@@ -20,7 +20,7 @@ import { StarMark } from "./PeopleList";
 import { TheirTime } from "./TheirTime";
 import { TogetherSection } from "./TogetherSection";
 import { type AtCompany, WorkLine } from "./WorkLine";
-import { firstWord, shownName } from "./words";
+import { cardText, firstWord, knownTags, shownName } from "./words";
 
 export interface PersonPageProps {
   contact: Contact;
@@ -80,6 +80,11 @@ export function PersonPage(p: PersonPageProps) {
     try { await onSave(next, said); } catch (e) { setError(isConflict(e) ? "This card changed somewhere else, so that was not saved. Here is how it is now; try again." : explain(e)); if (isConflict(e)) await p.onReload(); }
   };
   const name = shownName(c);
+  /** In one press what is otherwise a press for each line, to pass on to somebody. */
+  const copyAll = async () => {
+    if (await copyText(cardText(c))) p.onSay(`Copied the details of ${name}`, { sub: "Your tags, and what you wrote about them, are left out." });
+    else p.onSay("Mini could not copy that from here.", { kind: "danger" });
+  };
 
   if (form) return <div class="pp-page" ref={page}><EditPerson {...p} form={form} /></div>;
   return (
@@ -112,6 +117,7 @@ export function PersonPage(p: PersonPageProps) {
         <Popover x={menu.x} y={menu.y} width={220} label={`More for ${name}`} onClose={() => setMenu(null)}>
           {p.connected.list?.length === 0 && <MenuItem icon="users" onClick={() => { setMenu(null); setPicking(menu); }}>Connect someone…</MenuItem>}
           <PhotoRows has={!!c.photo} choose={() => { setMenu(null); picture.current?.click(); }} onRemove={() => { setMenu(null); p.photo.onRemove(); }} />
+          <MenuItem icon="copy" onClick={() => { setMenu(null); void copyAll(); }}>Copy all details</MenuItem>
           <MenuItem icon="qr" onClick={() => { setMenu(null); p.onShowCode(); }}>Show as a QR code…</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); p.onSaveFile(); }}>Save as a file…</MenuItem>
           <MenuItem icon="user" check={p.mine} onClick={() => { setMenu(null); p.onMine(); }}>This is me</MenuItem>
@@ -237,9 +243,11 @@ function TagRow({ tags, all, onTags }: { tags: string[]; all: string[]; onTags: 
   const done = (focus: boolean) => { open.current = false; setAdding(false); if (focus) requestAnimationFrame(() => row.current?.querySelector<HTMLElement>("[data-add] button")?.focus()); };
   const add = (raw: string, focus: boolean) => {
     if (!open.current) return;
-    const tag = raw.trim().replace(/^#/, "").slice(0, LIMITS.tag);
     done(focus);
-    if (tag && !tags.some((t) => t.toLocaleLowerCase() === tag.toLocaleLowerCase())) void onTags([...tags, tag], `Tagged “${tag}”`);
+    // Commas between them, as in the form. One that is in use elsewhere is taken as it is written there.
+    const typed = raw.split(/[,;\n]/).map((t) => t.trim().replace(/^#+/, "").trim().slice(0, LIMITS.tag)).filter(Boolean);
+    const next = knownTags([...tags, ...typed], [...tags, ...all]).filter((t, i, list) => list.findIndex((x) => x.toLocaleLowerCase() === t.toLocaleLowerCase()) === i).slice(0, LIMITS.tags), more = next.slice(tags.length);
+    if (more.length) void onTags(next, `Tagged ${more.map((t) => `“${t}”`).join(", ").replace(/, ([^,]*)$/, " and $1")}`);
   };
   const rest = all.filter((t) => !tags.includes(t));
   return (
@@ -247,7 +255,7 @@ function TagRow({ tags, all, onTags }: { tags: string[]; all: string[]; onTags: 
       <ChipGroup label="Tags">
         {tags.map((t) => <Chip key={t} size="sm" removeLabel={`Take off the tag ${t}`} onRemove={() => void onTags(tags.filter((x) => x !== t), `Took off “${t}”`)}><bdi>{t}</bdi></Chip>)}
         {adding ? <>
-          <input ref={box} class="inp pp-tag-in" list="pp-tags-known" aria-label="New tag" placeholder="family" maxLength={LIMITS.tag}
+          <input ref={box} class="inp pp-tag-in" list="pp-tags-known" aria-label="New tag" placeholder="family, choir" maxLength={LIMITS.tag * 4}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(e.currentTarget.value, true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(true); } }}
             onBlur={(e) => add(e.currentTarget.value, false)} />
           <datalist id="pp-tags-known">{rest.map((t) => <option key={t} value={t} />)}</datalist>

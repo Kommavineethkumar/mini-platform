@@ -8,10 +8,10 @@ import { type Row, STATE_WORD, type Year } from "./rows";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import { Dots, Tile } from "./Tile";
 
-interface RowActions { openId: string | null; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; onFinish: (row: Row) => void }
+interface RowActions { openId: string | null; /** The words of the notes a search found a title by. */ quoteOf?: ((row: Row) => string | undefined) | undefined; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; onFinish: (row: Row) => void }
 
-function TitleRow({ row, openId, onOpen, onStart, onNext, onFinish }: RowActions & { row: Row }) {
-  const step = stepWord(row);
+function TitleRow({ row, openId, quoteOf, onOpen, onStart, onNext, onFinish }: RowActions & { row: Row }) {
+  const step = stepWord(row), quote = quoteOf?.(row);
   const button = row.state === "waiting" ? <Button size="sm" label={`Start ${row.name}`} onClick={() => onStart(row)}>Start</Button>
     : row.state === "finished" ? undefined
     : step ? <Button size="sm" label={`${step} of ${row.name}`} onClick={() => onNext(row)}>{step}</Button>
@@ -20,19 +20,20 @@ function TitleRow({ row, openId, onOpen, onStart, onNext, onFinish }: RowActions
     : <Button size="sm" label={`${row.name} is finished`} onClick={() => onFinish(row)}>Finished</Button>;
   return (
     <li data-id={row.id} data-flip-key={row.id} data-quiet={row.state === "underway" ? undefined : ""}>
-      <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Tile row={row} />} title={row.name} sub={<Dots text={row.line} />}
+      <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Tile row={row} />} title={row.name} sub={quote ? `“${quote}”` : <Dots text={row.line} />}
         actions={button && <span data-col="act">{button}</span>} />
     </li>
   );
 }
 
 /** Up and Down go to the same control of the next row, Home and End to the first and last (the kit's rowStops.ts has the Tab stops). */
-function moveRows(e: KeyboardEvent): void {
+function moveRows(e: KeyboardEvent, above?: () => boolean): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
   const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")];
   const next = rows[listStep(e.key, rows.indexOf(row), rows.length) ?? -1];
+  if (e.key === "ArrowUp" && row === rows[0] && above?.()) { e.preventDefault(); return; }
   if (next === row) return;
   const to = next?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? next?.querySelector<HTMLElement>('[data-col="open"]');
   if (!to) return;
@@ -43,7 +44,7 @@ function moveRows(e: KeyboardEvent): void {
 interface Group { key: string; title: string; note?: string; rows: readonly Row[] }
 
 /** The groups in order. A long list is drawn a part at a time, as it is scrolled. */
-export function TitleList({ groups, view, beside, children, ...on }: RowActions & { groups: readonly Group[]; /** What was chosen above the list: when it changes these are other rows. */ view: string; /** What stands at the right of the last heading. */ beside?: ComponentChildren; /** What stands under that heading. */ children?: ComponentChildren }) {
+export function TitleList({ groups, view, beside, children, onAbove, ...on }: RowActions & { /** Up from the first row. True when there is something above. */ onAbove?: () => boolean; groups: readonly Group[]; /** What was chosen above the list: when it changes these are other rows. */ view: string; /** What stands at the right of the last heading. */ beside?: ComponentChildren; /** What stands under that heading. */ children?: ComponentChildren }) {
   const list = useRef<HTMLDivElement>(null), under = useRef<HTMLDivElement>(null), total = groups.reduce((n, g) => n + g.rows.length, 0);
   const chunk = useAutoChunk(total, { resetKey: view });
   useKeepFocus(list);
@@ -53,7 +54,7 @@ export function TitleList({ groups, view, beside, children, ...on }: RowActions 
   let room = chunk.shown;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
-    <div ref={list} class="wr-groups" onKeyDown={moveRows}>
+    <div ref={list} class="wr-groups" onKeyDown={(e) => moveRows(e, onAbove)}>
       {groups.map((g, i) => {
         const shown = g.rows.slice(0, room), last = i === groups.length - 1;
         room -= shown.length;

@@ -30,6 +30,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
+.notes .trash-find { flex: none; padding: 0 var(--sp-25) var(--sp-2); }
+.notes .trash-find .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); font-size: var(--fs-label); }
 .notes .list-head .inp { height: max(30px, var(--hit-sm)); border-radius: var(--r-pill); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); padding-right: var(--sp-25); font-size: var(--fs-sm); }
 .notes .list-head .search-key { display: flex; pointer-events: none; padding-right: var(--sp-1); }
 .notes .list-head span:has(> .search-key) { pointer-events: none; }
@@ -100,6 +102,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .err .btn { flex: none; }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 .notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .foot .saved { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); }
 /* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
 .notes .foot { container-type: inline-size; position: relative; z-index: 1; /* style-ok: over the text while it slides back up from under a closed History */ }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

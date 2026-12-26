@@ -106,8 +106,8 @@ export interface ShopState {
 }
 /** One post in what is told. Its words and its address are the site's own. */
 export interface PostBrief { title: string; url?: string }
-/** New posts: how many there are, and the newest few by name. */
-export interface PostsFound { n: number; list: PostBrief[] }
+/** New posts: how many there are, and the newest few by name. `more`: the site may have had more than Mini could read. */
+export interface PostsFound { n: number; list: PostBrief[]; more?: true }
 /** Where a site's posts are read: its own feed, or the list on the page. */
 export interface PostsFrom {
   from: "feed" | "page";
