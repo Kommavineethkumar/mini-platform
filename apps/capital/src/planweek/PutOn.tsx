@@ -9,9 +9,9 @@ import { type Around, type Fullness, freeShort, type Held, heldName, type Landin
 const FIRST = "";
 interface Choice { value: string; words: string; to: Landing }
 
-export function PutOn({ what, left, days, span, around, today, saving, onPut, onCancel, onRemove, back }: {
+export function PutOn({ what, left, days, span, around, today, saving, onPut, onCancel, onRemove, back, clash = "" }: {
   what: Held; /** How many hours of the item have no day. */ left: number; days: { date: string; full: Fullness }[]; span: { from: number; to: number }; around: Around; today: string; saving: boolean;
-  onPut: (to: Landing, count: number) => void; onCancel: () => void; /** Takes an hour off the plan; `back` when it goes back to the backlog. */ onRemove?: () => void; back?: boolean;
+  onPut: (to: Landing, count: number) => void; onCancel: () => void; /** Takes an hour off the plan; `back` when it goes back to the backlog. */ onRemove?: () => void; back?: boolean; /** What the hour runs into where it is now. */ clash?: string;
 }) {
   const form = useRef<HTMLFormElement>(null), hour = "hour" in what ? what.hour : null, open = days.filter(d => d.date >= today);
   const [date, setDate] = useState(() => (hour && String(hour.date) >= today ? String(hour.date) : (open.find(d => d.full.free > 0) ?? open[0])?.date ?? today));
@@ -29,7 +29,7 @@ export function PutOn({ what, left, days, span, around, today, saving, onPut, on
   const places = picked && count > 1 ? placesFrom(picked, count, around) : picked ? [picked] : [];
   return <form ref={form} class="pw-form" aria-label={`${hour ? "Move" : "Put on a day"}: ${heldName(what)}`} onSubmit={e => { e.preventDefault(); if (picked && !saving) onPut(picked, count); }}>
     {hour && <strong class="pw-fname">{heldName(what)}</strong>}
-    {hour && <p class="quiet">Now {dayInWords(String(hour.date), today)} at {clockWord(hour.startTime)}</p>}
+    {hour && <p class="quiet">Now {dayInWords(String(hour.date), today)} at {clockWord(hour.startTime)}{clash && <span class="pw-nclash">Clashes with {clash}</span>}</p>}
     <label>Day<select value={date} onChange={e => { setDate(e.currentTarget.value); setTime(FIRST); }}>{open.map(d => <option key={d.date} value={d.date}>{dayWord(d.date, today)} · {freeShort(d.full)}</option>)}</select></label>
     <label>Time<select value={time} onChange={e => setTime(e.currentTarget.value)}><option value={FIRST}>{first ? `First free hour, ${clockWord(first.startTime)}` : "No free hour"}</option>{choices.map(c => <option key={c.value} value={c.value}>{c.words}</option>)}</select></label>
     {!hour && left > 1 && <label>How many hours<select value={count} onChange={e => setCount(Number(e.currentTarget.value))}>{Array.from({ length: Math.min(left, 12) }, (_, i) => <option key={i} value={i + 1}>{i + 1 === left ? `All ${left}` : i + 1}</option>)}</select></label>}

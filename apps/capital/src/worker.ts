@@ -212,7 +212,7 @@ function checkWhen(date: string, startTime: string) {
 /** How much an item matters and the day it is wanted by. An empty one takes it away again. */
 function wantedPatch(i: Input): Input {
   if (i.due !== undefined && i.due !== "" && !isDate(i.due)) throw Object.assign(new Error("Give due as a day that exists, as YYYY-MM-DD."), { code: "invalid_input" });
-  return { ...(i.importance === undefined ? {} : { importance: oneOf(i, "importance", ["", ...IMPORTANCE]) }), ...(i.due === undefined ? {} : { due: i.due }) };
+  return { ...(i.importance === undefined ? {} : { importance: i.importance === "" ? "" : oneOf(i, "importance", IMPORTANCE) }), ...(i.due === undefined ? {} : { due: i.due }) };
 }
 /** The backlog item an hour is for, so that the item knows how much of it is planned. */
 async function fromItem(i: Input, c: WorkerCtx): Promise<Input> {

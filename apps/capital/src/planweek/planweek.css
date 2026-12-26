@@ -2,8 +2,9 @@
    the usual days (usual.css); the words say the rest. Tokens only. --pw-row is PlanWeek's ROW. */
 .capital:has(.pw) { max-width: 1280px; } /* style-ok: seven days and a list beside them */
 .pw { --pw-row: 48px; --pw-gutter: 44px; } /* style-ok: two lines of a name; "11 AM" on one */
-.pw-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 0; }
-.pw-head > .week-nav { flex: 1; margin: 0; }
+.pw-top { margin: 0 0 var(--sp-1) calc(-1 * var(--sp-2)); }
+.pw-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pw-head > .week-nav { flex: 1; }
 .pw-head .week-nav > h2 { margin: 0 var(--sp-2) 0 var(--sp-1); }
 .pw-acts { display: flex; align-items: center; gap: var(--sp-2); }
 .pw-says { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -11,8 +12,8 @@
 .pw-cols { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; } /* style-ok: a title in two lines beside its button */
 
 /* The backlog */
-.pw-side { box-sizing: border-box; min-width: 0; max-height: calc(100vh - 2 * var(--sp-4)); overflow-y: auto; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); position: sticky; inset-block-start: var(--sp-3); }
-.pw-side.can-land { background: linear-gradient(var(--a-drop-rest), var(--a-drop-rest)), var(--raised); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+section.pw-side { margin: 0; box-sizing: border-box; min-width: 0; max-height: calc(100vh - 2 * var(--sp-4)); overflow-y: auto; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); position: sticky; inset-block-start: var(--sp-3); }
+section.pw-side.can-land { background: linear-gradient(var(--a-drop-rest), var(--a-drop-rest)), var(--raised); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
 .pw-side > h3 { margin: 0 0 var(--sp-2); }
 .pw-back { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--accent-text); }
 .pw-side ul, .pw-nday ul { margin: 0; padding: 0; list-style: none; }
@@ -57,7 +58,7 @@ button.pw-put { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); f
 .pw-grid { display: grid; grid-template-columns: var(--pw-gutter) repeat(7, minmax(0, 1fr)); grid-template-rows: auto auto; column-gap: var(--sp-05); }
 .pw-clock { grid-row: 2; position: relative; display: grid; grid-auto-rows: var(--pw-row); }
 .pw-clock > span { transform: translateY(-0.6em); padding-inline-end: var(--sp-2); font-size: var(--fs-meta); text-align: end; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pw-day { grid-row: 1 / 3; display: grid; grid-template-rows: subgrid; min-width: 0; }
+section.pw-day { grid-row: 1 / 3; display: grid; grid-template-rows: subgrid; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .pw-dayhead { padding: var(--sp-15) var(--sp-15) var(--sp-2); border-radius: var(--r-md); }
 .pw-dayhead > h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .is-today > .pw-dayhead .pw-num { min-width: 1.7em; padding-block: var(--sp-05); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font-weight: var(--fw-semibold); text-align: center; }
@@ -81,6 +82,9 @@ button.pw-hour:hover:not(:disabled) { background: linear-gradient(var(--hover), 
 button.pw-hour[aria-expanded="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
 .pw-hour > svg { flex: none; margin-block-start: 1px; }
 .pw-hname { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* Two on one another share the width, so the sign stands over a name of one line. */
+.pw-hour.is-half { flex-direction: column; gap: 0; }
+.is-half > .pw-hname { width: 100%; -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
 .pw-hour.is-done { color: var(--muted); font-weight: var(--fw-regular); }
 .pw-hour.is-clash { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--raised); }
 .pw-hour.is-clash > svg { color: var(--warn-ink); }
@@ -93,9 +97,9 @@ button.pw-hour[aria-expanded="true"] { outline: 2px solid var(--accent); outline
 
 /* A narrow pane: the list first, then the days one under the other. */
 .pw.is-narrow .pw-cols { display: flex; flex-direction: column; align-items: stretch; }
-.is-narrow .pw-side { position: static; max-height: none; }
+.is-narrow section.pw-side { position: static; max-height: none; }
 .pw-list { display: grid; gap: var(--sp-3); }
-.pw-nday { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+section.pw-nday { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
 .pw-nday > .pw-dayhead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
 .pw-nday .pw-meter { margin: 0; }
 .pw-nevent, .pw-nhour { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); font-size: var(--fs-sm); }

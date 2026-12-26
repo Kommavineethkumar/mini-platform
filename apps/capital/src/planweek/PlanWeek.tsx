@@ -1,6 +1,6 @@
 // The week beside the backlog. What waits stands on one side with how much of it has no day yet, the seven days on the other with how
 // full each is; one goes to the other by dragging, by keyboard, or with "Put on…". TodayView opens it and holds the plan and the week.
-import { Button, Empty, ErrorNote, Icon, IconButton } from "@mini/kit";
+import { Button, Empty, ErrorNote, Icon } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { matchesQuery } from "../backlogFind";
 import type { Act, Row } from "../core";
@@ -27,7 +27,6 @@ const ROW = 48;
 const FIRST = 40;
 /** Under this width the days stand one under the other, and "Put on…" is the way. */
 const NARROW = "(max-width: 900px)";
-const HOW = "Space picks it up, the arrow keys move it, Enter puts it down and Escape leaves it where it was.";
 
 function useNarrow(): boolean {
   const query = () => { try { return window.matchMedia(NARROW); } catch { return null; } };
@@ -135,14 +134,15 @@ export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events
 
   const form = (what: Held, w?: Waiting) => <PutOn key={key(what)} what={what} left={w?.left ?? 1} days={drawn.map(d => ({ date: d.day.date, full: d.full }))} span={span} around={around} today={today} saving={saving}
     onPut={(to, count) => void putDown(what, to, count)} onCancel={() => { setOpen(""); focusSoon(() => place(key(what))); }}
-    {...("hour" in what ? { onRemove: () => void takeOff(what.hour), back: !!itemOf(what.hour) } : {})}/>;
+    {...("hour" in what ? { onRemove: () => void takeOff(what.hour), back: !!itemOf(what.hour), clash: drawn.find(d => d.day.date === what.hour.date)?.clash.get(what.hour.id) ?? "" } : {})}/>;
   const openHour = open.startsWith("hour ") ? hours.find(h => `hour ${h.id}` === open && h.status === "planned") : undefined;
   const carried = held?.keys ? `${heldName(held)}. ${lands ? landingWords(lands, today) : at && "hour" in held && held.hour.date === at.date ? "Where it is now" : "It cannot go there"}.` : "";
   const toggle = (k: string) => { if (held) return; setTrouble(null); setOpen(was => (was === k ? "" : k)); };
 
   // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys carry what a button in here picked up, and Escape goes back; the arrow in the heading does the same.
   return <div ref={box} class={`pw${narrow ? " is-narrow" : ""}${saving ? " is-saving" : ""}`} onKeyDown={onKey} onKeyUp={e => { if (e.key === " " && held?.keys) e.preventDefault(); }} onFocusOut={() => { if (held?.keys) drop(); }}>
-    <div class="pw-head"><IconButton icon="left" label="Back to Today" onClick={onClose}/><WeekNav days={days} today={today} ahead={ahead} turn={turned} onBack={onBack}/>
+    <div class="pw-top"><Button size="sm" kind="ghost" icon="left" onClick={onClose}>Back to Today</Button></div>
+    <div class="pw-head"><WeekNav days={days} today={today} ahead={ahead} turn={turned} onBack={onBack}/>
       <span class="pw-acts">{changes > 1 && <Button size="sm" icon="undo" onClick={undoAll} disabled={saving}>Undo all {changes} changes</Button>}
         {!narrow && <MoreMenu label="More for this week" items={[{ label: allClock ? "Show working hours only" : "Show early and late hours", onSelect: () => setAllClock(!allClock) }]}/>}</span></div>
     <p class="pw-says" role="status">{loaded ? weekSays(left, free, over, clashing) : "Reading your week…"} {loaded && !over && free === 0 && <Button size="sm" onClick={() => turned(1)}>Look at the week after</Button>}</p>
@@ -181,7 +181,7 @@ export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events
               </section>;
             })}
           </div>
-          {!over && loaded && <p class="pw-how">Drag to an hour or onto a day. With the keyboard, {HOW.charAt(0).toLowerCase()}{HOW.slice(1)}</p>}
+          {!over && loaded && <p class="pw-how">Drag to an hour or onto a day. On the keyboard, <kbd>Space</kbd> picks it up, the arrow keys move it, <kbd>Enter</kbd> puts it down and <kbd>Esc</kbd> leaves it where it was.</p>}
         </div>}
     </div>
   </div>;
@@ -199,7 +199,7 @@ const EventBlock = ({ event, top, height }: { event: Busy; top: string; height: 
 function HourBlock({ hour: h, clash, open, toggle, held, swaps, drag, style }: { hour: Row; /** What it runs into. */ clash: string; open: boolean; toggle: (key: string) => void; held: boolean; swaps: boolean; drag: { start: (what: Held, e: DragEvent) => void; end: () => void }; style: Record<string, string> }) {
   const name = String(h.intention), closed = h.status === "completed", can = canMove(h);
   const inner = <>{(closed || clash) && <Icon name={closed ? "check" : "warn"} size={12}/>}<span class="pw-hname">{name}</span><span class="sr-only">, {clockWord(h.startTime)}{closed ? ", closed" : ""}{clash ? `, clashes with ${clash}` : ""}</span></>;
-  const cls = `pw-hour${closed ? " is-done" : ""}${clash && !closed ? " is-clash" : ""}${held ? " is-held" : ""}${swaps ? " is-swap" : ""}`, title = `${name}, ${clockWord(h.startTime)}${clash ? `. Clashes with ${clash}` : ""}`;
+  const cls = `pw-hour${style.width.startsWith("calc(100%") ? "" : " is-half"}${closed ? " is-done" : ""}${clash && !closed ? " is-clash" : ""}${held ? " is-held" : ""}${swaps ? " is-swap" : ""}`, title = `${name}, ${clockWord(h.startTime)}${clash ? `. Clashes with ${clash}` : ""}`;
   return can ? <button type="button" class={cls} style={style} title={title} data-cat={colourOf(h.category)} data-pick={`hour ${h.id}`} aria-expanded={open} draggable onDragStart={e => drag.start({ hour: h }, e)} onDragEnd={drag.end} onClick={() => toggle(`hour ${h.id}`)}>{inner}</button>
     : <div class={cls} style={style} title={title} data-cat={colourOf(h.category)}>{inner}</div>;
 }

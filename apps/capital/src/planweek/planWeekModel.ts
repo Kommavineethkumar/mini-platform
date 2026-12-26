@@ -86,7 +86,7 @@ export function fullness(date: string, hours: readonly Row[], events: readonly B
   return { hours: dayHours(hours, date).length, events: takenMinutes(events), free, work: work.reduce((n, p) => n + p.end - p.start, 0), over };
 }
 /** "3 h free", "Full", "Day off". */
-export const freeShort = (f: Fullness): string => (f.over ? `${f.hours} h` : f.free > 0 ? `${f.free} h free` : f.work === 0 ? "Day off" : "Full");
+export const freeShort = (f: Fullness): string => (f.over ? (f.hours ? `${f.hours} h` : "Nothing") : f.free > 0 ? `${f.free} h free` : f.work === 0 ? "Day off" : "Full");
 /** The same whole, for whoever cannot see the bar. */
 export function fullWords(f: Fullness): string {
   const on = [f.hours ? `${hoursWord(f.hours)} on the plan` : "Nothing on the plan", f.events ? `${f.events >= HOUR ? `${Math.floor(f.events / HOUR)} h${f.events % HOUR ? ` ${f.events % HOUR} min` : ""}` : `${f.events} min`} on your schedule` : ""].filter(Boolean).join(", ");
