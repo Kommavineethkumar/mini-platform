@@ -163,7 +163,7 @@ export function reportOf(s: ReportSource): Report {
   if (quiet) people.sort((a, b) => a.name.localeCompare(b.name));
 
   const podium = podiumOf(board, veiled), most = podium[0]?.votes ?? 0;
-  const opens = cardsOf("open"), ran = s.ran !== undefined && s.ran > 0 ? durationText(s.ran) : "";
+  const opens = cardsOf("open"), ran = s.ran !== undefined && s.ran >= 60_000 ? durationText(s.ran) : "";
   const weighed = !s.weighed ? [] : decisionsOf(s.entries).flatMap((e): ReportWeighed[] => {
     const v = viewOf(s.entries, e.id, "", words);
     if (!v) return [];
@@ -214,7 +214,7 @@ const COUNTED: Record<number, string> = { 4: "Four", 5: "Five", 6: "Six", 7: "Se
 export function suggestedOpening(r: Report): string {
   const cards = r.lanes.reduce((x, l) => x + l.cards.length, 0), ran = r.numbers.find((x) => x.words === "long")?.value;
   const who = r.people.length === 0 ? "We" : r.people.length <= 3 ? and(r.people.map((p) => p.name)) : `${COUNTED[r.people.length] ?? r.people.length} people`;
-  const over = ran && ran !== "Under a minute" ? ` in ${ran}` : "";
+  const over = ran ? ` in ${ran}` : "";
   const first = `${who} put ${n(cards, "card", "cards")} on the board${over}.`;
   const lead = r.decided?.cards ?? [], one = lead.length === 1 ? lead[0] : undefined;
   const came: string[] = [];

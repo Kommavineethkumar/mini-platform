@@ -40,6 +40,13 @@ describe("what is in a report", () => {
     expect(suggestedOpening(r)).toBe("Ana and Ben put 4 cards on the board. We decided on “Open on the first weekend” and there is 1 action to follow up. 1 question is still open.");
   });
 
+  it("says how long the session ran, once that is worth saying", () => {
+    const ran = (ms: number) => reportOf(source(sample(), { ran: ms }));
+    expect(ran(47 * 60_000).numbers[0]).toEqual({ value: "47 min", words: "long" });
+    expect(suggestedOpening(ran(47 * 60_000))).toMatch(/^Ana and Ben put 4 cards on the board in 47 min\./);
+    expect(ran(20_000).numbers.some((x) => x.words === "long")).toBe(false);
+  });
+
   it("goes by the lanes of the board it is given, whatever the kind and however many there are", () => {
     for (const kind of KINDS) {
       const [first] = LANES[kind];

@@ -210,14 +210,13 @@ try {
     }
   });
 
-  await check("once the session has ended, What next leads there, and the report says how long it ran", async () => {
+  await check("once the session has ended, the wrap-up and What next lead there", async () => {
     const { page: p, frame: f } = await open({ settings: { labsActionItems: true, labsWrapUp: true } });
     await f.getByRole("button", { name: "Start session" }).click();
     await f.getByRole("button", { name: "End", exact: true }).click();
     await f.getByRole("button", { name: "End session" }).click();
     await f.getByRole("dialog", { name: "The session has ended" }).getByRole("button", { name: "Make a report…" }).click();
     await f.getByRole("dialog", { name: "Make a report" }).waitFor();
-    assert.ok((await inPaper(f, (r) => r.querySelector(".numbers").textContent)).includes("long"));
     await f.getByRole("button", { name: "Close" }).click();
     await f.getByRole("button", { name: "What next" }).first().click();
     await snap(p, "report-what-next");
