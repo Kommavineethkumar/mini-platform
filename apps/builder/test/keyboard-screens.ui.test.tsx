@@ -11,6 +11,7 @@ import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
 import { useScreenFocus } from "../src/ui/keepFocus";
 import { PublishMenu } from "../src/ui/PublishMenu";
+import "../src/ui/PreviewPane"; // loaded on its own by App: here first, so a busy computer does not outlast the wait for it
 import { ScreenMap, ScreenRail } from "../src/ui/ScreenPictures";
 import { StartScreen } from "../src/ui/StartScreen";
 
@@ -96,8 +97,8 @@ it("opening an app from Start puts the keyboard in the chat, and Esc in Edit lea
   await open({ labsNoCode: true });
   expect(name(at())).toBe("Try it");
   await press(button("Edit"));
-  await act(async () => button("Edit text").focus());
-  await act(async () => { button("Edit text").click(); });
+  await act(async () => button("Select a part").focus());
+  await act(async () => { button("Select a part").click(); });
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
   await settle();
   expect(name(at())).toBe("Try it");

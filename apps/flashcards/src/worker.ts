@@ -14,13 +14,14 @@ import { capital, counted, dateText } from "./days";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
 import { keptList } from "./kept";
+import { COMING_DAYS, dayAnswered, historyOf, record, type Report, report, together, wasForgotten } from "./progress";
 import { cardsFromNote, deckNameFrom, type NoteCards } from "./noteCards";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { askedSource, saidAs, sourceKey, type SourceRef } from "./source";
 import type { Waiting } from "./suggest";
 import { dismiss, keep, type KeptAnswer, look, type Look, type SourceState, sourcesOf, suggest, type Suggested, takeBack, waiting } from "./suggestRun";
-import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
+import { cardsOf, deleteDeck, editBooks, loadDecks, pastHistories, readBook, restoreDeck } from "./store";
 import { bringTogether, freeName, indexProblem, INDEX_ROOM, isDay, link, type Listed, looked, newsOf, type Outgoing, touched } from "./team";
 import { roomHere } from "@mini/sdk/teamCopy";
 import { weekAhead } from "./widgetWeek";
@@ -40,6 +41,7 @@ export type Actions = {
   "flashcards.decks.list.v1": { input: Record<string, never>; output: { decks: DeckRow[]; /** The deck used last. */ latest: string | null; ready: number; next: string | null; changesAt: number } };
   "flashcards.due.v1": { input: { deck?: string }; output: { ready: number; decks: (DeckName & { ready: number })[]; next: string | null; text: string } };
   "flashcards.answered.v1": { input: Record<string, never>; output: { days: { date: string; answers: number; decks: (DeckName & { answers: number })[] }[] } };
+  "flashcards.progress.get.v1": { input: { deck?: string }; output: Report & { deck?: DeckName } };
   "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number; source?: Partial<SourceRef> }; output: { cards: FoundCard[]; total: number } };
   "flashcards.cards.read.v1": { input: { text: string; title?: string }; output: NoteCards & { deck: string } };
   "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean; source?: Partial<SourceRef> }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
@@ -169,6 +171,14 @@ export default defineWorker<Actions>({
         return { date: dateText(day), answers: decks.reduce((n, d) => n + d.answers, 0), decks };
       }),
     };
+  },
+
+  /** Of all decks, the deleted ones count too: the days the person studied stay theirs. Their cards do not. */
+  async "flashcards.progress.get.v1"(input, ctx) {
+    const t = now(), limit = perDay(ctx.settings), decks = await decksOf(ctx, input?.deck), one = text(input?.deck) ? decks[0] : undefined;
+    const [cards, past] = await Promise.all([cardsOf(ctx, decks), one ? [] : pastHistories(ctx, t.day)]);
+    const history = together([...decks.map((d) => historyOf(d, t.day)), ...past]);
+    return { ...(one ? { deck: named(one) } : {}), ...report({ cards, history, ahead: loadAhead(decks, t, limit, COMING_DAYS), ready: decks.reduce((n, d) => n + readyIn(d, t, limit), 0), now: t }) };
   },
 
   async "flashcards.cards.search.v1"(input, ctx) {
@@ -375,8 +385,10 @@ export default defineWorker<Actions>({
       const book = oneBook(books), was = cardIn(book, cardId), t = now();
       if (was.plan.reps !== input.reps) throw new Refusal(CARD_ANSWERED, "conflict");
       if (was.plan.k === "new") begin(book.deck, t, 1);
+      const plan = answered(was.plan, input.answer, cardId, t);
+      record(book.deck, t.day, was.plan, wasForgotten(was.plan, plan), 1);
       countAnswer(book.deck, t.day, 1);
-      return { card: replaceCard(book, { ...was, plan: answered(was.plan, input.answer, cardId, t) }) };
+      return { card: replaceCard(book, { ...was, plan }) };
     });
   },
 
@@ -386,9 +398,10 @@ export default defineWorker<Actions>({
     return editBooks(ctx, [{ id: text(input.deck), chunks: chunksOf([cardId]) }], (books) => {
       const book = oneBook(books), was = cardIn(book, cardId);
       if (!samePlan(was.plan, cleanPlan(input.after))) throw new Refusal("That card changed since, so it was left as it is.", "conflict");
-      const t = now();
-      if (before.k === "new") begin(book.deck, t, -1);
-      countAnswer(book.deck, t.day, -1);
+      const t = now(), day = dayAnswered(was.plan, t);
+      if (before.k === "new" && day === t.day) begin(book.deck, t, -1);
+      record(book.deck, day, before, wasForgotten(before, was.plan), -1);
+      countAnswer(book.deck, day, -1, t.day);
       return { card: replaceCard(book, { ...was, plan: before }) };
     });
   },

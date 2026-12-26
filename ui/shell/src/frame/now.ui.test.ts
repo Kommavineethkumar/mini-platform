@@ -9,10 +9,10 @@ import { NOW_COMMANDS, NOW_PALETTE_COMMANDS } from "./nowCommands";
 import { api } from "../api/client";
 import { protection } from "../state/lock";
 import { activityNow, activityState, receiveActivity, shellActivities } from "../state/islandActivities";
-import { closeNow, nowOpen, nowPrefs, resetNow, setNowForTests } from "../state/now";
+import { closeNow, nowOpen, nowPrefs, resetNow, setKept, setNow, setNowForTests } from "../state/now";
 import { NOW_DEFAULT } from "../state/nowModel";
 import { statusItems } from "../state/status";
-import { apps, islands, pendingRequests, reviewRequestId } from "../state/store";
+import { apps, eventTaps, islands, pendingRequests, reviewRequestId } from "../state/store";
 import { emptyActivities } from "@mini/sdk/activities";
 import { must } from "../testSupport";
 
@@ -37,6 +37,8 @@ const press = async (label: string | RegExp, from: ParentNode = document) => {
 beforeEach(() => {
   localStorage.clear();
   vi.spyOn(api, "actions").mockResolvedValue([]);
+  vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
+  vi.spyOn(api, "coreSettings").mockResolvedValue({} as never);
   apps.value = [app(FILES, "Files", { actions: [{ id: "files.pause.v1", title: "Pause", sideEffect: "local" }] }), app(SYNC, "Sync")] as never;
   root = document.createElement("div"); document.body.append(root);
 });
@@ -131,13 +133,31 @@ describe("the panel", () => {
     await press(/^Right now/, root);
     const old = must(panel().querySelector<HTMLElement>('[aria-label="Just ended"]'), "Just ended");
     expect(old.textContent).toContain("Photos.zip is here");
+    // Written down on this device, so it is there again after Mini was closed.
+    expect(localStorage.getItem("mini.now.ended.v1")).toContain("Photos.zip is here");
     await press("Clear", old);
+    expect(localStorage.getItem("mini.now.ended.v1")).toBeNull();
     expect(panel().querySelector('[aria-label="Just ended"]')).toBeNull();
     expect(panel().textContent).toContain("All quiet");
   });
 });
 
 describe("choosing what the bar shows", () => {
+  it("is kept by the host for every window and device, without what is pinned here", async () => {
+    act(() => { setKept("run:x", true); });
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+    act(() => { setNow({ most: 3 }); });
+    const { pins: _, ...rest } = NOW_DEFAULT;
+    expect(api.saveCoreSettings).toHaveBeenCalledExactlyOnceWith({ "topbar.now": { ...rest, most: 3 } });
+    // Another device changed it.
+    await act(async () => { await Promise.resolve(); });
+    mount();
+    vi.spyOn(api, "coreSettings").mockResolvedValue({ "topbar.now": { ...rest, most: 1, off: ["timers"] } } as never);
+    await act(async () => { for (const tap of eventTaps) tap({ type: "settings.changed", keys: ["topbar.now"] } as never); await new Promise((r) => setTimeout(r, 0)); });
+    expect(nowPrefs.value).toMatchObject({ most: 1, off: ["timers"], pins: ["run:x"] });
+    act(() => { setKept("run:x", false); });
+  });
+
   const two = () => { start(SYNC, "s", { kind: "progress", title: "Syncing", priority: "high" }); start(FILES, "a", { kind: "download", title: "Photos.zip" }); start(SYNC, "m", { kind: "media", title: "A song" }); };
   it("moves a group with the arrow keys, turns one off, and keeps both on this device", async () => {
     act(two);

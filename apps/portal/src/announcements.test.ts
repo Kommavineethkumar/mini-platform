@@ -85,4 +85,6 @@ describe("the marks", () => {
 it("a row of the inbox opens the one it is about", () => {
   expect(placeOf({ section: "announcements", announcement: "ann_1" })).toEqual({ section: "announcements", params: { announcement: "ann_1" } });
   expect(placeOf({ section: "announcements", announcement: "../x" })).toEqual({ section: "announcements", params: {} });
+  expect(placeOf({ section: "people", view: "away" })).toEqual({ section: "people", params: { view: "away" } });
+  expect(placeOf({ section: "people" })).toBeUndefined();
 });

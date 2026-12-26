@@ -145,6 +145,7 @@ import { useGuides } from "./guides/useGuides";
 import { useWriting } from "./writing/useWriting";
 import { isPicture, isSvg } from "./pictures/model";
 import { usePictures } from "./pictures/usePictures";
+import { COLOUR_KEY, useColours } from "./colours/useColours";
 import { useIndent } from "./indent/useIndent";
 import { useSayEdit } from "./sayedit/useSayEdit";
 import { BranchCount } from "./commit/BranchCount";
@@ -612,6 +613,11 @@ export function App() {
     held: () => takenRef.current.includes(STORAGE_CAP), stateOf: (p) => stateOf(p), savedOf: (p) => saved.current.get(p), shows: textShows, open: (p, at) => openFile(p, at),
     clearWay: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); leaveChanges.current(); },
   }, quick || find !== null || parts !== null || versions !== null || lines.open);
+  /** Colours in code (./colours): a swatch before each one, and its picker. */
+  const colours = useColours({
+    view, active: activeRef, front: tabs.find((t) => t.path === active && t.kind === "text")?.path ?? null, lang: tabs.find((t) => t.path === active)?.lang ?? null, shows: textShows, workspace: () => wsRef.current,
+    held: () => takenRef.current.includes(STORAGE_CAP), folderHeld: folderTaken, index, loadIndex: () => loadIndex(),
+  });
 
   // ------------------------------------------------------------------ editor view
   const cbs = useRef({
@@ -3484,6 +3490,7 @@ export function App() {
           )}
 
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
+          {showEditor && colours.picker}
           {way.open && <LazyBookmarks way={way} front={active} held={folderGone} nameOf={(p) => desks.tab(p)?.name ?? basename(p)} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !say.up && !lines.open && !quick && !parts && find === null && !names.panel && (
@@ -3573,6 +3580,7 @@ export function App() {
           <Rare n={3}>{git.ready && frontFile && view.current && <MenuItem icon="history" onClick={() => { setMoreMenu(null); setVersions(frontFile); }}>Earlier versions</MenuItem>}</Rare>
           <Rare n={2}>{localSite && <MenuItem icon="globe" sub={localSite.label} onClick={() => { setMoreMenu(null); openSiteBeside(localSite); }}>See your site beside</MenuItem>}</Rare>
           <Rare n={13}>{showEditor && <MenuItem icon="cursor" shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}</Rare>
+          <Rare n={16}>{showEditor && isText && colours.here && <MenuItem icon="wand" shortcut={formatShortcut(COLOUR_KEY)} onClick={() => { setMoreMenu(null); requestAnimationFrame(colours.open); }}>Pick a colour</MenuItem>}</Rare>
           <Rare n={14}>{showEditor && isText && <MenuItem icon="bookmark" shortcut={formatShortcut(BOOKMARK_KEY)} onClick={() => { setMoreMenu(null); requestAnimationFrame(way.toggle); }}>Bookmark this line</MenuItem>}</Rare>
           <Rare n={7}>{way.store.count() > 0 && <MenuItem icon="list" shortcut={formatShortcut(BOOKMARKS_KEY)} onClick={way.openList}>Bookmarks</MenuItem>}</Rare>
           <Rare n={5}>{lineStory.on && showEditor && frontFile && <MenuItem shortcut={formatShortcut(STORY_KEY)} onClick={() => { setMoreMenu(null); requestAnimationFrame(lineStory.tell); }}>Why is this line here?</MenuItem>}</Rare>

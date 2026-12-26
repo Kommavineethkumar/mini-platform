@@ -4,10 +4,11 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { type MutableRef, useEffect, useRef, useState } from "preact/hooks";
 import { eventsSaid } from "./calendarFile";
-import { LAST_IMPORT_KEY, addEvents, readLastImport, takeBackEvents, takenBackWords, type ImportRoom, type LastImport } from "./calendarPlan";
+import { LAST_IMPORT_KEY, addEvents, readLastImport, remindersOf, takeBackEvents, takenBackWords, type ImportRoom, type LastImport } from "./calendarPlan";
 import type { IcsEvent } from "./ics";
 import { ImportDialog } from "./ImportDialog";
 import type { Person } from "./model";
+import { keepOwn } from "./ownRemindStore";
 
 /** The button of the message after an import; the shell sends it back as `command toast.action`, which App hears. Not "Undo", which is for one event. */
 export const TAKE_BACK = "Take them back";
@@ -76,6 +77,10 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
     // Elsewhere now: the storage in reach is another workspace's, and so is the screen.
     if (!here(t)) return;
     if (items.length) await keep({ ...record, items });
+    const remind = remindersOf(events, items, Date.now());
+    let quiet = "";
+    // The events are there either way.
+    if (remind.length) await keepOwn(remind).catch(() => { quiet = " Their reminders could not be kept."; });
     close();
     const day = items.length ? dayToShow(events.slice(0, items.length), Date.now()) : null;
     if (day !== null) now.current.show(day);
@@ -84,7 +89,7 @@ export function CalendarImport<R extends ImportRoom>(o: CalendarImportProps<R>) 
       say(`${items.length.toLocaleString()} of ${eventsSaid(events.length)} ${items.length === 1 ? "was" : "were"} added. ${failure !== undefined ? `The rest could not be saved: ${explain(failure)}` : "The rest could not be saved."}`, true);
       return;
     }
-    const said = `Added ${eventsSaid(items.length)}${t.private ? " as Only me events" : ""}.${left > 0 ? ` ${left.toLocaleString()} ${left === 1 ? "was" : "were"} left out.` : ""}`;
+    const said = `Added ${eventsSaid(items.length)}${t.private ? " as Only me events" : ""}.${left > 0 ? ` ${left.toLocaleString()} ${left === 1 ? "was" : "were"} left out.` : ""}${quiet}`;
     if (typeof mini.ui.toast === "function") mini.ui.toast(said, TAKE_BACK); else say(said);
   }
 
