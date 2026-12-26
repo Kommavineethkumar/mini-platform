@@ -12,6 +12,7 @@ import { entriesOf, type Open, useAnswer } from "./insightsAsk";
 import { roughly } from "./month";
 import { type Desk, minorOf, spending } from "./shared";
 
+const isRtl = (el: Element): boolean => getComputedStyle(el).direction === "rtl";
 const ROWS = [0, 1, 2, 3, 4, 5, 6];
 
 export function YearDays({ desk, version, open }: { desk: Desk; version: number; open: Open }) {
@@ -26,7 +27,8 @@ export function YearDays({ desk, version, open }: { desk: Desk; version: number;
   // A year begins at today, or at its first days when it is over.
   useLayoutEffect(() => {
     const box = scroller.current, cell = here ? box?.querySelector<HTMLElement>(`[data-day="${today}"]`)?.parentElement : null;
-    if (box) box.scrollLeft = cell ? cell.offsetLeft + cell.offsetWidth * 2 - box.clientWidth : 0;
+    // From the right, what is scrolled to counts below zero.
+    if (box) box.scrollLeft = !cell ? 0 : isRtl(box) ? Math.min(0, cell.offsetLeft - cell.offsetWidth) : cell.offsetLeft + cell.offsetWidth * 2 - box.clientWidth;
   }, [shown, !data]);
 
   const words = (day: string, said = false): string => {
@@ -36,7 +38,7 @@ export function YearDays({ desk, version, open }: { desk: Desk; version: number;
   const show = (day: string): void => { setAt(day); open(entriesOf(dayInWords(day, today).replace(/^[a-z]/, (l) => l.toUpperCase()), { from: day, to: day })); };
   const dayAt = (e: Event): string | undefined => (e.target as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;
   function onKeyDown(e: KeyboardEvent): void {
-    const day = dayAt(e), to = !day || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ? null : dayStep(e.key, day, start, end);
+    const day = dayAt(e), to = !day || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ? null : dayStep(e.key, day, start, end, isRtl(e.currentTarget as HTMLElement));
     if (!to) return;
     e.preventDefault();
     setAt(to);
@@ -49,7 +51,7 @@ export function YearDays({ desk, version, open }: { desk: Desk; version: number;
   const cells = (row: number) => grid.days.filter((d) => d.row === row).map(({ date, week }) => (
     // biome-ignore lint/a11y/useSemanticElements: a grid of buttons in rows, placed by week
     // biome-ignore lint/a11y/useFocusableInteractive: the button in it takes the keyboard
-    <div key={date} role="gridcell" class="yd-cell" style={{ gridColumn: week + 2 }}>
+    <div key={date} role="gridcell" aria-colindex={week + 2} class="yd-cell" style={{ gridColumn: week + 2 }}>
       {date <= end ? <button type="button" class="yd" data-day={date} data-shade={shadeOf(days.get(date)?.total ?? 0, bounds)} data-today={date === today || undefined} tabIndex={date === stop ? 0 : -1} aria-label={words(date, true)} title={words(date)} /> : <span class="yd" data-later />}
     </div>
   ));
@@ -64,7 +66,7 @@ export function YearDays({ desk, version, open }: { desk: Desk; version: number;
           <div ref={scroller} class="yd-scroll" style={{ "--yd-weeks": grid.weeks }}>
             <div class="yd-months" aria-hidden="true">{MONTHS.map((_, i) => { const d = grid.days.find((x) => x.date === `${shown}-${String(i + 1).padStart(2, "0")}-01`); return <span key={i} style={{ gridColumn: `${(d?.week ?? 0) + (d?.row ? 3 : 2)} / span 4` }}>{SHORT_MONTHS[i]}</span>; })}</div>
             {/* biome-ignore lint/a11y/useSemanticElements: the days are placed by week in a CSS grid */}
-            <div role="grid" tabIndex={-1} aria-label={`What was spent on each day of ${shown}`} aria-colcount={grid.weeks} onKeyDown={onKeyDown} onFocusIn={(e) => { const d = dayAt(e); if (d) setAt(d); }} onClick={(e) => { const d = dayAt(e); if (d) show(d); }}>
+            <div role="grid" tabIndex={-1} aria-label={`What was spent on each day of ${shown}`} aria-colcount={grid.weeks + 1} onKeyDown={onKeyDown} onFocusIn={(e) => { const d = dayAt(e); if (d) setAt(d); }} onClick={(e) => { const d = dayAt(e); if (d) show(d); }}>
               {ROWS.map((row) => {
                 const name = WEEKDAYS[(first + row) % 7] ?? "";
                 return (
@@ -73,7 +75,7 @@ export function YearDays({ desk, version, open }: { desk: Desk; version: number;
                   <div key={row} role="row" class="yd-row">
                     {/* biome-ignore lint/a11y/useSemanticElements: see the grid */}
                     {/* biome-ignore lint/a11y/useFocusableInteractive: a name only */}
-                    <span role="rowheader" class="yd-weekday"><span aria-hidden="true">{row % 2 ? "" : name.slice(0, 3)}</span><span class="sr-only">{name}</span></span>
+                    <span role="rowheader" aria-colindex={1} class="yd-weekday"><span aria-hidden="true">{row % 2 ? "" : name.slice(0, 3)}</span><span class="sr-only">{name}</span></span>
                     {cells(row)}
                   </div>
                 );

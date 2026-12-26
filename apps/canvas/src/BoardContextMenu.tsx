@@ -11,6 +11,7 @@ import { alikeLabel, moreAlike, type Alike } from "./alike";
 import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
 import { holdsWords, isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
+import { isArtKind } from "./art";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
@@ -66,6 +67,8 @@ export interface ContextActs {
   unframe(): void;
   /** Make the selected shapes another kind. */
   reshape(kind: ReshapeKind): void;
+  /** Opens the library to change the shape to one that is not in this menu. */
+  moreShapes?: (() => void) | undefined;
   /** Draw the words of the selected shapes at this size. */
   textSize(size: SizeChoice): void;
   /** Change how the words of the selected shapes look: bold, a list, a side, a font, a colour. */
@@ -107,7 +110,7 @@ function atMostTen(rows: ContextRow[]): ContextRow[] {
 
 const editLabel = (doc: Doc, id: ShapeId): string => {
   const s = doc.get(id);
-  return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : s?.kind === "table" ? "Edit the cells" : "Edit text";
+  return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : s?.kind === "table" ? "Edit the cells" : s && isArtKind(s.kind) ? "Change picture…" : "Edit text";
 };
 
 /** The rows of one menu in groups, and those that wait behind its "More…". */
@@ -146,7 +149,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const kind = kindOf(o.doc, o.selection);
   const change: ContextRow[] = o.selection.some((id) => reshapable(o.doc.get(id))) ? [{
     label: "Change shape…", run: () => {},
-    choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
+    choices: [...RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })), ...(a.moreShapes ? [{ label: "More shapes…", icon: "grid" as const, run: a.moreShapes }] : [])],
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];

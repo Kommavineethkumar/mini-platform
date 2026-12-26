@@ -493,13 +493,16 @@ export function useTables(host: TablesHost): Tables {
     });
     const world = h.layout().bounds(w.id), sel = world ? screenBounds([world], h.vp) : null, touch = fingerSized();
     // Room for the strips and the bars that add a row or a column, so the bar of tools never lies on them.
-    const around = sel && { x: sel.x - GRIP - GAP, y: sel.y - GRIP - GAP * 2 - (naming && !l.top ? TITLE_H * z : 0), w: sel.w + 2 * (GRIP + GAP), h: sel.h + 2 * (GRIP + GAP) + GAP };
+    const strip = naming && !l.top ? TITLE_H * z : 0;
+    const around = sel && { x: sel.x - GRIP - GAP, y: sel.y - GRIP - GAP * 2 - strip, w: sel.w + 2 * (GRIP + GAP), h: sel.h + 2 * (GRIP + GAP) + GAP + strip };
     const wide = touch ? 6 * 46 + 8 : 6 * 32 + 8, size = { w: wide, h: touch ? 52 : 40 }, seen = { w: stage.clientWidth, h: stage.clientHeight - dockRoom(stage) };
     const bar = around && can && inSight(around, seen) ? placeBar(around, size, seen) : null;
     const same = fillNow(t, g), along = alignNow(t, g);
     const press = (what: "fill" | "align") => (e: MouseEvent) => { finish(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setPop(pop?.what === what ? null : { what, x: r.left, y: r.bottom + 6 }); };
     const done = (f: () => void) => () => { setMenu(null); setPop(null); f(); };
     const nr = g.r1 - g.r0 + 1, nc = g.c1 - g.c0 + 1;
+    // Whole columns are picked by their strip: the menu is about columns then, and not about every row there is. The same the other way.
+    const allRows = nr === t.rows.length && nr > 1, allCols = nc === t.cols.length && nc > 1, onRows = !allRows || allCols, onCols = !allCols || allRows;
 
     return (
       <>
@@ -552,30 +555,30 @@ export function useTables(host: TablesHost): Tables {
         )}
         {menu && (
           <Popover x={menu.x} y={menu.y} width={250} onClose={() => setMenu(null)} label="Table">
-            {!can ? <MenuItem icon="copy" shortcut="Mod+C" onClick={done(copyRange(false))}>Copy</MenuItem> : menu.all ? (
+            {!can ? <MenuItem icon="copy" shortcut={hintText("Mod+C")} onClick={done(copyRange(false))}>Copy</MenuItem> : menu.all ? (
               <>
-                <MenuItem icon="up" shortcut="Alt+Up" disabled={g.r0 === 0} onClick={done(shift("rows", -1))}>{`Move ${count(nr, "row")} up`}</MenuItem>
-                <MenuItem icon="down" shortcut="Alt+Down" disabled={g.r1 === t.rows.length - 1} onClick={done(shift("rows", 1))}>{`Move ${count(nr, "row")} down`}</MenuItem>
-                <MenuItem icon="left" shortcut="Alt+Left" disabled={g.c0 === 0} onClick={done(shift("cols", -1))}>{`Move ${count(nc, "column")} left`}</MenuItem>
-                <MenuItem icon="right" shortcut="Alt+Right" disabled={g.c1 === t.cols.length - 1} onClick={done(shift("cols", 1))}>{`Move ${count(nc, "column")} right`}</MenuItem>
+                <MenuItem icon="up" shortcut={hintText("Alt+Up")} disabled={g.r0 === 0} onClick={done(shift("rows", -1))}>{`Move ${count(nr, "row")} up`}</MenuItem>
+                <MenuItem icon="down" shortcut={hintText("Alt+Down")} disabled={g.r1 === t.rows.length - 1} onClick={done(shift("rows", 1))}>{`Move ${count(nr, "row")} down`}</MenuItem>
+                <MenuItem icon="left" shortcut={hintText("Alt+Left")} disabled={g.c0 === 0} onClick={done(shift("cols", -1))}>{`Move ${count(nc, "column")} left`}</MenuItem>
+                <MenuItem icon="right" shortcut={hintText("Alt+Right")} disabled={g.c1 === t.cols.length - 1} onClick={done(shift("cols", 1))}>{`Move ${count(nc, "column")} right`}</MenuItem>
                 <MenuSep />
                 <MenuItem onClick={done(fitWords())}>{nc === 1 ? "Fit column to its words" : "Fit columns to their words"}</MenuItem>
                 <MenuItem check={t.side} onClick={done(heading("side"))}>Heading column</MenuItem>
                 <MenuItem icon="edit" onClick={() => { setMenu(null); type(null); }}>{s.text?.trim() ? "Rename this table" : "Name this table"}</MenuItem>
-                <MenuItem shortcut="Delete" onClick={done(clear)}>{many ? "Clear these cells" : "Clear this cell"}</MenuItem>
+                <MenuItem shortcut={hintText("Delete")} onClick={done(clear)}>{many ? "Clear these cells" : "Clear this cell"}</MenuItem>
               </>
             ) : (
               <>
-                <MenuItem icon="copy" shortcut="Mod+C" onClick={done(copyRange(false))}>Copy</MenuItem>
-                <MenuItem shortcut="Mod+V" onClick={done(pasteHere)}>Paste</MenuItem>
+                <MenuItem icon="copy" shortcut={hintText("Mod+C")} onClick={done(copyRange(false))}>Copy</MenuItem>
+                <MenuItem shortcut={hintText("Mod+V")} onClick={done(pasteHere)}>Paste</MenuItem>
                 <MenuSep />
-                <MenuItem onClick={done(add("rows", "before"))}>{`Insert ${count(nr, "row")} above`}</MenuItem>
-                <MenuItem onClick={done(add("rows", "after"))}>{`Insert ${count(nr, "row")} below`}</MenuItem>
-                <MenuItem onClick={done(add("cols", "before"))}>{`Insert ${count(nc, "column")} left`}</MenuItem>
-                <MenuItem onClick={done(add("cols", "after"))}>{`Insert ${count(nc, "column")} right`}</MenuItem>
+                {onRows && <MenuItem onClick={done(add("rows", "before"))}>{`Insert ${count(nr, "row")} above`}</MenuItem>}
+                {onRows && <MenuItem onClick={done(add("rows", "after"))}>{`Insert ${count(nr, "row")} below`}</MenuItem>}
+                {onCols && <MenuItem onClick={done(add("cols", "before"))}>{`Insert ${count(nc, "column")} left`}</MenuItem>}
+                {onCols && <MenuItem onClick={done(add("cols", "after"))}>{`Insert ${count(nc, "column")} right`}</MenuItem>}
                 <MenuSep />
-                <MenuItem icon="trash" danger disabled={nr === t.rows.length} onClick={done(take("rows"))}>{`Delete ${count(nr, "row")}`}</MenuItem>
-                <MenuItem icon="trash" danger disabled={nc === t.cols.length} onClick={done(take("cols"))}>{`Delete ${count(nc, "column")}`}</MenuItem>
+                {onRows && <MenuItem icon="trash" danger disabled={nr === t.rows.length} onClick={done(take("rows"))}>{`Delete ${count(nr, "row")}`}</MenuItem>}
+                {onCols && <MenuItem icon="trash" danger disabled={nc === t.cols.length} onClick={done(take("cols"))}>{`Delete ${count(nc, "column")}`}</MenuItem>}
                 <MenuItem icon="more" onClick={() => setMenu({ ...menu, all: true })}>More…</MenuItem>
               </>
             )}

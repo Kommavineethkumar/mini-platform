@@ -336,6 +336,7 @@ In Labs, off until you turn them on:
 
 ### Dashboard
 
+- **Several dashboards:** Keep one for work, one for home and one for a course, each with its own name, colour and widgets. Start empty, from a ready-made one or with a copy, go between them with tabs, and move a widget by dropping it on a tab.
 - **Team today:** In a team workspace, write one line on what you are doing today and see what everyone else is on. You also see who is away, who covers and who has their work.
 - **Ask the team:** Put a short question with two to six answers at the top of everyone's Dashboard, and see the counts come in.
 - **Put up a notice:** Show a message to the whole team until the day you pick. When it is your notice, you see who pressed Got it.
@@ -772,6 +773,7 @@ New app. Add it from the Library.
 
 New app. Add it from the Library.
 
+- **Add to Watch and read:** Send a page about a film or a book, or words you marked, from another app. The form opens with the title, year and link filled in.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.

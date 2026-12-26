@@ -1888,7 +1888,7 @@
       "key": "labsPulledAway",
       "type": "boolean",
       "title": "Labs: What pulled you away",
-      "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Labs.",
+      "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ]

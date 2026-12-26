@@ -159,6 +159,8 @@ export interface BoxShape {
    * (`tableOf`): one that does not read draws an empty box, and the shape stands. `w` and `h` follow from it (`sizedTable`).
    */
   table?: unknown;
+  /** Which picture a shape of kind "icon" or "sticker" is, by name (art.ts), and only there. A name this build does not have is kept. */
+  art?: string;
   /**
    * The line a drawing follows (ink/ink.ts), on that kind only: its points in a short string, how wide the nib was, and whether it is a
    * highlighter's. Its colour is the shape's `stroke`. Read strictly (`readInk`): one that does not read is drawn as an empty box.
@@ -369,7 +371,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "part", "ink"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "part", "ink", "art"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -406,6 +408,7 @@ export function validShape(id: string, value: unknown): string | null {
   if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
+  if (s.art !== undefined && (typeof s.art !== "string" || s.art.length > 40)) return "a picture is a short name";
   if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
   if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";

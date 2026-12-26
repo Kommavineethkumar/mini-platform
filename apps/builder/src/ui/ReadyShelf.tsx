@@ -5,6 +5,7 @@
 import { Button, Chip, ChipGroup, Dialog, Icon, IconButton, useRovingGrid } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { findIn, makeReady, READY, READY_GROUPS, type ReadyApp, type ReadyGroup } from "../core/ready";
+import { appOfTheDay } from "../core/ready/tools";
 import { ownEntry, ownId, type StarterRow } from "../core/starters";
 import { chosen, type StarterChoices, starterOffers, type StarterPage, withChoices } from "../core/starterChoices";
 import { Glyph } from "./AppFace";
@@ -35,6 +36,8 @@ type Group = Entry["group"];
 
 type Taker = ReturnType<typeof pictureTaker>;
 const GAP = 16, CARD = 210;
+/** How wide the picture of the one shown large is. */
+const DAY = 400;
 /** The room beside the app for its choices, and how narrow the page is when they go under it (StarterPage.css). */
 const SIDE = 276 + 24, NARROW = 660;
 /** How long after the last choice the app is drawn again. */
@@ -79,6 +82,17 @@ function Look({ app, width, theme, taker }: { app: Entry; width: number; theme: 
       <ScreenPictureFrame {...(doc ? { doc } : {})} width={width} />
       {!doc && <span class="bd-shelf-wait"><Glyph name={app.icon} size={24} /></span>}
     </span>
+  );
+}
+
+/** One app in the list: its picture, its name and what is first in it. */
+function Card({ app, width, theme, taker, tabIndex = 0, onOpen }: { app: Entry; width: number; theme: "light" | "dark"; taker: Taker; tabIndex?: number; onOpen: () => void }) {
+  return (
+    <button type="button" class="bd-shelf-card" data-grid-focus data-app={app.id} tabIndex={tabIndex} onClick={onOpen}>
+      <Look app={app} width={width} theme={theme} taker={taker} />
+      <span class="bd-shelf-name"><Glyph name={app.icon} />{app.name}</span>
+      <span class="muted small">{(app.group === "Yours" && app.text) || app.has[0]}</span>
+    </button>
   );
 }
 
@@ -161,6 +175,9 @@ export function ReadyShelf({ theme, at, onUse, dress, own, onDescribe, onClose }
   const columns = Math.max(1, Math.floor((width + GAP) / (CARD + GAP)));
   const card = width ? Math.floor((width - GAP * (columns - 1)) / columns) : 0;
 
+  const [today] = useState(appOfTheDay);
+  /** Others of its group, the ones after it first, so that going on and on shows all of them. */
+  const like = !open || open.group === "Yours" ? [] : (() => { const its = READY.filter((r) => r.group === open.group), i = its.findIndex((r) => r.id === open.id); return [...its.slice(i + 1), ...its.slice(0, i)].slice(0, columns); })();
   /** The room the running app has. */
   const room = Math.max(0, Math.floor(width < NARROW ? width : width - SIDE));
 
@@ -174,7 +191,7 @@ export function ReadyShelf({ theme, at, onUse, dress, own, onDescribe, onClose }
   // Back gives the keyboard to the card that was open; an open app has it on its next step.
   const from = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (open) { page.current?.closest(".bd-shelf")?.querySelector<HTMLElement>(".bd-shelf-acts .btn.primary")?.focus({ preventScroll: true }); from.current = open.id; return; }
+    if (open) { page.current?.closest(".db")?.scrollTo?.({ top: 0 }); page.current?.closest(".bd-shelf")?.querySelector<HTMLElement>(".bd-shelf-acts .btn.primary")?.focus({ preventScroll: true }); from.current = open.id; return; }
     if (from.current) page.current?.querySelector<HTMLElement>(`[data-app="${from.current}"]`)?.focus();
   }, [open?.id]);
   // The dialog keeps the first function it is given, so what Escape looks at is read here.
@@ -232,6 +249,14 @@ export function ReadyShelf({ theme, at, onUse, dress, own, onDescribe, onClose }
                 {failed && <p class="bd-own-wrong" role="alert">{failed}</p>}
               </div>
             </div>
+            {like.length > 0 && card > 0 && (
+              <section class="bd-shelf-like" aria-labelledby="bd-shelf-like-h">
+                <h3 id="bd-shelf-like-h" class="bd-shelf-group">More for {open.group === "Team" ? "your team" : open.group.toLowerCase()}</h3>
+                <ul class="bd-shelf-list" style={{ "--bd-shelf-card": `${card}px`, "--bd-shelf-gap": `${GAP}px` }}>
+                  {like.map((r) => <li key={r.id}><Card app={r} width={card} theme={theme} taker={taker} onOpen={() => setOpen(r)} /></li>)}
+                </ul>
+              </section>
+            )}
           </>
         ) : (
           <>
@@ -253,6 +278,17 @@ export function ReadyShelf({ theme, at, onUse, dress, own, onDescribe, onClose }
             {removed && <p class="bd-shelf-gone" role="status">Removed {removed.name} from your starters. <Button kind="ghost" size="sm" onClick={putBack}>Undo</Button></p>}
             {failed && <p class="bd-own-wrong" role="alert">{failed}</p>}
             <p class="sr-only" role="status">{words ? `${shown.length} found` : ""}</p>
+            {!words && !group && width > 0 && (
+              <section class="bd-shelf-day" aria-labelledby="bd-shelf-day-h" data-narrow={width < NARROW ? "" : undefined}>
+                <Look app={today} width={width < NARROW ? width - 2 * GAP : DAY} theme={theme} taker={taker} />
+                <div class="bd-shelf-day-side">
+                  <p class="muted small">One to try today</p>
+                  <h3 id="bd-shelf-day-h">{today.name}</h3>
+                  <ul class="bd-ready-has">{today.has.map((has) => <li key={has}><Icon name="check" size={14} /><span>{has}</span></li>)}</ul>
+                  <Button label={`Try ${today.name}`} onClick={() => setOpen(today)}>Try it</Button>
+                </div>
+              </section>
+            )}
             <div {...grid.props} class="bd-shelf-all">
               {card > 0 && parts.map(([name, apps]) => apps.length > 0 && (
                 <section key={name || "found"} {...(name ? { "aria-labelledby": `bd-shelf-${name}` } : { "aria-label": "Found" })}>
@@ -260,11 +296,7 @@ export function ReadyShelf({ theme, at, onUse, dress, own, onDescribe, onClose }
                   <ul class="bd-shelf-list" style={{ "--bd-shelf-card": `${card}px`, "--bd-shelf-gap": `${GAP}px` }}>
                     {apps.map((r) => (
                       <li key={r.id} data-grid-cell>
-                        <button type="button" class="bd-shelf-card" data-grid-focus data-app={r.id} tabIndex={grid.tabIndex(shown.indexOf(r))} onClick={() => setOpen(r)}>
-                          <Look app={r} width={card} theme={theme} taker={taker} />
-                          <span class="bd-shelf-name"><Glyph name={r.icon} />{r.name}</span>
-                          <span class="muted small">{(r.group === "Yours" && r.text) || r.has[0]}</span>
-                        </button>
+                        <Card app={r} width={card} theme={theme} taker={taker} tabIndex={grid.tabIndex(shown.indexOf(r))} onOpen={() => setOpen(r)} />
                       </li>
                     ))}
                   </ul>
