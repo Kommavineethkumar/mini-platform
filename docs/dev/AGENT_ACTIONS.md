@@ -63,7 +63,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
 | Bills | All of a person's bills, when they are paid and what is due before then, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
-| Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
+| Shared costs | Groups on this computer with their budget (in all, for each month or for each person), and where the money of any group went by time, kind and person, with how its budget stands; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete, its budget | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
 | Chores | A person's own chores and how often each was done in a year, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
@@ -72,7 +72,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; sum up a month or a year; make, change, finish and read projects, and put hours in them; put backlog items on the days of a week and move or swap hours; write the steps and notes of an hour (Focus has its timer) | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
-| Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
+| Dashboard | See which widgets there are; add, take off, put back, resize and move them, on any of the person's dashboards; apply a layout | A widget's own settings, like the links in Quick links; make a dashboard | open |
 | Files | Find, read, write, move, tidy, Trash, kept versions, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
@@ -113,6 +113,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
+| "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | "Make me an app for my stock" | `builder.starters.find.v1`, then `builder.starter.use.v1` when one fits | `builder.draft.create.v1`, which waits for a press and an AI model |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |

@@ -2,17 +2,19 @@
 // text to paste into a chat, the CSV file, the widget and the launcher's screen. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
 import { currencyOf } from "@mini/types/currencies";
-import { dayInWords, dayName } from "./days";
-import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, tally, worthOf } from "./group";
+import { budgetOf, monthFor } from "./budget";
+import { budgetFigures, type BudgetOut, budgetSpent } from "./budgetWords";
+import { dayInWords, dayName, dayOf } from "./days";
+import { balancesOf, byMonthOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, type Sums, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";
 import { comingUp } from "./monthly";
 import { type Move, settle } from "./split";
-import { budgetWords, called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, settleWords, splitWords, stateWords, titleOf } from "./words";
+import { called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, settleWords, splitWords, stateWords, titleOf } from "./words";
 
 /** A group a team shares: with whom, by whom, whether that was the person themselves, and whether its costs are still to be read. */
 export interface SharedOut { with: string; by: string; mine: boolean; notRead?: boolean }
-export interface BudgetOut { amount: number; left: number; text: string }
-export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string; /** The trip these costs are for, by its id in Trips. */ trip?: string; /** The day the group settles up by, while something is still to be paid. */ settleBy?: string; /** What the group wants to spend in all, how much of it is left (below 0 when they are over it), and that in words. */ budget?: BudgetOut; /** Payments to me that I have not confirmed. */ toConfirm?: number; /** Costs of mine that a teammate asks to check. */ toCheck?: number }
+export type { BudgetOut };
+export interface GroupRow { shared?: SharedOut; id: string; name: string; currency: string; people: string[]; archived: boolean; state: string; payments: number; costs: number; total: number; myBalance: number; mine: string; /** My shares are written into Spending, from this day on. */ intoSpending?: string; /** The trip these costs are for, by its id in Trips. */ trip?: string; /** The day the group settles up by, while something is still to be paid. */ settleBy?: string; /** What the group wants to spend, in all or this month, and how much of it is left. */ budget?: BudgetOut; /** Payments to me that I have not confirmed. */ toConfirm?: number; /** Costs of mine that a teammate asks to check. */ toCheck?: number }
 export interface PersonOut { /** Someone in the workspace said that this is them. */ linked?: boolean; id: string; name: string; me: boolean; balance: number; state: string; entries: number }
 export interface PayOut { from: string; to: string; amount: number; text: string }
 export interface EntryOut {
@@ -57,28 +59,31 @@ const sharedOut = ({ team }: Group): { shared?: SharedOut } => (team ? { shared:
 const NOT_READ = "Not read yet";
 const stateOf = (g: Group, sums: Parameters<typeof groupState>[0]): string => (g.team?.unread ? NOT_READ : groupState(sums));
 const settleOut = (g: Group): { settleBy?: string } => { const day = settleDay(g); return day ? { settleBy: day } : {}; };
-const budgetOut = ({ budget, currency }: Group, spent: number): { budget?: BudgetOut } =>
-  budget ? { budget: { amount: toDecimal(budget, currency), left: toDecimal(budget - spent, currency), text: budgetWords(spent, budget, currency, sayIn(currency)) } } : {};
+const now = (): string => dayOf(new Date());
+function budgetOut(g: Group, { total, byMonth }: Pick<Sums, "total" | "byMonth">, today: string): { budget?: BudgetOut } {
+  const b = budgetOf(g), month = b ? monthFor(b, today) : undefined;
+  return b ? { budget: budgetFigures(b, g.people.length, month ? byMonth?.find(([m]) => m === month)?.[1] ?? 0 : total, month, g.currency, today, sayIn(g.currency)) } : {};
+}
 /** In a shared group nobody is "you" until the person said who they are in it. */
 const knowsMe = (g: Group): boolean => g.people.some((p) => p.me);
 /** The person's own balance in words, or how things stand when there is none to tell. */
 const mineOr = (g: Group, row: GroupRow): string => (g.sums.entries && knowsMe(g) ? row.mine : row.state);
 
-export function groupRow(g: Group): GroupRow {
+export function groupRow(g: Group, today: string = now()): GroupRow {
   const say = sayIn(g.currency), dec = (n: number): number => toDecimal(n, g.currency);
   return {
     id: g.id, name: g.name, currency: g.currency, people: g.people.map((p) => p.name), archived: !!g.archived, state: stateOf(g, g.sums), payments: g.sums.payments, costs: g.sums.costs,
     total: dec(g.sums.total), myBalance: dec(g.sums.mine), mine: knowsMe(g) ? sentence({ id: "", name: ME, me: true }, g.sums.mine, g.currency, say) : g.team?.unread ? NOT_READ : "You have not said who you are in this group",
-    ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...(g.team?.unread ? {} : budgetOut(g, g.sums.total)), ...(g.sums.unsure ? { toConfirm: g.sums.unsure } : {}), ...(g.sums.asked ? { toCheck: g.sums.asked } : {}),
+    ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...(g.team?.unread ? {} : budgetOut(g, g.sums, today)), ...(g.sums.unsure ? { toConfirm: g.sums.unsure } : {}), ...(g.sums.asked ? { toCheck: g.sums.asked } : {}),
   };
 }
 
-export function groupOut(g: Group, entries: readonly Entry[]): GroupOut {
+export function groupOut(g: Group, entries: readonly Entry[], today: string = now()): GroupOut {
   const say = sayIn(g.currency), dec = (n: number): number => toDecimal(n, g.currency), { balances, named, total, costs } = tally(g, entries), moves = settle(balances);
   return {
     id: g.id, name: g.name, currency: g.currency, archived: !!g.archived, state: stateOf(g, { entries: entries.length, payments: moves.length }), total: dec(total), costs,
     people: g.people.map((p, i) => ({ id: p.id, name: p.name, me: !!p.me, balance: dec(balances[i] ?? 0), state: sentence(p, balances[i] ?? 0, g.currency, say), entries: named[i] ?? 0, ...(p.user ? { linked: true } : {}) })),
-    payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...budgetOut(g, total),
+    payments: moves.map((m) => payOut(m, g, say)), ...sharedOut(g), ...(g.spend ? { intoSpending: g.spend } : {}), ...(g.trip ? { trip: g.trip } : {}), ...settleOut(g), ...budgetOut(g, { total, byMonth: byMonthOf(g, entries) }, today),
   };
 }
 
@@ -134,14 +139,14 @@ export function explain(g: Group, entries: readonly Entry[], person: Person): Ex
 
 /** Plain text for a chat. There it is read by the others, so the person who keeps the group goes by `myName`, not "you". */
 export function summary(g: Group, entries: readonly Entry[], withCosts: boolean, myName: string, today: string, /** What was spent in a period, put above who owes whom. Only its costs are listed then. */ totals?: { lines: string[]; from: string; to: string }): string {
-  const people = g.people.map((p) => (p.me ? { id: p.id, name: myName } : p)), named: Group = { ...g, people }, say = sayIn(g.currency);
+  const people = g.people.map((p) => (p.me ? { id: p.id, name: myName } : p)), named: Group = { ...g, people }, say = sayIn(g.currency), { budget } = groupOut(g, entries, today);
   const moves = settle(balancesOf(g, entries));
   const by = settleWords(settleDay(g), today, dayName);
   const lines = [g.name, "", ...(totals ? [...totals.lines, "", "To settle now:"] : []), ...(moves.length ? [...moves.map((m) => payOut(m, named, say).text), ...(by ? ["", `${by}.`] : [])] : [entries.length ? "Everyone is even." : "No costs yet."])];
   const listed = totals ? entries.filter((e) => e.date >= totals.from && e.date <= totals.to) : entries;
   if (withCosts && listed.length) {
     const total = listed.reduce((n, e) => n + (isPayment(e) ? 0 : worthOf(e, g.currency)), 0);
-    lines.push("", `Costs, ${say(total, g.currency)} in all:`, ...(g.budget && !totals ? [`${budgetWords(total, g.budget, g.currency, say)}.`] : []));
+    lines.push("", `Costs, ${say(total, g.currency)} in all:`, ...(budget && !totals ? [`${budgetSpent(budget, g.currency, say, today)}.`] : []));
     for (const e of [...listed].sort((a, b) => newestFirst(b, a))) {
       const day = dayName(e.date, today);
       lines.push(isPayment(e) ? `${day}: ${titleOf(e, people)} ${say(e.amount, g.currency)}` : `${day}: ${e.what}, ${say(worthOf(e, g.currency), g.currency)}. ${[aboutCost(e, people), otherWords({ ...e, ...e.other }, g.currency, say)].filter(Boolean).join(", ")}`);

@@ -4,19 +4,24 @@
   "name": "Dashboard",
   "version": "1.36.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what changed since you last looked and what everyone is on today, whose turn it is for duties that go round and who covers when somebody is away, turn that to the team's week at a glance, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
+  "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. Keep several dashboards, each with its own name, colour and widgets, and go between them with tabs. In a team workspace, see what changed since you last looked and what everyone is on today, whose turn it is for duties that go round and who covers when somebody is away, turn that to the team's week at a glance, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Dashboard", "slots": ["full-page", "pane", "window"], "default": "full-page" }
   ],
-  "launcher": { "search": { "action": "dashboard.launcher.links.v1", "title": "Quick links" } },
+  "launcher": {
+    "search": { "action": "dashboard.launcher.links.v1", "title": "Dashboards and links" },
+    "commands": [
+      { "id": "new", "title": "New dashboard", "subtitle": "Start empty, from a ready-made one, or with a copy", "icon": "plus", "keywords": ["dashboard", "start page", "widgets", "tab"], "mode": "open", "view": "main", "input": { "newDashboard": true } }
+    ]
+  },
   "actions": [
     {
       "id": "dashboard.launcher.links.v1",
-      "title": "Find a quick link in the command bar",
-      "description": "For Mini's command bar, and for the person only: the web addresses in the person's own Quick links widgets, by their titles.",
+      "title": "Find a dashboard or a quick link in the command bar",
+      "description": "For Mini's command bar, and for the person only: the person's dashboards by name, and the web addresses in their own Quick links widgets, by their titles.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -36,7 +41,8 @@
           "template": { "type": "string", "enum": ["metric", "list", "chart", "table", "markdown", "progress", "timeline"] },
           "map": { "type": "object", "description": "Fields of the template as paths into the action's output, e.g. {\"items\": \"$.notes\", \"item\": {\"title\": \"$.title\"}}", "additionalProperties": true },
           "refreshSec": { "type": "integer", "minimum": 30 },
-          "size": { "type": "string", "enum": ["s", "m", "l", "xl"] }
+          "size": { "type": "string", "enum": ["s", "m", "l", "xl"] },
+          "dashboard": { "type": "string", "description": "Which dashboard, by its name, when the person has several. The one in front when left out" }
         },
         "required": ["title", "action", "template"]
       },
@@ -57,7 +63,8 @@
           "action": { "type": "string", "description": "Action id (kind action)" },
           "label": { "type": "string", "description": "Button text for a pinned action" },
           "input": { "type": "object", "description": "Input the pinned action is run with", "additionalProperties": true },
-          "size": { "type": "string", "enum": ["s", "m", "l", "xl"], "description": "One of the widget's sizes. Its usual one when left out" }
+          "size": { "type": "string", "enum": ["s", "m", "l", "xl"], "description": "One of the widget's sizes. Its usual one when left out" },
+          "dashboard": { "type": "string", "description": "Which dashboard, by its name, when the person has several. The one in front when left out" }
         },
         "required": ["kind", "app"]
       },
@@ -104,7 +111,7 @@
       "id": "dashboard.widgets.available.v1",
       "title": "Find widgets for the Dashboard",
       "description": "The widgets that can be added to the Dashboard: what each shows, its sizes, and whether it is there already. Use this before dashboard.tile.add.v1, or when the person asks what the Dashboard could show. For what is on it now, use dashboard.widgets.list.v1. Reads and changes nothing.",
-      "input": { "type": "object", "properties": { "query": { "type": "string", "description": "Words to look for in the title, what it shows or the app, like weather or notes. All of them when left out" }, "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The most to list. 40 when left out" } } },
+      "input": { "type": "object", "properties": { "query": { "type": "string", "description": "Words to look for in the title, what it shows or the app, like weather or notes. All of them when left out" }, "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The most to list. 40 when left out" }, "dashboard": { "type": "string", "description": "Which dashboard, by its name, when the person has several. The one in front when left out" } } },
       "output": {
         "type": "object",
         "properties": {
@@ -141,9 +148,9 @@
     {
       "id": "dashboard.widgets.list.v1",
       "title": "List what is on the Dashboard",
-      "description": "The widgets that are on the Dashboard of this workspace now, in their order, with the ids that dashboard.tile.update.v1 and dashboard.tile.remove.v1 take. Use this when the person asks what is there, or before you change it. What was just asked for shows once the Dashboard is open. For what could be added, use dashboard.widgets.available.v1.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "size": { "type": "string" }, "source": { "type": "string", "description": "The app and widget, or the action, it shows" } } } }, "layout": { "type": "object", "description": "The same as a layout to share, for dashboard.layout.apply.v1" }, "customsLeftOut": { "type": "integer", "description": "How many can not be in that layout" } }, "required": ["widgets"] },
+      "description": "The widgets that are on the Dashboard of this workspace now, in their order, with the ids that dashboard.tile.update.v1 and dashboard.tile.remove.v1 take. Use this when the person asks what is there, or before you change it. What was just asked for shows once the Dashboard is open. For what could be added, use dashboard.widgets.available.v1. When the person has several dashboards, it lists the one in front and names them all.",
+      "input": { "type": "object", "properties": { "dashboard": { "type": "string", "description": "Which dashboard, by its name, when the person has several. The one in front when left out" } } },
+      "output": { "type": "object", "properties": { "dashboard": { "type": "object", "description": "The dashboard this is, when there are several", "properties": { "id": { "type": "string" }, "name": { "type": "string" } } }, "dashboards": { "type": "array", "description": "All of them, in their order, when there are several", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } } } }, "widgets": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "size": { "type": "string" }, "source": { "type": "string", "description": "The app and widget, or the action, it shows" } } } }, "layout": { "type": "object", "description": "The same as a layout to share, for dashboard.layout.apply.v1" }, "customsLeftOut": { "type": "integer", "description": "How many can not be in that layout" } }, "required": ["widgets"] },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -182,7 +189,7 @@
       "id": "dashboard.layout.apply.v1",
       "title": "Replace the whole Dashboard with a layout",
       "description": "Replaces everything on the Dashboard with a shared layout: which widgets, in what order, at what size. Widgets that are not in it go, with their settings; only the ones the person made or pinned stay. Mini's layout picker calls this when the person chooses one. To change one widget use dashboard.tile.update.v1, and to add one dashboard.tile.add.v1. It shows the next time the Dashboard is open.",
-      "input": { "type": "object", "properties": { "name": { "type": "string" }, "items": { "type": "array", "maxItems": 40, "description": "All the widgets, in order: {\"widget\": \"builtin:clock\", \"size\": \"s\"} or {\"widget\": \"app:<appId>:<widgetId>\"}, as the layout of dashboard.widgets.list.v1 has them", "items": {} } }, "required": ["items"] },
+      "input": { "type": "object", "properties": { "name": { "type": "string" }, "items": { "type": "array", "maxItems": 40, "description": "All the widgets, in order: {\"widget\": \"builtin:clock\", \"size\": \"s\"} or {\"widget\": \"app:<appId>:<widgetId>\"}, as the layout of dashboard.widgets.list.v1 has them", "items": {} }, "dashboard": { "type": "string", "description": "Which dashboard, by its name, when the person has several. The one in front when left out" } }, "required": ["items"] },
       "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
       "sideEffect": "local",
       "handler": "worker"
