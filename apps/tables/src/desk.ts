@@ -8,9 +8,12 @@ import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, 
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
-import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
-import { filtersTo, questionTo } from "./shifted";
-import { packLook, PLAIN, renamed, type Look } from "./views/look";
+import { answer, csvBytes, find, fits, holdsAnything, keep, type GridLayout, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
+import { filtersTo, questionTo, sortTo } from "./shifted";
+import { packLook, PLAIN, renamed, TABLE, type Look } from "./views/look";
+import type { Seen } from "./views/saved";
+import { Shelf } from "./views/shelf";
+import { layoutTo, widthsIn, widthsTo } from "./gridLook";
 import { keptBy, savedAs } from "./works";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, goneButKept, openFailure, saveFailure, type Failure } from "./words";
@@ -57,6 +60,8 @@ export interface SheetView extends SheetPlace, AskPlace {
   lastRow(): number;
   /** How it is being looked at: as a table, or in one of the other views (views/registry.ts). */
   look: Look;
+  /** The saved view it was put to (views/shelf.ts), by its id. The person may have changed something since. */
+  saved?: string;
   /** The widths the person gave the columns, while the file is open. */
   widths: (number | undefined)[];
   /** Where the table is to be scrolled to. Another object: go there now. */
@@ -127,6 +132,7 @@ export interface DeskDeps {
 const MAX_IDLE = 5;
 /** Words are looked for at once in a table up to this long, and after a short rest in a longer one. */
 const QUICK_ROWS = 5000;
+const clean = (o: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined));
 const all = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
 export class Desk {
@@ -139,7 +145,10 @@ export class Desk {
   private waits = new Map<string, ReturnType<typeof setTimeout>>();
   private computer = 0;
 
-  constructor(private readonly d: DeskDeps) {}
+  /** The views the person saved of each file. */
+  readonly saved: Shelf;
+
+  constructor(private readonly d: DeskDeps) { this.saved = new Shelf(this, d, () => this.tell()); }
 
   subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private tell(): void { for (const fn of [...this.listeners]) fn(); }
@@ -178,8 +187,10 @@ export class Desk {
       f.readOnly = st.kind === "symlink" ? "link" : st.readonly ? "locked" : null;
       return { bytes, stamp: { size: bytes.length, mtime: st.mtime } };
     }, async () => {
+      this.saved.leave(f);
       await this.place(f, await this.d.keep.recent(path).catch(() => null));
       if (!f.readOnly) await this.bringBack(f);
+      await this.saved.arrive(f);
     });
     this.note(f);
     return f;
@@ -206,7 +217,7 @@ export class Desk {
     const f = this.add(id, "", from.name);
     f.made = { key, ...(from.source ? { source: from.source } : {}), ...(from.example ? { example: true } : {}) };
     this.tell();
-    await this.load(f, async () => ({ bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 } }), undefined, () => newTable(from, this.dayFirst()));
+    await this.load(f, async () => ({ bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 } }), () => this.saved.arrive(f), () => newTable(from, this.dayFirst()));
     this.typed(f);
     return f;
   }
@@ -231,6 +242,7 @@ export class Desk {
       if (!r.ok) return { ok: false, words: copyFailure(name, r, "table") };
       const at = this.recentOf(f), { key } = f.made;
       await this.d.keep.remember({ ...at, path: name, at: this.now(), unsaved: 0 }).catch(() => {});
+      if (await this.saved.carry(f, name)) this.saved.forget(f);
       void this.d.keep.dropMade(key).catch(() => {});
       this.drop(f);
       await this.open(name);
@@ -300,7 +312,8 @@ export class Desk {
     if (at) {
       const { ask, ...place } = at, kept = unpackAsk(v.base, ask);
       Object.assign(v, place, kept, { byModel: kept.byModel, hand: kept.asked ? kept.only.filter((f) => has(kept.was, f)) : kept.only, at: { top: at.top, left: at.left } });
-      if (v.sort && v.sort.column >= v.base.columns.length) v.sort = null;
+      if (v.sort && [v.sort, ...(v.sort.also ?? [])].some((s) => s.column >= v.base.columns.length)) v.sort = null;
+      v.widths = widthsIn(v.base, v.look.sets[TABLE]);
     }
     // A long table is drawn first and its answer worked out after.
     if (v.asked && v.base.rows > QUICK_ROWS) this.calmly(key, 100, () => { this.reckon(v); this.arrange(v); this.tell(); }); else this.reckon(v);
@@ -422,7 +435,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     if (n && f.made && !how.drop && !this.wouldLose(f)) {
       void this.store(f).then(back);
       if (!how.quiet) this.d.toast(`${f.name} is kept on this device. You find it where you open a table.`);
-    } else if (f.made) void this.d.keep.dropMade(f.made.key).catch(() => {});
+    } else if (f.made) { void this.d.keep.dropMade(f.made.key).catch(() => {}); this.saved.forget(f); }
     else if (n && f.path && !this.wouldLose(f)) {
       void this.store(f).then(back);
       if (!how.quiet) this.d.toast(`Your ${count(n, "change")} to ${f.name} ${n === 1 ? "is" : "are"} kept for when you open it again.`);
@@ -432,7 +445,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.tell();
   }
   /** A table that is no file goes for good, unlike one that is closed. */
-  discard(f: OpenFile): void { if (!f.made) return; const { key } = f.made; this.drop(f); void this.d.keep.dropMade(key).catch(() => {}); this.tell(); }
+  discard(f: OpenFile): void { if (!f.made) return; const { key } = f.made; this.drop(f); void this.d.keep.dropMade(key).catch(() => {}); this.saved.forget(f); this.tell(); }
   private drop(f: OpenFile): void {
     this.stops.get(f)?.abort();
     clearTimeout(this.waits.get(`draft:${f.id}`));
@@ -482,9 +495,34 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   setChoices(kind: string, change: Record<string, unknown>): void {
     const f = this.front, v = this.view();
     if (!f || !v) return;
-    v.look = { ...v.look, sets: { ...v.look.sets, [kind]: Object.fromEntries(Object.entries({ ...v.look.sets[kind], ...change }).filter(([, x]) => x !== undefined)) } };
+    v.look = { ...v.look, sets: { ...v.look.sets, [kind]: clean({ ...v.look.sets[kind], ...change }) } };
     this.note(f);
     this.tell();
+  }
+  /** Something about how the sheet is seen changed that only the place holds. */
+  keepPlace(f = this.front): void { if (f) this.note(f); this.tell(); }
+  /** Puts the sheet in front the way a saved view has it. An answer on screen goes: a view is of the rows, not of a question. */
+  seeAs(seen: Seen, saved?: string, f = this.front, v = this.view(f)): void {
+    if (!f || !v) return;
+    const only = [...seen.only];
+    Object.assign(v, { look: seen.look, sort: seen.sort, words: seen.words, only, hand: only, saved, asked: null, answer: null, was: [], chosen: null, byModel: undefined, past: [], turn: "", spoken: "", talk: { words: "" }, before: {}, top: 0, left: 0, at: { top: 0, left: 0 } });
+    if (seen.look.kind === TABLE) v.widths = widthsIn(v.shown, seen.look.sets[TABLE]);
+    this.counted(f, v);
+  }
+  /** Lays the table out in another way: which columns, groups, colours. With `said`, something went out of sight, and Undo brings it back. */
+  layOut(change: Partial<GridLayout>, said?: string): void {
+    const f = this.front, v = this.view();
+    if (!f || !v) return;
+    const to = layoutTo(v.shown, change), was = v.look.sets[TABLE] ?? {}, back = Object.fromEntries(Object.keys(to).map((k) => [k, was[k]]));
+    this.setChoices(TABLE, to);
+    if (said) this.d.toast(said, "Undo", () => { if (this.view(f) === v && this.front === f) this.setChoices(TABLE, back); });
+  }
+  /** The widths the person gave. An edge that is dragged says a new one with every step, so they are kept when it rests. */
+  setWidths(widths: (number | undefined)[]): void {
+    const f = this.front, v = this.view();
+    if (!f || !v) return;
+    v.widths = widths;
+    this.later(`widths:${f.id}`, 400, () => { v.look = { ...v.look, sets: { ...v.look.sets, [TABLE]: clean({ ...v.look.sets[TABLE], ...widthsTo(v.shown, v.widths) }) } }; this.note(f); });
   }
   setWords(words: string): void {
     const f = this.front, v = this.view();
@@ -833,6 +871,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     const all = rowsIn(edits.rows(sheet)), gone = new Set(fix.rows.map((place) => all[place]));
     return this.reshape((e) => ({ shape: { rows: runsOf(rowsIn(e.rows(sheet)).filter((r) => !gone.has(r))) }, at: { row: all[fix.rows[0]] ?? 0, col: 0 } }));
   }
+  /** Says that something of how a view looks went away, with a way back. What is in the cells has `typeSaid`. */
+  offer(words: string, back: () => void): void { this.d.toast(words, "Undo", back); }
   private done(f: OpenFile, words: string): void {
     const at = f.edits.mark();
     const step = f.edits.last;
@@ -853,7 +893,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     try { bytes = csvBytes(v.shown); } catch (e) { this.d.toastError(e instanceof Error ? e.message : String(e)); return false; }
     for (let n = 1; n <= 50; n++) {
       const as = another(name, n), r = await writeNew(this.d.disk, joinPath(folder, as), bytes);
-      if (r.ok) { f.refused = null; await this.open(joinPath(folder, as)); this.d.toast(`Saved as ${as}. You are in the copy now.`); return true; }
+      if (r.ok) { f.refused = null; await this.saved.carry(f, joinPath(folder, as), f.sheet); await this.open(joinPath(folder, as)); this.d.toast(`Saved as ${as}. You are in the copy now.`); return true; }
       if (r.why !== "exists") { this.d.toastError(copyFailure(as, r)); return false; }
     }
     this.d.toastError("There are many copies with this name already. Remove some and try again.");
@@ -889,15 +929,15 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       const had = v.shown.rows, shape = f.edits.shape(i), was = v.shape, before = v.shown;
       v.shown = withChanges(v.base, f.edits.changed(i));
       const { rows } = v.shown;
-      if (shape !== was) { v.shape = shape; this.follow(v, was, had, before.columns.length, before); } else if (rows !== had) v.rows = [...v.rows.filter((r) => r < rows), ...all(rows).slice(had)];
+      if (shape !== was) { v.shape = shape; const to = this.follow(v, was, had, before.columns.length, before); if (to) this.saved.follow(f, i, before, v.shown, to); } else if (rows !== had) v.rows = [...v.rows.filter((r) => r < rows), ...all(rows).slice(had)];
       if (f.made || shape?.columns !== was?.columns) this.calmly(`starters:${f.id}:${i}`, rows <= QUICK_ROWS ? 60 : 300, () => { v.starters = holdsAnything(v.shown) ? starters(v.shown) : []; this.tell(); });
       if (!v.asked) continue;
       const again = () => { const chosen = v.chosen; this.reckon(v); if (chosen && !v.chosen) this.arrange(v); };
       if (rows <= QUICK_ROWS) again(); else this.calmly(`reckon:${f.id}:${i}`, 250, () => { again(); this.tell(); });
     }
   }
-  /** Rows or columns came or went: the rows on screen, the order, the conditions and the question go by their places, which moved. */
-  private follow(v: SheetView, was: Shape | undefined, had: number, wide: number, before: FileSheet): void {
+  /** Rows or columns came or went: the rows on screen, the order, the conditions and the question go by their places, which moved. Says where a column is now, when they did. */
+  private follow(v: SheetView, was: Shape | undefined, had: number, wide: number, before: FileSheet): ((col: number) => number) | undefined {
     const { base } = v, now = v.shape, numbers = (s: Shape | undefined, n: number): Int32Array => rowsIn(s?.rows ?? [[0, n]]);
     if (was?.rows !== now?.rows || v.shown.rows !== had) {
       const old = numbers(was, had), next = numbers(now, v.shown.rows), place = new Map<number, number>();
@@ -909,10 +949,10 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
         v.rows = shown;
       }
     }
-    if (was?.columns === now?.columns) return;
+    if (was?.columns === now?.columns) return undefined;
     const own = base.columns.map((_, i) => i), old = was?.columns?.map((c) => c.col) ?? own.slice(0, wide), next = now?.columns?.map((c) => c.col) ?? own, to = (c: number): number => next.indexOf(old[c]);
-    v.sort = v.sort && to(v.sort.column) >= 0 ? { ...v.sort, column: to(v.sort.column) } : null;
-    if (v.before.sort) v.before.sort = to(v.before.sort.column) >= 0 ? { ...v.before.sort, column: to(v.before.sort.column) } : null;
+    v.sort = sortTo(v.sort, to);
+    if (v.before.sort) v.before.sort = sortTo(v.before.sort, to);
     // The questions before this one speak of columns by where they stood.
     v.past = []; v.turn = "";
     v.widths = next.map((id) => v.widths[old.indexOf(id)]);
@@ -923,6 +963,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     // A question about a column that is gone says nothing any more.
     if (v.asked && !asked) { Object.assign(v, { asked: null, only: v.was, hand: v.was, was: [], chosen: null, byModel: undefined, answer: null, talk: { words: "" }, before: {} }); this.arrange(v); }
     else { v.asked = asked; if (v.only.length !== kept) { this.reckon(v); this.arrange(v); } }
+    return to;
   }
   /** After the changes changed: the screen now, the storage in a moment. */
   private typed(f: OpenFile): void {
@@ -960,7 +1001,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   }
   private recentOf(f: OpenFile): Recent {
     const places: Record<string, SheetPlace> = { ...this.places.get(f) };
-    for (const [i, v] of f.sheets) { const ask = packAsk(v.shown, v); places[i] = { sort: v.sort, words: v.words, top: v.top, left: v.left, ...(ask ? { ask } : {}), ...(packLook(v.look) ? { look: v.look } : {}) }; }
+    for (const [i, v] of f.sheets) { const ask = packAsk(v.shown, v); places[i] = { sort: v.sort, words: v.words, top: v.top, left: v.left, ...(ask ? { ask } : {}), ...(packLook(v.look) ? { look: v.look } : {}), ...(v.saved ? { saved: v.saved } : {}) }; }
     const unsaved = this.unsaved(f) || (this.aside.has(f) ? changesOf(this.aside.get(f) as Draft) : 0);
     return { path: f.path, at: f.usedAt, sheet: f.sheet, places, ...(unsaved ? { unsaved } : {}) };
   }
@@ -1031,6 +1072,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       const at = this.recentOf(f);
       if (f.path) { f.edits.leave(); void this.store(f); }
       await this.d.keep.remember({ ...at, path, at: this.now(), unsaved: 0 }).catch(() => {});
+      await this.saved.carry(f, path);
       this.drop(f);
       await this.open(path);
       this.d.toast(`Saved as ${name}. You are in the copy now.`);

@@ -31,7 +31,7 @@ export const canFrame = (layout: Layout, ids: readonly ShapeId[]): boolean => id
  * frame would cut it. The frame goes where the shapes were (their own frame, when they share one), at the depth of the
  * lowest of them, so it does not cover what was in front. Null when there is no shape to put it round.
  */
-export function frameAroundOps(layout: Layout, ids: readonly ShapeId[], id: ShapeId): DocOp[] | null {
+export function frameAroundOps(layout: Layout, ids: readonly ShapeId[], id: ShapeId, room = FRAME_ROOM): DocOp[] | null {
   const { doc, tree } = layout;
   const boxes = topLevel(tree, ids.filter((x) => isBox(doc.get(x))));
   if (!boxes.length) return null;
@@ -48,8 +48,8 @@ export function frameAroundOps(layout: Layout, ids: readonly ShapeId[], id: Shap
   const siblings = tree.children.get(parent) ?? [], first = siblings.findIndex((x) => boxes.includes(x));
   const low = first < 0 ? undefined : doc.get(siblings[first])?.parent.pos, under = first > 0 ? doc.get(siblings[first - 1])?.parent.pos ?? null : null;
   const pos = low !== undefined && (under === null || under < low) ? between(under, low) : edgePos(doc, tree, parent, "front");
-  const x = Math.floor(around.x) - FRAME_ROOM, y = Math.floor(around.y) - FRAME_ROOM;
-  const size = { w: Math.ceil(around.x + around.w) + FRAME_ROOM - x, h: Math.ceil(around.y + around.h) + FRAME_ROOM - y };
+  const x = Math.floor(around.x) - room, y = Math.floor(around.y) - room;
+  const size = { w: Math.ceil(around.x + around.w) + room - x, h: Math.ceil(around.y + around.h) + room - y };
   const bare: BoxShape = { kind: "frame", parent: { id: parent, pos }, x, y, ...size, rot: 0, ...DEFAULT_FILL.frame };
   const space = layout.space(parent), frame: BoxShape = { ...bare, ...placeIn(space, [1, 0, 0, 1, x, y], bare) };
   const inside = multiply(space, localMatrix(frame));

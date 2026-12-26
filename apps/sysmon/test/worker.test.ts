@@ -20,7 +20,7 @@ function ctx(over: Record<string, (args: any) => unknown> = {}) {
   } as unknown as WorkerCtx;
   return { c, calls };
 }
-const run = (id: string, c: WorkerCtx) => (worker as any)[id]({}, c);
+const run = (id: string, c: WorkerCtx, input: unknown = {}) => (worker as any)[id](input, c);
 
 describe("worker actions", () => {
   it("has a handler for every action in the manifest, and no others", () => {
@@ -46,6 +46,8 @@ describe("worker actions", () => {
     expect(await run("sysmon.cache.open.v1", c)).toEqual({ opened: true });
     expect(await run("sysmon.cache.clear.v1", c)).toEqual({ freedBytes: 5, folders: 1, skippedRunning: [] });
     expect(calls.map((x) => [x.op, x.args])).toEqual([["reveal", { category: "caches" }], ["clearCache", { category: "caches" }]]);
+    await run("sysmon.cache.clear.v1", c, { kinds: ["pages"] });
+    expect(calls.at(-1)?.args).toEqual({ category: "caches", kinds: ["pages"] });
   });
   it("both widgets return valid WidgetData", async () => {
     const { c, calls } = ctx();

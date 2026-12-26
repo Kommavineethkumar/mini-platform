@@ -16,7 +16,7 @@ import { between } from "./fractional";
 import { parseFlowchart, serializeFlowchart } from "./graph/mermaid";
 import type { Measure } from "./graph/measure";
 import { validGraph, type Graph, type GraphEdge, type GraphNode, type TreeNode } from "./graph/types";
-import { boardToGraph, colorOfBox, fillOfNode, graphToBoard, headOfArrow, kindOfNode, refusalFor, type Refused, type Skipped } from "./graphBoard";
+import { boardToGraph, colorOfBox, fillOfNode, graphToBoard, headOfArrow, kindOfNode, marksOf, refusalFor, type Refused, type Skipped } from "./graphBoard";
 import {
   MAX_TEXT, attached, boxOf, buildTree, edgePos, isBox, isConnector, removeOps, withContents,
   type BoxShape, type Connector, type Doc, type DocOp, type ParentId, type Shape, type ShapeId, type Tree,
@@ -42,8 +42,8 @@ export interface RefineBase {
 
 /** What of a shape a teammate's edit can change under a refine: everything but a box's place and size. */
 function stampOf(s: Shape): string {
-  if (isConnector(s)) return JSON.stringify(["line", attached(s.from) ? s.from.shape : null, attached(s.to) ? s.to.shape : null, s.fromHead, s.toHead, s.text ?? "", s.line ?? "", s.stroke, s.route]);
-  return JSON.stringify(["box", s.kind, s.fill, s.stroke, s.text ?? ""]);
+  if (isConnector(s)) return JSON.stringify(["line", attached(s.from) ? s.from.shape : null, attached(s.to) ? s.to.shape : null, s.fromHead, s.toHead, s.text ?? "", s.line ?? "", s.stroke, s.route, ...[s.curve, s.fromMark, s.toMark, s.weight, s.dash].map((v) => v ?? "")]);
+  return JSON.stringify(["box", s.kind, s.fill, s.stroke, s.text ?? "", ...[s.weight, s.dash, s.corners, s.sheer, s.shadow].map((v) => v ?? "")]);
 }
 
 const edgeKey = (from: string, to: string): string => `${from}\n${to}`;
@@ -255,6 +255,8 @@ export function refineOps(base: RefineBase, next: Graph, target: RefineTarget): 
       if ((e.label ?? "").trim() !== (was.label ?? "").trim()) patch.text = (e.label ?? "").slice(0, MAX_TEXT);
       if (headOfArrow(e.head ?? "arrow") !== headOfArrow(was.head ?? "arrow")) patch.toHead = headOfArrow(e.head ?? "arrow");
       if (headOfArrow(e.tail ?? "none") !== headOfArrow(was.tail ?? "none")) patch.fromHead = headOfArrow(e.tail ?? "none");
+      const ends = marksOf(e), had = marksOf(was);
+      for (const k of ["fromMark", "toMark"] as const) if (ends[k] !== had[k]) patch[k] = ends[k];
       if (Object.keys(patch).length) { updates.push({ op: "update", id, patch }); changes.linesChanged++; }
       continue;
     }

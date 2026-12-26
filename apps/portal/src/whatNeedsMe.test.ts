@@ -43,6 +43,13 @@ describe("whatNeedsMe", () => {
     expect(r.items.map(isWaiting)).toEqual([true, true, true, true, true, false]);
   });
 
+  it("keeps a reminder of a saved message and one that was not sent as rows of their own, beside what others wrote there", () => {
+    const at = { kind: "message" as const, conversationId: "c1", messageId: "x1" };
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], talks: [{ id: "c1", count: 2 } as never], notifications: [note("a", { ...at, createdAt: 3 }), note("b", { ...at, why: "saved", createdAt: 2 }), note("l", { ...at, messageId: "l", why: "unsent", createdAt: 1 })] });
+    expect(r.items.filter((x) => x.type === "notice").map((x) => x.key)).toEqual(["n:a", "n:b", "n:l"]);
+    expect(r.waiting).toBeGreaterThanOrEqual(3);
+  });
+
   it("puts an unread review ahead of other unread notices", () => {
     const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [
       note("m", { kind: "message", conversationId: "c", messageId: "x", createdAt: 50 }),
