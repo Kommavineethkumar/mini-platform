@@ -19,7 +19,7 @@ export function appUpdateBandLabel(version: string): string {
 /** The sheet's first line: "Released Nov 2, 2026 · pre-release", or what is known of it. Pure, so the wording is tested. */
 export function appUpdateFacts(a: Pick<Available, "published" | "prerelease">): string {
   const d = a.published ? new Date(a.published) : undefined;
-  const when = d && !Number.isNaN(d.getTime()) ? `Released ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "";
+  const when = d && !Number.isNaN(d.getTime()) ? `Released ${d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "";
   return [when, a.prerelease ? "pre-release" : ""].filter(Boolean).join(" · ");
 }
 
