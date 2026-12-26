@@ -84,3 +84,9 @@ describe("HistoryFeed", () => {
     expect(feed.typed("echo again", "s1", true)).toBe(true);
   });
 });
+
+it("takes one line out and keeps the rest", () => {
+  const h = new CommandHistory();
+  for (const l of ["a", "b", "c"]) h.add(l);
+  expect([h.remove("b"), h.remove("b"), h.list()]).toEqual([true, false, ["c", "a"]]);
+});

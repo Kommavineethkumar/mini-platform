@@ -11,7 +11,7 @@ import { Top, useEscape, Words } from "./parts";
 import { type Place, placeOf, readKept, setPlaceOf } from "./unfinished";
 
 /** `given`: a dish that is not in the person's cookbook, as it was when they began. It stays, also when a teammate takes it off meanwhile. */
-export function CookView({ id, name, servings, given, today, onBack }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void }) {
+export function CookView({ id, name, servings, given, today, onBack, onFinish = onBack }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void; /** The last step is done. */ onFinish?: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(given ?? null), [error, setError] = useState("");
   // The place is kept, so that looking something up elsewhere or closing Mini loses nothing.
   const [place, setPlace] = useState<Place>(() => placeOf(id, today) ?? { day: today, ticked: new Set(), step: 0, all: false, timers: {} });
@@ -61,7 +61,7 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
     onStart={(minutes, at) => set({ timers: { ...now.current.timers, [n]: { ...now.current.timers[n], [minutes]: at } } })} />;
   const last = step === steps.length - 1;
   /** Done with it: the ticks and the step are not kept for the next time. */
-  const finish = (): void => { setPlaceOf(id, null, today); onBack(); };
+  const finish = (): void => { setPlaceOf(id, null, today); onFinish(); };
   return (
     <>
       {top}

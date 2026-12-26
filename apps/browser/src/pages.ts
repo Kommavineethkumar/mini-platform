@@ -64,7 +64,7 @@ import { blockedTabs, blockFor, downloadVerdict, enforceTab, forgetBlocked, orgP
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { darkPending, darkStart } from "./darkPagesLab";
 import { holdStart } from "./hidePartsLab";
-import { noteFrameLoad, readFrameDocument } from "./frameRefused";
+import { forgetFrame, noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
@@ -1564,6 +1564,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
+  forgetFrame(tabId);
   firstVisit.delete(tabId);
   scrollRestore.delete(tabId);
   recordGen.delete(tabId);
@@ -3179,8 +3180,8 @@ export function onFrameLoad(tabId: string) {
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
   const href = doc?.URL ?? null;
   if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } });
-  // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
-  noteFrameLoad(tabId, iframeSrc.value[tabId], href);
+  // SET-39: a site that refused to be shown in a frame leaves it blank; the page then says so.
+  noteFrameLoad(tabId, iframeSrc.value[tabId], href, !!tab && !tab.private && !tab.agent);
   afterLoad(tabId);
   fire(tabId);
 }
