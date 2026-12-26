@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { api, explain } from "../api";
 import { LISTED, LISTED_MOST, isTrashed, type NoteView } from "../core";
+import type { BackTodo, Span } from "../lookback/model";
 import type { Announce, Sel } from "../ui/types";
 import { monthOf, readDay, type Day } from "./days";
 import { JournalPage } from "./JournalPage";
@@ -16,18 +17,21 @@ import type { Start } from "./useToday";
 export type JournalView = "month" | "year" | "look";
 export interface JournalLinks { onWikiLink: (title: string) => void; onLink: (url: string) => boolean; hasNote: (title: string) => boolean }
 /** Where the person is in the Journal. `from`: the note opened from it, which Back returns from; `back`: the note it was opened from. */
-interface Open { view: JournalView; day: string; month: string; from?: string; back?: string }
+interface Open { view: JournalView; day: string; month: string; span?: Span; from?: string; back?: string }
 
 /** Notes of days that are past the longest list, read one by one, at most this many. */
 const ONE_BY_ONE = 400;
 
 interface Older { ws: string | undefined; notes: NoteView[]; /** Not every note could be read, so a day may be missing. */ partly: boolean }
 
-export function useJournal({ on, ws, sel, notes, book, today, compact, blocked, others, closeOthers, leaveNote, links, openNote, openDay, setMood, upsert, announce, list }: {
+export function useJournal({ on, ws, sel, notes, book, today, compact, blocked, others, closeOthers, leaveNote, links, openNote, openDay, showLine, tick, openTag, setMood, upsert, announce, list }: {
   on: boolean; ws: string | undefined; sel: Sel; notes: NoteView[] | null; book: DayBook | null; today: string; compact: boolean;
   blocked: boolean; others: boolean; closeOthers: () => void; leaveNote: () => Promise<boolean>; links: JournalLinks;
   openNote: (id: string, byId?: boolean) => Promise<boolean>;
   openDay: (day: string, start?: Start, on?: (id: string) => void) => Promise<boolean>;
+  /** Bring a line of the note just opened in sight. */
+  showLine: (id: string, line: number) => void;
+  tick: (todo: BackTodo, done: boolean) => Promise<string | null>; openTag: (tag: string) => void;
   setMood: (day: string, mood: Mood | null) => Promise<string | null>;
   upsert: (n: NoteView, keepNewer?: boolean) => void; announce: Announce;
   /** As many notes as one answer holds, newest first. */
@@ -118,7 +122,9 @@ export function useJournal({ on, ws, sel, notes, book, today, compact, blocked, 
       </div>
     ),
     page: shown && open && (
-      <JournalPage key={`${ws}`} days={days} reading={reading} partly={!!older?.partly && older.ws === ws} today={today} compact={compact || !!open.back} view={open.view} day={open.day} month={open.month}
+      <JournalPage key={`${ws}`} days={days} reading={reading} partly={!!older?.partly && older.ws === ws} today={today} compact={compact || !!open.back} view={open.view} day={open.day} month={open.month} span={open.span ?? "week"} tick={tick}
+        openAt={(id, line) => { setOpen((o) => o && { ...o, from: id }); void openNote(id, true).then((ok) => { if (ok && line !== undefined) showLine(id, line); }); }}
+        openTag={(tag) => { if (compact) setOpen(null); openTag(tag); }}
         go={(to) => setOpen((o) => o && { ...o, ...to })} links={links} landing={!!open.from}
         openDay={(day, start) => openDay(day, start, (id) => setOpen((o) => o && { ...o, from: id }))} setMood={setMood}
         saved={(title) => !!all?.some((n) => n.title === title)} saveNote={saveNote} announce={announce} onBack={close} backLabel={open.back ? "Back to the note" : "Back to notes"} />

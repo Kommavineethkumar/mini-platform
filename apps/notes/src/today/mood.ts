@@ -33,6 +33,9 @@ export function moodOf(text: string): { mood?: Mood; rest: string } | null {
   return f && { ...(f.mood ? { mood: f.mood } : {}), rest: f.rest };
 }
 
+/** The line the mood stands on, 0 for the first; -1 when there is none. */
+export const moodLine = (text: string): number => find(text)?.line ?? -1;
+
 /** The note without its mood line: what there is to read. */
 export function withoutMood(text: string): string {
   const f = find(text);
