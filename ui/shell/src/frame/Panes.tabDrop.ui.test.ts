@@ -27,9 +27,9 @@ const drop = (zone: Element) => act(() => { zone.dispatchEvent(new Event("ondrop
 describe("Panes tab drop interaction", () => {
   it("offers both split edges and grows the layout on a left drop", () => {
     show();
-    expect(root.textContent).toContain("Left split"); expect(root.textContent).toContain("Right split");
+    expect(root.textContent).toContain("Open on the left"); expect(root.textContent).toContain("Open on the right");
     expect(occlusionReasons.value).toContain("browser-tab-drag");
-    drop(root.querySelector('[data-tab-drop="Left split"]')!);
+    drop(root.querySelector('[data-tab-drop="Open on the left"]')!);
     expect(layout.value.mode).toBe(2);
     expect(layout.value.items[0].params).toEqual({ tabId: "tab", adoptFrom: "a", moveTab: true });
     expect(layout.value.items[1].id).toBe("a");
@@ -43,7 +43,7 @@ describe("Panes tab drop interaction", () => {
   });
   it("offers New window at the three-column limit", () => {
     layout.value = { mode: 3, items: ["a", "b", "c"].map((id) => ({ id, appId, viewId: "main", slot: "pane" })) };
-    show(); expect(root.querySelector('[data-tab-drop="New window"]')).not.toBeNull(); expect(root.textContent).not.toContain("Left split");
+    show(); expect(root.querySelector('[data-tab-drop="New window"]')).not.toBeNull(); expect(root.textContent).not.toContain("Open on the left");
   });
   it.each(["blur", "dragend", "drop", "Escape"])("releases native-page occlusion on %s", async (event) => {
     if (event === "blur") onMac();
@@ -67,7 +67,7 @@ describe("Panes tab drop interaction", () => {
 
 it("keeps a right split visible below the automatic three-pane breakpoint", () => {
   winW.value = 1000;
-  show(); drop(root.querySelector('[data-tab-drop="Right split"]')!);
+  show(); drop(root.querySelector('[data-tab-drop="Open on the right"]')!);
   expect(layout.value.mode).toBe(2);
   expect(root.querySelectorAll("[data-pane]")).toHaveLength(2);
 });
