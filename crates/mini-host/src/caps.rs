@@ -6,7 +6,7 @@ use crate::dispatch::{self, Verdict};
 use crate::state::S;
 use crate::{apps, desktop_gate, portal};
 use mini_contract::{
-    now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, InstalledApp, InvokeRequest, MiniError, MiniResult, RequestKind,
+    now_ms, Actor, BoxFuture, CapCall, CapOutput, Context, ErrorCode, Event, InstalledApp, InvokeRequest, MiniError, MiniResult, RequestKind,
     RequestStatus, Scope, SideEffect,
 };
 use serde_json::{json, Value};
@@ -81,6 +81,14 @@ fn process_context(state: &S, ctx: &Context, app_id: &str, args: &Value) -> Mini
     })
 }
 
+/// The refusal for an app that has no install where the call runs.
+fn not_here(state: &S, app_id: &str) -> MiniResult<MiniError> {
+    Ok(match apps::find_app_arc(state, app_id)? {
+        Some(app) => MiniError::forbidden(format!("{} is not in this workspace.", app.manifest.name)).with_detail(json!({ "reason": "not_in_workspace", "appId": app_id })),
+        None => MiniError::forbidden("This app is not installed."),
+    })
+}
+
 /// The checked capability path, shared by the HTTP route and `HostEnv::cap` (workers).
 pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
     call_in(state, actor, app_id, ctx, cap, op, args, None, None).await
@@ -141,7 +149,9 @@ async fn call_as(
     } else {
         match apps::visible_app_arc(state, &ctx, &app_id)? {
             Some(a) => a,
-            None => apps::find_app_arc(state, &app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+            // Installed, but not for the place this call runs in: what was accepted for one workspace opens nothing in another. A
+            // view keeps its own place (above); this is a token without one, or a run whose place is gone.
+            None => return Err(not_here(state, &app_id)?),
         }
     };
     if !app.enabled {
@@ -154,17 +164,15 @@ async fn call_as(
     if cap == "host.git" && state.role == "mobile" {
         return Err(MiniError::new(ErrorCode::UnsupportedRole, "Git is only available where Mini runs on a computer."));
     }
-    // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
-    // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
-    // the person gave on an earlier request; a deny rule blocks it.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete") && !matches!(actor, Actor::User | Actor::System);
+    // Vault use is asked per use (CONTRACT § 3): accepting `vault` at install only lets the app ask. It is silent only
+    // under an explicit allow rule or an "always allow" the person gave on an earlier request of the same kind; a deny rule
+    // blocks it. Who started the action changes nothing: this code is only ever reached by an app's (the person's own pages
+    // use `/vault/items`), and a person who presses a button in an app has not said that it may read their saved logins.
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete");
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
         Err(e) if matches!(e.code, ErrorCode::CapabilityNotDeclared | ErrorCode::CapabilityNotGranted) && cap == "shell.views" => json!({}),
-        Err(e) if e.code == ErrorCode::CapabilityNotGranted && cap == "vault" => {
-            app.manifest.declares(cap).map(|c| Value::Object(c.constraints.clone())).unwrap_or(json!({}))
-        }
         Err(e) => return Err(e),
     };
     // `notify/toast`'s undo button runs an action as the person: the provider may only accept the calling app's
@@ -174,15 +182,16 @@ async fn call_as(
     } else {
         constraints
     };
-    if cap == "vault" && !per_use_vault && !matches!(actor, Actor::User | Actor::System) {
-        // Other vault ops (`use`) are refused by the provider for apps; keep the grant check.
-        dispatch::grant_constraints(state, &app, cap)?;
-    }
     if crate::service::asks_workspace(cap, op, &args) {
         crate::service::check_workspace_grant(state, &app)?;
     }
     if per_use_vault {
-        vault_check(state, &actor, &app, op, &args, &ctx).await?;
+        // An action the person or Mini started asks as the app whose code it runs.
+        let asker = match &actor {
+            Actor::User | Actor::System => Actor::App { app_id: app.id.clone() },
+            _ => actor.clone(),
+        };
+        vault_check(state, &asker, &app, op, &args, &ctx).await?;
     }
     // `host.desktop` reaches other programs: off until its Labs switch is on, off on this computer once any organisation
     // the person belongs to says so (not only the one the call runs in: a window of another program is the same window
@@ -304,7 +313,7 @@ async fn call_as(
                 if !provider.ops().contains(&op) {
                     return Err(MiniError::not_found(format!("{other} has no operation {op}.")));
                 }
-                provider.call(call).await
+                while_allowed(state, &app, cap, op, provider.call(call)).await
             }
             None => Err(MiniError::new(
                 ErrorCode::UnsupportedRole,
@@ -349,6 +358,37 @@ async fn call_as(
     result
 }
 
+/// Run a call that can leave something running, and hold it to the app's access for as long as it takes: the access is checked before a
+/// call starts, and the person may take it back while a terminal is opening or a command runs. A command that is waited for ends with
+/// this future (mini-caps kills its process group when the call is dropped). A terminal or a background program that got through is
+/// ended here, because the sweep of [`apps::access_taken`] may have run just before it was there to be found.
+async fn while_allowed(state: &S, app: &InstalledApp, cap: &str, op: &str, call: BoxFuture<'static, MiniResult<CapOutput>>) -> MiniResult<CapOutput> {
+    if !matches!(cap, "host.pty" | "host.process" | mini_caps::listen::CAPABILITY) {
+        return call.await;
+    }
+    let mut taken = state.taken.subscribe();
+    let gone = || dispatch::grant_constraints(state, app, cap).err();
+    // Taken back since the check in `call_as`, before anybody was listening.
+    if let Some(e) = gone() {
+        return Err(e);
+    }
+    let waited_for = cap == "host.process" && matches!(op, "run" | "runClosed" | "runOnline" | "confined");
+    tokio::pin!(call);
+    let out = loop {
+        tokio::select! {
+            out = &mut call => break out,
+            _ = taken.changed(), if waited_for => if let Some(e) = gone() { return Err(e) },
+        }
+    };
+    if out.is_ok() && matches!(op, "spawn" | "start" | "startClosed" | "startOnline" | "confinedStart" | "serve") {
+        if let Some(e) = gone() {
+            apps::end_work_of(state, &app.id, cap);
+            return Err(e);
+        }
+    }
+    out
+}
+
 /// `net.listen` opens a port on this computer, so only a view the person has open may ask: not an agent (whichever app it acts
 /// through), not a worker, a routine or anything else that runs with nobody there, and not a view opened over Relay, whose
 /// person sits at another computer than the one that would listen. The server ends with that view's stream.
@@ -389,8 +429,22 @@ fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op:
         && matches!(op, "list" | "create" | "delete" | "totpCode")
 }
 
+/// The one kind of vault use an "always allow" from a card is a yes to. A card no longer gives one (a saved login is high risk, so a
+/// lasting yes is a rule made in Settings), but people have them from before. It is what the card showed, so a yes to seeing the names of
+/// saved logins does not delete one: read from the request it was made from, or from `op`, where an update wrote it down
+/// (apps.rs). When neither is there any more, it is a yes to seeing the names, and the rest is asked.
+pub(crate) fn vault_yes_op(state: &crate::state::HostState, g: &mini_contract::Grant) -> String {
+    let kept = g.constraints.get("op").and_then(Value::as_str).map(str::to_string);
+    let asked = || crate::trust::action_of_grant(state, &g.id).and_then(|a| a.strip_prefix("cap:vault.").map(str::to_string));
+    kept.or_else(asked).unwrap_or_else(|| "list".into())
+}
+
+fn vault_yes_covers(state: &S, g: &mini_contract::Grant, op: &str) -> bool {
+    g.decision == mini_contract::RuleDecision::Allow && g.granted_by == dispatch::GRANTED_BY_REQUEST && vault_yes_op(state, g) == op
+}
+
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
-/// lets it through (never `saveLogin`, which is asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
+/// of the same kind ([`vault_yes_covers`]) lets it through (never `saveLogin`, which is asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
 /// question unless the person set a rule that says to ask; otherwise the person is asked (or an
 /// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
@@ -409,9 +463,7 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
             mini_contract::RuleDecision::Ask => {}
         }
     } else {
-        let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| {
-            g.decision == mini_contract::RuleDecision::Allow && g.granted_by == dispatch::GRANTED_BY_REQUEST
-        });
+        let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| vault_yes_covers(state, g, op));
         // A lasting yes never covers writing a password: saving a login is asked every time, whoever asks.
         if (always && op != "saveLogin") || vault_manages_own_items(actor, app, op) {
             return Ok(());
@@ -1720,6 +1772,25 @@ mod tests {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].action.as_deref(), Some("cap:vault.saveLogin"));
         assert!(!serde_json::to_string(&pending[0]).unwrap().contains("pw-not-on-the-card"));
+    }
+
+    /// An "always allow" is a yes to the kind of use its card showed: the rest is asked. One that nothing explains any more is a yes to
+    /// seeing the names, and an answer from an install or a no is none.
+    #[tokio::test]
+    async fn an_always_grant_covers_the_kind_of_use_it_was_given_for() {
+        let (_d, h) = host();
+        let app = plain_app("dev.test.keys", "Keys");
+        h.state.store.grant_insert(&always_vault_grant(&app.id)).unwrap();
+        for op in ["fill", "totpCode", "create", "delete"] {
+            let used = tokio::time::timeout(Duration::from_millis(300), vault_check(&h.state, &as_app(&app), &app, op, &json!({}), &here())).await;
+            assert!(used.is_err(), "{op} went through on a yes to seeing the names: {used:?}");
+        }
+        let kinds = |g: &mini_contract::Grant| ["list", "create", "fill", "totpCode", "delete"].into_iter().filter(|op| vault_yes_covers(&h.state, g, op)).collect::<Vec<_>>();
+        let given = |op: &str| mini_contract::Grant { constraints: json!({ "op": op }), ..always_vault_grant(&app.id) };
+        assert_eq!(kinds(&always_vault_grant(&app.id)), ["list"]);
+        assert_eq!(kinds(&given("fill")), ["fill"]);
+        assert!(kinds(&mini_contract::Grant { granted_by: "user".into(), ..given("list") }).is_empty(), "accepted at install");
+        assert!(kinds(&mini_contract::Grant { decision: mini_contract::RuleDecision::Deny, ..given("list") }).is_empty());
     }
 
     /// Another app saves a login through Vault's own action (the Browser's "Save login"): the card names the app that
