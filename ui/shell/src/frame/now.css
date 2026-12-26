@@ -9,7 +9,7 @@
 
 /* ---- in the bar ---- */
 .tb-now-it .now-ring { margin-inline: calc(-1 * var(--sp-05)) 0; }
-/* Names are cut early: the island in the middle has the room that is left between the two sides of the bar. */
+/* Names are cut early, for the island in the middle (nowModel.ts `barFaces` counts with these). */
 .tb-status .tb-now-it .tb-st-t { max-width: 14ch; }
 .tb-status .tb-now-it[data-now="next"] .tb-st-t { max-width: 11ch; }
 .tb-now-when { color: var(--muted); }
@@ -17,10 +17,6 @@
 .tb-now-it[data-waits]::after { content: ""; inline-size: 6px; block-size: 6px; flex: none; border-radius: var(--r-round); background: var(--agent); }
 .tb-status > .tb-now { flex: none; color: var(--tb-ink2, var(--muted)); }
 .tb-status > .tb-now:is(:hover, [aria-expanded="true"]) { background: var(--tb-fill, var(--hover)); color: var(--tb-ink, var(--ink)); }
-/* The words go first in a narrow window; the ring, the tip and the panel say the rest. */
-@media (max-width: 1280px) { .tb-now-it[data-now="next"] .tb-st-t { display: none; } }
-@media (max-width: 1100px) { .tb-status .tb-now-it .tb-st-t { max-width: 9ch; } }
-@media (max-width: 820px) { .tb-now-it:not([data-now="timers"]) .tb-st-t { display: none; } }
 
 /* ---- the panel ---- */
 .now-box { max-width: calc(100vw - var(--sp-4)); animation: now-in var(--dur-enter) var(--ease); }

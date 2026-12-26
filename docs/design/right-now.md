@@ -8,7 +8,7 @@ What runs in Mini was said in several places: one status slot with "N more" in t
 
 ## What a person meets
 
-- **In the bar:** up to two entries (they can choose one to four; a narrow bar shows fewer, so the island keeps its room), each an icon with a ring for how far it is and a few characters: "4:12", "62%", "in 8 min". After them one button with the number of the rest. When nothing runs, the button rests and Controls has a "Right now…" row instead.
+- **In the bar:** up to two entries (they can choose one to four; as the bar gets full, entries lose their words and then go to the button, so the island keeps its room), each an icon with a ring for how far it is and a few characters: "4:12", "62%", "in 8 min". After them one button with the number of the rest. When nothing runs, the button rests and Controls has a "Right now…" row instead.
 - **The panel** (press an entry or the button): every entry in groups, "Needs you" first, then calls, timers, agents, downloads, playing, other work, coming up and app status. Each row has the controls its app gave it (Pause, Stop, Add a minute, Cancel), a "…" menu with the rest, and opens the thing itself when its name is pressed. A run of an agent can be told something without leaving the page. A request can be reviewed, and declined where that is safe. An event with a call can be joined.
 - **Just ended:** what finished or failed, for six hours or until it is cleared, also after Mini was closed.
 - **Start a timer:** 5, 10 or 25 minutes, or the stopwatch.

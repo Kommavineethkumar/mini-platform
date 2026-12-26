@@ -21,7 +21,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { activityNow, activityState, routeAct } from "./islandActivities";
 import { nameOf, presented } from "./islandPresented";
 import {
-  GROUP_INFO, NOW_DEFAULT, barFits, barItems, comingUp, countsOf, endedFrom, endedKept, hideApp, isDefault, keepInBar, moveGroup, nowSections, readPrefs, showGroup, withEnded,
+  GROUP_INFO, NOW_DEFAULT, barItems, comingUp, countsOf, endedFrom, endedKept, hideApp, isDefault, keepInBar, moveGroup, nowSections, readPrefs, showGroup, withEnded,
   type NowEnded, type NowGroup, type NowItem, type NowPrefs,
 } from "./nowModel";
 import { PREVIEW } from "./packPreview";
@@ -31,7 +31,7 @@ import { addDays, startOfDay } from "./quickAdd";
 import { entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { statusView, wireStatus } from "./status";
-import { activeContext, appById, eventTaps, failToast, islandEntries, navigate, openView, pendingRequests, readSetting, reviewRequestId, sidebarMode, toast, winW } from "./store";
+import { activeContext, appById, eventTaps, failToast, islandEntries, navigate, openView, pendingRequests, readSetting, reviewRequestId, toast } from "./store";
 import { buttonAllowed } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
 
@@ -133,10 +133,8 @@ const onIsland = computed((): string | undefined => {
   const own = runs.value.filter((r) => r.appId === top.appId);
   return own.length === 1 && (top.kind === "agent" || top.appId === AGENT_APP) ? `run:${top.appId}/${own[0]?.runId}` : top.key;
 });
-const SIDEBAR_W = 270;
-const fits = computed(() => barFits(winW.value - (sidebarMode.value === "full" ? SIDEBAR_W : 0)));
 /** What the bar shows. `taken`: how many of its places something more pressing has. */
-export const nowBar = (taken: number): NowItem[] => barItems(nowList.value, nowPrefs.value, clock.value, { island: onIsland.value, taken, fits: fits.value });
+export const nowBar = (taken: number): NowItem[] => barItems(nowList.value, nowPrefs.value, clock.value, { island: onIsland.value, taken });
 
 /** How much else runs or waits that neither the bar nor the island says. */
 export const nowMore = (shown: readonly NowItem[]): number =>

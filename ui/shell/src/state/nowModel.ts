@@ -237,7 +237,7 @@ export const keepInBar = (p: NowPrefs, key: string, on: boolean): NowPrefs => ({
  * entry each before any has a second, so three downloads never push out the timer. `island`: the entry the island in the middle of the
  * bar says already. `room`: how many of the places something more pressing has taken (offline, an update).
  */
-export function barItems(sections: readonly NowSection[], p: NowPrefs, now: number, { island, taken = 0, fits: room = BAR_MOST }: { island?: string; taken?: number; /** How many the bar has room for. */ fits?: number } = {}): NowItem[] {
+export function barItems(sections: readonly NowSection[], p: NowPrefs, now: number, { island, taken = 0 }: { island?: string; taken?: number } = {}): NowItem[] {
   const all = sections.flatMap((s) => s.items);
   const kept = p.pins.flatMap((k) => all.find((x) => x.key === k) ?? []);
   const fits = (x: NowItem) => !kept.includes(x) && x.key !== island && !x.stale && !p.hide.includes(x.appId)
@@ -245,10 +245,27 @@ export function barItems(sections: readonly NowSection[], p: NowPrefs, now: numb
   const lines = p.order.filter((g) => !p.off.includes(g)).map((g) => (sections.find((s) => s.group === g)?.items ?? []).filter(fits));
   const turns: NowItem[] = [];
   for (let n = 0; lines.some((l) => l.length > n); n++) for (const l of lines) if (l[n]) turns.push(l[n]);
-  return [...kept, ...turns].slice(0, Math.max(kept.length ? 1 : 0, Math.min(p.most, room) - taken));
+  return [...kept, ...turns].slice(0, Math.max(kept.length ? 1 : 0, p.most - taken));
 }
-/** How many entries a bar this wide has room for beside the island in its middle, whatever was chosen. */
-export const barFits = (width: number): number => (width < 880 ? 1 : width < 1120 ? 2 : BAR_MOST);
+
+/** How an entry stands in the bar: with its words, only with when it starts (what comes up), or as its icon alone. */
+export type NowFace = "words" | "when" | "icon";
+const ICON_W = 36, CHAR_W = 7.5;
+/** About how wide an entry is with its words, as now.css cuts them. */
+const wordsWidth = (x: NowItem): number => ICON_W + (x.group === "next" ? 80 + 6 + x.short.length * CHAR_W : x.short ? Math.min(14, x.short.length) * CHAR_W : Math.min(14, x.title.length) * CHAR_W);
+/** The faces of `items` in `room` px, so the island in the middle of the bar keeps its own: every entry has its icon first, then the words of
+ *  the first ones as far as they go. An entry whose icon has no room is left to the button; the first always stands. */
+export function barFaces(items: readonly NowItem[], room: number, icons: boolean): NowFace[] {
+  const n = Math.min(items.length, Math.max(1, Math.floor(room / ICON_W)));
+  let left = room - n * ICON_W;
+  return items.slice(0, n).map((x) => {
+    if (icons) return "icon";
+    const words = wordsWidth(x) - ICON_W, when = x.group === "next" ? x.short.length * CHAR_W + 6 : Number.POSITIVE_INFINITY;
+    const face: NowFace = words <= left ? "words" : when <= left ? "when" : "icon";
+    left -= face === "words" ? words : face === "when" ? when : 0;
+    return face;
+  });
+}
 
 // ---------------------------------------------------------------- what ended
 

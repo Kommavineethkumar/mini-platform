@@ -4,8 +4,8 @@ import type { PresentedActivity } from "@mini/sdk/island";
 import type { Thing } from "./dayGlance";
 import {
   endedFrom, endedKept,
-  NOW_DEFAULT, NOW_GROUPS, barFits, barItems, comingUp, countsOf, hideApp, isDefault, itemWords, keepInBar, moveGroup, nowSections, partOf, readPrefs, showGroup, summaryWords, withEnded,
-  type NowEnded, type NowInput, type NowPrefs,
+  NOW_DEFAULT, NOW_GROUPS, barFaces, barItems, comingUp, countsOf, hideApp, isDefault, itemWords, keepInBar, moveGroup, nowSections, partOf, readPrefs, showGroup, summaryWords, withEnded,
+  type NowEnded, type NowInput, type NowItem, type NowPrefs,
 } from "./nowModel";
 import type { TailRun } from "./pointerTail";
 
@@ -126,8 +126,17 @@ describe("the words", () => {
   });
 });
 
-it("leaves the island its room in a narrow bar", () => {
-  expect([760, 879, 930, 1166, 1900].map(barFits)).toEqual([1, 1, 2, 4, 4]);
+describe("the room there is", () => {
+  const x = (group: NowItem["group"], short: string, title = "Compare three hosting plans"): NowItem => ({ key: title + short, group, appId: "a", appName: "A", own: false, title, sub: "", short, icon: "x", buttons: [], from: { of: "activity", key: "k" } });
+  const list = [x("timers", "14:58"), x("next", "in 8 min"), x("agents", "")];
+  it("gives every entry its icon first, then the first ones their words", () => {
+    expect(barFaces(list, Number.POSITIVE_INFINITY, false)).toEqual(["words", "words", "words"]);
+    expect(barFaces(list, 230, false)).toEqual(["words", "when", "icon"]);
+    expect(barFaces(list, 150, false)).toEqual(["words", "icon", "icon"]);
+    expect(barFaces(list, 80, false)).toEqual(["icon", "icon"]);
+    expect(barFaces(list, 0, false)).toEqual(["icon"]);
+    expect(barFaces(list, 900, true)).toEqual(["icon", "icon", "icon"]);
+  });
 });
 
 describe("what ended, written down", () => {
