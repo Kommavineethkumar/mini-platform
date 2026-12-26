@@ -3,6 +3,7 @@
 // The rules and the lanes are entries of the session's own room, so both rooms are opened for a moment, without anyone showing as there.
 import type { MiniCollab } from "@mini/sdk";
 import { laneCopies } from "./laneItems";
+import { shapeOf, type ShapeLane } from "./laneShape";
 import { keepOrder, keptOrder } from "./cardOrder";
 import { FREE_VOTES, LIMITS, roomOf, RULES_ID, rulesOf, validItem, type Item, type Kind, type Person, type VoteRules } from "./model";
 import { roomSettled } from "./trail";
@@ -55,15 +56,16 @@ export async function copyLanes(collab: MiniCollab | undefined, from: string, to
   } catch { /* the cards are there all the same */ } finally { for (const room of opened) room.close(); }
 }
 
-/** The voting rules of a session that is not open here, read once without anyone showing as there. Null when they cannot be read. */
-export async function rulesIn(collab: MiniCollab | undefined, session: string): Promise<VoteRules | null> {
+/** The voting rules and own lanes of a session that is not open here, read once without anyone showing as there. Null when they cannot be read. */
+export async function setupIn(collab: MiniCollab | undefined, session: string, kind: Kind): Promise<{ rules: VoteRules; lanes?: ShapeLane[] } | null> {
   if (!collab) return null;
   try {
     const room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     try {
       await roomSettled(room as never);
       if (room.status !== "live" && room.status !== "offline") return null;
-      return rulesOf(room.entries());
+      const entries = room.entries(), lanes = shapeOf(entries, kind);
+      return { rules: rulesOf(entries), ...(lanes ? { lanes } : {}) };
     } finally { room.close(); }
   } catch { return null; }
 }

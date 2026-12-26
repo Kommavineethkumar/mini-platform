@@ -29,6 +29,8 @@ describe("an inbox row's words", () => {
       [{ ...base, kind: "message", conversationId: "cv", messageId: "m1" }, "Rae", "mentioned you in"],
       [{ ...base, kind: "message", conversationId: "cv", messageId: "m1", why: "reply" }, "Rae", "replied to you in"],
       [{ ...base, kind: "message", conversationId: "cv", messageId: "m1", why: "direct" }, "Rae", "sent you"],
+      [{ ...base, kind: "message", conversationId: "cv", messageId: "m1", why: "saved" }, "You", "asked to come back to Rae's message in"],
+      [{ ...base, kind: "message", conversationId: "cv", messageId: "l1", why: "unsent" }, "Portal", "could not send your message to"],
     ];
     for (const [n, who, action] of rows) expect(notificationWords(n)).toEqual({ who, action });
   });

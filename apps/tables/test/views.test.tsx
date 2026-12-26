@@ -27,7 +27,7 @@ describe("what is kept of a view", () => {
   it("keeps nothing for a plain table and drops what is no view", () => {
     expect(packLook(PLAIN)).toBeUndefined();
     expect(readLook({ kind: "board", sets: { board: { by: 1 }, "Not one": {}, calendar: 3 } })).toEqual({ kind: "board", sets: { board: { by: 1 } } });
-    for (const bad of [null, "board", {}, { kind: 4 }, { kind: "../x" }, { kind: "board", sets: { board: { x: "y".repeat(30_000) } } }]) expect(readLook(bad)).toBeUndefined();
+    for (const bad of [null, "board", {}, { kind: 4 }, { kind: "../x" }, { kind: "board", sets: { board: { x: "y".repeat(70_000) } } }]) expect(readLook(bad)).toBeUndefined();
   });
 });
 

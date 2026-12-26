@@ -1,0 +1,80 @@
+@import "./preview.css";
+/* The theme gallery (ThemeGallery.tsx), the editor and the import. */
+.mini-dialog:is(.tg, .te, .timp) > .db > * { flex: none; }
+.tg-gap { flex: 1; }
+.tg-bar { position: sticky; top: -14px; /* style-ok: the dialog body's own padding, so the row stops at its edge */ z-index: 1; /* style-ok: over the cards that scroll under it */ margin-block: -14px 0; /* style-ok: the same padding */ padding-block: var(--sp-3) var(--sp-2); background: var(--tg-ground, var(--sheet)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.tg-find { flex: 1 1 calc(var(--sp-12) * 4); min-width: 0; }
+.tg-modes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--hit-lg); font-size: var(--fs-body); }
+.tg-modes .mini-seg { margin-inline-start: auto; max-width: 100%; }
+.tg-mode { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.tg-mode em { font-style: normal; color: var(--muted); }
+.tg-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
+.tg-said { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-sm); }
+.tg-said > span { flex: 1; min-width: 0; min-height: var(--hit-sm); display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.tg-all { display: flex; flex-direction: column; gap: var(--sp-5); }
+:is(.tg-all, .te-list) h3 { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.tg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--sp-12) * 5)), 1fr)); gap: var(--sp-4) var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.tg-card { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.tg-use { display: block; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; cursor: pointer; transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.tg-use:hover { transform: translateY(-2px); box-shadow: var(--card-lift); }
+.tg-use:active { transform: none; }
+.tg-use:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 3px; }
+.tg-card[data-on] .tg-use { box-shadow: 0 0 0 var(--bw-strong) var(--sheet), 0 0 0 calc(2 * var(--bw-strong)) var(--ink); }
+.tg-foot { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding-inline-start: var(--sp-05); }
+.tg-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tg-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.tg-note { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.tg-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-note[data-uses] { color: var(--ink); }
+.tg-more .btn { padding-inline: var(--sp-15); }
+.tg-rename { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.tg-rename > :first-child { flex: 1; min-width: 0; }
+.tg-card[data-on] [data-mark="cursor"], .tg-use:is(:hover, :focus-visible) [data-mark="cursor"], .tp-big [data-mark="cursor"] { animation: tp-blink 1.1s steps(1) infinite; /* style-ok: a cursor's own beat, off under reduced motion below */ }
+@keyframes tp-blink { 50% { opacity: 0; } }
+
+/* The editor: the picture and what is hard to read stay in sight, the colours scroll beside them. */
+.te-cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+.te-see { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.te-check { font-size: var(--fs-sm); }
+.te-check-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); }
+.te-check b, .te-good { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.te-check-h b svg, .te-bad { color: var(--warn-ink); }
+.te-check p { margin: var(--sp-1) 0 0; color: var(--muted); }
+.te-check ul { max-height: calc(var(--sp-12) * 4); margin: var(--sp-1) 0 0; padding: 0 1px; overflow: auto; list-style: none; }
+.te-check li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; border-top: 1px solid var(--hair-0); }
+.te-check li > span:nth-child(2) { flex: 1; min-width: 0; }
+.te-check small { color: var(--muted); font-size: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.te-dot { flex: none; width: var(--sp-3); height: var(--sp-3); border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair); forced-color-adjust: none; }
+.te-list { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.te-list h3 { margin: var(--sp-2) 0 0; }
+.te-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.te-color { position: relative; display: flex; align-items: flex-end; gap: var(--sp-2); min-width: 0; border-radius: var(--r-md); }
+.te-color:has(input[type="color"]:focus-visible) .te-name { color: var(--ink); }
+.te-code { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.te-code .inp { width: 100%; min-width: 0; font-family: var(--mono); font-size: var(--fs-sm); }
+.te-name { color: var(--ink2); font-size: var(--fs-sm); }
+.te-bad { position: absolute; inset-inline-end: var(--sp-2); bottom: calc((var(--field-h) - 13px) / 2); /* style-ok: centres the 13px sign in the field */ display: inline-flex; pointer-events: none; }
+.te-table { display: grid; grid-template-columns: max-content repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); align-items: center; }
+.te-row { display: contents; }
+.te-head { color: var(--muted); font-size: var(--fs-sm); }
+
+/* The import. */
+.timp-paste { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.timp-paste > :first-child { align-self: stretch; }
+.timp-bad { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; color: var(--danger-ink); font-size: var(--fs-sm); list-style: none; overflow-wrap: anywhere; }
+.timp-found { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.timp-found li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: center; }
+.timp-found li[data-off] .tp { opacity: var(--op-dim); }
+.timp-words { min-width: 0; overflow-wrap: anywhere; }
+.timp-words p { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+
+@media (max-width: 720px) {
+  .te-cols { grid-template-columns: minmax(0, 1fr); }
+  .te-see, .tg-bar { position: static; }
+  .tg-bar { margin-block: 0; padding-block: 0; }
+  .tg-modes .mini-seg { margin-inline-start: 0; }
+}
+@media (max-width: 480px) { .timp-found li { grid-template-columns: minmax(0, 1fr); } .tg-mode em { display: none; } }
+:root[data-motion="reduced"] :is(.tg-use, .tp [data-mark="cursor"]) { animation: none; transition: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.tg-use, .tp [data-mark="cursor"]) { animation: none !important; transition: none; transform: none; } }
+@media (forced-colors: active) { .tp { border: 1px solid CanvasText; } .tg-card[data-on] .tg-use { outline: 2px solid Highlight; outline-offset: 2px; } }

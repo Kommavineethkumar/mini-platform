@@ -35,6 +35,8 @@ src/sample/          the sample document (written by sample/make.mjs) and the wo
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages, keep.ts keeps them past the 30 recents, marks.ts is the flags and words for what Study has marked)
+src/library/         the library: every PDF read or put aside, as covers or a list, with statuses, collections and work on several (below)
+src/log/             the reading log: what counts as reading (track.ts), the week, the goal, what was finished (below)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
@@ -69,6 +71,24 @@ vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
   re-renders a page. `Auto` follows Mini's theme (`mini.on("theme")`); an explicit mode wins.
 * **Auto view.** Narrower than 640 px (a phone, a thin pane) shows the reading view; wider draws pages. An explicit Pages or
   Reading view choice (Appearance › More options › Show as) wins.
+
+## The library and the reading log (`src/library/`, `src/log/`)
+
+Two quiet buttons under Continue reading, there once something was read. The start screen stays short until one is pressed; the library then
+stands in its place until the person goes back (`mini.reader.library.view.v1`). Everything stays in `storage.kv` on this device, by workspace.
+
+* **What is on the shelf** (`model.ts`). Every PDF with a kept page: opening one keeps its record past the 30 recents (`shelf/keep.ts`, 600), and
+  every one the person put aside. `statusOf` says To read, Reading or Finished: from the page, unless the person said otherwise, and their word
+  holds until the reading goes past it. Collections are lists of paths. A PDF that was renamed is found by `home/`'s old paths, so nothing is moved.
+* **Changes** go on top of what is stored now (`swapped`), show at once and have an Undo that puts back only what they touched (`restored`).
+* **Covers** (`covers.ts`): the first page as a small JPEG, drawn while the PDF is open or, for a card in sight, one PDF after another while the
+  start screen shows; opening a PDF ends that at once. Without one, a sheet of paper with the title.
+* **What counts as reading** (`track.ts`, pure). A page in front for under 8 s is leafing. Without a key, a scroll or the pointer a page counts for
+  what its words usually take, and up to the slowest reader's time once there is a sign of somebody. A page is read after the time its words take at
+  600 a minute. Nothing counts while the view is hidden or presents, or for a PDF from the computer, which has no path.
+* **Finished** is written when the last page was read and at least half of the others were, or when the person says so.
+* **No nagging**: no streaks, no reminders, nothing said about a day without reading. A goal is a line in the picture. The log can be turned off
+  and cleared. No action, widget or tool reads any of it.
 
 ## Labs tools beside the page (`src/labs/`)
 

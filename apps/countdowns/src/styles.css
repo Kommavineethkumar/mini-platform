@@ -43,3 +43,93 @@ body { margin: 0; overflow: hidden; }
 .cd-clear { padding: var(--sp-3) var(--sp-2) 0; }
 .cd-dot { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--peer, var(--muted)); }
 .cd-foot-start { margin-inline-end: auto; }
+.cd-next { color: var(--ink2); font-size: var(--fs-sm); }
+/* How far along it is, as a hair under the words. */
+.cd-thin { display: block; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.cd-thin > span { display: block; height: 100%; border-radius: inherit; background: var(--peer, var(--home-tone)); }
+
+/* ---------------------------------------------------------------- one countdown, large */
+.cd-page { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cd-bar { display: flex; align-items: center; gap: var(--sp-2); }
+.cd-bar > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
+.cd-gap { flex: 1; }
+.cd-cover { position: relative; height: clamp(150px, 30vh, 230px); border-radius: var(--c-card-r, var(--r-3xl)); box-shadow: var(--c-card-sh, var(--card-lift)); overflow: hidden; background: color-mix(in oklab, var(--cv) 15%, var(--raised)); }
+.cd-cover > .btn { position: absolute; inset-block-start: var(--sp-3); inset-inline-end: var(--sp-3); }
+.cd-art { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cd-page, .cd-covers { --cv: var(--peer, var(--home-tone)); }
+.cv-0 { fill: var(--raised); }
+.cv-15 { fill: color-mix(in oklab, var(--cv) 15%, var(--raised)); }
+.cv-30 { fill: color-mix(in oklab, var(--cv) 30%, var(--raised)); }
+.cv-40 { fill: color-mix(in oklab, var(--cv) 40%, var(--raised)); }
+.cv-50 { fill: color-mix(in oklab, var(--cv) 50%, var(--raised)); }
+.cv-60 { fill: color-mix(in oklab, var(--cv) 60%, var(--raised)); }
+.cv-70 { fill: color-mix(in oklab, var(--cv) 70%, var(--raised)); }
+.cv-80 { fill: color-mix(in oklab, var(--cv) 80%, var(--raised)); }
+.cv-85 { fill: color-mix(in oklab, var(--cv) 85%, var(--raised)); }
+.cv-90 { fill: color-mix(in oklab, var(--cv) 90%, var(--raised)); }
+.cv-line { fill: none; stroke: color-mix(in oklab, var(--cv) 60%, var(--raised)); stroke-width: 2; }
+
+/* The card lies over the foot of the picture. */
+.cd-hero { position: relative; display: flex; flex-direction: column; gap: var(--sp-3); margin: calc(-1 * (var(--sp-10) + var(--sp-3))) var(--sp-4) 0; padding: var(--sp-5); background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); overflow-wrap: anywhere; }
+.countdowns .cd-title { font-family: var(--font-display); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
+.cd-title:is(:focus, :focus-visible) { outline: none; }
+.cd-says { margin-top: calc(-1 * var(--sp-2)); color: var(--muted); }
+.cd-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-lead); }
+.cd-figure b { color: var(--peer, var(--ink)); font-family: var(--font-display); font-size: calc(64px * var(--text-scale)); /* style-ok: the figure is the page's point */ font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: var(--track-head); line-height: 1; }
+.cd-clock { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: var(--sp-2); max-width: 460px; }
+.cd-cell { display: grid; justify-items: center; gap: var(--sp-05); padding: var(--sp-3) var(--sp-1); border-radius: var(--r-xl); background: color-mix(in oklab, var(--cv) 11%, var(--raised)); color: var(--muted); font-size: var(--fs-meta); }
+.cd-cell b { color: var(--peer, var(--ink)); font-size: calc(30px * var(--text-scale)); /* style-ok: the figure is the page's point */ font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: var(--track-head); line-height: var(--lh-tight); }
+.cd-along { display: grid; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.cd-along > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); }
+.cd-along > p > :first-child { color: var(--ink); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.cd-track { height: 8px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.cd-track > span { display: block; height: 100%; min-width: 8px; border-radius: inherit; background: var(--cv); transition: width var(--dur-layout) var(--ease); }
+.cd-words { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.cd-words > li { padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.cd-full-note { padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); color: var(--ink2); white-space: pre-line; user-select: text; -webkit-user-select: text; }
+
+.cd-way-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); font-size: var(--fs-sm); }
+.countdowns .cd-way-head > h2 { padding: 0 0 0 var(--sp-3); }
+/* A line goes through the moments, from the first to the day itself. */
+.cd-mark { position: relative; display: flex; align-items: center; gap: var(--sp-25); min-height: calc(var(--hit-lg) + var(--sp-1)); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-3); overflow-wrap: anywhere; }
+.cd-mark:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: calc(var(--sp-3) + 7px); top: calc(50% + var(--sp-3)); height: calc(100% - var(--sp-6)); width: 2px; background: var(--fill2); }
+.cd-mark[data-past]:not(:last-child)::before { background: color-mix(in oklab, var(--cv) 45%, var(--raised)); }
+.cd-node { position: relative; box-sizing: border-box; width: 12px; height: 12px; flex: none; margin-inline: var(--sp-05); border: 2px solid var(--ctl-line); border-radius: var(--r-round); background: var(--raised2); }
+.cd-mark[data-past] > .cd-node { border-color: var(--cv); background: var(--cv); }
+.cd-mark[data-goal] > .cd-node { width: 16px; height: 16px; margin-inline: 0; border: 4px solid var(--cv); background: var(--raised2); }
+.cd-mark-text { flex: 1; min-width: 0; color: var(--ink2); }
+.cd-mark[data-goal] > .cd-mark-text { color: var(--ink); font-weight: var(--fw-semibold); }
+.cd-mark[data-past]:not([data-goal]) > .cd-mark-text { color: var(--muted); }
+.cd-mark-day { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.cd-mark > .mini-check { position: relative; flex: 1; min-width: 0; margin-inline-start: calc(-1 * var(--sp-05)); font-weight: var(--fw-medium); }
+.cd-mark[data-step][data-past] > .mini-check { color: var(--muted); }
+
+/* Each time it ran, beside the longest. */
+.cd-again { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.cd-run { display: grid; grid-template-columns: minmax(0, 15em) minmax(60px, 1fr) minmax(var(--hit), auto); align-items: center; gap: var(--sp-05) var(--sp-3); min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); }
+.cd-run-words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.cd-run-words b { font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.cd-run-bar { height: 10px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.cd-run-bar > span { display: block; height: 100%; min-width: 6px; border-radius: inherit; background: color-mix(in oklab, var(--cv) 45%, var(--raised)); }
+.cd-run[data-now] .cd-run-bar > span { background: var(--cv); }
+.cd-run-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.cd-longest { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: color-mix(in oklab, var(--cv) 14%, var(--raised)); color: color-mix(in oklab, var(--cv) 80%, var(--ink)); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.cd-more { margin: var(--sp-2) 0 0 var(--sp-1); }
+
+.cd-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--sp-3); }
+.cd-pick { display: grid; gap: var(--sp-15); padding: var(--sp-1); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: center; }
+.cd-pick > .cd-art { height: 72px; border-radius: var(--r-lg); }
+.cd-pick:hover { background: var(--hover); }
+.cd-pick[aria-pressed="true"] { background: var(--sel); outline: 2px solid var(--cv); outline-offset: -2px; font-weight: var(--fw-semibold); }
+.cd-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (max-width: 440px) {
+  .cd-run { grid-template-columns: minmax(0, 1fr) auto; }
+  .cd-run-bar { grid-column: 1 / -1; grid-row: 2; }
+  .cd-hero { margin-inline: var(--sp-2); padding: var(--sp-4); }
+  .cd-mark:not([data-step]) { flex-wrap: wrap; gap: 0 var(--sp-25); }
+}
+@media (prefers-reduced-motion: reduce) { .cd-track > span { transition: none; } }
+@media (forced-colors: active) {
+  .cd-cover, .cd-hero, .cd-cell, .cd-track, .cd-thin, .cd-run-bar { border: 1px solid CanvasText; }
+  .cd-track > span, .cd-thin > span, .cd-run-bar > span, .cd-mark[data-past] > .cd-node { background: CanvasText; forced-color-adjust: none; }
+}

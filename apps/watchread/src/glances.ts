@@ -2,6 +2,8 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
 import { dateText, fullDate } from "./days";
 import { compareRows, KIND_ICON, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, VERDICT_WORD } from "./rows";
+import type { GoalStand } from "./goals";
+import { onLast } from "./progress";
 import type { Kind } from "./title";
 
 const APP = "dev.mini.watchread";
@@ -9,8 +11,8 @@ const WIDGET_ROWS = 10;
 /** A launcher answer holds at most 200 rows. */
 const SCREEN_ROWS = 100;
 
-/** What one press moves on: an episode or a chapter. Nobody presses for every page. */
-export const stepWord = (r: Pick<Row, "kind" | "page">): string | undefined => (r.kind === "series" || r.kind === "podcast" ? "Next episode" : r.kind === "book" && !r.page ? "Next chapter" : undefined);
+/** What one press moves on: an episode or a chapter. Nobody presses for every page, and after the last one it is finished. */
+export const stepWord = (r: Pick<Row, "kind" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages">): string | undefined => (onLast(r) ? undefined : r.kind === "series" || r.kind === "podcast" ? "Next episode" : r.kind === "book" && !r.page ? "Next chapter" : undefined);
 /** Where the person stands, so that a button pressed twice, or on an old picture, does nothing the second time. */
 export const placeKey = (r: Pick<Row, "season" | "episode" | "chapter" | "page">): string => [r.season, r.episode, r.chapter, r.page].map((n) => n ?? 0).join(".");
 
@@ -20,7 +22,7 @@ const finish = (r: Row) => ({ id: "watchread.move.v1", label: "Finished", icon: 
 function widgetRow(r: Row): WidgetItem {
   const step = stepWord(r), base = { id: r.id, title: r.name, icon: KIND_ICON[r.kind], subtitle: [r.at ?? KIND_WORD[r.kind].one, r.where].filter(Boolean).join(" · "), open: open(r.id) };
   if (step) return { ...base, action: { id: "watchread.next.v1", label: step, icon: "right", input: { id: r.id, at: placeKey(r) }, done: "Moved on by one" }, more: [finish(r)] };
-  return r.page ? { ...base, more: [finish(r)] } : { ...base, action: finish(r) };
+  return r.page && !onLast(r) ? { ...base, more: [finish(r)] } : { ...base, action: finish(r) };
 }
 
 const ADD = { id: "watchread.add.v1", label: "Add a title", field: "text", done: "Added to your list" };
@@ -39,11 +41,20 @@ export function underwayWidget(underway: readonly Row[], idea: Row | null, have:
   return { kind: "empty", title, glance: { icon: "book", text: "Nothing under way" }, add: ADD, empty: { text: have ? "Nothing under way and nothing on your list. Add what somebody tells you about." : "No titles yet. Add the first film, series or book somebody tells you about." } };
 }
 
+/** The goals of this year: one as a bar, several as a list. */
+export function goalWidget(goals: readonly GoalStand[], year: number): WidgetData {
+  const title = `Goals for ${year}`, open = { app: APP, view: "main", params: { tab: "year" } }, [one] = goals;
+  if (!one) return { kind: "empty", title, glance: { icon: "flag", text: "No goal yet" }, empty: { text: `No goal for ${year} yet. Set one under “Your year” in Watch and read.` } };
+  const glance = { icon: "flag", text: `${one.done} of ${one.target}` };
+  if (goals.length === 1) return { kind: "progress", title, subtitle: `${one.done} of ${one.words}`, progress: { value: Math.min(one.done, one.target), max: one.target, label: one.line }, glance, footer: { text: "Your year", open } };
+  return { kind: "list", title, value: "", glance, items: goals.map((g) => ({ id: g.kind, title: `${g.done} of ${g.words}`, subtitle: g.line, icon: g.kind === "all" ? "flag" : KIND_ICON[g.kind], open })) };
+}
+
 function item(r: Row, today: string): LauncherItem {
   const step = r.state === "underway" ? stepWord(r) : undefined;
   const facts = [
-    ["List", r.state === "finished" && r.stopped ? "Stopped halfway" : STATE_WORD[r.state]], ["Where you are", r.at], ["Finished", r.ended && fullDate(r.ended)], ["How it was", r.verdict && VERDICT_WORD[r.verdict]],
-    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
+    ["List", r.state === "finished" && r.stopped ? "Stopped halfway" : STATE_WORD[r.state]], ["Where you are", r.at], ["Left", r.left], ["Finished", r.ended && fullDate(r.ended)], ["How it was", r.verdict && VERDICT_WORD[r.verdict]],
+    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Comes out", r.soon && r.out && fullDate(r.out)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
   ] as const;
   const run = (title: string, icon: string, action: string, input: Record<string, unknown>): LauncherAction => ({ do: "run", title, icon, action, input, after: "refresh" });
   return {
