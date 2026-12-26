@@ -81,7 +81,7 @@ describe("the menu of a task", () => {
     await press(row("Move to Done"));
     expect(saved("b").column).toBe("done");
     await right(card("b"));
-    expect(rows().map((r) => r.textContent)).toEqual(["Move to To do", "Move to Doing", "Move to the top", "Duplicate", "Delete"]);
+    expect(rows().map((r) => r.textContent)).toEqual(["Move to To do", "Move to Doing", "Move to the top", "RenameF2", "Duplicate", "Delete"]);
   });
 
   it("sends a card to the top of its column, and the first one is not offered it", async () => {

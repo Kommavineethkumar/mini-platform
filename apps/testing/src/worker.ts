@@ -19,7 +19,7 @@ import { overAll, runRows, saysRows } from "./core/rows";
 import { changeBook, changeWatch, dropTime, loadBooks, loadCollections, loadTables, loadValues, loadWatches, saveTable } from "./core/store";
 import { APP_ID, type Collection, type WireAnswer, newId } from "./core/types";
 import { runWatch } from "./core/watch";
-import { type Row, collectionsList, findCollection, noCollection, resultsList, setsScreen, testsWidget } from "./core/widgets";
+import { type Row, collectionsList, findCollection, noCollection, resultsList, findScreen, setsScreen, testsWidget } from "./core/widgets";
 
 export interface RunInput { collection: string }
 export interface RunOutput { message: string; passed: number; total: number; ok: boolean; requests: { name: string; passed: boolean }[]; /** For the Agent's chat: the run in Tests. */ open?: { app: string; view: string; params: { collection: string } } }
@@ -31,6 +31,7 @@ export type TestingActions = {
   describeCall: { input: { action?: string; input?: { collection?: unknown } }; output: Described };
   "testing.watch.run.v1": { input: { collection: string }; output: { ran: boolean; told: boolean } };
   "testing.launcher.sets.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "testing.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "testing.widget.tests.v1": { input: { limit?: number }; output: ReturnType<typeof testsWidget> };
 };
 
@@ -129,6 +130,12 @@ export default defineWorker<TestingActions>({
   async "testing.launcher.sets.v1"(_input, ctx) {
     need(ctx, "read your tests");
     return setsScreen(await rows(ctx), Date.now());
+  },
+
+  // Every request and collection by name: Mini picks the ones that have the words.
+  async "testing.launcher.find.v1"(_input, ctx) {
+    need(ctx, "read your tests");
+    return findScreen(await loadCollections(ctx.cap));
   },
 
   async "testing.widget.tests.v1"(input, ctx) {

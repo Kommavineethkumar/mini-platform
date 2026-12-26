@@ -53,6 +53,9 @@ const besideGrid = (): boolean => { try { return !window.matchMedia("(max-width:
 /** The catalog panel in edit mode (open by default where it fits beside the grid; "Add widget" shows or hides it). */
 export const catalogOpen = signal(besideGrid());
 
+/** Keys closer together than this are words, not commands. */
+const WORDS_MS = 700;
+
 /** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
 export function isEditKey(e: KeyboardEvent): boolean {
   if (e.key.toLowerCase() !== "e" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || e.repeat) return false;
@@ -195,8 +198,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
-    // E enters edit mode, and leaves it again, when nothing else is open.
+    // E enters edit mode, and leaves it again, when nothing else is open. In the middle of words, typed with no field to take them,
+    // an e is a letter.
+    let typed = -Infinity;
     const ed = (e: KeyboardEvent) => {
+      const words = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey, going = e.timeStamp - typed < WORDS_MS;
+      if (words && (going || e.key.toLowerCase() !== "e")) typed = e.timeStamp;
+      if (going) return;
       if (!isEditKey(e) || !store.doc.value || store.fixed.value || modal.value || editSignal.value || catalogDrag.value) return;
       e.preventDefault();
       if (store.editing.value) { store.editing.value = false; void store.flush(); } else store.editing.value = true;

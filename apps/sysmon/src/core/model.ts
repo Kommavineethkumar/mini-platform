@@ -17,6 +17,13 @@ export function append(hist: readonly Point[], s: MetricsSnapshot): Point[] {
   return [...hist, pointOf(s)].slice(-HISTORY_CAP);
 }
 
+/** What the charts show: the minutes behind the newest sample. The host's history can begin hours ago, when somebody last looked, and those hours would squeeze the last minutes into a hair. */
+export const CHART_MS = 10 * 60_000;
+export function recent(hist: readonly Point[]): Point[] {
+  const from = (hist[hist.length - 1]?.t ?? 0) - CHART_MS;
+  return hist.filter((p) => p.t >= from);
+}
+
 /** Merges the host's own history (so a view that has just opened is not empty) under what this view has seen. */
 export function merge(local: readonly Point[], host: MetricsHistory | null | undefined): Point[] {
   const byT = new Map<number, Point>();

@@ -158,7 +158,7 @@ describe("the list", () => {
   it("puts another in its place, with Undo, and says when there is none", async () => {
     await put(LIST, plan({ pack: PACK }));
     await show();
-    await press("Show another page instead of Story a");
+    await press("Swap Story a for another page");
     expect(root.querySelector("[role=alert]")?.textContent).toBe("There is no other page that can be ready now.");
     expect(rows()).toEqual(["Story a", "Story b"]);
     call.mockImplementation(async (_id: string, input: { do?: string; id?: string }) => {
@@ -167,7 +167,7 @@ describe("the list", () => {
       await mini.kv.set(KV.laterReady, { ...s, pack: { ...pack, picks: pack.picks.map((p) => (p.id === input.id ? { id: "c", why: "earlier" } : p)) } });
       return { ready: 1 };
     });
-    await press("Show another page instead of Story a");
+    await press("Swap Story a for another page");
     expect(rows()).toEqual(["Story c", "Story b"]);
     expect(root.textContent).toContain("From your list in November");
     await press("Undo");

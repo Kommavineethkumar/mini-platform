@@ -2,6 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
+import { searchTerms, unquoted } from "./accents";
 import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
@@ -332,11 +333,12 @@ async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinned
  * are supersets, read and checked here like the rest.
  */
 async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteKind): Promise<SearchHit[]> {
-  const terms = words(query);
+  const terms = searchTerms(query);
   if (!terms.length) return [];
   const read = manyReader(ctx);
   const among = (values: unknown[]) => searchNotes(liveNotes(values.filter(isNote)).filter((n) => ofKind(n, kind)), query, limit);
-  let keys = await indexedSearchKeys(ctx, "notes", terms, undefined, facetOf(kind));
+  // The index holds the text as it is written, a word at a time: it is asked with the words as they were typed.
+  let keys = await indexedSearchKeys(ctx, "notes", words(unquoted(query)), undefined, facetOf(kind));
   const have = new Map<string, unknown>();
   if (keys !== undefined) {
     keys = keys.filter((key) => key.startsWith(KEY_PREFIX));
