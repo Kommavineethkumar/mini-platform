@@ -3320,14 +3320,9 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
   task: Task; completed: boolean; alsoOn?: string; linked: number; from: Origin | undefined; quietDays: number | undefined; since: string | undefined; several: Several; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onMenu: (id: string, by: Element) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
-<<<<<<< HEAD
   const { look, off, color, rows } = useContext(LookNow), full = look.size === "detailed", tint = color(task);
-  const due = completed || off("due") ? null : dueInfo(task.due, today);
-  const targetDate = completed && isDay(task.due) && !off("due") ? task.due : null;
-=======
-  const due = completed || (week && !week.due) ? null : dueInfo(task.due, today);
-  const targetDate = !week && completed && isDay(task.due) ? task.due : null;
->>>>>>> origin/main
+  const due = completed || off("due") || (week && !week.due) ? null : dueInfo(task.due, today);
+  const targetDate = !week && completed && isDay(task.due) && !off("due") ? task.due : null;
   const who = assigneeName(task);
   const quietOwner = off("person") || (personal && !task.assignee && !task.assigneeLabel);
   const titleId = `t-title-${task.id}`;
@@ -3340,15 +3335,9 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
   const comments = off("counts") ? 0 : task.commentCount, links = off("counts") ? 0 : linked, inMilestone = off("milestone") ? null : milestone;
   const followed = useContext(FollowBy).has(task.id), request = useContext(RequestBy).has(task.id), waits = useContext(WaitingHere).has(task.id);
   return (
-<<<<<<< HEAD
-    <li class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-flip-key={task.id}>
-    <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} data-color={tint ? "" : undefined} style={tint ? { "--card-hue": tint.hue } as Record<string, string> : undefined} draggable={canWrite}
-      aria-keyshortcuts={canWrite ? `Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown${rows ? " Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : ""}` : undefined}
-=======
     <li class={`task-wrap${dragging ? " dragging" : ""}${several.on ? " can-pick" : ""}`} data-picked={several.has(task.id) ? "" : undefined} data-picking={several.picking || several.selected.length > 0 ? "" : undefined} data-proposed={week?.proposed ? "" : undefined} data-flip-key={task.id}>
-    <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} draggable={canWrite}
-      aria-keyshortcuts={!canWrite ? undefined : week ? "Alt+ArrowLeft Alt+ArrowRight" : "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"}
->>>>>>> origin/main
+    <button type="button" class={`task${selected ? " sel" : ""}${since ? " lit" : ""}${dragging ? " dragging" : ""}`} data-task={task.id} data-color={tint ? "" : undefined} style={tint ? { "--card-hue": tint.hue } as Record<string, string> : undefined} draggable={canWrite}
+      aria-keyshortcuts={!canWrite ? undefined : week ? "Alt+ArrowLeft Alt+ArrowRight" : `Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown${rows ? " Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : ""}`}
       aria-pressed={several.picking ? several.has(task.id) : undefined}
       onClick={(e) => { if (!several.took(task, e)) onOpen(task); }} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
       {tint && <span class="t-color" title={tint.words}><span class="sr-only">{tint.words}. </span></span>}
@@ -3369,14 +3358,9 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
       <QuietLine days={quietDays} comments={task.commentCount} />
       <HowLine taskId={task.id} />
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
-<<<<<<< HEAD
-      {(!quietOwner || inMilestone || task.work || targetDate || due || steps || comments > 0 || links > 0 || waits) && <span class="t-meta">
-        {quietOwner && inMilestone && <MilestoneBadge title={inMilestone} />}
-=======
-      {(week || !quietOwner || milestone || task.work || targetDate || due || steps || task.commentCount > 0 || linked > 0 || waits) && <span class="t-meta">
+      {(week || !quietOwner || inMilestone || task.work || targetDate || due || steps || comments > 0 || links > 0 || waits) && <span class="t-meta">
         {week && <span class="wk-status" data-dot={week.dot}><i aria-hidden="true" />{week.status}</span>}
-        {quietOwner && milestone && <MilestoneBadge title={milestone} />}
->>>>>>> origin/main
+        {quietOwner && inMilestone && <MilestoneBadge title={inMilestone} />}
         {!quietOwner && <><AssigneeMark task={task} />
         {isBotTask(task) ? /^(a )?bot$/i.test(who) ? <span class="who">{who}</span>
           : <span class="who words" title={`Bot · ${who}`}><span>Bot</span> {who.split(/(\s+)/).map((w, i) => i % 2 ? w : <span key={i}>{i === 0 ? `· ${w}` : w}</span>)}</span>
