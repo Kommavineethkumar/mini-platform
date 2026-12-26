@@ -95,7 +95,7 @@ it("filters the history and the patterns by project, and says in the review wher
   await press("History & backup");
   const chip = () => [...host.querySelectorAll<HTMLElement>(".pj-filter button")].find(b => b.textContent?.includes("Book"));
   await act(async () => chip()?.click()); await settle();
-  expect(host.querySelector(".ch-hist-found")?.textContent).toContain("1 of 3 hours");
+  expect(host.querySelector(".ch-hist-found")?.textContent).toContain("1 of 2 hours");
   await press("7-day patterns"); expect(host.querySelector(".pj-shares")?.textContent).toContain("Book1 hour");
   await act(async () => chip()?.click()); await settle();
   expect(host.querySelector(".kpi-v")?.textContent).toBe("1"); expect(host.querySelector(".pj-shares")).toBeNull();

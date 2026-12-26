@@ -48,16 +48,16 @@ export function rowOf(t: Title, today: string): Row {
 
 // ---------------------------------------------------------------- finding and choosing
 
-export interface Wanted { query?: string | undefined; state?: State | undefined; kind?: Kind | undefined; length?: Length | undefined; where?: string | undefined; from?: string | undefined; year?: number | undefined; verdict?: Verdict | undefined; /** Only what is not out yet. */ soon?: boolean | undefined }
+export interface Wanted { query?: string | undefined; state?: State | undefined; kind?: Kind | undefined; length?: Length | undefined; where?: string | undefined; from?: string | undefined; year?: number | undefined; verdict?: Verdict | undefined; /** Only what is not out yet. */ soon?: boolean | undefined; /** Only what is on this list of the person's own. */ list?: string | undefined }
 
 /** The titles that hold every word of the query and fit whatever else was chosen. */
 export function search<T extends Row>(rows: readonly T[], w: Wanted): T[] {
-  const words = fold(w.query ?? "").split(/\s+/).filter(Boolean), where = fold(w.where?.trim() ?? ""), from = fold(w.from?.trim() ?? "");
+  const words = fold(w.query ?? "").split(/\s+/).filter(Boolean), where = fold(w.where?.trim() ?? ""), from = fold(w.from?.trim() ?? ""), list = fold(w.list?.trim() ?? "");
   return rows.filter((r) => {
-    if ((w.state && r.state !== w.state) || (w.kind && r.kind !== w.kind) || (w.length && r.length !== w.length) || (w.verdict && r.verdict !== w.verdict) || (w.soon && !r.soon)) return false;
+    if ((w.state && r.state !== w.state) || (w.kind && r.kind !== w.kind) || (w.length && r.length !== w.length) || (w.verdict && r.verdict !== w.verdict) || (w.soon && !r.soon) || (list && !onList(r, list))) return false;
     if ((where && fold(r.where ?? "") !== where) || (from && fold(r.from ?? "") !== from) || (w.year && !yearsIn(r).includes(w.year))) return false;
     if (!words.length) return true;
-    const all = fold([r.name, r.by, r.from, r.where, r.year, KIND_WORD[r.kind].one, r.notes].filter(Boolean).join("\n"));
+    const all = fold([r.name, r.by, r.from, r.where, r.year, KIND_WORD[r.kind].one, ...(r.lists ?? []), r.notes].filter(Boolean).join("\n"));
     return words.every((word) => all.includes(word));
   });
 }
@@ -91,6 +91,23 @@ export const newsFirst = (rows: readonly Row[], today: string): Row[] => {
 };
 /** What is not out yet, the next one first. */
 export const bySoonest = (rows: readonly Row[]): Row[] => [...rows].sort((a, b) => byText(a.out ?? "", b.out ?? "") || compareRows(a, b));
+
+/** `list` is folded already. */
+const onList = (r: Pick<Row, "lists">, list: string): boolean => !!r.lists?.some((l) => fold(l) === list);
+export interface OwnList { name: string; count: number; finished: number }
+/** The person's own lists, by name. There is one as long as a title is on it. */
+export function listsOf(rows: readonly Pick<Row, "lists" | "state" | "stopped">[]): OwnList[] {
+  const all = new Map<string, OwnList>();
+  for (const r of rows) for (const name of r.lists ?? []) {
+    const there = all.get(fold(name)) ?? { name, count: 0, finished: 0 };
+    all.set(fold(name), { ...there, count: there.count + 1, finished: there.finished + (r.state === "finished" ? 1 : 0) });
+  }
+  return [...all.values()].sort((a, b) => byText(fold(a.name), fold(b.name)));
+}
+/** These names as the lists that are there are written. */
+export const asWritten = (names: readonly unknown[], there: readonly OwnList[]): unknown[] => names.map((n) => (typeof n === "string" ? there.find((l) => fold(l.name) === fold(n.trim()))?.name ?? n : n));
+/** One list as text to send to someone. Who told of a title, and what is in the notes, stays here. */
+export const listAsText = (name: string, rows: readonly Row[]): string => [name, ...rows.map((r) => `${r.state === "finished" ? "✓" : "-"} ${tellText(r)}`)].join("\n");
 
 /** Each place or person once, as first written: the most used first. */
 export function usedOf(rows: readonly Row[], what: "where" | "from"): string[] {

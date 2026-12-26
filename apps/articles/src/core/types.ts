@@ -87,6 +87,8 @@ export interface Post {
   topics?: string[];
   /** Something to watch or to hear: `summary` and its text are then the description or the notes. Absent for an article, and for posts kept by older versions. */
   plays?: Plays;
+  /** The address of the picture that stands for an article in a list (core/face.ts). Fetched only when it is about to be seen. */
+  picture?: string;
   /** The words the person watches for that it mentions (core/chosen.ts): it comes first under New. Never kept, worked out when asked. */
   watched?: string[];
   /** The words that keep it out of New. Empty when its site only sends what the person chose, and this has none of it. Never kept either. */

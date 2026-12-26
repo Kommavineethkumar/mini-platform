@@ -16,12 +16,12 @@ import { GiveTask } from "./GiveTask";
 import { useLinkOnce } from "./linkOnce";
 import { TalkMenu } from "./TalkMenu";
 
-export function BetweenYou({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) => void }) {
+export function BetweenYou({ person, people, onOpen }: { person: Person; /** The Portal's people, for giving work to whoever covers. */ people?: readonly Person[]; onOpen: (task: OrgTask) => void }) {
   const s = useSession();
-  return <Between key={JSON.stringify([s.account, s.me.user.id, s.org.id, person.userId])} person={person} onOpen={onOpen} />;
+  return <Between key={JSON.stringify([s.account, s.me.user.id, s.org.id, person.userId])} person={person} people={people} onOpen={onOpen} />;
 }
 
-function Between({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) => void }) {
+function Between({ person, people, onOpen }: { person: Person; people?: readonly Person[] | undefined; onOpen: (task: OrgTask) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   // Every task this person may read, as Home and Projects ask for it, so the answer they already have is used here.
@@ -67,7 +67,7 @@ function Between({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) =
           </div>
         )}
       {shared && <div class="muted" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{shared}</div>}
-      {giving && <GiveTask person={person} boards={boards} tasks={tasks.data} draft={draft} onDraft={setDraft} onClose={() => setGiving(false)} onGiven={given} />}
+      {giving && <GiveTask person={person} people={people} boards={boards} tasks={tasks.data} draft={draft} onDraft={setDraft} onClose={() => setGiving(false)} onGiven={given} />}
     </Section>
   );
 }
