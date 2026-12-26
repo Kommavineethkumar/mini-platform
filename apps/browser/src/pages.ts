@@ -3016,6 +3016,8 @@ function onEvent(e: WebviewEvent) {
   switch (e.event) {
     case "navigated":
       answered(tabId);
+      // The page came after all, by itself: Chromium asks again when the network is back. So the note over it goes.
+      if (e.opened && e.url && isWebUrl(e.url) && pages.value[tabId]?.failed) setPage(tabId, { failed: undefined, failedEngine: undefined });
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {

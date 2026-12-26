@@ -483,7 +483,7 @@ impl Chromium {
             });
             let t = { me.tabs.lock().unwrap().get(&id).cloned() };
             let Some(t) = t else { return };
-            let state = json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward});
+            let state = json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward,"opened":!t.not_opened});
             // Only a newer report takes this one's place, never a load that merely starts: Chrome can say once more that the
             // page is loading after its document has arrived, and the app would then never hear where the page went.
             if t.url == previous.url && t.announced == previous.announced {

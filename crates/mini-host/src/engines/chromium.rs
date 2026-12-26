@@ -190,6 +190,10 @@ struct Tab {
     /// The host asked for another address (which `url` already names) and Chrome has not brought its document yet: until it does,
     /// or answers that it will not, a load that ends is still the one of the document being left.
     leaving: bool,
+    /// The document on the page is Chrome's own error page: the address did not open.
+    not_opened: bool,
+    /// The app has been told of the failure whose error page Chrome is about to put up ([`Chromium::navigation_answered`]).
+    failure_told: bool,
     /// How many "navigated" reports are still waiting for their history read ([`Chromium::navigation_event`]).
     announcing: u32,
     /// The newest of those reports: an older one leaves the word to it.
@@ -493,6 +497,11 @@ where
 /// just as it reports a refused connection; newer builds also say `isDownload`. Neither is a page that failed.
 pub(super) fn navigation_stayed(reply: &Value) -> bool {
     reply["isDownload"].as_bool() == Some(true) || reply["errorText"].as_str() == Some("net::ERR_ABORTED")
+}
+
+/// An address that did not open, with Chrome's word for why when there is one.
+fn could_not_open(url: &str, why: Option<&str>) -> MiniError {
+    upstream(why.map_or_else(|| format!("Could not open {url}"), |why| format!("Could not open {url}: {why}")))
 }
 
 fn upstream(msg: impl Into<String>) -> MiniError {
@@ -1415,6 +1424,8 @@ impl Chromium {
                         announcing: 0,
                         announced: 0,
                         leaving: false,
+                        not_opened: false,
+                        failure_told: false,
                         owed: false,
                         cursor: String::new(),
                         cursor_at: None,
@@ -1630,8 +1641,12 @@ impl Chromium {
         if let Some(e) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
             if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
                 t.loading = false;
+                if t.auto.nav_in_charge(ask) {
+                    t.not_opened = true;
+                    t.failure_told = true;
+                }
             }
-            return Err(upstream(format!("Could not open {url}: {e}")));
+            return Err(could_not_open(url, Some(e)));
         }
         Ok(true)
     }
@@ -2590,9 +2605,19 @@ impl Chromium {
                 if f.get("parentId").is_some_and(|v| !v.is_null()) {
                     return;
                 }
-                let url = format!("{}{}", f["url"].as_str().unwrap_or(""), f["urlFragment"].as_str().unwrap_or(""));
+                // Chrome's own error page: the page is still at the address that did not open, never at the error page's own.
+                let not_opened = f["unreachableUrl"].as_str().filter(|u| !u.is_empty());
+                let url = format!("{}{}", not_opened.or(f["url"].as_str()).unwrap_or(""), f["urlFragment"].as_str().unwrap_or(""));
                 let bfcache = p["type"].as_str() == Some("BackForwardCacheRestore");
+                let mut untold = None;
                 self.update(&id, |t| {
+                    // The answer to `Page.navigate` tells of the address the host asked for. A followed link, a form, Back, Reload
+                    // and a page that sends itself elsewhere have no such answer: their error page is the only word of it.
+                    let told = std::mem::take(&mut t.failure_told) || t.leaving;
+                    t.not_opened = not_opened.is_some();
+                    if t.not_opened && !told {
+                        untold = Some((t.app_id.clone(), t.auto.clone()));
+                    }
                     t.url = url.clone();
                     t.main_frame = f["id"].as_str().map(String::from);
                     t.history.committed.notify_waiters();
@@ -2605,6 +2630,10 @@ impl Chromium {
                         t.rested = false;
                     }
                 });
+                if let Some((app, auto)) = untold {
+                    let e = could_not_open(&url, auto.doc_failure(f["loaderId"].as_str()).as_deref());
+                    self.page_event(&app, &id, "loadError", json!({ "url": url, "error": e.message }));
+                }
                 self.navigation_event(&id);
                 if bfcache {
                     self.loaded_event(&id);
@@ -2639,6 +2668,7 @@ impl Chromium {
                     t.rested = false;
                     t.settled = false;
                     t.owed = false;
+                    t.failure_told = false;
                 });
                 self.page_event(&t.app_id, &id, "loading", json!({ "url": t.url }));
             }

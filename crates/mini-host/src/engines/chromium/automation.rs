@@ -333,6 +333,12 @@ impl Chromium {
                             auto.doc_response(loader, crate::engines::sites::cdp_cache_control(&p["response"]["headers"]).as_deref());
                         }
                     }
+                    // The error page that takes a failed document's place does not say why it is there; this does.
+                    if m == "Network.loadingFailed" && is_main && p["type"].as_str() == Some("Document") {
+                        if let (Some(loader), Some(why)) = (p["requestId"].as_str(), p["errorText"].as_str().filter(|e| !e.is_empty())) {
+                            auto.doc_failed(loader, why);
+                        }
+                    }
                     auto.network_event(s, m, p, now_ms());
                 }
                 true
