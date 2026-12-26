@@ -8,9 +8,9 @@ use std::collections::HashSet;
 /// Most sets an app may offer, and most fields a set may have.
 pub const SETS_MAX: usize = 12;
 pub const FIELDS_MAX: usize = 24;
-pub /// All field names of a set, joined with commas: what a card has room for (`net_ask::shape`).
+/// All field names of a set, joined with commas: what a card has room for (`net_ask::shape`).
 const NAMES_MAX: usize = 300;
-const TITLE_MAX: usize = 60;
+pub const TITLE_MAX: usize = 60;
 pub const DESCRIPTION_MAX: usize = 200;
 pub const ID: &str = r"^[a-z][a-zA-Z0-9-]{0,39}$";
 /// The capability an app declares to read what others share.
