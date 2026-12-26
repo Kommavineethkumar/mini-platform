@@ -1,0 +1,8 @@
+/* App styles (Styles.tsx). Rows and swatches are the ones of the team's rules (TeamApps.css) and Quick style (stage.css). */
+.bd-swatch { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--hair); }
+.bd-style-pick { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 16em; }
+.bd-styles-set { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.bd-styles-set > .btn { align-self: flex-start; }
+.bd-style-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: var(--sp-3); }
+.bd-style-rules { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-4); }
+.bd-vibe-wait { display: flex; flex-direction: column; gap: var(--sp-2); }

@@ -16,7 +16,7 @@ describe("Builder's own manifest", () => {
     expect(manifest.capabilities.every((c) => (CAPABILITY_IDS as readonly string[]).includes(c.id))).toBe(true);
     expect(manifest.capabilities[1]).toMatchObject({ roots: ["${workspace}"], mode: "rw" });
     expect(manifest.entry).toEqual({ ui: "ui/index.html", worker: "worker.js" });
-    expect(manifest.actions.map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["builder.launcher.apps.v1", "none", "worker"], ["builder.widget.drafts.v1", "none", "worker"], ["builder.drawing.look.v1", "none", "worker"], ["builder.draft.create.v1", "local", "worker"], ["builder.launcher.make.v1", "none", "worker"], ["builder.apps.list.v1", "none", "worker"], ["builder.app.change.v1", "local", "worker"], ["builder.app.take.v1", "local", "worker"], ["builder.app.copies.v1", "none", "worker"], ["builder.app.parcel.v1", "none", "worker"]]);
+    expect(manifest.actions.map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["builder.launcher.apps.v1", "none", "worker"], ["builder.widget.drafts.v1", "none", "worker"], ["builder.drawing.look.v1", "none", "worker"], ["builder.draft.create.v1", "local", "worker"], ["builder.launcher.make.v1", "none", "worker"], ["builder.apps.list.v1", "none", "worker"], ["builder.app.change.v1", "local", "worker"], ["builder.app.take.v1", "local", "worker"], ["builder.app.copies.v1", "none", "worker"], ["builder.app.parcel.v1", "none", "worker"], ["builder.vibe.check.v1", "none", "worker"]]);
   });
   it("asks for the person's model, to write the app they describe", () => {
     expect(manifest.capabilities.find((c) => c.id === "model")).toEqual({ id: "model", reason: "Write and change your app from what you describe." });

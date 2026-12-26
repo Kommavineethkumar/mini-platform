@@ -355,6 +355,46 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "builder.vibe.check.v1",
+      "title": "Check an app against a style",
+      "description": "Whether a small app keeps to a style: its colours, size and headings are measured, and the person's AI model reads it against each rule. A fault names the words in the app that show it, and what was not looked at is never called clear. Mini asks for it when an app is shared. Keeps nothing and changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 200, "description": "What the app is called." },
+          "html": { "type": "string", "maxLength": 2000000, "description": "The app's page." },
+          "style": { "type": "object", "description": "The style: id, name, look and rules. One of Mini's own by its id: mini, compact, friendly or document. Left out, Mini standard." }
+        },
+        "required": ["html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "verdict": { "type": "string", "enum": ["clear", "look", "unchecked"] },
+          "style": { "type": "object" },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule": { "type": "string" },
+                "state": { "type": "string", "enum": ["ok", "off", "unsure"] },
+                "why": { "type": "string" },
+                "where": { "type": "string" },
+                "by": { "type": "string", "enum": ["measured", "model"] }
+              },
+              "required": ["rule", "state", "by"]
+            }
+          },
+          "reason": { "type": "string" }
+        },
+        "required": ["verdict", "style", "items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 300000
     }
   ],
   "widgets": [

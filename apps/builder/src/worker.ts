@@ -8,6 +8,7 @@
 //   * `builder.app.take.v1` and `builder.app.copies.v1`: an app of the person's other workspace, kept here as a copy or as the next
 //     version of the app that it belongs with (core/carry.ts), and `builder.app.parcel.v1`: one of the apps here, to be copied so. For Mini's own window only: any caller but the person is refused.
 //   * `builder.launcher.make.v1`: the ready-made apps as a screen of Mini's launcher (core/ready/launcher.ts). Reads nothing.
+//   * `builder.vibe.check.v1`: whether an app keeps to a style and its rules (core/vibe/action.ts). Asks the person's model; keeps nothing.
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
@@ -17,6 +18,8 @@ import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from 
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
 import { makeScreen, type MakeInput, readyFound } from "./core/ready/launcher";
+import { type VibeCheckInput, checkFromRequest } from "./core/vibe/action";
+import { type Ask, type VibeResult } from "./core/vibe/check";
 import { uniqueId } from "./core/visual";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
@@ -32,6 +35,7 @@ export type BuilderActions = {
   "builder.app.take.v1": { input: TakeInput; output: TakeOutput };
   "builder.app.copies.v1": { input: CopiesInput; output: { copies: CopyRow[] } };
   "builder.app.parcel.v1": { input: { app: string }; output: CarryParcel };
+  "builder.vibe.check.v1": { input: VibeCheckInput; output: VibeResult };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -46,6 +50,16 @@ const kvOf = (ctx: WorkerCtx): KvLike => ({
 
 /** The same, and several values at once: all of them are kept, or none. */
 const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
+
+/** The person's AI model as the reader of a vibe check, or null when there is none to ask. It gets no tools and nothing of theirs. */
+async function modelOf(ctx: WorkerCtx): Promise<Ask | null> {
+  const ready = await ctx.cap<{ models?: unknown[] }>("model", "models", {}).then((r) => (r?.models?.length ?? 0) > 0, () => false);
+  if (!ready) return null;
+  return async (system, user, maxTokens) => {
+    const got = await ctx.cap<{ text?: string }>("model", "complete", { task: "vibe-check", system, messages: [{ role: "user", content: user }], maxTokens, temperature: 0, stream: false });
+    return got?.text ?? "";
+  };
+}
 
 export default defineWorker<BuilderActions>({
   async "builder.widget.drafts.v1"(_input, ctx) {
@@ -88,5 +102,8 @@ export default defineWorker<BuilderActions>({
   async "builder.app.parcel.v1"(input, ctx) {
     personOnly(ctx.actor);
     return parcelHere(kvOf(ctx), input);
+  },
+  async "builder.vibe.check.v1"(input, ctx) {
+    return checkFromRequest(input, await modelOf(ctx));
   },
 });
