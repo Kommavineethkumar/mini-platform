@@ -701,18 +701,20 @@ const BOOKMARK_ITEM = "bookmark";
 function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   const { anchor, tip } = useTooltip({ label: it.title, shortcut: it.shortcut, disabled: it.disabled });
   if (!it.shortcut) delete anchor["aria-describedby"];
-  // The star a press just filled pops once; a page that was saved before simply has its star.
-  const icon = useRef<HTMLSpanElement>(null), pressed = useRef(false), was = useRef(it.active);
+  // The star fills once the page a press was for is saved (the Browser asks for a name first), and pops then. A page that was saved
+  // before simply has its star.
+  const icon = useRef<HTMLSpanElement>(null), asked = useRef<string | null>(null), was = useRef(it.active);
+  const { url } = view.state;
   useLayoutEffect(() => {
-    if (it.active && !was.current && pressed.current && icon.current) bump(icon.current);
+    if (it.active && !was.current && asked.current === url && icon.current) bump(icon.current);
     was.current = it.active;
-    pressed.current = false;
+    asked.current = null;
   }, [it.active]);
   return (
     <span class="bb-it">
       <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} {...anchor} disabled={it.disabled} data-item={it.id}
         data-rest={it.id === BOOKMARK_ITEM && !it.active ? "hover" : undefined}
-        onClick={(e) => { pressed.current = it.id === BOOKMARK_ITEM; press(view, it.id, e.currentTarget as Element); }}>
+        onClick={(e) => { asked.current = it.id === BOOKMARK_ITEM ? url : null; press(view, it.id, e.currentTarget as Element); }}>
         <span ref={icon} class="bb-ii"><Icon name={it.icon} size={it.text ? 12 : 18} /></span>
         {it.text && <span class="num">{it.text}</span>}
       </button>
