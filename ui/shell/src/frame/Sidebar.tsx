@@ -83,9 +83,11 @@ import { MenuRoom } from "./sidebar/MenuRoom";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { ProjectHead, ProjectList, projectRowKey, ProjectsRail, ProjectsShelf } from "./sidebar/Projects";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
+import { AppPeek, hasPeek, usePeek } from "./sidebar/AppPeek";
 import { appsHere, drawStrip, FolderTile, SpacesRail, SpacesRow, stripPlan, tileKeys, useSpaceGlide } from "./sidebar/Spaces";
 import { carryOver, tileMarks } from "./sidebar/spacesDrag";
-import { canAddSpace, folderOpen, shownItems, spaceAsk, spaces, wireSpaces } from "../state/spaces";
+import { waitsOf } from "../state/appWaits";
+import { canAddSpace, folderOpen, freeTabs, shownItems, spaceAsk, spaces, tabsHere, wireSpaces } from "../state/spaces";
 import { isFolder, itemId } from "../state/spacesModel";
 import { TeamMark } from "./sidebar/TeamMark";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -213,25 +215,30 @@ function AppButton({ a, big, rail, tab, tile, inFolder }: { a: ShellApp; big?: b
   // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
   const grow = growTiles.value.get(a.id);
   // The count or the dot drawn on the icon is said in the name, so the marks themselves are not read twice.
-  const counted = !!(big && n);
+  const counted = !!((big || rail) && n);
+  const waits = waitsOf(a.id);
   // An app at work, or waiting for the person's answer, has the same small mark its row has (sidebar/RunMark.tsx); the dot is for the rest.
   // Where the app has a row of its own in the sidebar, that row has the mark and the icon stays quiet.
   const kind = islands.value[a.id]?.kind;
   const rowed = !rail && openRows.value.some((r) => r.appId === a.id);
   const runs = appRuns.value.get(a.id);
-  const at = kind === "needs" || runs === "needs" ? "needs" as const : kind === "working" || runs === "working" ? "working" as const : null;
-  const phase = counted || rowed ? null : at;
-  const dot = !counted && !at && attention(a.id);
-  const name = counted ? `${a.manifest.name}, ${n} new` : phase ? `${a.manifest.name}, ${PHASE_WORDS[phase]}` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
+  const at = waits.needs ? "needs" as const : kind === "working" || runs === "working" ? "working" as const : null;
+  const phase = rowed || (counted && at !== "needs") ? null : at;
+  const dot = !counted && !at && (attention(a.id) || (!rowed && waits.fresh));
+  // A card with what is new or next stands in for the tooltip (sidebar/AppPeek.tsx).
+  const { hc, on } = usePeek(`${inFolder ?? ""}/${a.id}`, !!btn.menu || !hasPeek(a));
+  const name = counted ? `${a.manifest.name}, ${n} new${phase ? `, ${PHASE_WORDS[phase]}` : ""}` : phase ? `${a.manifest.name}, ${PHASE_WORDS[phase]}` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
   return (
     <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="" {...(tile ? { "data-tile": a.id, "data-tile-in": inFolder, ...tileMarks(a.id, inFolder) } : {})}>
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined}
-        tabIndex={tab} data-grid-focus="" {...btn.props} {...(tile ? { "aria-keyshortcuts": "Alt+ArrowLeft Alt+ArrowRight", onKeyDown: (e) => { if (!tileKeys(a.id, e)) btn.props.onKeyDown(e); } } : {})}>
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={name} title={on ? undefined : grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-describedby={hc.describedBy} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined}
+        tabIndex={tab} data-grid-focus="" {...btn.props} {...(on ? { onPointerEnter: (e) => { btn.props.onPointerEnter(); hc.props.onPointerEnter(e); }, onPointerLeave: hc.props.onPointerLeave, onFocus: (e) => { btn.props.onFocus(); hc.props.onFocus(e); }, onBlur: hc.props.onBlur } : {})} {...(tile ? { "aria-keyshortcuts": "Alt+ArrowLeft Alt+ArrowRight", onKeyDown: (e) => { if (!tileKeys(a.id, e)) btn.props.onKeyDown(e); } } : {})}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : phase ? <span class="app-run"><RunMark phase={phase} agent={a.id === AGENT_APP} /></span> : dot && <span class="dot" aria-hidden="true" />}
+        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : dot && <span class="dot" aria-hidden="true" />}
+        {phase && <span class="app-run"><RunMark phase={phase} agent={a.id === AGENT_APP} /></span>}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" tabIndex={tab} />
       {btn.menu}
+      <AppPeek a={a} hc={hc} beside={rail} more={grow?.sentence} />
     </span>
   );
 }
@@ -381,7 +388,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     sidebarTabsFor.value = tabScope;
     return () => { sidebarTabsFor.value = null; };
   }, [tabScope, sheet, peek]);
-  const pins = usePins();
+  const allPins = usePins(), pins = tabsHere(allPins);
+  // A tab that was unpinned leaves the space it was kept to (state/spaces.ts freeTabs). One that was closed keeps it, for when it is opened again.
+  const werePins = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const was = werePins.current, isNow = new Set(allPins.map(keyOf));
+    werePins.current = isNow;
+    freeTabs(entries.peek().filter((e) => !e.pinned && was.has(keyOf(e)) && !isNow.has(keyOf(e))));
+  }, [allPins.map(keyOf).join()]);
   const root = useRef<HTMLElement>(null);
   // The palette's "Go to workspace…" opens the menu under the workspace button (or the rail's icon).
   useEffect(() => {

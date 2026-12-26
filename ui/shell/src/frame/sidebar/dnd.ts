@@ -82,7 +82,7 @@ export function planGroupMove(src: SbEntry, appId: string, groupId: string): Mov
 export interface DropStep { src: SbEntry; pin?: "pin" | "unpin"; args?: MoveArgs }
 
 /** Can this row become a pinned tab: only when its app offers to pin it. */
-const canPin = (e: SbEntry) => e.kind === "tab" && !e.redacted && !e.pinned && !!e.actions?.some((a) => a.id === "pin");
+export const canPin = (e: SbEntry) => e.kind === "tab" && !e.redacted && !e.pinned && !!e.actions?.some((a) => a.id === "pin");
 const isPin = (e: SbEntry) => e.kind === "tab" && !!e.pinned;
 
 /**
@@ -149,6 +149,12 @@ async function sendAll(steps: readonly DropStep[], text: string) {
     if (pin) await runRowAction(src, pin);
     if (args) await sidebarCommand(src, "move", args as Record<string, unknown>);
   }
+}
+
+/** Pin the ones that are not pinned yet, as their own menu does. */
+export async function pinThese(rows: readonly SbEntry[]): Promise<void> {
+  clearPicked();
+  for (const src of rows) if (canPin(src)) await runRowAction(src, "pin");
 }
 
 async function send(src: SbEntry, args: MoveArgs, text: string) {

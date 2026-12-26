@@ -1,0 +1,62 @@
+/* Peek cards of the sidebar (AppPeek.tsx, docs/design/spaces.md). The card itself is the kit's (hovercard.css); this is what stands in it. Tokens only. */
+.mini-hovercard:has(> .pk) { padding: var(--sp-15); border-radius: var(--r-xl); }
+.pk { display: flex; flex-direction: column; min-width: 0; }
+.pk > * + * { margin-top: var(--sp-1); }
+:where(.pk) button { border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; }
+
+/* ---- the app itself: a press opens it */
+.pk-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; min-height: 40px; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); }
+button.pk-head:hover { background: var(--hover); }
+.pk-id { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pk-id .t { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-id .s { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-id .s[data-needs] { color: var(--agent-ink); font-weight: var(--fw-medium); }
+.pk-go { display: flex; color: var(--muted); opacity: 0; transform: translateX(-3px); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.pk-head:hover .pk-go { opacity: 1; transform: none; }
+.pk-head .sp-badge { width: 28px; height: 28px; }
+.pk-key { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: 1.5; }
+
+/* ---- what it is doing by itself */
+.pk .pk-now { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); overflow: hidden; background: var(--fill2); color: var(--ink2); }
+.pk .pk-now:hover { background: var(--hover); }
+.pk .pk-now[data-waits] { background: var(--agent-wash); color: var(--agent-ink); }
+.pk-now .t { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pk-now .n { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
+.pk-bar { position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--hair); /* style-ok: the thin line every running thing has under it */ }
+.pk-bar > i { display: block; height: 100%; background: var(--agent); }
+
+/* ---- rows: what is new in the app, and the apps of a folder or a space */
+.pk-rows { display: flex; flex-direction: column; min-width: 0; }
+.pk-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit, 28px); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); }
+.pk-row:hover, .pk-act:hover { background: var(--hover); }
+.pk-row .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-row .s { min-width: 0; flex: 0 9999 auto; margin-inline-start: auto; font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-app { min-height: 38px; }
+.pk-two { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pk-two .s { margin: 0; }
+.pk-n { flex: none; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 var(--sp-15); box-sizing: border-box; border-radius: var(--r-pill); background: var(--badge-red); color: var(--on-badge); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
+.pk-dot { flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1); border-radius: var(--r-round); background: var(--agent); }
+
+/* ---- one of the app's widgets, and the way to the others */
+.pk-body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
+.pk-tabs { display: flex; gap: var(--sp-05); min-width: 0; margin: calc(var(--sp-05) * -1) calc(var(--sp-1) * -1) 0; overflow: hidden; }
+.pk-tab { min-width: 0; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+span.pk-tab { padding-inline: var(--sp-1); }
+button.pk-tab:hover { color: var(--ink); background: var(--hover); }
+button.pk-tab[aria-pressed="true"] { color: var(--ink); background: var(--sel-strong); }
+.pk-body .wv { flex: none; }
+.pk-body .wv-main { overflow: visible; }
+.pk-line { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.pk > .pk-line { padding: 0 var(--sp-2) var(--sp-1); }
+.pk-line[data-tone="warn"] { color: var(--warn-ink); }
+.pk-line button { flex: none; padding: 0; font-weight: var(--fw-medium); color: var(--accent-ink, var(--accent)); }
+
+/* ---- a few of its own commands */
+.pk-quick { display: flex; flex-direction: column; min-width: 0; padding-top: var(--sp-1); border-top: var(--bw) solid var(--hair); }
+.pk-act { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit, 28px); padding: 0 var(--sp-2); border-radius: var(--r-md); color: var(--ink); }
+.pk-act svg { flex: none; color: var(--muted); }
+.pk-act .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+:root[data-motion="reduced"] .pk-go { transition: opacity var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pk-go { transition: opacity var(--dur-fast) var(--ease); } }
+@media (forced-colors: active) { .pk-now, .pk-body { border: 1px solid CanvasText; } .pk-bar > i, .pk-dot { background: Highlight; } }

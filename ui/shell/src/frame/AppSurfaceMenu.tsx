@@ -5,8 +5,9 @@
 // the app first (an open one's plus and its Close, the same as on its row in the sidebar), then its pin, its settings and where it appears; when the menu would pass its budget, "Where it appears" waits behind
 // More… (menuFold.ts).
 import { useEffect } from "preact/hooks";
-import { MenuItem, MenuSep, Popover } from "@mini/kit";
+import { MenuGroup, MenuItem, MenuSep, Popover, useMenuGroups } from "@mini/kit";
 import type { ShellApp } from "../api/client";
+import { pressQuick, quickOf } from "../state/appPeek";
 import { arrangeApp, arrangeOptionsFor, isPinned, openApp, paneShowing, pinInSight, togglePin } from "../state/launcher";
 import { columns } from "../state/layout";
 import { layout, openCore, failToast } from "../state/store";
@@ -36,7 +37,9 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const member = pairOn ? pairMenuFor(a.id) : null;
   const isOpen = openRows.value.some((r) => r.appId === a.id);
   const create = isOpen ? newLabel(a) : undefined;
-  const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
+  // What the app's card offers, for the keyboard too: a card never takes it (sidebar/AppPeek.tsx).
+  const quick = quickOf(a, { create: false }), groups = useMenuGroups("app-quick");
+  const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0) + (quick.length ? 1 : 0);
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
   const pinned = isPinned(a.id);
@@ -53,6 +56,11 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       <MenuItem icon="grid" onClick={() => { onClose(); openApp(a); }}>Open {a.manifest.name}</MenuItem>
       {besideOpt && <MenuItem icon={besideOpt.label === "Replace focused" ? "columns" : "beside"} shortcut={MODIFIER_CLICK} onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Replace focused" ? "Open in the focused pane" : besideOpt.label}</MenuItem>}
       {create && <MenuItem icon="plus" onClick={() => { onClose(); void sidebarCreate(a.id); }}>{create}</MenuItem>}
+      {quick.length > 0 && (
+        <MenuGroup id="quick" label="Quick actions" icon="zap" groups={groups} flat={quick.length === 1}>
+          {quick.map((q) => q.do === "command" && <MenuItem key={q.id} icon={q.icon} onClick={() => { onClose(); pressQuick(q); }}>{q.label}</MenuItem>)}
+        </MenuGroup>
+      )}
       {member === "fill" && <MenuItem icon="lay1" onClick={() => { onClose(); fillWithPair(a.id); }}>Fill the window</MenuItem>}
       {member === "restore" && <MenuItem icon="split" onClick={() => { onClose(); restorePair(); }}>Restore Pair split</MenuItem>}
       {beside.length > 0 && <MenuSep />}

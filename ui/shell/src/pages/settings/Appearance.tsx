@@ -1,5 +1,6 @@
 // Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar (its Search entry, Relay chip and Voice button, and its island).
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
+import { appCards } from "../../state/appPeek";
 import { barSummary, openNow } from "../../state/now";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range, trackpadName } from "@mini/kit";
@@ -187,6 +188,8 @@ export function Appearance(props: PageProps) {
           }} items={[{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]} />} />}
         {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge." help="Off while presenting, while locked and while Mini hides details from others."
           control={<Segmented<"on" | "off"> kind="choice" label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
+        <Setting id="sidebar-cards" title="Cards for apps" sub="Rest on an app to see what is new or next in it." help="A closed folder and another space have a card while something waits in them. There are none while Mini is locked, while you present and while details are hidden from others."
+          control={<Toggle label="Cards for apps" on={appCards.value} onChange={(v) => { appCards.value = v; }} />} />
         {can("colour") && <Setting id="sidebar-color" title="Sidebar colour" sub="Tint the glass."
           control={<Select ariaLabel="Sidebar colour" width={220} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}
         {vibrantMac && can("transparency") && <Setting id="sidebar-transparency" title="Sidebar transparency" sub="0% is opaque; 100% removes the overlay." help="The native material may remain opaque, especially with Reduce Transparency turned on in macOS."

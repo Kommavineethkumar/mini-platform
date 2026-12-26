@@ -116,6 +116,7 @@ export const ROW_ABOUT: Readonly<Record<string, string>> = {
   "sidebar-collapse": "Keep a strip of icons, or hide the sidebar completely.",
   "sidebar-color": "Tint the sidebar.",
   "sidebar-motion": "How the page moves when the sidebar opens or closes.",
+  "sidebar-cards": "Rest on an app to see what is new or next in it.",
   "sidebar-rows": "The details drawn on each row in the sidebar.",
   "slow-moment": "When Mini feels slow, record it and send the file to support.",
   "start-in-strip": "Mini opens as the sidebar alone, when there is nothing to reopen.",

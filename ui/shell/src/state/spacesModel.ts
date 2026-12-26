@@ -23,7 +23,11 @@ export interface Folder { id: string; name: string; color: string; apps: string[
 /** A tile of a space: an app by its id, or a folder. */
 export type SpaceItem = string | Folder;
 export interface Space { id: string; name: string; icon: string; color: string; items: SpaceItem[] }
-export interface SpacesState { v: 1; active: string; spaces: Space[] }
+/** `tabs`: the pinned tabs that stand in one space only, each by `tabKey` with the id of its space. One that is not named stands in every space. */
+export interface SpacesState { v: 1; active: string; spaces: Space[]; tabs?: Readonly<Record<string, string>> }
+/** The most pinned tabs that are kept to a space. */
+export const MAX_SPACE_TABS = 400;
+export const tabKey = (e: { appId: string; id: string }): string => `${e.appId}/${e.id}`;
 
 export const isFolder = (i: SpaceItem): i is Folder => typeof i !== "string";
 export const itemId = (i: SpaceItem): string => (isFolder(i) ? i.id : i);
@@ -195,7 +199,23 @@ export function removeSpace(s: SpacesState, id: string): SpacesState {
   const at = s.spaces.findIndex((x) => x.id === id);
   if (at < 0 || s.spaces.length < 2) return s;
   const spaces = s.spaces.filter((x) => x.id !== id);
-  return { ...s, spaces, active: s.active === id ? spaces[Math.min(at, spaces.length - 1)].id : s.active };
+  // Its own pinned tabs are not lost with it: they stand in every space again.
+  const own = Object.keys(s.tabs ?? {}).filter((k) => s.tabs?.[k] === id);
+  return { ...keepTabs(s, own, null), spaces, active: s.active === id ? spaces[Math.min(at, spaces.length - 1)].id : s.active };
+}
+/** The space a pinned tab stands in by itself, or undefined: it stands in every one. A space that is gone holds nothing. */
+export const spaceOfTab = (s: SpacesState, key: string): Space | undefined => { const id = s.tabs?.[key]; return id === undefined ? undefined : s.spaces.find((x) => x.id === id); };
+/** Whether a pinned tab is drawn in the space in front. */
+export const tabHere = (s: SpacesState, key: string): boolean => { const x = spaceOfTab(s, key); return !x || x.id === s.active; };
+/** Keep pinned tabs to one space, or (`null`) let them stand in every one again. */
+export function keepTabs(s: SpacesState, keys: readonly string[], space: string | null): SpacesState {
+  if (space !== null && !s.spaces.some((x) => x.id === space)) return s;
+  const now = s.tabs ?? {}, moved = keys.filter((k) => (space === null ? k in now : now[k] !== space));
+  if (!moved.length) return s;
+  const rest = Object.entries(now).filter(([k]) => !moved.includes(k));
+  const all = [...rest, ...(space === null ? [] : moved.map((k): [string, string] => [k, space]))].slice(-MAX_SPACE_TABS);
+  const { tabs: _was, ...bare } = s;
+  return all.length ? { ...bare, tabs: Object.fromEntries(all) } : bare;
 }
 export function moveSpace(s: SpacesState, id: string, before: string | null): SpacesState {
   const x = s.spaces.find((y) => y.id === id);
@@ -279,7 +299,8 @@ export function parseSpaces(v: unknown): SpacesState | null {
     spaces.push({ id: p.id, name: cleanName(typeof p.name === "string" ? p.name : "") || "Space", icon: SPACE_ICONS.some((x) => x.id === p.icon) ? (p.icon as string) : SPACE_ICONS[0].id, color: color(p.color), items });
   }
   if (!spaces.length) return null;
-  return { v: 1, active: spaces.some((x) => x.id === o.active) ? (o.active as string) : spaces[0].id, spaces };
+  const tabs = Object.entries(obj(o.tabs) ?? {}).filter((t): t is [string, string] => t[0].length <= 400 && spaces.some((x) => x.id === t[1])).slice(-MAX_SPACE_TABS);
+  return { v: 1, active: spaces.some((x) => x.id === o.active) ? (o.active as string) : spaces[0].id, spaces, ...(tabs.length ? { tabs: Object.fromEntries(tabs) } : {}) };
 }
 
 /** What a folder made by dropping one app on another is called: what the two share, in a person's words, or "Folder". */

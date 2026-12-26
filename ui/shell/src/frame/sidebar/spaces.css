@@ -3,7 +3,7 @@
 /* ---- the row of spaces: the one in front has its name, the others their icon */
 .sp-row { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; margin-top: calc(var(--sp-05) * -1); }
 .sb-top > .sp-row:last-child { padding-bottom: var(--sp-2); }
-.sp-chips { flex: 0 1 auto; display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow-x: auto; scrollbar-width: none; padding: var(--sp-05); margin: calc(var(--sp-05) * -1); }
+.sp-chips { flex: 0 1 auto; display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow-x: auto; scrollbar-width: none; padding: var(--sp-1); margin: calc(var(--sp-1) * -1); }
 .sp-chips::-webkit-scrollbar { display: none; }
 .sp-chip { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); min-width: var(--hit, 28px); min-height: var(--hit, 28px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: color-mix(in srgb, var(--sp) 42%, var(--sb-label)); touch-action: pan-y;
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
@@ -16,6 +16,8 @@
 .sp-chip[data-on] .mini-icon, .sp-chip[data-on] > svg { flex: none; }
 .sp-chip .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-chip .dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); /* style-ok: the cut-out ring every small dot here has */ }
+.sp-chip .sb-badge { top: -3px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px; /* style-ok: a small badge on the corner of a small button */ }
+.sp-chip .app-run { top: -4px; right: -4px; bottom: auto; }
 .sp-chip.sp-rail { padding: 0; min-width: 32px; min-height: 32px; margin: 0 auto; }
 .sp-add { flex: none; }
 .sp-chip[data-carried] { opacity: .4; }
@@ -25,7 +27,7 @@
 .sp-chip[data-over="after"]::before { inset-inline-end: -2px; }
 
 /* ---- the tiles of a space: as many lines as fit a third of the window, then they scroll */
-.sidebar .sb-pins.sp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; max-height: min(38vh, 380px); padding: var(--sp-15) var(--sp-1) var(--sp-15); margin: calc(var(--sp-1) * -1) calc(var(--sp-1) * -1) 0; }
+.sidebar .sb-pins.sp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; max-height: min(calc(38 * var(--dvh)), 380px); padding: var(--sp-15) var(--sp-1) var(--sp-15); margin: calc(var(--sp-1) * -1) calc(var(--sp-1) * -1) 0; }
 .sp-strip::-webkit-scrollbar { display: none; }
 .sb-pins[data-over="end"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
 .sb-pins > .app-wrap, .sp-panel-apps > .app-wrap { min-width: 0; touch-action: pan-y; }
@@ -89,7 +91,7 @@
 .sp-icons button { display: grid; place-items: center; min-height: max(32px, var(--hit, 28px)); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); cursor: default; }
 .sp-icons button:hover { background: var(--hover); color: var(--ink); }
 .sp-icons button[aria-checked="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--sys-accent); color: var(--ink); }
-.sp-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--sp-1); max-height: min(244px, 32vh); overflow-y: auto; margin: 0 calc(var(--sp-1) * -1); padding: var(--sp-1); }
+.sp-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--sp-1); max-height: min(244px, calc(32 * var(--dvh))); overflow-y: auto; margin: 0 calc(var(--sp-1) * -1); padding: var(--sp-1); }
 .sp-app { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-2) var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .sp-app:hover { background: var(--hover); }
 .sp-app[aria-pressed="true"] { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--ink); }
