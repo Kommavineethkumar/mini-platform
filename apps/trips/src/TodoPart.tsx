@@ -77,7 +77,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   };
   const all = items.map(asPressed), back = all.filter((t) => t.done && away.has(t.id)), front = all.filter((t) => !back.includes(t)), done = all.filter((t) => t.done).length;
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  const list = (some: readonly TodoOut[]) => some.length > 0 && <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{some.map(row)}</ul>;
+  const list = (some: readonly TodoOut[]) => some.length > 0 && <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{some.map(row)}</ul>;
   // As it is now: a teammate may have changed it since the menu opened.
   const at = menu ? items.find((t) => t.id === menu.id) : undefined, ask = (run: () => void) => () => { setMenu(null); run(); };
   return <>

@@ -1,5 +1,5 @@
 // Map (S3, first version): every workspace as a frame with its open views; click to switch context.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import type { Layout } from "@mini/types";
 import { Button, Chip, Empty, Icon, IconButton, MenuItem, PageHead, Pill, Popover } from "@mini/kit";
 import { api } from "../../api/client";
@@ -10,7 +10,7 @@ import { toLayout } from "../../state/layout";
 import { layout as shown, newWorkspaceOpen } from "../../state/store";
 import { useApps, useContexts } from "../common/data";
 import { plural } from "../common/format";
-import { useLoad } from "../common/hooks";
+import { useLoad, useSettlePicked } from "../common/hooks";
 import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -34,6 +34,8 @@ export function MapPage(props: PageProps) {
 
   const names = useMemo(() => Object.fromEntries((apps.data ?? []).map((a) => [a.id, { name: a.manifest.name, views: Object.fromEntries(a.manifest.views.map((v) => [v.id, v.title])) }])), [apps.data]);
   const current = frames.find((f) => f.id === sel) ?? frames.find((f) => f.active);
+  const side = useRef<HTMLElement>(null);
+  useSettlePicked(side, current?.id);
   const open = async (f: Frame, project?: string) => {
     setSel(f.id);
     if (f.active && !project) return;
@@ -71,7 +73,7 @@ export function MapPage(props: PageProps) {
           </div>
         </div>
         {current && (
-          <aside aria-label="Selected workspace" class="map-side">
+          <aside ref={side} aria-label="Selected workspace" class="map-side">
             <div>
               <h2>{current.name}</h2>
               <div class="muted">{current.group}{current.active ? " · Open now" : ""}</div>

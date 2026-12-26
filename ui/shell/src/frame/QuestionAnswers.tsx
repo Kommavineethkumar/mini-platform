@@ -1,7 +1,7 @@
 // The answers of a question and what people picked: the same rows for a question in an item's discussion (ItemQuestion.tsx) and for a poll
 // (PollCard.tsx), the fields that write them, and a hook that draws again when a question closes by itself.
 import { useEffect, useState } from "preact/hooks";
-import { Icon, useTooltip } from "@mini/kit";
+import { Icon, RollingTally, useTooltip } from "@mini/kit";
 import { ANSWERS_MAX, ANSWER_MAX, answerWords, myPicks, namesOf, type Question, type Tally } from "../state/itemQuestionLogic";
 import "./questionAnswers.css";
 
@@ -40,12 +40,14 @@ export function Answers({ q, tally, me, nameOf, can, known, onPress }: { q: Ques
 /** One answer. A press picks it, and a press on one's own takes it back. Who picked it is in its name, and beside it on hover and focus. */
 function AnswerButton({ answer, who, names, share, on, onPress }: { answer: string; who: readonly string[]; names: string; share: number; on: boolean; onPress: () => void }) {
   const { anchor, tip } = useTooltip({ label: names ? upper(names) : "No one yet" });
+  // The tick pops in for a press, and is simply there on what was picked before.
+  const [touched, setTouched] = useState(false);
   return (
     <>
-      <button type="button" class="idisc-ans" aria-pressed={on} aria-label={answerWords(answer, who, names)} onClick={onPress} {...anchor}>
+      <button type="button" class="idisc-ans" aria-pressed={on} aria-label={answerWords(answer, who, names)} data-touched={touched ? "" : undefined} onClick={() => { setTouched(true); onPress(); }} {...anchor}>
         <span class="idisc-ans-bar" style={{ "--share": share }} aria-hidden="true" />
         <span class="idisc-ans-t">{answer}</span>
-        <span class="idisc-ans-n">{on && <Icon name="check" size={13} />}{who.length}</span>
+        <span class="idisc-ans-n">{on && <Icon name="check" size={13} />}<RollingTally value={who.length} /></span>
       </button>
       {tip}
     </>

@@ -84,11 +84,11 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
       </div>
       {bill.payMyself && !bill.cancelled && bill.next && <AsideTime host={mini} date={{ id: payId(bill.id, bill.next), title: bill.name, day: bill.next < today ? today : bill.next, open: { view: "main", params: { bill: bill.id } } }} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k} data-flip-key={`fact ${k}`}><dt>{k}</dt><dd>{k === "In a year" || k === "So far this year" ? <RollingFigures text={String(v)} /> : v}{k === "Counts as paid" && !bill.intoSpending && <> <LinkButton size="inline" onClick={() => onMine(bill)}>I pay it myself</LinkButton></>}</dd></div>)}</dl>
-      {bill.note && <section><h3 class="bi-group">Note</h3><p class="bi-note">{bill.note}</p></section>}
+      {bill.note && <section><h3 class="bi-group mini-home-label">Note</h3><p class="bi-note">{bill.note}</p></section>}
       {bill.pricePage && <PricePagePart bill={bill} page={bill.pricePage} watches={watches} today={today} {...on} />}
       {bill.fromPage && bill.fromPage.url !== bill.pricePage?.url && (
         <section aria-labelledby="bi-from-page">
-          <h3 id="bi-from-page" class="bi-group">Added from</h3>
+          <h3 id="bi-from-page" class="bi-group mini-home-label">Added from</h3>
           <p class="bi-page-links">
             <LinkButton size="inline" onClick={() => on.onOpenPage(bill.fromPage?.url ?? "")}>{`Open ${bill.fromPage.site}`}</LinkButton>
             <LinkButton size="inline" onClick={() => onUnlink(bill)}>Remove this link</LinkButton>
@@ -98,14 +98,14 @@ export function BillPage({ bill, today, version, spending, onPaid, onEdit, onRes
       {error ? <EmptyPanel size="compact" kind="error" title="Prices and past payments could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} /> : !page ? <Skeleton height={34} /> : <>
         {page.prices.length > 0 && (
           <section>
-            <h3 class="bi-group">Prices</h3>
+            <h3 class="bi-group mini-home-label">Prices</h3>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul class="bi-prices" role="list">{[...page.prices].reverse().map((p) => <li key={p.from} data-flip-key={`price ${p.from}`}><span>{`From ${fullDate(p.from)}`}</span><Amount value={p.amount} of={page.prices.map((x) => x.amount)} /></li>)}</ul>
           </section>
         )}
         {payments.length > 0 && (
           <section>
-            <h3 class="bi-group">Past payments</h3>
+            <h3 class="bi-group mini-home-label">Past payments</h3>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul class="bi-past" role="list">{shown.map((p) => {
               const paid = p.paid === undefined ? "" : !p.paid ? "Not marked as paid" : p.paidOn === p.date || !p.paidOn ? "Paid" : `Paid ${dateText(p.paidOn, today)}`;

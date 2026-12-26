@@ -80,7 +80,7 @@ it("remembers a project that was folded away", async () => {
   const kv = { get: async (k: string) => kept[k], set: async (k: string, v: unknown) => { kept[k] = v; } };
   const convs = [row("a", "Plan", { project: "Garden" }), row("b", "Trip")];
   await show(convs, {}, {}, { kv });
-  const head = () => root.querySelector<HTMLButtonElement>("button.list-head");
+  const head = () => [...root.querySelectorAll<HTMLButtonElement>("button.list-head")].find((b) => b.querySelector(".mini-sh-t")?.textContent === "Garden");
   expect(head()?.getAttribute("aria-expanded")).toBe("true");
   await act(() => { head()?.click(); });
   expect(titles()).toEqual(["Trip"]);
@@ -88,6 +88,44 @@ it("remembers a project that was folded away", async () => {
   await show(convs, {}, {}, { kv });
   await vi.waitFor(() => expect(head()?.getAttribute("aria-expanded")).toBe("false"));
   expect(titles()).toEqual(["Trip"]);
+});
+
+it("folds any group but Needs you, and keeps in sight what is new, open or at work", async () => {
+  const convs = [
+    row("w", "Tickets", { lastStatus: "waiting" }), row("p", "Weekly review", { pinned: true }), row("q", "House move", { pinned: true, unread: true }),
+    row("b", "Brief", { bot: true }), row("a", "Trip"), row("o", "Open one"), row("r", "Emails"),
+  ];
+  await show(convs, { conv: { id: "o" } as UiState["conv"], sessions: { r: { conversationId: "r", running: true, queue: [] } } as unknown as UiState["sessions"] });
+  const head = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button.list-head")].find((b) => b.querySelector(".mini-sh-t")?.textContent === title);
+  expect(head("Needs you")).toBeUndefined();
+  for (const title of ["Pinned", "Bots", "Today"]) await act(() => { head(title)?.click(); });
+  expect(titles()).toEqual(["Tickets", "House move", "Open one", "Emails"]);
+  expect(head("Today")?.getAttribute("aria-label")).toBe("Today, 3");
+  await act(() => { head("Pinned")?.click(); });
+  expect(titles()).toEqual(["Tickets", "Weekly review", "House move", "Open one", "Emails"]);
+});
+
+it("draws a bot with what it last said, else what it is for, and its trouble before both", async () => {
+  await show([
+    row("b1", "Brief", { bot: true, botRole: "Reads your mail", botSaid: "Three meetings today." }),
+    row("b2", "Watcher", { bot: true, botRole: "Watches releases" }),
+    row("b3", "Sorter", { bot: true, botSaid: "Filed 4 receipts.", lastStatus: "error" }),
+    row("a", "Trip"),
+  ]);
+  const line = (title: string) => root.querySelector(`.conv-open:has([title="${title}"]) .conv-line`)?.textContent;
+  expect(["Brief", "Watcher", "Sorter", "Trip"].map(line)).toEqual(["Three meetings today.", "Watches releases", "Last run failed", undefined]);
+  // Said once: on its face and in the line, not a third time at the row's end.
+  expect(root.querySelector('.conv-open:has([title="Sorter"]) .ag-status-dot')).toBeNull();
+});
+
+it("archives a chat with one press, with Undo, and offers that for no bot and no chat that waits or works", async () => {
+  const c = await show([row("a", "Trip"), row("b", "Brief", { bot: true }), row("w", "Tickets", { lastStatus: "waiting" })]) as unknown as { archive: ReturnType<typeof vi.fn>; state: UiState; set(p: Partial<UiState>): void };
+  c.archive = vi.fn(async (id: string, archived: boolean) => { c.set({ convs: c.state.convs.map((x) => (x.id === id ? { ...x, archived } : x)) }); });
+  expect([...root.querySelectorAll(".put-away button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Archive chat Trip"]);
+  await press("Archive chat Trip");
+  await vi.waitFor(() => expect(root.textContent).toContain("Archived “Trip”"));
+  await press("Undo archiving Trip");
+  expect(c.archive).toHaveBeenLastCalledWith("a", false);
 });
 
 it("puts a project after the day its newest chat was used, so one in use is never under Older", () => {

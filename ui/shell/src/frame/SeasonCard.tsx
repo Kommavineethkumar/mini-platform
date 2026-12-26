@@ -8,15 +8,17 @@ import { labSeasons } from "../state/labs";
 import { offerWords } from "../state/seasons";
 import { shownSeasonOffer } from "../state/nextThingStore";
 import { WORDS, activeSeason, brings, notNowSeason, seasonWhyNow, seasonsClock, turnOnSeason } from "../state/seasonsStore";
+import { useHomeCard } from "./homeMoves";
 import "./seasons.css";
 
 export function SeasonCard() {
+  const offer = labSeasons.value ? shownSeasonOffer.value : null;
+  useHomeCard("season", offer?.season.id);
   if (!labSeasons.value) return null;
-  const offer = shownSeasonOffer.value;
   if (offer) {
     const w = offerWords(offer, seasonsClock.value, WORDS);
     return (
-      <section class="season-card" aria-labelledby="season-card-title" aria-describedby="season-card-why" data-season-offer={offer.season.id}>
+      <section class="season-card" data-home-card="season" aria-labelledby="season-card-title" aria-describedby="season-card-why" data-season-offer={offer.season.id}>
         <h2 class="season-card-title" id="season-card-title">{w.title}</h2>
         <p class="season-card-why" id="season-card-why">{w.because}</p>
         <ul class="season-card-brings">{brings(offer.season).map((b) => <li key={b}>{b}</li>)}</ul>

@@ -6,8 +6,8 @@
 //! has loaded. Every change emits `sidebar.changed {appId, workspace}` to the shell.
 //!
 //! Inputs are validated and normalised: unknown fields are dropped, text is trimmed and cut to a
-//! length, icons are a small `data:` image or a path inside the app's package, thumbnails a `data:`
-//! image of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
+//! length, icons are a small `data:` image or a path inside the app's package, moving icons a `data:`
+//! image of at most 48 KB, thumbnails one of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
 
 use crate::apps;
 use crate::state::{HostState, S};
@@ -22,6 +22,8 @@ const SEP: char = '\u{1f}';
 
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_ICON_BYTES: usize = 8 * 1024;
+/// `iconMotion`, the icon as it moves: with the still icon it stays within `MAX_DELTA_BYTES`, so a row that has one is sent as it is.
+pub const MAX_ICON_MOTION_BYTES: usize = 48 * 1024;
 pub const MAX_THUMBNAIL_BYTES: usize = 64 * 1024;
 /// All of one app's entries in one workspace, serialised.
 pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
@@ -163,6 +165,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
             return Err(bad(format!("entry {id}: icon must be a data: image of at most 8 KB or a path inside the app's package")));
         }
         out.insert("icon".into(), json!(icon));
+    }
+    if let Some(motion) = opt_text(o, "iconMotion", MAX_ICON_MOTION_BYTES + 1)? {
+        // The still formats an icon may have besides (JPEG, ICO) never move.
+        let moves = ["image/gif", "image/png", "image/webp", "image/svg+xml"].iter().any(|t| motion.strip_prefix("data:").is_some_and(|m| m.starts_with(t)));
+        if !(moves && data_image(&motion, MAX_ICON_MOTION_BYTES, true)) {
+            return Err(bad(format!("entry {id}: iconMotion must be a GIF, PNG, WebP or SVG data: URL of at most 48 KB")));
+        }
+        out.insert("iconMotion".into(), json!(motion));
     }
     if let Some(url) = opt_text(o, "url", MAX_URL + 1)? {
         let lower = url.to_ascii_lowercase();
@@ -966,6 +976,24 @@ impl Capability for SidebarCap {
 #[cfg(test)]
 mod kin_tests {
     use super::*;
+
+    #[test]
+    fn a_moving_icon_is_a_bounded_picture_of_a_kind_that_can_move() {
+        let with = |motion: Value| normalize(&json!({"id":"web", "kind":"tab", "title":"Web", "iconMotion": motion}));
+        for mime in ["image/gif", "image/png", "image/webp", "image/svg+xml"] {
+            let motion = format!("data:{mime};base64,AAAA");
+            assert_eq!(with(json!(motion)).unwrap()["iconMotion"], motion);
+            let longest = format!("{motion}{}", "A".repeat(MAX_ICON_MOTION_BYTES - motion.len()));
+            assert_eq!(with(json!(longest)).unwrap()["iconMotion"], longest);
+            assert!(with(json!(format!("{longest}A"))).is_err());
+        }
+        for no in ["data:image/jpeg;base64,AAAA", "data:image/x-icon;base64,AAAA", "data:text/html,<b>", "icon.gif", "https://a.example/x.gif"] {
+            assert!(with(json!(no)).is_err(), "{no}");
+        }
+        assert!(with(Value::Null).unwrap().get("iconMotion").is_none());
+        // With its still icon, such a row still travels in the event itself.
+        assert!(MAX_ICON_MOTION_BYTES + MAX_ICON_BYTES < MAX_DELTA_BYTES);
+    }
 
     #[test]
     fn ico_favicons_are_allowed_only_as_bounded_icons() {

@@ -1,18 +1,19 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
-.vehicles { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.vehicles { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 :where(.vehicles, .mini-dialog) :where(p, h2, ul, dl, dd) { margin: 0; padding: 0; }
 :where(.vehicles) :where(ul) { list-style: none; }
-.vh-main { display: flex; flex-direction: column; gap: var(--sp-5); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
+.vh-main, .vh-book { display: flex; flex-direction: column; gap: var(--sp-5); }
+.vh-main { box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
 .vh-wait { display: flex; flex-direction: column; gap: var(--sp-4); }
 
 /* ---------------------------------------------------------------- head */
 .vh-head { display: flex; align-items: center; gap: var(--sp-2); }
 .vh-head > :not(.vh-name, .vh-which) { flex: none; }
 .vh-name, .vh-which { flex: 1; min-width: 0; }
-.vh-name { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.vh-name { overflow-wrap: anywhere; }
 .vh-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: var(--sp-3) var(--sp-4); }
 .vh-figures dt { color: var(--muted); font-size: var(--fs-sm); }
 .vh-figures dd { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
@@ -20,12 +21,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- the three lists */
 .vh-part { display: flex; flex-direction: column; gap: var(--sp-2); }
 .vh-part-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.vh-part-head > h2 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.vh-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-.vh-card li + li { border-top: 1px solid var(--hair-0); }
-.vh-card li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
-.vh-card li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
-.vh-card .mini-lr, .vh-card .mini-lr-main { border-radius: inherit; }
+.vh-part-head > h2 { padding-block: 0; }
 .vh-all { align-self: flex-start; }
 .vh-none { display: flex; flex-direction: column; gap: var(--sp-2); }
 .vh-inline { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

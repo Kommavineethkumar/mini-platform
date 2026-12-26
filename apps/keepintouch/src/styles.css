@@ -1,9 +1,9 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column; a person opened in a wide pane takes a second one beside it. Each scrolls by itself. */
-.keepintouch { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.keepintouch { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 .keepintouch p, .keepintouch h2, .keepintouch h3 { margin: 0; }
 .keepintouch ul, .kt-deleted ul { margin: 0; padding: 0; list-style: none; }
 .kt-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
@@ -15,7 +15,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Beside a title of several lines the buttons stay level with its first one, together. */
 .kt-head > :not(.kt-sum) { flex: none; }
 .kt-head > .ib { margin-top: calc((var(--hit) - var(--icon-hit)) / 2); }
-.kt-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.kt-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 .kt-filters { display: flex; flex-direction: column; gap: var(--sp-25); }
 .kt-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 /* The first names, and under them a line for each with when they last talked. */
@@ -32,15 +32,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- lists */
 .kt-groups { container: kt / inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
-.kt-group { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.kt-group { display: flex; align-items: center; gap: var(--sp-15); }
 .kt-count { color: var(--muted); font-weight: var(--fw-regular); }
-.kt-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
-.kt-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
-.kt-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
-.kt-card > li + li { border-top: 1px solid var(--hair-0); }
-.kt-card .mini-lr, .kt-card .mini-lr-main { border-radius: inherit; }
-.kt-card .mini-lr-main, .kt-card button.mini-lr { padding-block: var(--sp-2); }
 /* The words of the button stand under the heading, not a step in from it. */
 .kt-more { margin-top: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-2)); }
 /* "Talked today" is what people come for, so it never waits for a hover: a list without it did not say what to press. */
@@ -63,7 +56,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- one person */
 .kt-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
-.kt-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.kt-beside-card { padding: var(--sp-4); }
 .kt-beside:focus { outline: none; }
 .kt-beside:focus-visible > .kt-beside-card { outline: 2px solid var(--focus-ring); }
 .kt-beside-head { display: flex; align-items: center; gap: var(--sp-25); padding-bottom: var(--sp-2); }

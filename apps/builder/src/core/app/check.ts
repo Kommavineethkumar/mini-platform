@@ -2,6 +2,7 @@
 // run. Errors start a repair turn; warnings never do. Every check is regex-level: it is a quality
 // signal that catches what small models commonly get wrong, not a security boundary (the CSP and
 // the sandbox are). Pure: no DOM, no Preact. The only import is the symbols an app's icon can have.
+import { readAgentSetup } from "./agentSetup";
 import { isGlyph } from "../appIcon";
 import type { AppHeader } from "./format";
 import { MAX_SOURCE_BYTES } from "./history";
@@ -21,6 +22,7 @@ export type CheckCode =
   | "app.job"
   | "app.tool"
   | "app.sample"
+  | "app.setup"
   | "app.tables"
   | "html.inline-handler"
   | "html.storage"
@@ -151,6 +153,7 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
   for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
   for (const p of readSamples(html).problems) found.add("app.sample", "error", p.at, p.message);
+  for (const p of readAgentSetup(html).problems) found.add("app.setup", "error", p.at, p.message);
   for (const p of readTools(html).problems) found.add("app.tool", "error", p.at, p.message);
   for (const { body, at } of [...scripts, ...pagelessScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);

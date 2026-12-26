@@ -59,6 +59,9 @@
 .mini-error-note { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 :root[data-motion="reduced"] .mini-error-note { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-error-note { animation-name: mini-fade; } }
+/* The words in an empty list rise the same way. */
+:root[data-motion="reduced"] .mini-empty { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-empty { animation-name: mini-fade; } }
 
 /* ---------------------------------------------------------------- settling into place (settle.ts)
    A keyed element that mounts with .mini-settle grows from --motion-settle around its centre while it fades in;
@@ -85,3 +88,11 @@
 /* A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts), so the menu itself draws none. */
 .mini-menu[data-menu-ground] { pointer-events: none; animation: none; z-index: 69; } /* style-ok: under the menu (70), over its backdrop (69), which comes before it */
 .mini-menu[data-ground-lent] { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
+/* A dialog that took the place of the one before it, in one step: neither it nor its backdrop comes in. */
+/* biome-ignore lint/complexity/noImportantStyles: over the entrance of every motion level */
+:is(.mini-dialog, .mini-scrim)[data-goes-on] { animation: none !important; }
+/* A dialog that takes another size (dialogRoom.ts): the same, and its foot rides on the edge, past the box the dialog has already. */
+/* biome-ignore lint/complexity/noImportantStyles: the copy must not start the entrance that its class asks for */
+.mini-dialog[data-dialog-ground] { pointer-events: none; animation: none !important; z-index: var(--z-dialog-scrim); } /* style-ok: under the dialog, over its scrim, which comes before it */
+.mini-dialog[data-ground-lent] { overflow: visible; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
+.mini-dialog[data-ground-lent] > .df { border-radius: 0 0 var(--c-dlg-r, var(--r-2xl)) var(--c-dlg-r, var(--r-2xl)); }

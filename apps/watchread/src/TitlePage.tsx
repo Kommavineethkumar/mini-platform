@@ -1,6 +1,6 @@
 // One title: where the person is with it, the next step, how it was, and what is written down about it. Beside the list where there is
 // room (App.tsx), else in a sheet over it. A number and a note are kept as they are typed.
-import { Button, Chip, ChipGroup, IconButton, MenuItem, MenuSep, NumberField, Popover, Segmented, TextArea, useKeepFocus } from "@mini/kit";
+import { Button, Chip, ChipGroup, IconButton, MenuItem, MenuSep, NumberField, Popover, RollingFigures, Segmented, TextArea, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dateText, fullDate } from "./days";
 import { stepWord } from "./glances";
@@ -76,9 +76,12 @@ function stateText(r: Row, today: string): string {
 }
 
 export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onKeep }: TitlePageProps) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
+  // Started, finished or put back: what is asked then drops in, what stands under it makes room, and the buttons trade places.
+  useMakesRoom(page, row.state === "finished" ? "verdict" : row.state === "underway" && row.kind !== "film" && row.kind !== "game" ? "place" : "", ":scope > :is(.wr-place, section)");
+  useListMotion(acts, [...(step ? ["step"] : []), ...(row.state === "waiting" ? ["start"] : []), row.state === "finished" ? "again" : "finished", "more"], { selector: ":scope > *" });
   const facts = [
     ["Told by", row.from], ["Where", row.where], ["By", row.by], ["Length", row.length && LENGTH_WORD[row.length]],
     ["Added", row.state !== "waiting" && dateText(row.added, today)], ["Started", row.state !== "waiting" && row.began && (row.at || row.state === "finished") && dateText(row.began, today)],
@@ -86,8 +89,8 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onKeep
   ].filter((f): f is [string, string] => !!f[1]);
   return (
     <div ref={page} class="wr-page">
-      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state">{stateText(row, today)}</p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p></div></div>
-      <div class="wr-acts">
+      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state"><RollingFigures text={stateText(row, today)} /></p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p></div></div>
+      <div ref={acts} class="wr-acts">
         {step && <Button kind="primary" onClick={() => onNext(row)}>{step}</Button>}
         {row.state === "waiting" && <Button kind="primary" onClick={() => onMove(row, "underway")}>Start</Button>}
         {row.state !== "finished" ? <Button kind={row.state === "underway" && !step ? "primary" : ""} icon="check" onClick={() => onMove(row, "finished")}>Finished</Button>

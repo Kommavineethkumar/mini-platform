@@ -42,7 +42,7 @@ export function Top({ title, back, children, focus = true }: { title: string; ba
   return (
     <header class="top">
       <IconButton icon="left" label={back.label} onClick={back.go} />
-      <h1 ref={h1} tabIndex={-1}><Words>{title}</Words></h1>
+      <h1 ref={h1} class="mini-home-figure" tabIndex={-1}><Words>{title}</Words></h1>
       {children}
     </header>
   );
