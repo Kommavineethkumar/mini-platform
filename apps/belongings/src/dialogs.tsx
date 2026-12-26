@@ -69,7 +69,7 @@ export function InsuranceDialog({ today, onPrices, onSaved, onClose }: { today: 
       {!list ? !error && <Skeleton height={80} /> : !list.count ? <p class="muted">Nothing to list yet. Add the things you own first, with what they cost.</p> : (
         <div class="bl-ins">
           <p class="bl-total"><b class="num">{say(list.total)}</b> <span class="muted">{`for ${list.count - list.unpriced} ${list.count - list.unpriced === 1 ? "thing" : "things"}${list.unpriced ? `. ${list.unpriced} more ${list.unpriced === 1 ? "has" : "have"} no price.` : ""}`}</span></p>
-          {list.unpriced > 0 && <div><Button size="sm" haspopup="dialog" onClick={onPrices}>{list.unpriced === 1 ? "Fill in the missing price" : "Fill in missing prices"}</Button></div>}
+          {list.unpriced > 0 && <div class="bl-ins-fill"><Button size="sm" haspopup="dialog" onClick={onPrices}>{list.unpriced === 1 ? "Fill in the missing price" : "Fill in missing prices"}</Button></div>}
           {list.places.map((p) => (
             <Disclosure key={p.place} title={<span class="bl-ins-place"><span>{p.place}</span><span class="num">{p.total ? say(p.total) : <span class="muted">No price</span>}</span></span>}>
               {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
