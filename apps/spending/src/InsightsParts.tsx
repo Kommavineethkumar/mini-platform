@@ -17,18 +17,20 @@ import { type Desk, minorOf } from "./shared";
 const FEW = 6;
 const percent = (part: number, most: number): string => `${Math.min(100, Math.max(0, (part / most) * 100)).toFixed(1)}%`;
 
-export function MonthBars({ desk, months, average, tone, onOpen, opens }: { desk: Desk; months: PeriodOut["months"]; average: number | null; tone?: string; onOpen: (month: string) => void; /** What a press does: "Go to". */ opens: string }) {
-  const { money, today } = desk, minors = months.map((m) => minorOf(m.total, money)), line = average === null ? null : minorOf(average, money), most = Math.max(1, line ?? 0, ...minors), decimals = columnDecimals(minors, money.cash);
+export function MonthBars({ desk, months, average, tone, onOpen }: { desk: Desk; months: PeriodOut["months"]; average: number | null; tone?: string; onOpen: (month: string) => void }) {
+  const { money, today } = desk, minors = months.map((m) => minorOf(m.total, money)), line = average === null ? null : minorOf(average, money), most = Math.max(1, line ?? 0, ...minors);
+  // Twelve amounts stand side by side, so large ones are written without decimals. Each bar's name has the exact one.
+  const decimals = most >= 100 * 10 ** money.cash.scale ? 0 : columnDecimals(minors, money.cash);
   const grid = useRovingGrid<HTMLUListElement>(months.length);
   return (
     <>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul {...grid.props} role="list" class="ins-months mini-tone" data-tone={tone ?? "teal"} aria-label="Months">
         {months.map((m, i) => {
-          const minor = minors[i] ?? 0, name = `${monthName(m.month, today)}${m.running ? " so far" : ""}`, short = `${SHORT_MONTHS[Number(m.month.slice(5, 7)) - 1]}${m.month.slice(0, 4) === today.slice(0, 4) ? "" : ` ${m.month.slice(0, 4)}`}`;
+          const minor = minors[i] ?? 0, name = `${monthName(m.month, today)}${m.running ? " so far" : ""}`, words = (sum: string): string => `${name}: ${sum}, ${entriesWord(m.count)}`, short = `${SHORT_MONTHS[Number(m.month.slice(5, 7)) - 1]}${m.month.slice(0, 4) === today.slice(0, 4) ? "" : ` ${m.month.slice(0, 4)}`}`;
           return (
             <li key={m.month} data-grid-cell>
-              <button type="button" class="ins-month" data-grid-focus data-running={m.running || undefined} tabIndex={grid.tabIndex(i)} title={`${opens} ${monthName(m.month, today)}`} aria-label={`${name}: ${spokenMoney(money, minor)}, ${entriesWord(m.count)}`} onClick={() => onOpen(m.month)}>
+              <button type="button" class="ins-month" data-grid-focus data-running={m.running || undefined} tabIndex={grid.tabIndex(i)} title={words(money.say(minor))} aria-label={words(spokenMoney(money, minor))} onClick={() => onOpen(m.month)}>
                 <span class="ins-month-name">{short}{m.running && <span class="muted"> so far</span>}</span>
                 <span class="ins-month-sum num">{money.column(minor, decimals)}</span>
                 <span class="ins-month-track" aria-hidden="true" style={{ "--part": percent(minor, most), "--line": line === null ? undefined : percent(line, most) }}><span class="ins-month-fill" />{line !== null && line > 0 && <span class="ins-month-line" />}</span>
@@ -49,13 +51,13 @@ const Spark = ({ months }: { months: readonly number[] }) => {
 };
 
 /** Rows with the first few in sight and one stop for Tab. */
-function Rows<T>({ label, items, row }: { label: string; items: readonly T[]; row: (item: T, tabIndex: 0 | -1) => preact.ComponentChildren }) {
+function Rows<T>({ label, items, more = 0, row }: { label: string; items: readonly T[]; /** How many there are beyond `items`. */ more?: number; row: (item: T, tabIndex: 0 | -1) => preact.ComponentChildren }) {
   const [all, setAll] = useState(false), shown = all || items.length <= FEW + 1 ? items : items.slice(0, FEW), grid = useRovingGrid<HTMLUListElement>(shown.length, { columns: 1 });
   return (
     <>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul {...grid.props} role="list" class="mini-home-list" aria-label={label}>{shown.map((item, i) => <li key={i} data-grid-cell>{row(item, grid.tabIndex(i))}</li>)}</ul>
-      {items.length > FEW + 1 && <LinkButton class="ins-more" tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${items.length}`}</LinkButton>}
+      {items.length > FEW + 1 && <LinkButton class="ins-more" tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : more ? `Show the first ${items.length} of ${items.length + more}` : `Show all ${items.length}`}</LinkButton>}
     </>
   );
 }
@@ -69,9 +71,9 @@ export function CategoryRows({ desk, categories, onOpen }: { desk: Desk; categor
   )} />;
 }
 
-export function ShopRows({ desk, shops, onOpen }: { desk: Desk; shops: PeriodOut["shops"]; onOpen: (name: string) => void }) {
+export function ShopRows({ desk, shops, more, onOpen }: { desk: Desk; shops: PeriodOut["shops"]; /** How many are not among them. */ more: number; onOpen: (name: string) => void }) {
   const { money } = desk;
-  return <Rows label="Shops" items={shops} row={(s, tabIndex) => (
+  return <Rows label="Shops" items={shops} more={more} row={(s, tabIndex) => (
     <ListRow data-grid-focus wrap class="ins-row" tabIndex={tabIndex} lead={<KindTile {...lookOf(s.category, s.name)} />} onClick={() => onOpen(s.name)} title={s.name}
       sub={s.count === 1 ? "1 entry" : `${entriesWord(s.count)}, about ${money.say(roughly(minorOf(s.average, money), money.cash))} each`} trail={<span class="num row-amount">{money.say(minorOf(s.total, money))}</span>} />
   )} />;

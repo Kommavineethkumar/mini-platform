@@ -20,7 +20,7 @@ export function YearDays({ desk, version, open }: { desk: Desk; version: number;
   const shown = data?.year ?? year, { first } = homeWeek(), grid = useMemo(() => yearGrid(shown, first), [shown, first]);
   const days = useMemo(() => new Map((data?.days ?? []).map((d): [string, DayPart] => [d.date, { ...d, total: minorOf(d.total, money) }])), [data, money]);
   const bounds = useMemo(() => shadeBounds([...days.values()].map((d) => d.total), (n) => roughly(n, money.cash)), [days, money]);
-  const start = `${shown}-01-01`, latest = data?.days[data.days.length - 1]?.date ?? start, here = shown === thisYear, end = here ? (latest > today ? latest : today) : `${shown}-12-31`;
+  const start = `${shown}-01-01`, latest = data?.days[data.days.length - 1]?.date ?? start, here = shown === thisYear, end = here ? [latest, today].sort().pop() ?? today : `${shown}-12-31`;
   const [at, setAt] = useState<string | null>(null), stop = at && at >= start && at <= end ? at : here ? today : latest;
   const scroller = useRef<HTMLDivElement>(null);
   // A year begins at today, or at its first days when it is over.

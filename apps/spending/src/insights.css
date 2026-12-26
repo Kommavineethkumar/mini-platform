@@ -24,7 +24,7 @@
 /* A month that is not over is an outline with a light filling: more can come. Its name says so too. */
 .ins-month[data-running] .ins-month-fill { box-sizing: border-box; border: 1px solid var(--home-tone); background: color-mix(in oklab, var(--home-tone) 32%, var(--ground)); }
 .ins-month-line { position: absolute; inset-block: calc(-1 * var(--sp-05)); inset-inline-start: var(--line); width: 2px; background: var(--ink2); }
-@container page (min-width: 640px) {
+@container page (min-width: 760px) {
   .ins-months { grid-auto-flow: column; grid-auto-columns: minmax(0, 120px); }
   .ins-months > li { display: grid; min-width: 0; }
   .ins-month { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(120px * var(--text-scale)) auto; justify-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-05); text-align: center; }

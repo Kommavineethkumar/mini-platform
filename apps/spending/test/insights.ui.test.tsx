@@ -107,6 +107,19 @@ describe("insights", () => {
     await press("Back");
     expect(document.querySelector(".ins-top")?.textContent).toContain("₹3,880");
   });
+  it("edits an entry that a figure led to, and the figures follow", async () => {
+    await open();
+    await press("3 months");
+    await press("Food");
+    await press("Swiggy");
+    await act(async () => { document.querySelector<HTMLElement>("[data-entry] .mini-lr-main")?.click(); }); await settle();
+    const field = document.querySelector<HTMLInputElement>("[role=dialog] input");
+    await act(async () => { if (field) { field.value = "1000"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await press("Save");
+    expect(all(".found-line")[0]?.textContent).toBe("2 entries, ₹1,640 in all");
+    await press("Back"); await press("Back");
+    expect(document.querySelector(".ins-top")?.textContent).toContain("₹4,240 spent");
+  });
   it("puts away what is not unusual, and brings it back", async () => {
     await open();
     await press("3 months");

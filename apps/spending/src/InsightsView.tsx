@@ -43,8 +43,8 @@ function CategoryPage({ desk, version, name, period, open }: { desk: Desk; versi
   return (
     <div class="ins">
       <Lead desk={desk} period={p} open={open} find={{ category: name }} />
-      <section class="ins-part" aria-label="Months"><MonthBars desk={desk} months={p.months} average={p.average} tone={toneOfCategory(name)} opens="See the entries of" onOpen={(m) => open(entriesOf(`${name} in ${monthName(m, desk.today)}`, { ...monthRange(m), category: name }))} /></section>
-      {p.shops.length > 0 && <section class="ins-part" aria-labelledby="ins-c-shops"><h3 id="ins-c-shops" class="mini-home-label">Where most went</h3><ShopRows desk={desk} shops={p.shops} onOpen={(shop) => open(entriesOf(`${shop} in ${name}`, { from, to, category: name, shop }))} /></section>}
+      <section class="ins-part" aria-label="Months"><MonthBars desk={desk} months={p.months} average={p.average} tone={toneOfCategory(name)} onOpen={(m) => open(entriesOf(`${name} in ${monthName(m, desk.today)}`, { ...monthRange(m), category: name }))} /></section>
+      {p.shops.length > 0 && <section class="ins-part" aria-labelledby="ins-c-shops"><h3 id="ins-c-shops" class="mini-home-label">Where most went</h3><ShopRows desk={desk} shops={p.shops} more={p.moreShops} onOpen={(shop) => open(entriesOf(`${shop} in ${name}`, { from, to, category: name, shop }))} /></section>}
       {p.biggest.length > 0 && <section class="ins-part" aria-labelledby="ins-c-big"><h3 id="ins-c-big" class="mini-home-label">Largest entries</h3><EntryRows desk={desk} entries={p.biggest} /></section>}
     </div>
   );
@@ -79,10 +79,10 @@ export function InsightsView({ desk, version, showMonth }: { desk: Desk; /** Cha
           {error && <p class="ins-note" role="alert">{error} <LinkButton size="inline" onClick={again}>Try again</LinkButton></p>}
           {p ? <>
             <Lead desk={desk} period={p} open={open} find={{}} />
-            <section class="ins-part" aria-label="Months"><MonthBars desk={desk} months={p.months} average={p.average} opens="Go to" onOpen={showMonth} /></section>
+            <section class="ins-part" aria-label="Months"><MonthBars desk={desk} months={p.months} average={p.average} onOpen={showMonth} /></section>
             {p.byCategory.length > 0 && <section class="ins-part" aria-labelledby="ins-cats"><h2 id="ins-cats" class="mini-home-label">Categories</h2><CategoryRows key={p.id} desk={desk} categories={p.byCategory} onOpen={(name) => open({ kind: "category", name })} /></section>}
             <WorthALook desk={desk} found={p.unusual} settled={p.settled} showSettled={settledToo} setShowSettled={setSettledToo} open={open} />
-            {p.shops.length > 0 && <section class="ins-part" aria-labelledby="ins-shops"><h2 id="ins-shops" class="mini-home-label">Where most went</h2><ShopRows key={p.id} desk={desk} shops={p.shops} onOpen={(shop) => open(entriesOf(shop, { from: p.from, to: p.to, shop }))} /></section>}
+            {p.shops.length > 0 && <section class="ins-part" aria-labelledby="ins-shops"><h2 id="ins-shops" class="mini-home-label">Where most went</h2><ShopRows key={p.id} desk={desk} shops={p.shops} more={p.moreShops} onOpen={(shop) => open(entriesOf(shop, { from: p.from, to: p.to, shop }))} /></section>}
           </> : <EmptyPanel size="compact" icon="chart" title="Nothing written down in the last two years" />}
           <YearDays desk={desk} version={version} open={open} />
           <CompareMonths desk={desk} version={version} open={open} />
