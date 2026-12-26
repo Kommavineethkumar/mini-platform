@@ -84,7 +84,7 @@ export function didOf(run: RunRecord, actions: readonly Listing[], now: number):
   const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff", after: stayWords(run) };
   run.steps.forEach((s, step) => {
     // A step that went through a list and stopped partway did change the things before.
-    if ((s.status !== "ok" && !s.times?.done) || isQuestion(s)) return; // what the person answered has a line of its own
+    if ((s.status !== "ok" && !s.times?.done) || s.reused || isQuestion(s)) return; // what the person answered has a line of its own
     const on = list.get(s.action);
     // Checking a page opens it, remembers it and tells the person: “Page unchanged” beside “Changed 2 things” would be two answers.
     const kind = run.recipeId === WATCH_PAGE && WATCH_STEPS.has(s.action) ? "screen" : sideOf(s.action, on?.side);

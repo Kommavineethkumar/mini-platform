@@ -56,7 +56,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | --- | --- | --- | --- |
 | Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
-| Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
+| Schedule | List (with the person's own labels), create for one day with its reminders, list event templates and create from one, type a line, open times, put a label on an event | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; the reminders of an event that is there | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
 | Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
@@ -65,7 +65,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
-| Chores | A person's own chores, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
+| Chores | A person's own chores and how often each was done in a year, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line; read goals, say where one's own goal is | Answer the team's questions. Thanks, marks and what is said of a goal in a team's project stay with the person, and so do adding, finishing and deleting a goal | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |

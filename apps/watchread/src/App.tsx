@@ -3,7 +3,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RemindMeDialog, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { copyText } from "@mini/kit/src/copyText";
 import { LeftForm } from "@mini/kit/src/keptForm";
@@ -42,7 +42,7 @@ const CHOOSE_FROM = 5;
 /** As much of a search as stands on the button that adds it. */
 const UNKNOWN_MAX = 60;
 
-type Open = { kind: "add"; /** To begin with: what a search did not find, or another app sent. */ text?: string } | { kind: "export" | "deleted" | "goals" } | { kind: "rename"; list: string } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit"; row: Row };
+type Open = { kind: "add"; /** To begin with: what a search did not find, or another app sent. */ text?: string } | { kind: "export" | "deleted" | "goals" } | { kind: "rename"; list: string } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit" | "remind"; row: Row };
 type Tab = "open" | "finished" | "year";
 
 const titleOf = (params: unknown): string | null => { const id = (params as { title?: unknown } | null | undefined)?.title; return typeof id === "string" && id ? id : null; };
@@ -229,7 +229,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, list: chosen?.name, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onKeep={keep} say={say} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onKeep={keep} say={say} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed || own.length > 0;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
@@ -302,6 +302,8 @@ export function App() {
       </Popover>}
       {dialog && (
         dialog.kind === "add" ? <AddDialog {...adding} start={dialog.text} onClose={close} />
+        : dialog.kind === "remind" ? <RemindMeDialog what={{ text: dialog.row.name, about: { app: mini.app.id, params: { title: dialog.row.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
+            invoke={mini.invoke} onClose={close} onSet={(said) => say(said)} />
         : dialog.kind === "edit" ? <EditDialog row={dialog.row} usual={usual} today={today} onSave={(f) => edit(dialog.row, f)} onClose={close} />
         // An import that was taken back takes the older line that offers its Undo along.
         : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} brought={dialog.brought} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />

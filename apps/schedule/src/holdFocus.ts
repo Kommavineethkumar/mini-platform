@@ -25,8 +25,8 @@ export interface Stretch { open: Span; hold: Span; kept?: true }
  * `FOCUS_MIN` minutes once the start is on a quarter hour. `me` is null where every event is this person's (a local schedule).
  * `kept`: the times the team keeps free of meetings. A stretch with enough of one in it is held there.
  */
-export function focusStretches(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours?: WorkHours, kept: readonly Span[] = []): Stretch[] {
-  const busy = occurrences.filter((o) => me === null || takesTimeOf(o, me, me)).map((o) => o.value);
+export function focusStretches(occurrences: Occurrence[], days: number[], me: Person | null, now: number, hours?: WorkHours, kept: readonly Span[] = [], /** What else takes the person's time: the way to an event and back. */ also: readonly Span[] = []): Stretch[] {
+  const busy = [...occurrences.filter((o) => me === null || takesTimeOf(o, me, me)).map((o) => o.value), ...also];
   const today = startOfDay(now);
   return days.filter((d) => d >= today).flatMap((d) => openStretches(busy, d, Math.max(now, d), false, hours).flatMap((s) => {
     const start = quarterFrom(s.start);
