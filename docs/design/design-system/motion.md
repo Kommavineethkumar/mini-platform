@@ -209,7 +209,8 @@ are other rows, so the list settles as a whole. `layout` names anything else tha
 unfolded.
 
 It answers a press and nothing else (`personActed()`, `acted.ts`): no motion on first paint, on a refresh, for a change
-made by a sync, an agent or another window, or while the person types. More than six rows in or out at once, or more than
+made by a sync, an agent or another window, or while the person types. The middle button counts, and so does a shell key or a menu
+command that was pressed in an app's frame or a web page. More than six rows in or out at once, or more than
 three overtaking, is a new list and settles whole. Do not use it on a virtual list (rows come and go as it scrolls).
 
 What stands around the list goes with it, with nothing to add: a heading, a footer or another group between its rows, the next
