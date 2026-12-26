@@ -38,6 +38,9 @@ export interface ScheduleEvent {
   notes?: string;
   /** An https link to join somewhere outside Mini. */
   link?: string;
+  /** Where it is, in the person's own words: a room or an address (where.ts). How long the way there takes is never here (travel.ts). A
+   *  version from before it leaves it as it is. */
+  where?: string;
   /**
    * Absent means "none". A monthly series falls on the day of the month it starts on, or on the last day of a month
    * that is too short for it (the 31st becomes 30 April, 28 or 29 February). A yearly one keeps its month and day the
@@ -88,7 +91,7 @@ export interface Entry<T> { id: string; value: T }
 
 export const MINUTE = 60_000;
 export const DAY_MINUTES = 1440;
-export const LIMITS = { title: 120, notes: 2000, link: 2048, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400, every: 99, count: 999 } as const;
+export const LIMITS = { title: 120, notes: 2000, link: 2048, where: 200, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400, every: 99, count: 999 } as const;
 
 // ------------------------------------------------------------------ validation
 
@@ -123,7 +126,7 @@ export function withoutAbout(e: ScheduleEvent): ScheduleEvent {
 /** Why a value cannot be stored as an event, in words for the person; null when it can. */
 export function eventProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An event must be an object.";
-  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live, about } = value;
+  const { title, kind, start, end, host, attendees, notes, link, where, repeat, every, count, until, skipped, live, about } = value;
   if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
   if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
@@ -135,6 +138,7 @@ export function eventProblem(value: unknown): string | null {
   if (attendees.length > LIMITS.attendees) return `Invite at most ${LIMITS.attendees} people.`;
   if (notes !== undefined && (typeof notes !== "string" || notes.length > LIMITS.notes)) return `Keep the notes under ${LIMITS.notes} characters.`;
   if (link !== undefined && !isJoinLink(link)) return "The join link must start with https://.";
+  if (where !== undefined && (typeof where !== "string" || where.length > LIMITS.where)) return `Keep the place under ${LIMITS.where} characters.`;
   if (repeat !== undefined && !(REPEATS as readonly unknown[]).includes(repeat)) return "Choose how the event repeats.";
   if (every !== undefined && !wholeUpTo(every, LIMITS.every)) return `Repeat every 1 to ${LIMITS.every}.`;
   if (count !== undefined && !wholeUpTo(count, LIMITS.count)) return `Stop after 1 to ${LIMITS.count} times.`;
