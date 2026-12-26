@@ -222,6 +222,82 @@ describe("dishes", () => {
   });
 });
 
+describe("what is planned around today", () => {
+  const plan = (dish: string, date: string): Promise<unknown> => run("cookbook.week.plan.v1", { dish, date });
+  const choose = async (label: string, value: string): Promise<void> => { const e = find(label) as HTMLSelectElement; await act(async () => { e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
+
+  it("puts first what was not planned lately, says when each was, and keeps the search", async () => {
+    const ids: Record<string, string> = {};
+    for (const n of ["Aloo gobi", "Bean soup", "Chole", "Dal", "Egg rice", "Fish curry"]) ids[n] = await add(n, ["1 onion"], n === "Dal" ? { minutes: 15 } : n === "Chole" ? { minutes: 40 } : {});
+    await plan(ids["Aloo gobi"] as string, "2026-12-20"); await plan(ids["Bean soup"] as string, "2026-12-27"); await plan(ids.Chole as string, "2026-12-10");
+    await open();
+    const subs = (): string[] => [...document.querySelectorAll("[data-dish]")].map((e) => (e.textContent ?? "").replace(/\s+/g, " "));
+    expect(rows()).toEqual(["Aloo gobi", "Bean soup", "Chole", "Dal", "Egg rice", "Fish curry"]);
+    expect(subs()[1]).toContain("Planned for Sunday");
+    expect(subs()[0]).not.toContain("Last planned");
+    await choose("Order of the dishes", "lately");
+    expect(rows()).toEqual(["Dal", "Egg rice", "Fish curry", "Chole", "Aloo gobi", "Bean soup"]);
+    expect(subs()[4]).toContain("Last planned Sunday");
+    await choose("Order of the dishes", "quick");
+    expect(rows()).toEqual(["Dal", "Chole", "Aloo gobi", "Bean soup", "Egg rice", "Fish curry"]);
+    await press(/^Chole/);
+    expect(document.querySelector(".about")?.textContent).toContain("Last planned Thursday");
+  });
+
+  it("offers to write down a dish that is not there, with the words as its name", async () => {
+    for (const n of ["A", "B", "C", "D", "E", "F"]) await add(`Soup ${n}`);
+    await open();
+    await write("Search by name, ingredient or tag", " lemon  rice ");
+    await press("Add “lemon rice”");
+    expect([h1(), (find("Name") as HTMLInputElement).value]).toEqual(["Add dish", "Lemon rice"]);
+    expect(focused()).toMatch(/^Ingredients/);
+    // Nothing was typed in the form, so it can be left without a question.
+    await key("Escape");
+    expect((find("Search by name, ingredient or tag") as HTMLInputElement).value).toBe(" lemon  rice ");
+  });
+
+  it("begins with the first day that has nothing yet, and says what the others have", async () => {
+    const dal = await add("Dal"), soup = await add("Soup");
+    await plan(soup, "2026-12-24"); await plan(soup, "2026-12-25"); await run("cookbook.week.plan.v1", { text: "Eating out", date: "2026-12-25" });
+    await open({ dish: dal });
+    await press("Plan");
+    const day = document.querySelector('[role=dialog] select') as HTMLSelectElement, said = [...day.options].map((o) => o.textContent);
+    expect(day.value).toBe("2026-12-26");
+    expect(said.slice(0, 3)).toEqual(["Today, 24 December: Soup", "Tomorrow, 25 December: Soup and 1 more", "Saturday 26 December"]);
+  });
+
+  it("goes on with the next empty day of the week until none is left", async () => {
+    const dal = await add("Dal"), soup = await add("Soup");
+    await plan(soup, "2026-12-25");
+    for (const d of ["27", "28", "29", "30"]) await plan(soup, `2026-12-${d}`);
+    await open({ tab: "week" });
+    await press("Plan something for today");
+    await press(/^Dal/);
+    await press("Add and plan Saturday");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Plan Saturday");
+    expect(focused()).toBe("A dish, or a few words of your own");
+    // The last empty day: a line of one's own ends it.
+    await press("Eating out");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    const { days } = await run<{ days: { meals: { name: string; dish: string | null }[] }[] }>("cookbook.week.get.v1", {});
+    expect(days.map((d) => d.meals.map((m) => m.name).join())).toEqual(["Dal", "Soup", "Eating out", "Soup", "Soup", "Soup", "Soup"]);
+    expect(days[0]?.meals[0]?.dish).toBe(dal);
+  });
+
+  it("asks for a note once a dish is finished, and adds it under those that are there", async () => {
+    const id = await add("Dal", ["200 g lentils"], { steps: ["Boil."], notes: "From Meena" });
+    await open({ dish: id, cook: true });
+    await press("Finish");
+    expect(text()).toContain("Dal is done.");
+    await press("Add a note"); await press("Add note");
+    expect(text()).toContain("Write a few words first.");
+    await write("Note", " Less salt "); await press("Add note");
+    expect(document.querySelector(".notes .lines")?.textContent).toBe("From Meena\nLess salt");
+    await press("Undo");
+    expect(document.querySelector(".notes .lines")?.textContent).toBe("From Meena");
+  });
+});
+
 describe("cooking", () => {
   it("brings the next step into sight below a long list of ingredients", async () => {
     await open({ dish: await add("Dal", ["1 cup dal"]), cook: true });
