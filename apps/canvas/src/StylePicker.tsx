@@ -119,7 +119,7 @@ export function pickStyle(doc: Doc, ids: readonly ShapeId[], pick: StylePick, co
 }
 
 /** How wide the picker is, how tall it can be, and how far it keeps from what it styles, in screen pixels. */
-const WIDE = 312, TALL = { line: 212, box: 200, pad: 20 }, GAP = 16, EDGE = 8;
+const WIDE = 328, TALL = { line: 212, box: 200, pad: 20 }, GAP = 16, EDGE = 8;
 
 /** Where the picker goes: beside the selection, on the side with room for it, so what changes stays in sight; else under or over it. */
 export function pickerPlace(sel: Rect, size: { w: number; h: number }, win: { w: number; h: number }): { x: number; y: number } {

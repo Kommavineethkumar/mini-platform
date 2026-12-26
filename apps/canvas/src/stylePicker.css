@@ -6,7 +6,7 @@
 .style-row { display: grid; grid-template-columns: calc(52px * var(--text-scale, 1)) minmax(0, 1fr); align-items: center; gap: var(--sp-2); min-width: 0; }
 .style-row-label { color: var(--muted); font-size: var(--fs-sm); }
 .style-row .mini-seg { display: flex; min-width: 0; }
-.style-row .mini-seg > button { flex: 1 1 0; min-width: 0; padding-inline: var(--sp-05); }
+.style-row .mini-seg > button { flex: 1 1 auto; min-width: 0; padding-inline: var(--sp-05); }
 .style-pick { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 24px; }
 .style-pick > svg { flex: none; }
 /* In Inspect the section has its own room at the sides. */

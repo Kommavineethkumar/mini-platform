@@ -246,7 +246,7 @@ Double-click a connector to type a label for it. The label is drawn where you do
 
 ### Line style
 
-Select one or more connectors and press the button with three lines (`Line style`), beside the colours over the selection. `Style…` in the right-click menu (behind `More…`) and `Line and shape style…` in the command menu open the same picker. It opens beside what is selected, so you see each choice on the board as you make it, and stays open until you press elsewhere or `Escape`.
+Select one or more connectors and press the button with three lines (`Line style`), beside the colours over the selection. `Style…` in the right-click menu (behind `More…`, and there under `Less used…` when the list is long) and `Line and shape style…` in the command menu open the same picker. It opens beside what is selected, so you see each choice on the board as you make it, and stays open until you press elsewhere or `Escape`.
 
 | Row | Choices |
 | --- | --- |
