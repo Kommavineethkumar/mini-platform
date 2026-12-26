@@ -714,7 +714,7 @@ describe("Bot · create", () => {
       const { c } = await start();
       await act(() => render(<Chat c={c} />, env.root));
       await settle();
-      await click(button("New bot"));
+      await makeFromList("New bot");
       await click(one('[role="radio"][data-template="reviewer"]'));
       await click(button("Create bot"));
       await vi.waitFor(() => expect(bots(c).map((b) => b.title)).toEqual(["Code reviewer"]));
