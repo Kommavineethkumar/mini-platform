@@ -238,6 +238,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your list, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set a reminder that opens a title again, only when you press Remind me about it",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "actions": [

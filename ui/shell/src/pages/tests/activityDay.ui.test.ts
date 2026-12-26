@@ -163,19 +163,20 @@ describe("links and export", () => {
     expect(reads.at(-1)).toMatchObject({ result: "denied" });
     expect(root.querySelector(".act-one")).toBeNull();
   });
-  it("saves the list as a spreadsheet or as JSON from one menu", async () => {
+  it("saves the list, with the filters picked, as a spreadsheet or as JSON", async () => {
     const blobs: Blob[] = [];
     vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blobs.push(b as Blob); return "blob:x"; });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     await open({ result: "denied" });
     await until(() => lines().length === 1);
-    for (const row of ["Spreadsheet (CSV)", "JSON file"]) {
+    for (const row of ["Spreadsheet (CSV)", "Full record (JSON)"]) {
       press("Export list");
       await flush();
       act(() => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith(row))).click(); });
-      await flush();
+      await until(() => blobs.length > (row.startsWith("Full") ? 1 : 0));
     }
     expect(blobs.map((b) => b.type)).toEqual(["text/csv;charset=utf-8", "application/json"]);
-    expect(await must(blobs[0]).text()).toContain("Agent,Did b3,Board,Not allowed,Action");
+    expect(await must(blobs[0]).text()).toContain("Did b3");
+    expect(await must(blobs[0]).text()).not.toContain("Did b2");
   });
 });

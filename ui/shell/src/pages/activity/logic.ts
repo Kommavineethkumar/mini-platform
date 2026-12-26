@@ -165,7 +165,7 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
 }
 
 /** `hours`: with one day picked, only from the first hour until the second (`[9, 11]`: 9:00 until 11:00). */
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number]; /** Apps whose events are left out. */ without?: readonly string[]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
 
 /** From when until when (left out) a filter looks; `until` is not set where the present is the end. */
 export function boundsOf(f: Pick<Filter, "range" | "hours" | "after">, now = Date.now()): { since: number; until?: number } {
@@ -200,6 +200,7 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
     if (f.after !== undefined && !isNews(e, f.after)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
+    if (f.without?.length && f.without.some((app) => e.appId === app || (e.actor.kind === "app" && e.actor.appId === app))) return false;
     if (f.result && !resultMatches(e, f.result)) return false;
     if (q && !wordsOf(e).includes(q)) return false;
     return true;

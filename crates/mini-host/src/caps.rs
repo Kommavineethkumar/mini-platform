@@ -420,7 +420,7 @@ fn refuse_listen(actor: &Actor, app_id: &str, remote: bool, view: bool) -> MiniR
 const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
 
 /// What the Vault app does with the person's items on its own page. Any other app is asked for each use of one of these.
-const VAULT_MANAGES: [&str; 13] = ["list", "health", "create", "delete", "totpCode", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "organise", "renameTag"];
+const VAULT_MANAGES: [&str; 14] = ["list", "health", "create", "delete", "totpCode", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "update", "organise", "renameTag"];
 
 /// Is this the genuine first-party Vault app managing its own vault items (CONTRACT § 3)? Only then is the per-use
 /// credential question skipped. All of these must hold:
@@ -457,7 +457,7 @@ fn vault_yes_covers(state: &S, g: &mini_contract::Grant, op: &str) -> bool {
 }
 
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
-/// of the same kind ([`vault_yes_covers`]) lets it through (never `saveLogin`, which is asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
+/// of the same kind ([`vault_yes_covers`]) lets it through (never `saveLogin` or `update`, which are asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
 /// question unless the person set a rule that says to ask; otherwise the person is asked (or an
 /// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
@@ -478,7 +478,7 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
     } else {
         let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| vault_yes_covers(state, g, op));
         // A lasting yes never covers writing a password: saving a login is asked every time, whoever asks.
-        if (always && op != "saveLogin") || vault_manages_own_items(actor, app, op) {
+        if (always && !matches!(op, "saveLogin" | "update")) || vault_manages_own_items(actor, app, op) {
             return Ok(());
         }
     }
@@ -679,6 +679,14 @@ async fn ask_for_capability(
         ("vault", "earlier") => format!("{who} wants to see when the password of a saved login was changed"),
         ("vault", "putBack") => format!("{who} wants to put an earlier password back on a saved login"),
         ("vault", "forgetEarlier") => format!("{who} wants to forget the earlier passwords of a saved login"),
+        // The site decides where a password is filled in, so a new one is named.
+        ("vault", "update") => {
+            let has = |f: &str| args.get(f).is_some_and(|v| !v.is_null());
+            let what: Vec<&str> = [("password", "its password"), ("key", "its key"), ("text", "its text"), ("notes", "its notes"), ("username", "its username"), ("provider", "its provider"), ("name", "its name")].iter().filter(|(f, _)| has(f)).map(|(_, w)| *w).collect();
+            let site = args.get("site").and_then(Value::as_str).map(|s| format!("the site it is used on, to {}", s.chars().take(200).collect::<String>()));
+            let all: Vec<String> = site.into_iter().chain(what.into_iter().map(str::to_owned)).collect();
+            format!("{who} wants to change a saved item in your vault: {}", all.join(", "))
+        }
         ("vault", "organise") => format!("{who} wants to change the tags and favourites of your saved items"),
         ("vault", "renameTag") => format!("{who} wants to rename or remove a tag on your saved items"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
@@ -1791,10 +1799,16 @@ mod tests {
         let args = json!({ "site": "example.com", "username": "ava", "password": "pw-not-on-the-card" });
         let saved = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&app), &app, "saveLogin", &args, &here())).await;
         assert!(saved.is_err(), "saveLogin went through on an always grant: {saved:?}");
+        let edit = json!({ "id": "vit_a", "site": "https://elsewhere.example", "password": "pw-not-on-the-card" });
+        let edited = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&app), &app, "update", &edit, &here())).await;
+        assert!(edited.is_err(), "update went through on an always grant: {edited:?}");
         let pending = h.state.store.request_list(None, 10).unwrap();
-        assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].action.as_deref(), Some("cap:vault.saveLogin"));
-        assert!(!serde_json::to_string(&pending[0]).unwrap().contains("pw-not-on-the-card"));
+        let mut asked: Vec<_> = pending.iter().filter_map(|r| r.action.as_deref()).collect();
+        asked.sort_unstable();
+        assert_eq!(asked, ["cap:vault.saveLogin", "cap:vault.update"]);
+        // The site decides where a password is filled in: the card names the new one.
+        assert!(serde_json::to_string(&pending).unwrap().contains("the site it is used on, to https://elsewhere.example, its password"));
+        assert!(!serde_json::to_string(&pending).unwrap().contains("pw-not-on-the-card"));
     }
 
     /// An "always allow" is a yes to the kind of use its card showed: the rest is asked. One that nothing explains any more is a yes to

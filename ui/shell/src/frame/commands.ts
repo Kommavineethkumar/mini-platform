@@ -9,6 +9,7 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { ARRANGE_COMMANDS, ARRANGE_PALETTE_COMMANDS } from "./homeArrangeCommands";
 import { KEPT_COMMANDS, KEPT_PALETTE_COMMANDS } from "./homeKeptCommands";
 import { ACROSS_MOVE, acrossPaletteCommands, runAcrossCommand } from "./acrossCommands";
 import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
@@ -61,7 +62,8 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
 import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
-import { openInbox } from "../state/inbox";
+import { inboxTeam, openInbox } from "../state/inbox";
+import { openWalk } from "../state/inboxWalk";
 import { openAgentsInbox } from "../state/agentAttention";
 import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild } from "../state/builderHook";
 import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, closedPane, itemTitle, reopenPane, agentApp, goHome } from "../state/store";
@@ -204,6 +206,7 @@ export const COMMANDS: Record<string, () => void> = {
   toggleSidebar: () => { if (isRuntimeWindow) toggleRuntimeSidebar(); else toggleSidebar(); },
   toggleAgent: toggleAgentPanel,
   openInbox,
+  goThroughInbox: () => { paletteOpen.value = false; openWalk(); },
   openAgentsInbox,
   /** "Open visual Builder": asks first (the Open the Builder dialog), then opens the Builder app in a pane. */
   openBuilder: askToOpenBuilder,
@@ -347,6 +350,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...PROJECTS_COMMANDS,
   // Keep things on Home (labs.keptOnHome; frame/homeKeptCommands.ts).
   ...KEPT_COMMANDS,
+  ...ARRANGE_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -442,6 +446,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Print page or save as PDF: listed only while the Browser is in front. The Browser answers in plain words where its engine cannot print (no key is shown: ⌘P only reaches the Browser while its own view has focus).
   { name: "browser.savePdf", title: "Print page or save as PDF", sub: "Open the print window, or keep the page as a PDF", keywords: ["print", "pdf", "save", "page", "paper", "export", "browser"], icon: "download", available: () => !!frontBrowserView() },
   { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
+  { name: "goThroughInbox", title: "Go through your inbox", sub: "Everything unread, one at a time", keywords: ["inbox", "triage", "unread", "catch up", "one by one", "clear", "notifications", "mentions", "team"], icon: "bell", available: () => inboxTeam.value !== null },
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
@@ -515,6 +520,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...ROOMS_PALETTE_COMMANDS,
   ...PROJECTS_PALETTE_COMMANDS,
   ...KEPT_PALETTE_COMMANDS,
+  ...ARRANGE_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,

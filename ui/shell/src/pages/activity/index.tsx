@@ -38,6 +38,7 @@ import { WeekCard } from "./WeekCard";
 import { clockParam, dayKey, dayOf, dayShort, readDay, readRange } from "./day";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
+import { RowMenu, type RowAct } from "./RowMenu";
 import { useRunMarks } from "./runTitles";
 import { NewDot, Stories, storyTitle } from "./ByTask";
 import { storiesOf } from "./stories";
@@ -46,7 +47,7 @@ import { CatchUpCard } from "./CatchUpCard";
 import { useNews } from "./seen";
 import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
-import { EVERYTHING, QUICK, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
+import { EVERYTHING, QUICK, WITHOUT_MAX, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
 import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
@@ -161,8 +162,10 @@ export function ActivityPage(props: PageProps) {
   const lastRange = useRef<RangeKey>("30d");
   const setRange = (next: RangeKey) => { if (!dayOf(range)) lastRange.current = range; setHours(undefined); setRangeKey(next); };
   const goDay = (d: string) => setRange(`day:${d}`);
-  const picked: Picked = { actor, app, q, range, result };
-  const pick = (p: Picked) => { setActor(p.actor); setApp(p.app); setQ(p.q); setRange(p.range); setResult(p.result); };
+  const [without, setWithout] = useState<readonly string[]>([]);
+  const out = without.join("\0");
+  const picked: Picked = { actor, app, q, range, result, without };
+  const pick = (p: Picked) => { setWithout(p.without ?? []); setActor(p.actor); setApp(p.app); setQ(p.q); setRange(p.range); setResult(p.result); };
   // A link: a saved view, or what it names one by one (`day`, `range`, `week`, `result`, `app`; `who` is above). `ask` is a row of the
   // command bar: it starts from everything, and tells one press from the same one again.
   const link = props.params;
@@ -208,6 +211,7 @@ export function ActivityPage(props: PageProps) {
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
 
   const names = useMemo(() => appNames(apps.data), [apps.data]);
+  const nameOf = (id: string) => names[id] ?? appWords(id);
   const tree = useContexts();
   const lineOf = (e: ActivityEvent) => eventLine(e, names, (id) => workspaceName(tree.data ?? undefined, id));
   // What happened since the person last looked (seen.ts), and the list with only that: on the overview, since a day or a week says its own.
@@ -215,16 +219,16 @@ export function ActivityPage(props: PageProps) {
   const [onlyNew, setOnlyNew] = useState(false);
   const [reveal, setReveal] = useState<{ key: string; n: number }>();
   const after = onlyNew && news.sum && !day && !week ? news.from : undefined;
-  const filter = { actor, app, q, range, result, hours, after };
-  const near = useMemo(() => applyFilter(all, filter), [all, actor, app, q, range, result, hours, after]);
+  const filter = { actor, app, q, range, result, hours, after, without };
+  const near = useMemo(() => applyFilter(all, filter), [all, actor, app, q, range, result, hours, after, out]);
   // What the other filters leave, for the numbers on the quick filters.
   const within = useMemo(() => (result === "all" ? near : applyFilter(all, { ...filter, result: "all" })), [near]);
   // Once the page holds the log back to where the time picked begins, nothing older can match, so there is nothing more to read.
   const oldestHeld = all[all.length - 1];
   const unread = hasMoreOlder && (!oldestHeld || oldestHeld.at >= boundsOf(filter).since);
   // A search or a filter goes on through the events the page has not read (older.ts), so "No events match" is true of the log.
-  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all" || !!day || after !== undefined) && unread;
-  const pickedKey = `${actor}\0${app}\0${range}\0${result}\0${hours ?? ""}\0${after ?? ""}`;
+  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all" || !!day || after !== undefined || !!out) && unread;
+  const pickedKey = `${actor}\0${app}\0${range}\0${result}\0${hours ?? ""}\0${after ?? ""}\0${out}`;
   const older = useOlderMatches(filtering ? `${pickedKey}\0${q.trim().toLowerCase()}` : "", filter, oldestHeld, near.length, tells);
   const matching = useMemo(() => (older.found.length ? [...mergeEvents(near, older.found)] : near), [near, older.found]);
   const moreRows = filtering ? older.more : unread, readMore = filtering ? older.next : loadOlder;
@@ -307,7 +311,28 @@ export function ActivityPage(props: PageProps) {
   };
   const ranges = [...RANGES, ...(day ? [{ value: range, label: dayShort(day) }] : []), ...(tells && !day ? [{ value: "one" as RangeKey, label: "One day…" }] : [])];
   // The filters in words, for the head of a report.
-  const filterWords = [day ? dayShort(day) : undefined, hours ? `${hours[0]}:00 to ${hours[1]}:00` : undefined, actor !== "all" ? whoItems.find((o) => o.value === actor)?.label : undefined, app ? names[app] ?? appWords(app) : undefined, QUICK.find((x) => x.id === result)?.label, after !== undefined ? "new since you last looked" : undefined, q.trim() ? `“${q.trim()}”` : undefined].filter(Boolean).join(", ");
+  const filterWords = [day ? dayShort(day) : undefined, hours ? `${hours[0]}:00 to ${hours[1]}:00` : undefined, actor !== "all" ? whoItems.find((o) => o.value === actor)?.label : undefined, app ? names[app] ?? appWords(app) : undefined, QUICK.find((x) => x.id === result)?.label, after !== undefined ? "new since you last looked" : undefined, q.trim() ? `“${q.trim()}”` : undefined, out ? `without ${without.map(nameOf).join(", ")}` : undefined].filter(Boolean).join(", ");
+
+  // The menu of a line. Only what narrows from here is offered: not the app that is picked already, and nothing twice.
+  const actsOf = (e: ActivityEvent): RowAct[][] => {
+    const own = e.appId ?? (e.actor.kind === "app" ? e.actor.appId : undefined), words = lineOf(e);
+    const who: ActorFilter = e.actor.kind === "user" ? "you" : e.actor.kind === "agent" ? "mini-agent" : e.actor.kind === "external" ? `ext:${e.actor.agentId}` : e.actor.kind;
+    const whoWords = whoItems.find((o) => o.value === who)?.label;
+    return [
+      [
+        { icon: "eye", label: "Show details", run: () => setSel(e.id) },
+        ...(e.task ? [{ icon: "agent", label: "Open run", run: () => props.openApp("dev.mini.agent", "main", { run: e.task }) }] : []),
+      ],
+      [
+        ...(own && app !== own ? [{ icon: "filter", label: `Only ${nameOf(own)}`, run: () => pick({ ...picked, app: own, without: without.filter((x) => x !== own) }) }] : []),
+        ...(whoWords && actor !== who && e.actor.kind !== "app" ? [{ icon: actorIcon(e.actor), label: `Only ${whoWords === "You" ? "what you did" : whoWords}`, run: () => pick({ ...picked, actor: who }) }] : []),
+        ...(e.summary.toLowerCase().includes(words.toLowerCase()) && q.trim() !== words ? [{ icon: "search", label: "More like this", run: () => pick({ ...picked, app: own ?? "", q: words, without: without.filter((x) => x !== own) }) }] : []),
+        ...(own && app !== own && without.length < WITHOUT_MAX ? [{ icon: "eyeoff", label: `Leave out ${nameOf(own)}`, run: () => pick({ ...picked, without: [...without, own] }) }] : []),
+      ],
+      [{ icon: "shield", label: "Make a rule…", run: () => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(e) }) }],
+    ];
+  };
+  const eventById = (id: string) => all.find((e) => e.id === id) ?? older.found.find((e) => e.id === id);
 
   const nothing = <Empty icon="history" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { pick({ ...EVERYTHING, range: "90d" }); }}>Clear filters</Button> : undefined} />;
 
@@ -369,9 +394,9 @@ export function ActivityPage(props: PageProps) {
           </span>
         </div>
         {all.length > 0 && <QuickFilters picked={picked} within={older.found.length ? [...within, ...older.found] : within} partly={filtering && result === "all" ? moreRows : unread} partlyOn={moreRows} whoLabel={whoItems.find((o) => o.value === actor)?.label ?? ""} appLabel={app ? names[app] ?? appWords(app) : ""}
-          onPick={pick} onResult={setResult} onClear={() => pick(EVERYTHING)} hourly={!!hours} toast={props.toast} />}
+          nameOf={nameOf} onPick={pick} onResult={setResult} onClear={() => pick(EVERYTHING)} hourly={!!hours} toast={props.toast} />}
 
-        <SaidWhenSettled text={(q.trim() || actor !== "all" || app || result !== "all" || day) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${moreRows ? " so far" : ""}` : older.looking || older.failed ? "" : "No events match") : ""} />
+        <SaidWhenSettled text={(q.trim() || actor !== "all" || app || result !== "all" || day || out) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${moreRows ? " so far" : ""}` : older.looking || older.failed ? "" : "No events match") : ""} />
 
         {(folded > 0 || lookUps) && !q.trim() && <div class="act-find"><div class="act-folded muted">
           <span>{lookUps ? "Look-ups made for you are in the list." : `${plural(folded, "look-up")} made for you, such as a search asking each app, ${folded === 1 ? "is" : "are"} left out. They changed nothing.`}</span>
@@ -386,8 +411,8 @@ export function ActivityPage(props: PageProps) {
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
           : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
-          : byTask ? <div ref={table}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} newFrom={news.from} reveal={reveal} /></div>
-          : <div ref={table} class="act-list"><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
+          : byTask ? <RowMenu boxRef={table} find={eventById} acts={actsOf} label={(e) => `Actions for ${lineOf(e)}`}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} newFrom={news.from} reveal={reveal} /></RowMenu>
+          : <RowMenu boxRef={table} class="act-list" find={eventById} acts={actsOf} label={(e) => `Actions for ${lineOf(e)}`}><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={nothing}
               columns={[
                 { key: "who", title: "Who", width: 190, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
@@ -413,8 +438,8 @@ export function ActivityPage(props: PageProps) {
                   const refused = premended ? whyFailed(e)?.pill : undefined;
                   return refused ? <Pill kind="warn">{refused}</Pill> : r.kind === "ok" ? <span class="act-ok"><Icon name="check" size={14} />{r.text}</span> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
-                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{news.from !== undefined && isNews(e, news.from) && <NewDot />}{day || dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
-              ]} /></div>}
+                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" data-ev={e.id} title={fullTime(e.at)}>{news.from !== undefined && isNews(e, news.from) && <NewDot />}{day || dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
+              ]} /></RowMenu>}
       </Body>
 
       {selected && (
@@ -432,7 +457,7 @@ export function ActivityPage(props: PageProps) {
             ["When", fullTime(selected.at)],
             ...(repeats.get(selected.id) ? [["Times", `${repeats.get(selected.id)!.times}, since ${clock(repeats.get(selected.id)!.since)}`] as [string, any]] : []),
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor) ? ` · ${actorSub(selected.actor)}` : ""}`],
-            ...(selected.appId ? [["App", names[selected.appId] ?? appWords(selected.appId)] as [string, any]] : []),
+            ...(selected.appId ? [["App", <span class="act-app-row"><span>{nameOf(selected.appId)}</span>{actsOf(selected)[1]?.filter((x) => x.icon === "filter" || x.icon === "eyeoff").map((x) => <Button key={x.label} size="sm" kind="ghost" label={x.label} onClick={() => { setSel(undefined); x.run(); }}>{x.icon === "filter" ? "Only this" : "Leave out"}</Button>)}</span>] as [string, ComponentChildren]] : []),
             ["Result", why?.pill ?? resultView(selected).text],
             ...((repeats.get(selected.id)?.workspaces.length ?? 0) > 1 ? [["Workspaces", String(repeats.get(selected.id)!.workspaces.length)] as [string, any]] : workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
             ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),
