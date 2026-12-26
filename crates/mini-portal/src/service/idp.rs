@@ -593,6 +593,7 @@ fn apply_snapshot(tx: &mut Tx<'_>, user: &User, org_key: &str, body: &Value, mod
     for c in p.gains.iter().chain(&p.changes) {
         let role = c.to.as_deref().unwrap_or_default();
         tx.set_scope_member(MemberScope::Workspace, &c.workspace_id, &c.user_id, role)?;
+        super::profiles::bring_hours(tx, &c.workspace_id, &c.user_id)?;
         audit(tx, Some(&org.id), Some(user), "idp.grant", "user", &c.user_id, json!({"eventId": event_id, "group": c.group, "workspaceId": c.workspace_id, "from": c.from, "to": c.to}))?;
     }
     for c in &p.losses {

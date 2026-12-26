@@ -459,8 +459,14 @@ export const makeModel = (c: CapCaller) => ({
 // ------------------------------------------------------------------ vault
 export interface VaultItemMeta {
   id: string; kind?: string; title?: string; name?: string; site?: string; username?: string;
-  hasTotp?: boolean; createdAt?: number; updatedAt?: number; [k: string]: unknown;
+  hasTotp?: boolean; createdAt?: number; updatedAt?: number;
+  /** A login's password is at least this old. */
+  passwordChangedAt?: number;
+  /** How many earlier passwords are kept with a login. */
+  earlierPasswords?: number; [k: string]: unknown;
 }
+/** `goesAt`: when it goes for good. */
+export type DeletedVaultItem = VaultItemMeta & { deletedAt: number; goesAt: number };
 export type NewVaultItemInput =
   | { name?: string; kind: "login"; site: string; username?: string; password: string; totpSecret?: string; notes?: string }
   | { name?: string; kind: "api_key"; provider: string; key: string }
@@ -483,7 +489,20 @@ export const makeVault = (c: CapCaller) => ({
   /** How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). */
   health: () => c.cap<PasswordHealthResult>("vault", "health", {}),
   create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
-  delete: (id: string) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id }),
+  /** To Recently deleted, where the person can bring it back; `forever` takes it away for good. */
+  delete: (id: string, opts?: { forever?: boolean }) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id, ...opts }),
+  /** What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). */
+  deleted: () => c.cap<{ locked: boolean; keepDays: number; items: DeletedVaultItem[] }>("vault", "deleted", {}),
+  /** Bring a deleted item back as it was. */
+  restore: (id: string) => c.cap<VaultItemMeta>("vault", "restore", { id }),
+  /** Take one deleted item away for good, or all of them. */
+  purge: (what: { id: string } | { all: true }) => c.cap<{ ok: boolean; removed: number }>("vault", "purge", what),
+  /** When a login's earlier passwords were used, the last one first. Never the passwords. */
+  earlier: (id: string) => c.cap<{ earlier: { since?: number; until: number }[] }>("vault", "earlier", { id }),
+  /** Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. */
+  putBack: (id: string, until: number) => c.cap<VaultItemMeta>("vault", "putBack", { id, until }),
+  /** Forget one earlier password, or all of them. */
+  forgetEarlier: (id: string, which: { until: number } | { all: true }) => c.cap<VaultItemMeta>("vault", "forgetEarlier", { id, ...which }),
   totpCode: (id: string) => c.cap<TotpCodeResult>("vault", "totpCode", { id }),
   generatePassword: (opts?: GeneratePasswordOptions) => c.cap<{ password: string }>("vault", "generatePassword", opts ?? {}),
   checkPassword: (password: string) => c.cap<PasswordStrengthResult>("vault", "checkPassword", { password }),

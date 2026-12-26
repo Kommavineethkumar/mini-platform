@@ -19,6 +19,7 @@ import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../state/bui
 import { folds } from "./menuFold";
 import { MoreFold } from "./MoreFold";
 import { sidebarCreate } from "./sidebar/commands";
+import { TileMoves } from "./sidebar/Spaces";
 
 /** The click that does the same from the sidebar button itself: Option on a Mac, Alt elsewhere (Shift works on both). */
 const MODIFIER_CLICK = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥-click" : "Alt-click";
@@ -39,7 +40,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
   const pinned = isPinned(a.id);
-  const core = 3 + (mine ? 2 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const core = 4 + (mine ? 2 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
   const where = rows.length > 0 && (
     <>
       <MenuSep />
@@ -61,6 +62,7 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
       <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>
+      <TileMoves a={a} onClose={onClose} />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
       {isOpen && <><MenuSep /><MenuItem icon="x" onClick={() => { onClose(); closeOpenApp(a.id); }}>Close {a.manifest.name}</MenuItem></>}
       {where && (folds(core + ofOpen, rows.length) ? <MoreFold>{where}</MoreFold> : where)}
