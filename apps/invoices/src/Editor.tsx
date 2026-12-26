@@ -1,8 +1,8 @@
 // Writing an invoice: whom it is for, what for, the days, and what few invoices need folded away. The total follows while the
 // person types. What is missing about themselves is asked for here, in its place, the first time.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepClear, useKeepFocus, useUnsaved } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, RollingTally, Segmented, Select, TextArea, useKeepClear, useKeepFocus, useListMotion, useMakesRoom, useUnsaved } from "@mini/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf } from "./answers";
 import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
@@ -44,9 +44,13 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, setup.dueDays)), [number, setNumber] = useState(of?.number ?? setup.nextNumber), [note, setNote] = useState(of?.note ?? "");
   const me = setup.details, [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || !me.howToPay));
   const [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [more, setMore] = useState(!!of?.discount);
-  const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null), extras = useRef<HTMLDivElement>(null), hadTaxes = useRef(taxes);
   useKeepFocus(box);
   useKeepClear(mini.ui, () => bar.current);
+  // A line that is added, removed or put back, and the fields a tax asks for. The total rolls when one of these changed it, not while its numbers are typed.
+  useListMotion(rows, lines.map((l) => String(l.key)));
+  useMakesRoom(extras, taxes, taxes === "two" && hadTaxes.current === "one" ? ":scope > .rate ~ .rate" : hadTaxes.current === "none" ? ":scope > :is(.rate, .mini-check)" : ":not(*)");
+  useLayoutEffect(() => { hadTaxes.current = taxes; });
 
   const rates = taxes === "none" ? [] : taxes === "one" ? [first] : [first, second];
   /** What the invoice says, in the parts that are kept together: another currency or tax goes with every amount it is for. */
@@ -238,8 +242,8 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
           <div class="lines">
             <div class="line line-head" aria-hidden="true"><span>Description</span><span>Quantity</span><span>{`Price (${symbol})`}</span><span>Amount</span><span /></div>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul role="list">{lines.map((l, i) => (
-              <li key={l.key} class="line" onKeyDown={(e) => lineKey(e, i)} onPaste={(e) => pasteLines(e, l, i)}>
+            <ul ref={rows} role="list">{lines.map((l, i) => (
+              <li key={l.key} class="line" data-flip-key={l.key} onKeyDown={(e) => lineKey(e, i)} onPaste={(e) => pasteLines(e, l, i)}>
                 <Field ariaLabel={`Line ${i + 1}, description`} name="what" value={l.what} onInput={(v) => setLine(l.key, { what: v.slice(0, WHAT_MAX) })} placeholder={i === 0 ? "Logo design, June rent, 3 lessons" : undefined} error={err(`what ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, quantity`} value={l.quantity} onInput={(v) => setLine(l.key, { quantity: v })} error={err(`quantity ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} name="price" value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
@@ -266,7 +270,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
         </section>
 
         <Disclosure title="Tax, discount and currency" sub={about} open={more} onToggle={setMore}>
-          <div class="fields">
+          <div ref={extras} class="fields">
             <Select label="Tax" value={taxes} onChange={put(setTaxes)} options={[{ value: "none", label: "No tax" }, { value: "one", label: "One tax" }, { value: "two", label: "Two taxes on the same amount" }]} hint={taxes === "none" ? undefined : "Use the names and rates that apply to you."} />
             {taxes !== "none" && rate(0, first, setFirst)}
             {taxes === "two" && rate(1, second, setSecond)}
@@ -295,7 +299,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
 
         <div ref={bar} class="save-bar">
           <ErrorNote error={error} />
-          <p class="total" aria-live="off"><span class="total-name">{sums.tax ? `Total with ${money(sums.tax)} tax` : "Total"}</span><b class="money">{money(sums.total)}</b></p>
+          <p class="total" aria-live="off"><span class="total-name">{sums.tax ? `Total with ${money(sums.tax)} tax` : "Total"}</span><b class="money"><RollingTally value={money(sums.total)} /></b></p>
           <Button onClick={leave}>Cancel</Button>
           <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Saving…">{of ? "Save changes" : "Save invoice"}</BusyButton>
         </div>

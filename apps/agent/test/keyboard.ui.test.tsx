@@ -230,7 +230,10 @@ describe("the chat list", () => {
     expect(byLabel("Actions for chat One").tabIndex).toBe(-1);
     await key("End");
     expect(title(at())).toBe("Three");
+    // The first row is the heading over the chats, which folds them.
     await key("Home");
+    expect(at().getAttribute("aria-expanded")).toBe("true");
+    await key("ArrowDown");
     expect(title(at())).toBe("One");
   });
 

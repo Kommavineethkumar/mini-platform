@@ -67,7 +67,7 @@
 .reader:has(> :is(.cut-bar, .cut-tray)) .readleft { opacity: 0; }
 .reader:has(> .cut-bar) :is(.jump-back, .notices, .follow-strip) { bottom: calc(var(--cut-up, 0px) + 72px + env(safe-area-inset-bottom)); }
 .reader:has(> .cut-tray) :is(.jump-back, .notices, .follow-strip) { bottom: calc(var(--cut-up, 0px) + 152px + env(safe-area-inset-bottom)); }
-@media (min-width: 761px) { .reader:has(.side) > :is(.cut-bar, .cut-tray) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: calc(100% - var(--pad-l) - var(--pad-r) - 24px); } }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) > :is(.cut-bar, .cut-tray) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: calc(100% - var(--pad-l) - var(--pad-r) - 24px); } }
 
 /* A narrow pane: one slim row across it, with a small picture. */
 @media (max-width: 640px) {

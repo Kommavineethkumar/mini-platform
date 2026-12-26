@@ -1,11 +1,12 @@
 // One invoice: where it stands, the one thing to do next, the paper itself, and what was paid on it.
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, useKeepFocus } from "@mini/kit";
+import { Button, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, RollingFigures, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, rowIn, sheetIn } from "./answers";
 import { dayOf, longDay, shortDay } from "./days";
 import { isOpen } from "./invoice";
+import { useShown } from "./motion";
 import { PaperView } from "./PaperView";
 import { api, messageOf, w } from "./shared";
 import { partText, whenText } from "./words";
@@ -40,7 +41,7 @@ function missing(o: InvoiceOut): { text: string; label: string; where: "edit" | 
 export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: string; version: number; onGone: () => void }) {
   const [o, setO] = useState<InvoiceOut | null>(null), [logo, setLogo] = useState<string | null>(null), [error, setError] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const box = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null), gone = useRef(onGone);
+  const box = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null), stands = useRef<HTMLParagraphElement>(null), acts = useRef<HTMLDivElement>(null), gone = useRef(onGone);
   gone.current = onGone;
   useKeepFocus(box);
   useEffect(() => {
@@ -55,7 +56,13 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
   // The keyboard comes along to the page that opened.
   const there = o?.id === id;
   useEffect(() => { if (there && !document.querySelector("[aria-modal=true]")) title.current?.focus({ preventScroll: true }); }, [there]);
-  const number = there ? o.number : "";
+  const number = there ? o.number : "", lacks = there ? missing(o) : null, takesPlace = there && o.corrects && o.state === "draft";
+  // It settles once it was read. What a press changes on it then moves by itself: a payment, what is still missing, what can be done next.
+  useShown(box, there ? id : "", true);
+  useShown(stands, there ? `${id} ${isOpen(o.state) ? "open" : o.state}` : "");
+  useListMotion(box, there ? [...(lacks ? ["lacks"] : []), ...(takesPlace ? ["corrects"] : []), ...(o.payments.length ? ["payments"] : []), ...o.payments.map((p) => p.id)] : [], { view: id, ready: there });
+  const nexts = !there ? [] : [...(isOpen(o.state) ? ["paid"] : []), ...(o.state === "overdue" ? ["remind"] : []), "print", ...(o.state === "draft" ? ["sent", "edit"] : [])];
+  useListMotion(acts, nexts, { selector: ":scope > .btn", view: id, ready: there });
   useEffect(() => { mini.shared?.linkable?.(number ? { key: mineKey(id), title: number } : null); return () => mini.shared?.linkable?.(null); }, [id, number]);
   const sheet = useMemo(() => o && sheetIn(o), [o]);
 
@@ -75,20 +82,20 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
   if (!o || !sheet || !there) {
     return <div class="column paper-column">{error ? <ErrorNote error={error} /> : <><Skeleton height={34} /><Skeleton height={320} /></>}<LinkButton onClick={on.onBack}>All invoices</LinkButton></div>;
   }
-  const today = dayOf(new Date()), row = rowIn(o), open = isOpen(o.state), draft = o.state === "draft", lacks = missing(o), over = o.state === "cancelled" || o.state === "replaced";
+  const today = dayOf(new Date()), row = rowIn(o), open = isOpen(o.state), draft = o.state === "draft", over = o.state === "cancelled" || o.state === "replaced";
   const pick = (run: () => void) => (): void => { setMenu(null); run(); };
   const left = `${w.full(minorOf(o.left, o.currency), o.currency)} to be paid`;
-  const line = draft ? "Draft, not sent yet" : <><b>{open ? `${left} · ` : ""}<span data-late={o.state === "overdue" ? "" : undefined}>{whenText(row, today)}</span></b><span class="muted">{[partText(row, today, w), o.sentOn && open ? `sent ${shortDay(o.sentOn, today)}` : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span></>;
+  const line = draft ? "Draft, not sent yet" : <><b>{open && <RollingFigures text={`${left} · `} />}<span data-late={o.state === "overdue" ? "" : undefined}>{whenText(row, today)}</span></b><span class="muted">{[partText(row, today, w), o.sentOn && open ? `sent ${shortDay(o.sentOn, today)}` : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span></>;
   const print = <Button kind={draft && !lacks ? "primary" : ""} icon="print" onClick={() => on.onPrint(o, logo)}>Print or save as PDF</Button>;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape goes back, as the button at the top does
     <div ref={box} class="column paper-column" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu) on.onBack(); }}>
       <header class="page-head">
         <IconButton icon="left" label="All invoices" onClick={on.onBack} />
-        <div class="page-name"><h2 ref={title} tabIndex={-1}>{o.number}{o.client && <span class="muted"> {o.client}</span>}</h2><p>{line}</p></div>
+        <div class="page-name"><h2 ref={title} tabIndex={-1}>{o.number}{o.client && <span class="muted"> {o.client}</span>}</h2><p ref={stands}>{line}</p></div>
         <IconButton icon="more" label={`More for ${o.number}`} haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 230, y: r.bottom + 4 }); }} />
       </header>
-      <div class="acts">
+      <div ref={acts} class="acts">
         {open && <Button kind="primary" haspopup="dialog" onClick={() => on.onPaid(o)}>Mark as paid</Button>}
         {o.state === "overdue" && <Button icon="copy" onClick={() => on.onRemind(o)}>Copy a reminder</Button>}
         {print}
@@ -96,16 +103,16 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
         {draft && <Button onClick={() => on.onEdit(o)}>Edit</Button>}
       </div>
       {error && <ErrorNote error={error} />}
-      {lacks && <p class="lacks"><span>{lacks.text}</span> <LinkButton size="inline" onClick={() => (lacks.where === "edit" ? on.onEdit(o) : on.onDetails())}>{lacks.label}</LinkButton></p>}
-      {o.corrects && draft && <p class="muted note-line">{`It takes the place of ${o.corrects.number} once you mark it as sent.`}</p>}
+      {lacks && <p class="lacks" data-flip-key="lacks"><span>{lacks.text}</span> <LinkButton size="inline" onClick={() => (lacks.where === "edit" ? on.onEdit(o) : on.onDetails())}>{lacks.label}</LinkButton></p>}
+      {takesPlace && o.corrects && <p class="muted note-line" data-flip-key="corrects">{`It takes the place of ${o.corrects.number} once you mark it as sent.`}</p>}
       <PaperView sheet={sheet} logo={logo} />
       {o.payments.length > 0 && (
         <section class="payments">
-          <h3 class="group mini-home-label">Payments</h3>
+          <h3 class="group mini-home-label" data-flip-key="payments">Payments</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="card mini-home-list" role="list">{o.payments.map((p) => {
             const sum = w.full(minorOf(p.amount, o.currency), o.currency);
-            return <li key={p.id}><span class="grow">{longDay(p.date)}</span><span class="money">{sum}</span>{!over && <IconButton icon="trash" label={`Remove ${sum} of ${longDay(p.date)}`} onClick={() => on.onUnpay(o, p.id)} />}</li>;
+            return <li key={p.id} data-flip-key={p.id}><span class="grow">{longDay(p.date)}</span><span class="money">{sum}</span>{!over && <IconButton icon="trash" label={`Remove ${sum} of ${longDay(p.date)}`} onClick={() => on.onUnpay(o, p.id)} />}</li>;
           })}</ul>
         </section>
       )}

@@ -47,7 +47,7 @@ import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { orderOps, type OrderSide } from "./stacking";
 import { useBoardRoom } from "./useBoardRoom";
-import { movedOnly } from "./glideSignal";
+import { movedBy, movedOnly } from "./glideSignal";
 import { useDrawLoop } from "./useDrawLoop";
 import { BoardView } from "./BoardView";
 import { useBoardPour } from "./BoardPour";
@@ -782,7 +782,7 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
+  const { invalidate, arrive, leave, rejoin, sight, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, pagesRef: pagesNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => { overview.paint(); pagesPainted.current(); }, plain: () => nav.presenting, deps: [pins, vp, rs.entries],
@@ -1175,12 +1175,21 @@ export function App() {
   /** The copy made last, while it stays selected: Duplicate goes on from it by the same step (copyStep.ts). */
   const lastCopy = useRef<LastCopy | null>(null);
   useEffect(() => { if (lastCopy.current && !sameShapes(lastCopy.current.ids, selection)) lastCopy.current = null; }, [selection]);
+  /** Copies come out of what they were made from: each is drawn from the place of its original to its own. */
+  const fromSource = (of: readonly ShapeId[], copies: readonly ShapeId[]) => {
+    const { doc, tree } = store.current, from = new Map<ShapeId, { x: number; y: number }>();
+    topLevel(tree, of.filter((id) => doc.has(id))).forEach((id, i) => {
+      const at = store.current.bounds(id), copy = copies[i];
+      if (at && copy && isBox(doc.get(copy))) from.set(copy, { x: at.x, y: at.y });
+    });
+    glide([...from.keys()], [], from);
+  };
   const duplicateSelection = () => {
     const board = roomRef.current, edit = edits.current, epoch = boardEpoch.current, selected = selRef.current;
     if (!board || !edit || !selected.length) return;
     if (board.scope.kind === "personal") {
       const { ops, ids } = nextCopyOps(store.current, selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
-      if (ops.length && fits(ops.length) && commit(ops)) { lastCopy.current = last; setSelection(ids); }
+      if (ops.length && fits(ops.length) && commit(ops)) { lastCopy.current = last; fromSource(selected, ids); setSelection(ids); }
       return;
     }
     const key = JSON.stringify([epoch, [...selected].sort()]);
@@ -1199,7 +1208,9 @@ export function App() {
       ticket.settled = true;
       if (!ticket.ids.some(id => board.get(id)?.pending)) flights.delete(key);
     };
-    void edit.commitConfirmed(ops).then(receipt => {
+    const saving = edit.commitConfirmed(ops);
+    fromSource(selected, ids);
+    void saving.then(receipt => {
       settle();
       if (receipt === "confirmed" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
           selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
@@ -1339,7 +1350,7 @@ export function App() {
   const flagLayer = (ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const ops = flagOps(store.current.doc, ids, flag, on), names = namesNow(ops.map((op) => op.id));
-    if (!ops.length || !commit(ops)) return;
+    if (!ops.length || !sight(() => commit(ops))) return;
     if (flag === "hidden" && on) {
       const left = selRef.current.filter((id) => !store.current.off.has(id));
       if (left.length !== selRef.current.length) setSelection(left);
@@ -1469,7 +1480,15 @@ export function App() {
       const epoch = mindPasteNoticeEpoch.current, target = pasteTarget();
       return () => mindPasteNoticeEpoch.current === epoch && target?.() === true;
     },
-    commit: (ops, extend, onSettled) => edits.current?.commit(ops, extend, onSettled) ?? false,
+    // The branches that make room glide there, a new line grows from its node, and a branch folded away fades.
+    makeRoom: (ops) => glide(movedBy(ops)),
+    commit: (ops, extend, onSettled) => {
+      glide(movedBy(ops));
+      if (!sight(() => edits.current?.commit(ops, extend, onSettled) ?? false)) return false;
+      const drawn = ops.filter((op) => op.op === "create" && isConnector(op.shape));
+      if (drawn.length === 1) grow(drawn[0].id);
+      return true;
+    },
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,

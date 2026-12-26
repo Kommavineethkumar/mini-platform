@@ -3,7 +3,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, RollingFigures, RollingTally, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
@@ -198,11 +198,11 @@ export function App() {
             </EmptyPanel>
           ) : <>
             <header class="wr-head">
-              <p class="wr-sum mini-home-figure">{finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"}</p>
+              <p class="wr-sum mini-home-figure"><RollingFigures text={finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"} /></p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add title</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
-            {(finished || count("finished") > 0) && <Segmented label="Which titles" value={tab} onChange={setTab} items={([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value, label: <>{label}<span class="wr-count num">{count(value)}</span></> }))} />}
+            {(finished || count("finished") > 0) && <Segmented label="Which titles" value={tab} onChange={setTab} items={([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value, label: <>{label}<RollingTally class="wr-count num" value={count(value)} /></> }))} />}
             {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters">
               {searching && <SearchField label="Search your titles" placeholder="Search" value={query} onInput={setQuery} />}
               {choosing && filters}

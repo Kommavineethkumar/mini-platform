@@ -1,5 +1,6 @@
 // Unfolding a group at the end of the inbox ("Waiting on others", Snoozed, Muted) brings it into sight. Only the list moves:
 // `scrollIntoView` also moves the panel around it when the group is taller than the panel, and the panel's header is gone.
+import { useRef } from "preact/hooks";
 
 /** Clear of the shade at the list's edge (`--scroll-fade`). */
 const EDGE = 28;
@@ -14,3 +15,10 @@ export const showFold = (id: string) => (open: boolean): void => {
     if (group && list) list.scrollTop += foldShift(list.getBoundingClientRect(), group.getBoundingClientRect());
   });
 };
+
+/** A class for a group that comes while the inbox is open: it waits until the rows have passed its place. None for one that was there. */
+export function useFoldCame(empty: boolean): string {
+  const came = useRef(false);
+  if (empty) came.current = true;
+  return came.current ? " came" : "";
+}

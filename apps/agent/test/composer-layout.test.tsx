@@ -83,7 +83,7 @@ describe("the composer's tool row (agent.css, shared by the chat and the panel)"
     const bar = rule(agentCss, ".composer:not(.hero) .bar");
     expect(bar).toContain("position: relative");
     expect(bar).toContain("padding-inline-end: calc(var(--ag-send) + var(--ag-send-gap))");
-    expect(rule(agentCss, ".composer:not(.hero) .bar:has(> .send.stop)")).toContain("* 2");
+    expect(rule(agentCss, ".composer:not(.hero) .bar:has(> .send.stop:not(:where([data-exit])))")).toContain("* 2");
     const send = rule(agentCss, ".composer:not(.hero) .bar > .send");
     expect(send).toContain("position: absolute");
     expect(send).toContain("bottom: 0");

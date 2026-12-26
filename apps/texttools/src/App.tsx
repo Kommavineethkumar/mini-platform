@@ -1,5 +1,5 @@
 // One screen: the text, what to do with it, and the result, which follows every change at once.
-import { Button, Chip, ChipGroup, Disclosure, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, type StackToast, ToastStack, UNDO_WINDOW_MS, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { SEND_TO, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -7,6 +7,7 @@ import { call, copyText, words } from "./api";
 import { CompareView } from "./CompareView";
 import { change, type Group, type Step, STEPS_MAX, stepTitle, TOOLS } from "./core";
 import { count, counted, num, readingTime } from "./count";
+import { stepKeys, useChanged, useSwapped } from "./motion";
 import { StepDialog } from "./StepDialog";
 import { TextBox } from "./TextBox";
 
@@ -58,6 +59,10 @@ export function App() {
   const state = counts.words ? counted(counts.words, "word") : "";
   useEffect(() => { mini.ui.setTitle("Text tools", state || undefined); }, [state]);
 
+  const [taken, setTaken] = useState(0), keys = stepKeys(steps.map(stepTitle));
+  useSwapped(root, tab, ":scope > :is(.tools, .steps, .pair, .diff)");
+  useSwapped(root, taken, ":scope > .pair > :first-child");
+  useListMotion(root, tab === "change" ? keys : [], { selector: ":scope > .steps > *", still: useChanged(tab) });
   const add = (s: Step) => {
     setMenu(null); setAsking(null);
     if (steps.length >= STEPS_MAX) { tell(`${STEPS_MAX} steps is the most. Press Use as text to go on from here.`); return; }
@@ -70,7 +75,7 @@ export function App() {
   const remove = (nth: number) => { setSteps(steps.filter((_, i) => i !== nth)); focusAt(nth); };
   const replaceWith = (t: string, said: string) => {
     const before = { text, steps };
-    setText(t); setSteps([]);
+    setText(t); setSteps([]); setTaken((n) => n + 1);
     tell(said, () => { setText(before.text); setSteps(before.steps); });
     requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
   };
@@ -109,7 +114,7 @@ export function App() {
           </div>
           {steps.length > 0 && (
             <ChipGroup label="Steps, in order" class="steps">
-              {steps.map((s, i) => <Chip key={`${i} ${stepTitle(s)}`} onRemove={() => remove(i)} removeLabel={`Take off ${stepTitle(s)}`}>{stepTitle(s)}</Chip>)}
+              {steps.map((s, i) => <Chip key={keys[i]} onRemove={() => remove(i)} removeLabel={`Take off ${stepTitle(s)}`}>{stepTitle(s)}</Chip>)}
             </ChipGroup>
           )}
           <div class="pair">

@@ -4,7 +4,7 @@ import "./firstGoals.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { GOALS_IN_SIGHT, goalGroups, type StartGoal } from "@mini/types";
-import { Icon, Spinner } from "@mini/kit";
+import { Icon, Spinner, useMakesRoom } from "@mini/kit";
 import { moveChoice } from "./logic";
 
 export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
@@ -36,6 +36,9 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
   // The row that opens the rest is also the one that folds them, below the last: the keyboard goes to what opened, or stays with it.
   const pressed = useRef(false);
   useEffect(() => { if (pressed.current) { pressed.current = false; refs.current[GOALS_IN_SIGHT]?.focus(); } }, [all]);
+  // The rest drops in under the first six, and the row that folds it, with all that stands below, slides to its new place.
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, all ? "all" : "", ".onb-goals-more");
   const look = (i: number) => { setAt(i); const g = shown[i]; if (g) onLook(g); };
   const onKey = (e: KeyboardEvent, i: number) => {
     // A held Enter from the button before must not choose for the person.
@@ -69,7 +72,7 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
     </li>
   );
   return (
-    <div data-onb-goals>
+    <div ref={box} data-onb-goals>
       {/* A button that changes its words while it has the keyboard is not read again. */}
       <div class="sr-only" role="status">{chosen && waitingFor ? `Getting ${waitingFor} ready` : ""}</div>
       <ul class="onb-goals" aria-label="What do you want to do first">

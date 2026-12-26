@@ -3273,7 +3273,8 @@ export default {
 
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+    // What a bot last wrote is for the Agent's own list: another app gets which chats there are, not what was said in them.
+    return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)).map(({ botSaid: _said, ...c }) => c) };
   },
 
   /**

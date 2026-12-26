@@ -5,7 +5,8 @@ body { margin: 0; overflow: hidden; }
 .vehicles { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 :where(.vehicles, .mini-dialog) :where(p, h2, ul, dl, dd) { margin: 0; padding: 0; }
 :where(.vehicles) :where(ul) { list-style: none; }
-.vh-main { display: flex; flex-direction: column; gap: var(--sp-5); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
+.vh-main, .vh-book { display: flex; flex-direction: column; gap: var(--sp-5); }
+.vh-main { box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
 .vh-wait { display: flex; flex-direction: column; gap: var(--sp-4); }
 
 /* ---------------------------------------------------------------- head */

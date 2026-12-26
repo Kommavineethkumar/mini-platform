@@ -714,6 +714,39 @@ it("asks about unsaved edits before a dragged file is moved", async () => {
   expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
 });
 
+it("opens a folder that is held over for a moment, takes the file there, and goes back when the drag is given up", async () => {
+  await mount({ "notes.md": "n", "Plans/2026/a.md": "a", "Plans/b.md": "b" });
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => { data.set(type, value); }, get types() { return [...data.keys()]; }, files: [], items: [], effectAllowed: "all", dropEffect: "none" };
+  const send = async (type: string, target: Element | Document | null | undefined) => { await act(() => { target?.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer })); }); };
+  const start = () => send("ondragstart" in root ? "dragstart" : "DragStart", optionRow("notes.md"));
+  const opening = () => [...root.querySelectorAll("[data-opening]")].map((r) => r.querySelector(".file-name")?.textContent);
+  await start();
+  await send("dragover", optionRow("Plans"));
+  expect(opening()).toEqual(["Plans"]);
+  // Passed over, it stays shut.
+  await send("dragover", optionRow("notes.md"));
+  expect(opening()).toEqual([]);
+  await send("dragover", optionRow("Plans"));
+  await vi.waitFor(() => expect(rows()).toEqual(["2026", "b.md"]), { timeout: 3000 });
+  // Given up: the row it began with is gone from the page, so the end of the drag is heard by the document.
+  await send("dragend", document);
+  await vi.waitFor(() => expect(rows()).toEqual(["Plans", "notes.md"]));
+  expect(disk.fake.files.has("notes.md")).toBe(true);
+  expect(root.querySelector(".drag-move")).toBeNull();
+
+  await start();
+  await send("dragover", optionRow("Plans"));
+  await vi.waitFor(() => expect(rows()).toEqual(["2026", "b.md"]), { timeout: 3000 });
+  // Beside the folders in there is the folder itself.
+  await send("dragover", optionRow("b.md"));
+  expect(root.querySelector(".drag-move")?.textContent).toBe("Move to Plans");
+  await send("drop", optionRow("b.md"));
+  await settle();
+  expect(disk.fake.files.get("Plans/notes.md")?.content).toBe("n");
+  await vi.waitFor(() => expect(rows()).toEqual(["2026", "b.md", "notes.md"]));
+});
+
 const boxes = () => [...root.querySelectorAll<HTMLInputElement>('.pv-page input[type="checkbox"]')];
 const pressBox = async (label: string) => { await act(async () => { boxes().find((b) => b.getAttribute("aria-label") === label)?.click(); }); await settle(); };
 

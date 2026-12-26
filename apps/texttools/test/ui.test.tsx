@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view on the real worker: a call runs the action on the test host, as Mini would.
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -170,4 +171,33 @@ it("clears both texts and brings them back", async () => {
   expect(find<HTMLTextAreaElement>("Your text").value).toBe("");
   await press("Undo");
   expect(find<HTMLTextAreaElement>("Your text").value).toBe("one");
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("a step comes and goes, the boxes make room, and the other view settles", async () => {
+    await open({ text: "b\na\nb" }); applyMotion("full"); const seen = watchMoves();
+    await pick("Letters", "UPPER CASE"); expect(seen).toContain("comes UPPER CASE"); expect(seen).toContainEqual(expect.stringMatching(/^slides Your text/));
+    await pick("Lines", "Remove repeated lines"); seen.length = 0; await press("Take off UPPER CASE");
+    expect(seen).toContain("goes UPPER CASE"); expect(seen.some((s) => s.startsWith("goes Remove"))).toBe(false);
+    seen.length = 0; await press("Compare"); expect(seen).toContainEqual(expect.stringMatching(/^comes What changed/));
+    seen.length = 0; typedLast(); await write("Before", "one"); expect(seen).toEqual([]);
+    applyMotion("off"); await press("Change"); await press("Take off Remove repeated lines"); expect(seen).toEqual([]);
+  });
 });

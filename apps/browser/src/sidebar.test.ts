@@ -42,7 +42,7 @@ beforeEach(async () => {
   store.clear(); caps.length = 0; capFail = null; toast.mockClear(); toastError.mockClear(); handlers.clear();
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
-  P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {};
+  P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {}; I.movingIcons.value = {};
   P.owners.value = {}; // a holder another test left behind would own (and speak for) this test's tabs
   B.resetPublished();
   B.registerSidebarCommands();
@@ -116,6 +116,15 @@ describe("publishing tabs as shell.sidebar entries", () => {
     const b = entries.find((e) => e.id === "b"), a = entries.find((e) => e.id === "a");
     expect(b).toMatchObject({ icon: "data:image/png;base64,AAAA", state: { active: true, loading: true, audible: true } });
     expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
+  });
+
+  it("sends the front tab's row again when its site's moving icon arrives", async () => {
+    await open("a");
+    I.siteIcons.value = { "a.example": "data:image/png;base64,AAAA" };
+    await B.publishNow();
+    I.movingIcons.value = { "a.example": "data:image/gif;base64,BBBB" };
+    await B.publishNow();
+    expect(sidebarCalls().at(-1)).toMatchObject({ op: "upsert", args: { entries: [{ id: "a", icon: "data:image/png;base64,AAAA", iconMotion: "data:image/gif;base64,BBBB" }] } });
   });
 
   it("publishes a pinned tab's page colour, and one change when the colour arrives later", async () => {
