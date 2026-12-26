@@ -33,6 +33,7 @@ const CASES: Record<string, Case> = Object.fromEntries<Case>([
   ...both("Board", [["teamboard.task.create.v1", { title: "Van" }]], "teamboard.task.update.v1", id, { title: "The van" }, { notes: MINE }, { title: MINE }),
   ...both("Capital, an hour", [HOUR], "capital.hour.update.v1", id, { startTime: "10:00" }, { intention: MINE }, { startTime: "11:00", intention: MINE }),
   ...both("Capital, the backlog", [["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }]], "capital.backlog.update.v1", id, { minutes: 60 }, { title: MINE }, { minutes: 90, title: MINE }),
+  ...both("Capital, a project", [["capital.project.add.v1", { name: "Book" }]], "capital.project.update.v1", { project: "Book" }, { goal: "Printed" }, { due: "2026-05-01" }, { goal: MINE }),
   ...both("Chores", [["chores.add.v1", { name: "Sweep", rhythm: "every week" }]], "chores.update.v1", id, { name: "Sweep it" }, { notes: MINE }, { name: MINE }),
   ["Chores, done", { made: [["chores.add.v1", { name: "Sweep", rhythm: "every week" }]], agent: ["chores.done.v1", id], person: ["chores.update.v1", { ...id, notes: MINE }] }],
   ...both("Cookbook", [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }]], "cookbook.dish.update.v1", id, { name: "Big stew" }, { notes: MINE }, { name: MINE }),

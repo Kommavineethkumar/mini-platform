@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { type Act, type ActAll, categoryName, type Row } from "./core";
 import { focusSoon } from "./focusSoon";
+import { ProjectTag } from "./projects/parts";
 import { ItemRow } from "./ItemRow";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
@@ -45,7 +46,7 @@ function DayRow({ hour, today, edit, children }: { hour: Row; children: Componen
   const form = edit(hour);
   return <ItemRow editing={!!form} data-row={String(hour.id)} data-flip-key={String(hour.id)} class="cap-row">{form || <>
     <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {clockWord(hour.startTime)}</span> · {String(hour.intention)}</strong>
-      <p>{categoryName(hour.category)}</p></div>
+      <p>{categoryName(hour.category)}<ProjectTag row={hour}/></p></div>
     <div class="row-acts">{children}</div>
   </>}</ItemRow>;
 }

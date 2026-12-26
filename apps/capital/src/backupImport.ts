@@ -3,11 +3,11 @@
 import { parseBackup, type Backup, type Row } from "./core";
 import type { CapitalUndo } from "./undo";
 
-export const LISTS = ["hours", "backlog", "tasks", "reviews"] as const;
+export const LISTS = ["hours", "backlog", "tasks", "reviews", "projects"] as const;
 export type List = (typeof LISTS)[number];
 export type Counts = Record<List, number>;
-export const none = (): Counts => ({ hours: 0, backlog: 0, tasks: 0, reviews: 0 });
-const noRows = (): Record<List, Row[]> => ({ hours: [], backlog: [], tasks: [], reviews: [] });
+export const none = (): Counts => ({ hours: 0, backlog: 0, tasks: 0, reviews: 0, projects: 0 });
+const noRows = (): Record<List, Row[]> => ({ hours: [], backlog: [], tasks: [], reviews: [], projects: [] });
 export const total = (c: Counts): number => LISTS.reduce((n, l) => n + c[l], 0);
 
 export const BACKUP_BYTES_MAX = 20 * 1024 * 1024;
@@ -22,7 +22,7 @@ const META_KEY = "capital.backup.metadata";
 export const refused = (row: Row): string => (row.id.length > 100 || /\s/.test(row.id) ? "Its id is not one Capital can keep." : JSON.stringify(row).length > ROW_CHARS_MAX ? "It is too large." : "");
 
 export const countWords = (c: Counts): string => {
-  const said = [c.hours ? `${c.hours.toLocaleString()} ${c.hours === 1 ? "hour" : "hours"}` : "", c.backlog ? `${c.backlog.toLocaleString()} backlog ${c.backlog === 1 ? "item" : "items"}` : "", c.tasks ? `${c.tasks.toLocaleString()} Agent ${c.tasks === 1 ? "task" : "tasks"}` : "", c.reviews ? `${c.reviews.toLocaleString()} week ${c.reviews === 1 ? "review" : "reviews"}` : ""].filter(Boolean);
+  const said = [c.hours ? `${c.hours.toLocaleString()} ${c.hours === 1 ? "hour" : "hours"}` : "", c.backlog ? `${c.backlog.toLocaleString()} backlog ${c.backlog === 1 ? "item" : "items"}` : "", c.tasks ? `${c.tasks.toLocaleString()} Agent ${c.tasks === 1 ? "task" : "tasks"}` : "", c.reviews ? `${c.reviews.toLocaleString()} week ${c.reviews === 1 ? "review" : "reviews"}` : "", c.projects ? `${c.projects.toLocaleString()} ${c.projects === 1 ? "project" : "projects"}` : ""].filter(Boolean);
   return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : (said[0] ?? "nothing");
 };
 
@@ -41,7 +41,7 @@ export function readBackup(text: string): Backup {
 
 export interface BackupPlan { adds: Record<List, Row[]>; here: Counts; left: { text: string; why: string }[] }
 
-const nameOf = (row: Row): string => String(row.intention ?? row.title ?? row.id).slice(0, 80);
+const nameOf = (row: Row): string => String(row.intention ?? row.title ?? row.name ?? row.id).slice(0, 80);
 
 /** What the file would add to what is here. */
 export function planBackup(file: Backup, here: Partial<Record<List, readonly Row[]>>): BackupPlan {
@@ -60,7 +60,7 @@ export function planBackup(file: Backup, here: Partial<Record<List, readonly Row
 
 /** The records to add as backups small enough for one call each. What else the file holds goes with the first. */
 export function partsOf(file: Backup, adds: Record<List, Row[]>): Backup[] {
-  const { hours: _h, backlog: _b, tasks: _t, reviews: _r, ...rest } = file;
+  const { hours: _h, backlog: _b, tasks: _t, reviews: _r, projects: _p, ...rest } = file;
   const parts: (Backup & Record<List, Row[]>)[] = [{ ...rest, version: 1, ...noRows() }];
   let size = 0;
   for (const l of LISTS) for (const row of adds[l]) {
@@ -90,23 +90,23 @@ const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "
 const stampOf = (row: Row): string => (typeof row.updatedAt === "string" ? row.updatedAt : "");
 const lastOf = async (s: Store): Promise<Last | null> => {
   const v = obj(await s.read(LAST_KEY)), rows = obj(v?.rows);
-  // One from before there were reviews names none, and can still be taken back.
+  // One from before there were reviews or projects names none, and can still be taken back.
   const all: Record<string, unknown> = { ...noRows(), ...rows };
   return v && rows && typeof v.id === "string" && LISTS.every((l) => Array.isArray(all[l])) ? ({ ...v, rows: all } as unknown as Last) : null;
 };
 
 export async function lastImport(s: Store): Promise<LastSaid | null> {
   const last = await lastOf(s);
-  return last && { id: last.id, at: last.at, name: last.name, count: { hours: last.rows.hours.length, backlog: last.rows.backlog.length, tasks: last.rows.tasks.length, reviews: last.rows.reviews.length } };
+  return last && { id: last.id, at: last.at, name: last.name, count: { hours: last.rows.hours.length, backlog: last.rows.backlog.length, tasks: last.rows.tasks.length, reviews: last.rows.reviews.length, projects: last.rows.projects.length } };
 }
 
 export interface Added { imported: Counts; skipped: Counts; undo?: CapitalUndo }
 
 /** One part of an import. The parts of one import share `batch`; only the first answers with the way back, which is for all of them. */
 export async function addPart(s: Store, part: Backup, o: { batch: string; name: string; now: number; workspace: unknown }): Promise<Added> {
-  const { hours: _h, backlog: _b, tasks: _t, reviews: _r, version: _v, exportedAt: _e, ...rest } = part;
+  const { hours: _h, backlog: _b, tasks: _t, reviews: _r, projects: _p, version: _v, exportedAt: _e, ...rest } = part;
   const held = await lastOf(s), before = await s.read(META_KEY), first = held?.id !== o.batch;
-  const last: Last = first || !held ? { id: o.batch, at: o.now, name: o.name.replace(/\s+/g, " ").trim().slice(0, 120), rows: { hours: [], backlog: [], tasks: [], reviews: [] }, before: before ?? null } : held;
+  const last: Last = first || !held ? { id: o.batch, at: o.now, name: o.name.replace(/\s+/g, " ").trim().slice(0, 120), rows: noRows() as unknown as Last["rows"], before: before ?? null } : held;
   const fresh: [List, Row][] = [], skipped = none();
   for (const l of LISTS) for (const row of part[l] ?? []) {
     if (refused(row) || (await s.row(l, row.id))) { skipped[l]++; continue; }
