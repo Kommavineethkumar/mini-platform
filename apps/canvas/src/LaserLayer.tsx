@@ -2,7 +2,7 @@
 // pointer, so the board under it stays in reach; it runs a frame loop only while something is still fading.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { CollabPeer } from "@mini/types";
-import { RING_MS, emptyTrail, ingest, liveLaser, prune, segments, type LiveLaser, type Trail } from "./laser";
+import { RING_MS, emptyTrail, glow, ingest, liveLaser, prune, release, segments, type LiveLaser, type Trail } from "./laser";
 
 type Rect = { x: number; y: number; w: number; h: number };
 /** Lets the board show my own trail the moment I draw it, from what my presence sends. */
@@ -57,6 +57,7 @@ export function LaserLayer(p: {
     const key = peer.session ?? peer.id, l = liveLaser(peer);
     here.add(key);
     if (l) take(key, peer.hue % 8, l);
+    else { const v = trails.current.get(key); if (v && release(v.trail, clock())) run(); }
   }
   for (const k of trails.current.keys()) if (!here.has(k)) trails.current.delete(k);
 
@@ -64,7 +65,7 @@ export function LaserLayer(p: {
 
   const now = clock(), { vp } = p;
   const sx = (x: number) => (x - vp.x) * vp.zoom, sy = (y: number) => (y - vp.y) * vp.zoom;
-  const shown = [...trails.current.entries()].filter(([, v]) => v.trail.pts.length || v.trail.rings.length);
+  const shown = [...trails.current.entries()].filter(([, v]) => v.trail.pts.length || v.trail.rings.length || v.trail.kept.length);
   if (!shown.length) return null;
   return (
     <svg class="laser-layer" aria-hidden="true">
@@ -77,6 +78,9 @@ export function LaserLayer(p: {
               return b ? <rect key={`${r.s}:${id}`} class="laser-ring" x={sx(b.x) - RING_GAP} y={sy(b.y) - RING_GAP} width={b.w * vp.zoom + 2 * RING_GAP} height={b.h * vp.zoom + 2 * RING_GAP} rx={RING_GAP} opacity={o} /> : null;
             });
           })}
+          {trail.kept.map((k) => (
+            <path key={k.s} class="laser-line" fill="none" stroke-linejoin="round" d={k.pts.map((q, i) => `${i ? "L" : "M"}${sx(q.x)} ${sy(q.y)}`).join("")} opacity={k.t === null ? 1 : glow(now - k.t)} />
+          ))}
           {segments(trail, now).map((s, i) => (
             <line key={i} class="laser-line" x1={sx(s.a.x)} y1={sy(s.a.y)} x2={sx(s.b.x)} y2={sy(s.b.y)} opacity={s.o} />
           ))}

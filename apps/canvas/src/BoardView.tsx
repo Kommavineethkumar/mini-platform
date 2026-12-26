@@ -194,7 +194,7 @@ export interface BoardViewProps {
   /** Laser (Labs): everyone's trails, drawn while its switch is on; `on` while mine is in hand, with a way to put it down. */
   /** What the person draws with (ink/choices.ts), and how to change it. */
   ink?: { choices: InkChoices; change(to: Partial<InkChoices>): void; /** The pointer to show, as wide as the ink. */ cursor: string | null };
-  laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; stop(): void } | null;
+  laser?: { handle: { current: LaserHandle | null }; selfHue: number; on: boolean; /** K is held: it draws, and stays. */ held: boolean; stop(): void } | null;
   /** Edge marks (Labs): tabs on the edge of the view for teammates out of it; `go` takes the view to a board point. */
   edges?: { go(at: { x: number; y: number }, who: FollowWho, shift: boolean): void } | null;
   /** Follow along (Labs): whom a tab just took me to (offered to follow), whom I ride along with, and the ways in and out. */
@@ -1214,7 +1214,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.ink && !readOnly && !nav.presenting && isInkTool(tool) && <InkTray tool={tool} choices={p.ink.choices} change={p.ink.change} pick={setTool} />}
           {laser?.on && (
             <div class="laser-pill" role="status">
-              <span>Laser on. Drag to point; draw a loop to ring shapes.</span>
+              <span>{laser.held ? "Move to draw. It stays until you let go of K." : "Laser on. Drag to point, or hold K to draw and keep it."}</span>
               <Button size="sm" kind="ghost" onClick={laser.stop}>Stop</Button>
             </div>
           )}
