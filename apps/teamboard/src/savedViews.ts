@@ -7,7 +7,8 @@
 // Pure: useSavedViews.ts keeps them, SavedViewsControl.tsx draws them.
 import { fieldChoices, type FieldDef, type Filter, type Milestone, type Person, type Task } from "./core";
 import type { KindFilter } from "./decisions";
-import { VIEW_ORDER, type ViewMode } from "./table";
+import { VIEW_ORDER, type Sort, type ViewMode } from "./table";
+import { readSetup, tidy, type TableSetup } from "./tableSetup";
 import { QUICK_FILTERS, type Quick } from "./triage";
 
 export const VIEWS_ROOM = "board.views";
@@ -19,7 +20,9 @@ const line = (t: string, most: number): string => t.replace(/\s+/g, " ").trim().
 export const cleanName = (t: string): string => line(t, NAME_MAX);
 
 /** What the board shows now, or would show: ids only, as the board holds them. */
-export interface Showing { who: Filter; kind: KindFilter; quick: readonly Quick[]; words: string; field: { id: string; value: string } | null; milestone: string; group: string; as: ViewMode }
+export interface Showing { who: Filter; kind: KindFilter; quick: readonly Quick[]; words: string; field: { id: string; value: string } | null; milestone: string; group: string; as: ViewMode; /** How the table is set up, while it is what shows. Undefined: as whoever opens it has it. */ table?: TableShowing | undefined }
+/** The table's sorts, the first one first, and the rest of its setup but what is folded, which is each person's own. */
+export interface TableShowing { sorts: Sort[]; setup: Omit<TableSetup, "then" | "folded"> }
 
 /** What a view keeps. The names are for saying what it was once the thing itself is gone. */
 export interface Shows {
@@ -28,6 +31,7 @@ export interface Shows {
   milestone?: { id: string; name: string };
   group?: { id: string; name: string };
   as: ViewMode;
+  table?: TableShowing;
 }
 export interface ViewBy { id: string; name: string }
 /** `at`: when what it shows was last saved (ms), so a name alone does not change it. */
@@ -37,11 +41,22 @@ export interface SavedView extends ViewEntry { id: string }
 /** What of the board a view is read against. `milestonesRead` is false while they could not be read, so none is called gone. */
 export interface BoardFacts { filterDefs: readonly FieldDef[]; groupDefs: readonly FieldDef[]; milestones: readonly Pick<Milestone, "id" | "title">[]; milestonesRead: boolean; tasks: Task[]; people: Person[] }
 
+/** What a view keeps of the table as this person has it; undefined while it is the usual one. */
+export function tableShowing(sort: Sort | null, setup: TableSetup | undefined): TableShowing | undefined {
+  const { then = [], folded: _, ...rest } = setup ?? {}, sorts = sort ? [sort, ...then] : then;
+  return sorts.length || Object.keys(rest).length ? { sorts: [...sorts], setup: rest } : undefined;
+}
+const readTable = (raw: unknown): TableShowing | undefined => {
+  if (!isRec(raw)) return undefined;
+  const all = Array.isArray(raw.sorts) ? raw.sorts : [], first = readSetup({ then: all.slice(0, 1) })?.then?.[0] ?? null;
+  return tableShowing(first, tidy({ ...readSetup(raw.setup), then: first ? readSetup({ then: all.slice(1) })?.then ?? [] : [] }));
+};
+
 /** Nothing is left out and nothing is grouped: there is no view to save. */
-export const isPlain = (s: Showing): boolean => s.who === "everyone" && s.kind === "all" && !s.quick.length && !s.words.trim() && !s.field && !s.milestone && !s.group;
+export const isPlain = (s: Showing): boolean => s.who === "everyone" && s.kind === "all" && !s.quick.length && !s.words.trim() && !s.field && !s.milestone && !s.group && !(s.as === "table" && s.table);
 const inOrder = (quick: readonly Quick[]): Quick[] => QUICK_FILTERS.flatMap((q) => (quick.includes(q.id) ? [q.id] : []));
 /** The same text for two boards that show the same. */
-export const showingKey = (s: Showing): string => JSON.stringify([s.who, s.kind, inOrder(s.quick), line(s.words, WORDS_MAX), s.field ? [s.field.id, s.field.value] : null, s.milestone, s.group, s.as]);
+export const showingKey = (s: Showing): string => JSON.stringify([s.who, s.kind, inOrder(s.quick), line(s.words, WORDS_MAX), s.field ? [s.field.id, s.field.value] : null, s.milestone, s.group, s.as, ...(s.as === "table" && s.table ? [s.table.sorts, Object.entries(s.table.setup).sort(([a], [b]) => (a < b ? -1 : 1))] : [])]);
 
 const choiceLabel = (def: FieldDef, value: string, b: BoardFacts): string | undefined => fieldChoices(def, b.tasks, b.people).find((c) => c.value === value)?.label;
 const labelOf = (text: string | undefined, or: string): string => line(text ?? "", LABEL_MAX) || or;
@@ -55,6 +70,7 @@ export function takeView(s: Showing, b: BoardFacts): Shows {
     ...(s.milestone ? { milestone: { id: s.milestone, name: s.milestone === "none" ? "No milestone" : labelOf(b.milestones.find((m) => m.id === s.milestone)?.title, "a milestone") } } : {}),
     ...(group ? { group: { id: group.id, name: labelOf(group.name, "a field") } } : {}),
     as: s.as,
+    ...(s.as === "table" && s.table ? { table: s.table } : {}),
   };
 }
 
@@ -71,7 +87,7 @@ export function readView(v: Shows, b: BoardFacts): { showing: Showing; gone: str
   if (m && !here) gone.push(`the milestone “${m.name}”`);
   const grouped = !g || b.groupDefs.some((d) => d.id === g.id);
   if (g && !grouped) gone.push(`grouping by “${g.name}”`);
-  return { showing: { who: v.who ?? "everyone", kind: v.kind ?? "all", quick: v.quick ?? [], words: v.words ?? "", field, milestone: m && here ? m.id : "", group: g && grouped ? g.id : "", as: v.as }, gone };
+  return { showing: { who: v.who ?? "everyone", kind: v.kind ?? "all", quick: v.quick ?? [], words: v.words ?? "", field, milestone: m && here ? m.id : "", group: g && grouped ? g.id : "", as: v.as, ...(v.as === "table" && v.table ? { table: readTable(v.table) } : {}) }, gone };
 }
 
 const join = (parts: readonly string[]): string => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
@@ -89,7 +105,7 @@ export function viewWords(v: Shows, team: boolean, b?: BoardFacts): string {
     v.milestone ? (v.milestone.id === "none" ? "No milestone" : b?.milestones.find((m) => m.id === v.milestone?.id)?.title ?? v.milestone.name) : "",
     v.words ? `Search “${v.words}”` : "",
     v.group ? `Grouped by ${b?.groupDefs.find((d) => d.id === v.group?.id)?.name ?? v.group.name}` : "",
-    v.as === "table" ? "As a table" : v.as === "timeline" ? "As a timeline" : "",
+    v.as === "table" ? (v.table ? "As a table, with its columns and sorting" : "As a table") : v.as === "timeline" ? "As a timeline" : "",
   ].filter(Boolean);
   return parts.join(" · ") || "Every task";
 }
@@ -107,7 +123,8 @@ function showsProblem(v: unknown): string | null {
   if (v.field !== undefined && !(isRec(v.field) && named(v.field) && str(v.field.value, ID_MAX) && str(v.field.label, LABEL_MAX))) return "field is {id, name, value, label}";
   if (v.milestone !== undefined && !named(v.milestone)) return "milestone is {id, name}";
   if (v.group !== undefined && !named(v.group)) return "group is {id, name}";
-  return v.who || v.kind || v.quick || v.words || v.field || v.milestone || v.group ? null : "a view filters or groups something";
+  if (v.table !== undefined && !(isRec(v.table) && v.as === "table" && JSON.stringify(v.table).length <= 8_000)) return "table is {sorts, setup}, for a view shown as a table";
+  return v.table || v.who || v.kind || v.quick || v.words || v.field || v.milestone || v.group ? null : "a view filters or groups something";
 }
 /** Why this is not an entry of the room, or null. Asked of what is written and of what is read. */
 export function viewProblem(id: string, value: unknown): string | null {

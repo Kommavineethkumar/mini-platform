@@ -49,6 +49,8 @@ export function useSavedViews(o: {
   now: Showing; facts: BoardFacts;
   /** Filters that are on and are this person's alone, by name: a view does not keep them. */
   own: readonly string[];
+  /** The table as this person has it, whichever view is on. */
+  table?: Showing["table"];
   show: (s: Showing) => void;
 }): SavedViewsUi {
   const team = !o.personal, store = useViewStore({ on: o.wanted, ctx: o.ctx, personal: o.personal, canWrite: o.canWrite });
@@ -68,7 +70,9 @@ export function useSavedViews(o: {
   const show = (v: SavedView) => {
     const { showing, gone } = readView(v.shows, o.facts);
     o.show(showing);
-    setOpen({ view: v, as: showingKey(showing), gone });
+    // A view that says nothing of the table shows it as this person has it: that is not a change of the view.
+    const table = showing.as === "table" ? showing.table ?? o.table : undefined;
+    setOpen({ view: v, as: showingKey({ ...showing, table }), gone });
   };
   const everyone = team ? " for everyone on this board" : "";
   const save = async (name: string) => {

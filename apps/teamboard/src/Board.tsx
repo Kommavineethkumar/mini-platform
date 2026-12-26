@@ -9,7 +9,7 @@ import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeFromValue, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
@@ -79,6 +79,11 @@ import { typedStore, useLeftWords } from "./typedWords";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
+import { tableShowing } from "./savedViews";
+import { useTableEdits } from "./useTableEdits";
+import { patchFor, withSet, type CellSet } from "./tableCells";
+import { tidy, type GroupGives, type TableSetup } from "./tableSetup";
+import { dateOrder } from "@mini/kit/src/quickAdd";
 import { askedWith, formOfKey, type RequestForm } from "./forms";
 import type { RequestFormsProps } from "./RequestForms";
 import { CameInButton, RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
@@ -406,6 +411,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => ro.disconnect();
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
+  const [tableSetup, setTableSetup] = useState<TableSetup>();
   const currentViewPrefs = useRef<ViewPrefs>(DEFAULT_PREFS);
   const [undo, paintUndo] = useState<UndoStep | null>(null);
   const activeUndo = useRef<UndoStep | null>(null);
@@ -760,6 +766,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setView(value.view);
     setSort(value.sort);
     setTimelineGroup(value.timeline);
+    setTableSetup(value.table);
   };
   useEffect(() => {
     let off = false;
@@ -831,9 +838,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const chooseGroup = (id: string) => { setGroupId(id); keepGrouping({ group: id }); };
   const chooseSort = (key: string) => {
     // Continue the sort cycle from the latest choice, not the last painted Table.
-    const next = { ...currentViewPrefs.current, sort: nextSort(currentViewPrefs.current.sort, key) };
+    const next = withTable({ then: undefined }, nextSort(currentViewPrefs.current.sort, key));
     showPrefs(next);
     if (prefsRead.pending) prefsRead.pending.sort = next.sort;
+    else savePrefs(next);
+  };
+  /** The preferences with a part of the table's setup changed, and with another first sort where one is given. */
+  const withTable = (part: Partial<TableSetup>, first?: Sort | null): ViewPrefs => {
+    const { table: was, ...rest } = currentViewPrefs.current, table = tidy({ ...was, ...part } as TableSetup);
+    return { ...rest, ...(first === undefined ? {} : { sort: first }), ...(table ? { table } : {}) };
+  };
+  /** The table's columns, sorts, groups and totals: kept as the view and the sort are. */
+  const chooseTable = (part: Partial<TableSetup>, first?: Sort | null) => {
+    const next = withTable(part, first);
+    showPrefs(next);
+    if (prefsRead.pending) Object.assign(prefsRead.pending, { table: next.table }, first === undefined ? {} : { sort: first });
     else savePrefs(next);
   };
 
@@ -1150,12 +1169,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setMsFilter(""); views.leave(); };
   const views = useSavedViews({
     wanted: !!data && (filtersOpen || activeCount > 0), ctx, personal, canWrite: can.write,
-    now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: groupDef?.id ?? "", as: view },
+    now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: groupDef?.id ?? "", as: view, ...(view === "table" ? { table: tableShowing(sort, tableSetup) } : {}) },
     facts: { filterDefs, groupDefs, milestones, milestonesRead: !milestoneError, tasks, people },
     own: [follows.only && "Following", asked.only && "Requests", quietOnly && "Gone quiet", sinceOnly && "Since you last looked", projectOnly && `In ${projectOnly.name}`].flatMap((x) => x || []),
+    table: tableShowing(sort, tableSetup),
     show: (s) => {
       showAllTasks();
       setFilter(s.who); setKind(s.kind); setQuick([...s.quick]); setQuery(s.words); setFieldFilter(s.field); setMsFilter(s.milestone); setGroupId(s.group);
+      if (s.table) chooseTable({ cols: undefined, widths: undefined, group: undefined, totals: undefined, folded: undefined, ...s.table.setup, then: s.table.sorts.slice(1) }, s.table.sorts[0] ?? null);
       chooseView(s.as);
     },
   });
@@ -1422,11 +1443,45 @@ export function Board({ ctx }: { ctx: Ctx }) {
       return saved;
     } finally { guard?.delete(t.id); busy.current--; }
   };
+  /** Cells of the table: one task, through the same saves as its own card. Throws when it was not saved or not confirmed. */
+  const saveCells = async (t: Task, set: CellSet): Promise<Task> => {
+    if (!latestBoard.current?.can.write || liveBoardApi.current !== api) throw notReady("The board is not ready. Try again in a moment.");
+    if (completing.current.has(t.id) || movingSharedCards.has(t.id) || reschedulingSharedCards.has(t.id)) throw Object.assign(new Error("Another change to it is still being saved."), { code: "conflict" });
+    const guard = set.due !== undefined ? reschedulingSharedCards : undefined;
+    guard?.add(t.id);
+    busy.current++;
+    try {
+      const saved = await api.updateTask(t.id, { ...patchFor(set), base: t });
+      if (saved?.id !== t.id) throw new Error("Board could not confirm this change. Check the task before trying again.");
+      // A part that is gone (its milestone, its person) is said to be gone: an answer without it would leave the old one on screen.
+      const whole: Task = { ...saved, milestoneId: saved.milestoneId ?? null, assignee: saved.assignee ?? null, assigneeLabel: saved.assigneeLabel ?? null };
+      if (liveBoardApi.current !== api) return whole;
+      since.own(t, withSet(t, set, latestBoard.current?.people ?? []));
+      replaceTask(whole, { keepNewer: true });
+      return whole;
+    } finally { guard?.delete(t.id); busy.current--; }
+  };
+  const tableEdits = useTableEdits({
+    board: () => latestBoard.current, read: () => readAgain(), save: saveCells, move: changeOne, onUndo: (u) => setUndo(u), say: (words) => say(words),
+    onEnd: (saved, failed, counts) => { if (saved) void sync(true); if (failed) void load(true); else flush(); finishedNow.current = []; if (counts) void reloadMilestones(); },
+  });
+  /** A task typed at the end of a group of the table: it belongs to that group, and to what is filtered. */
+  const addInTable = async (title: string, gives: GroupGives): Promise<boolean> => {
+    const { column = firstAddColumn, field, assignee, due: day, milestoneId } = gives, joins = joinsShown(field ? { [field.id]: field.value } : {}, day);
+    const to = assignee === undefined ? undefined : assigneeFromValue(assignee);
+    const made = await write(() => makeOne({ title, column, ...joins, ...(to ? { assignee: to } : {}), ...(milestoneId ? { milestoneId } : {}) }));
+    if (!made || liveBoardApi.current !== api) return false;
+    madeNow.current.push(made);
+    listAdded(1, made.column);
+    if (made.milestoneId) void reloadMilestones();
+    return true;
+  };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
   const inOrder = useMemo(() => columns.flatMap((c) => groups[c.id] ?? []), [columns, groups]);
+  const readAgain = async () => { const was = latestBoard.current; await load(true); return kept?.now().offline ? (kept.keeping() ? latestBoard.current : null) : latestBoard.current === was ? null : latestBoard.current; };
   const several = useSeveral({ // Labs
     on: labs.several && can.write, tasks: view === "timeline" ? NO_TASKS : inOrder, behind: () => stale.current, save: changeOne, say,
-    read: async () => { const was = latestBoard.current; await load(true); return kept?.now().offline ? (kept.keeping() ? latestBoard.current : null) : latestBoard.current === was ? null : latestBoard.current; },
+    read: readAgain,
     onFound: (t, saved) => since.own(t, saved),
     onEnd: (changed, failed) => {
       if (changed) void sync(true); if (failed) void load(true); else flush();
@@ -1996,6 +2051,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (u.kind === "delete") { void undoDelete(u); return; }
     if (u.kind === "added") { void undoAdded(u); return; }
     if (u.kind === "project") { void undoProject(u); return; }
+    if (u.kind === "cells") { tableEdits.undo(u); return; }
     if (u.kind === "mine") {
       const now = tasks.find((t) => t.id === u.id);
       if (!now || !isAssignedTo(now, meId)) mini.ui.toast("This task was changed since, so it stays as it is.");
@@ -2242,7 +2298,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     else if (intent === "rename") {
       const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
-      if (id && view === "board") setRenameId(id); else if (id) setOpenId(id);
+      if (id && (view === "board" || view === "table")) setRenameId(id); else if (id) setOpenId(id);
     }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
@@ -2577,6 +2633,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "table" && (
         <TableView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
+          grid={{ setup: tableSetup, onSetup: (part) => chooseTable(part), onSorts: (list) => chooseTable({ then: list.slice(1) }, list[0] ?? null), tasks, agents: allAgents, meId, dayFirst: dateOrder() === "dmy",
+            addTo: firstAddColumn, closed: reviewWorkflow?.doneColumn, needsForm: requiredDefs.length > 0, onForm: startAdding, onAdd: addInTable, edits: tableEdits, say, renameId, onRenaming: () => setRenameId(null),
+            onUndo: () => { if (takesBack(undo)) undoLast(); else void several.undo(); } }}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(adding, t, v, d, said)} onLines={(l, v) => quickAddLines(adding, l, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
@@ -2890,7 +2949,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && <SelectBar several={several} board={data.board} people={people} meId={meId} personal={personal}
         onTalk={canTalk ? (picked) => void talkInSession(selectionTitle(picked, data.board), asOnScreen(picked), say) : undefined} />}
       {undo && (
-        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : undo.kind === "mine" ? "Undo assigning" : undo.kind === "project" ? "Undo project" : undo.kind === "added" ? "Undo adding" : undo.kind === "time" ? "Time on your schedule" : undo.kind === "freed" ? "Undo freeing the time" : "Undo move"} key={(!undo.kind && undo.since) || undo.expires} data-undo={undo.id} data-time={timeOf(undo) || (undo.kind === "added" && undo.plan) ? "" : undefined}>
+        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : undo.kind === "mine" ? "Undo assigning" : undo.kind === "cells" ? "Undo change" : undo.kind === "project" ? "Undo project" : undo.kind === "added" ? "Undo adding" : undo.kind === "time" ? "Time on your schedule" : undo.kind === "freed" ? "Undo freeing the time" : "Undo move"} key={(!undo.kind && undo.since) || undo.expires} data-undo={undo.id} data-time={timeOf(undo) || (undo.kind === "added" && undo.plan) ? "" : undefined}>
           <span class="tb-undo-msg">{undo.kind === "time" ? leftSaid(undo.time, today, undo.title) : <>{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}{(undo.kind === "added" && undo.made.length > 1) || !undo.title ? null : <span class="muted"> · {undo.title}</span>}</>}</span>
           {!undo.kind && undo.time && <span class="tb-undo-time">{leftSaid(undo.time, today)}</span>}
           {undo.kind === "added" && undo.plan && <span class="tb-undo-time">{planSaid(undo.plan, today)}</span>}
@@ -2905,7 +2964,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       <FinishedBar finished={finished} />
       <CardMenu menu={cardMenu} tasks={tasks} columns={columns} done={doneColumn} today={today}
         first={view === "board" ? (t) => groups[t.column]?.[0]?.id === t.id : undefined} onTop={(t) => void doMove(t.id, t.column, 0)}
-        onRename={view === "board" ? (t) => setRenameId(t.id) : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
+        onRename={view === "board" || view === "table" ? (t) => setRenameId(t.id) : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
         onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} onTake={!personal && meId ? (t) => void takeTask(t) : undefined} />
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
