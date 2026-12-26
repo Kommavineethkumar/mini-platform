@@ -43,6 +43,7 @@ pub mod vault;
 pub mod totp;
 pub mod translate;
 mod vault_cap;
+mod vault_health;
 mod veil;
 pub mod web_pdf;
 

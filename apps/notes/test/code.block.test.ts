@@ -145,7 +145,7 @@ describe("a note with code in it", () => {
   });
   it("leaves as good Markdown and good HTML", () => {
     expect(noteMarkdown({ text: `N\n\n${BLOCK}`, createdAt: 0, updatedAt: 0 })).toContain(`\n\n${BLOCK}\n`);
-    expect(markdownHtml(BLOCK)).toBe(`<blockquote><pre><code>${CODE}</code></pre>\n<p>— Source: priceOf · src/prices.ts, lines 12–14 · via Editor</p></blockquote>`);
+    expect(markdownHtml(BLOCK)).toBe(`<blockquote><pre><code class="language-ts">${CODE}</code></pre>\n<p>— Source: priceOf · src/prices.ts, lines 12–14 · via Editor</p></blockquote>`);
   });
 });
 

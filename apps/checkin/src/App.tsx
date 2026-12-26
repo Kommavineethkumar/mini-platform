@@ -5,6 +5,7 @@ import { dayStamp } from "@mini/bring/text";
 import { mini } from "@mini/sdk";
 import { AutoChunkSentinel, Avatar, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, mayShareHere, mayWriteHere, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { CalendarPage, type Place } from "./CalendarPage";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
 import { EXAMPLE, HINTS, ONLY_YOU, ONLY_YOU_HERE } from "./example";
@@ -116,7 +117,7 @@ const ENTRIES_FIRST = 20;
 /** How many of the newest check-ins say where they went. */
 const WENT_NEAR = 6;
 const BODY_MAX = 10_000;
-const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "goals", label: "Goals" }, { value: "highlights", label: "Highlights" }, { value: "gates", label: "Milestones" }, { value: "check", label: "Weekly check" }] as const;
+const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "calendar", label: "Calendar" }, { value: "goals", label: "Goals" }, { value: "highlights", label: "Highlights" }, { value: "gates", label: "Milestones" }, { value: "check", label: "Weekly check" }] as const;
 type Mode = (typeof MODES)[number]["value"];
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
@@ -132,6 +133,8 @@ export function App() {
   const activeContext = useRef(ctx);
   const labs = useLabs();
   const [mode, setMode] = useState<Mode>("checkins");
+  /** The calendar shows the same check-ins as the list and a goal says which of them moved it, so what reads them again does it for all three. */
+  const reads = mode === "checkins" || mode === "calendar" || mode === "goals", calendar = useRef<Place>({});
   // Another view picked: it settles into place below the view switcher.
   const view = useRef<HTMLDivElement>(null);
   useSettle(view, mode, SETTLE_SM);
@@ -290,8 +293,8 @@ export function App() {
   const most = further === ctx ? FEED_MOST : undefined;
   const reload = useCallback(async () => {
     const seq = ++generation.current;
-    if (mode === "check" || mode === "highlights" || mode === "goals") { setError(null); return; }
-    if (mode === "checkins") {
+    if (mode === "check" || mode === "highlights") { setError(null); return; }
+    if (reads) {
       const writes = feedWrites.current;
       const current = () => activeContext.current === ctx && generation.current === seq && feedWrites.current === writes;
       try {
@@ -300,7 +303,7 @@ export function App() {
         setFeed(u); setReadTo(u.length >= (most ?? FEED_FIRST) ? most ?? FEED_FIRST : 0);
         setFeedError(null);
         // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-        if (!personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
+        if (mode !== "goals" && !personal(ctx) && ctx.project) for (const x of u.slice(0, FEED_FIRST)) {
           const receipt = JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project, x.id]);
           if (seenSent.current.has(receipt)) continue;
           seenSent.current.add(receipt);
@@ -336,7 +339,7 @@ export function App() {
     setGatesReadError(failed ? explain(failed.reason) || "Milestones are unavailable." : null);
   }, [client, ctx, mode, most]);
   const retryFeed = async () => {
-    if (activeContext.current !== ctx || mode !== "checkins" || feedRetry.current === ctx) return;
+    if (activeContext.current !== ctx || !reads || feedRetry.current === ctx) return;
     feedRetry.current = ctx;
     setRetryingFeed(ctx);
     try { await reload(); }
@@ -354,6 +357,7 @@ export function App() {
       if (next.account === previous.account && next.org === previous.org
         && next.workspace === previous.workspace && next.project === previous.project) return;
       activeContext.current = next;
+      calendar.current = {};
       signoffDrafts.current.clear();
       sourceChoices.current.clear();
       contextRevision.current++;
@@ -375,14 +379,14 @@ export function App() {
     const d = mini.on("portal.invalidate", (e: unknown) => {
       if (!visible.current || !feedNews(e, activeContext.current)) return;
       if (!Array.isArray((e as { scopes?: unknown } | null)?.scopes)) { void reload(); return; }
-      if (mode !== "checkins") return;
+      if (!reads) return;
       clearTimeout(soon);
       soon = setTimeout(() => { if (visible.current) void reload(); }, NEWS_MS);
     });
     // One's own check-ins are kept here, and the Agent, a shortcut or another window can add to them or change them.
     const s = mini.on("storage.changed", (e: unknown) => {
       const c = e as { workspace?: string; key?: string } | null, now = activeContext.current;
-      if (mode !== "checkins" || !personal(now) || c?.key !== key(now, "updates") || (c.workspace && c.workspace !== now.workspace)) return;
+      if (!reads || !personal(now) || c?.key !== key(now, "updates") || (c.workspace && c.workspace !== now.workspace)) return;
       clearTimeout(soon);
       soon = setTimeout(() => void reload(), NEWS_MS);
     });
@@ -880,7 +884,7 @@ export function App() {
     void pullSources(true).finally(() => setDayAsk(ask => (ask === dayAsk ? null : ask)));
   }, [dayAsk, mode, busy, feed, feedError]);
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : mode === "highlights" ? "Highlights" : mode === "goals" ? "Goals" : APP_NAME;
+  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : mode === "calendar" ? "Calendar" : mode === "goals" ? "Goals" : mode === "highlights" ? "Highlights" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   /** Add the milestone typed: its button, or Enter in the field. `first`: from the page that has none yet. */
   const addMilestone = (first: boolean) => {
@@ -922,7 +926,11 @@ export function App() {
       {views && <Popover x={views.x} y={views.y} width={200} label="More views" onClose={() => setViews(null)}><MenuItem icon="history" onClick={() => { setViews(null); goTo("check"); }}>Weekly check</MenuItem></Popover>}</div>
     {mode !== "check" && <><ErrorNote error={errorAtPost && mode === "checkins" && !lookOnly ? null : error} /><p class="muted"><span aria-live="polite">{notice}</span>{mode === "checkins" && notice === POSTED && justPosted?.ctx === ctx && blank(form) && <> <LinkButton onClick={() => void unpost()}>Undo</LinkButton></>}</p></>}
     <div ref={view} class="mode-view">
-    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} /> : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
+    {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "calendar" ? <CalendarPage key={milestoneScope} ctx={ctx} client={client} feed={feed} shared={sharedFeed} me={me ?? days.me} canWrite={sharedFeed && days.canWrite} offline={sharedFeed && days.offline}
+      plan={days.plan} dayEntries={days.entries} wayEntries={way.entries} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} error={feedError} retrying={retryingFeed === ctx} onRetry={() => void retryFeed()} place={calendar}
+      talk={u => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
+      : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
+      : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} away={out} card /></>}
       {sharedFeed && <HandoverTop key={`${milestoneScope}:hands`} hands={hands} quiet={roundSays || needs.top.length > 0 || sorted.top.length > 0} />}
