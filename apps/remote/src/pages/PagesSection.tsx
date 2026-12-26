@@ -1,10 +1,11 @@
 // "My buttons": the person's own pages on the deck and on a connected phone. A phone shows and presses them; they are made and changed
 // where Remote runs inside Mini. The page of the app in front comes up by itself, until another one is picked.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
-import { AppGlyph } from "../ui/bits";
+import { Button, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
+import { AppGlyph, focusFree } from "../ui/bits";
 import { lazyComponent } from "../ui/lazy";
 import type { RemoteCtl } from "../ui/state";
+import { useFilePick, type PickedFile } from "./share/pick";
 import { ButtonGrid, type GridEdit } from "./ButtonGrid";
 import { RunCard, UndoLine, hasMore, headline } from "./RunCard";
 import { MAX_BUTTONS, MAX_PAGES, addButton, addPage, copyButton, copyPage, moveButton, movePage, pageOf, removeButton, removePage, sendButton, type ButtonPage, type PageButton } from "./model";
@@ -15,13 +16,16 @@ const ButtonEditor = lazyComponent(() => import("./ButtonEditor").then((m) => m.
 const PageDialog = lazyComponent(() => import("./PageDialog").then((m) => m.PageDialog));
 const NewPageDialog = lazyComponent(() => import("./PageDialog").then((m) => m.NewPageDialog));
 
+const SaveDialog = lazyComponent(() => import("./share/SaveDialog").then((m) => m.SaveDialog));
+const OpenDialog = lazyComponent(() => import("./share/OpenDialog").then((m) => m.OpenDialog));
+
 const LATER_KEY = "mini.remote.pagesLater";
 const readLater = () => { try { return globalThis.localStorage?.getItem(LATER_KEY) === "1"; } catch { return false; } };
 const TABS_MAX = 5;
 const MENU_WIDTH = 230;
 
 type Menu = { at: { x: number; y: number }; button?: PageButton; what: "page" | "button" | "tabs" | "send" };
-type Asking = { kind: "button"; button: PageButton | null } | { kind: "page" } | { kind: "new" } | null;
+type Asking = { kind: "button"; button: PageButton | null } | { kind: "page" } | { kind: "new" } | { kind: "save" } | { kind: "open"; file: PickedFile } | null;
 
 /** A ready page as a card: its name, what it is for, and the first buttons on it. */
 export function StarterCard({ s, onPick }: { s: Starter; onPick: () => void }) {
@@ -42,7 +46,7 @@ function useStarters(ctl: RemoteCtl, pages: Pages): Starter[] {
   return kept.current.list;
 }
 
-function FirstPage({ ctl, pages, onEmpty }: { ctl: RemoteCtl; pages: Pages; onEmpty: () => void }) {
+function FirstPage({ ctl, pages, onEmpty, onFile }: { ctl: RemoteCtl; pages: Pages; onEmpty: () => void; onFile: () => void }) {
   const [later, setLater] = useState(readLater);
   const list = useStarters(ctl, pages);
   const put = (on: boolean) => { setLater(on); try { globalThis.localStorage?.setItem(LATER_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
@@ -58,9 +62,13 @@ function FirstPage({ ctl, pages, onEmpty }: { ctl: RemoteCtl; pages: Pages; onEm
           <strong>Empty page</strong><span class="muted">Choose every button yourself.</span>
         </button>
       </div>
+      <FromFile onPick={onFile} />
     </section>
   );
 }
+
+/** The quiet way in under the ready pages. */
+export const FromFile = ({ onPick }: { onPick: () => void }) => <LinkButton tone="muted" icon="folder" class="pg-from-file" onClick={onPick}>Open from a file…</LinkButton>;
 
 export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: RemoteCtl; pages: Pages; phone?: boolean; onNeeds?: () => void }) {
   const { doc, page, editing, canEdit, runs } = pages;
@@ -81,10 +89,18 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
     void pages.change(addPage(p)).then((ok) => { if (!ok) return; pages.pick(p.id); pages.setEditing(true); pages.pick(p.id); setAsking({ kind: "button", button: null }); });
   };
 
+  const chooser = useFilePick((file) => setAsking({ kind: "open", file }));
+  const shutFile = () => {
+    setAsking(null);
+    // The menu row or the card that led here is gone: the keyboard goes on from the page that is on show.
+    setTimeout(() => { if (focusFree()) document.querySelector<HTMLElement>('.pg-tab[aria-selected="true"], .pg-tools .mini-ib, .pg-from-file')?.focus(); }, 0);
+  };
+  const files = canEdit && <>{chooser.input}{asking?.kind === "open" && <OpenDialog key={asking.file.n} ctl={ctl} pages={pages} file={asking.file} onAnother={chooser.pick} onClose={shutFile} />}</>;
+
   if (!pages.ready) return null;
   if (!page) {
     if (!canEdit) return phone ? <EmptyPanel size="compact" icon="dock" title="No pages of buttons yet" body="Make one in Remote on your computer, and it shows here." /> : null;
-    return <><FirstPage ctl={ctl} pages={pages} onEmpty={blank} />{pages.undo && <UndoLine said={pages.undo.said} onUndo={pages.takeBack} />}</>;
+    return <><FirstPage ctl={ctl} pages={pages} onEmpty={blank} onFile={chooser.pick} />{files}{pages.undo && <UndoLine said={pages.undo.said} onUndo={pages.takeBack} />}</>;
   }
 
   const online = !phone || (ctl.conn === "live" && ctl.snapshot.hostOnline !== false);
@@ -152,6 +168,9 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
               {at > 0 && <MenuItem icon="left" onClick={() => { shut(); void pages.change(movePage(page.id, at - 1)); }}>Move page to the left</MenuItem>}
               {at < list.length - 1 && <MenuItem icon="right" onClick={() => { shut(); void pages.change(movePage(page.id, at + 1)); }}>Move page to the right</MenuItem>}
               <MenuSep />
+              <MenuItem icon="download" onClick={() => { shut(); setAsking({ kind: "save" }); }}>Save to a file…</MenuItem>
+              <MenuItem icon="folder" onClick={() => { shut(); chooser.pick(); }}>Open from a file…</MenuItem>
+              <MenuSep />
               <MenuItem icon="trash" danger onClick={() => { shut(); dropPage(); }}>Delete page</MenuItem>
             </>
           )}
@@ -159,7 +178,9 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
       )}
       {asking?.kind === "button" && <ButtonEditor ctl={ctl} pages={pages} page={page} button={asking.button} onClose={() => setAsking(null)} onDelete={drop} />}
       {asking?.kind === "page" && <PageDialog ctl={ctl} pages={pages} page={page} onClose={() => setAsking(null)} />}
-      {asking?.kind === "new" && <NewPageDialog ctl={ctl} pages={pages} onBlank={() => { setAsking(null); blank(); }} onClose={() => setAsking(null)} />}
+      {asking?.kind === "new" && <NewPageDialog ctl={ctl} pages={pages} onBlank={() => { setAsking(null); blank(); }} onFile={chooser.pick} onClose={() => setAsking(null)} />}
+      {asking?.kind === "save" && <SaveDialog ctl={ctl} page={page} all={list} onClose={shutFile} />}
+      {files}
     </section>
   );
 }
