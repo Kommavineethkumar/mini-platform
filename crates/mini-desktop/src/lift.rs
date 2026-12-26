@@ -214,9 +214,27 @@ fn restack(shell: &WKWebView, lifted: bool) {
     let mut order: Vec<(u8, usize, *const NSView)> = views.iter().enumerate().map(|(i, v)| (group(&v), i, Retained::as_ptr(&v))).collect();
     order.sort_by_key(|&(g, i, _)| (g, i));
     let order: Vec<*const NSView> = order.into_iter().map(|(_, _, p)| p).collect();
-    if order == current {
-        return;
+    if order != current {
+        reorder(&parent, &order);
     }
+}
+
+/// Put one page above the window's other pages, in place. What lies above the pages (a lifted shell) stays there.
+pub fn page_to_front(page: &NSView) {
+    let Some(parent) = (unsafe { page.superview() }) else { return };
+    let views = parent.subviews();
+    let current: Vec<*const NSView> = views.iter().map(|v| Retained::as_ptr(&v)).collect();
+    let Some(last) = views.iter().enumerate().filter(|(_, v)| is_page(v)).map(|(i, _)| i).last() else { return };
+    let me: *const NSView = page;
+    let Some(at) = current.iter().position(|&p| std::ptr::eq(p, me)).filter(|&at| at < last) else { return };
+    let mut order = current;
+    let page = order.remove(at);
+    order.insert(last, page);
+    reorder(&parent, &order);
+}
+
+/// Sort `parent`'s subviews into `order` without any of them leaving the window.
+fn reorder(parent: &NSView, order: &Vec<*const NSView>) {
     unsafe extern "C-unwind" fn by_order(a: NonNull<NSView>, b: NonNull<NSView>, ctx: *mut c_void) -> NSComparisonResult {
         // SAFETY: `ctx` is the `order` vector below, alive for the whole (synchronous) sort.
         let order = unsafe { &*(ctx as *const Vec<*const NSView>) };
@@ -229,7 +247,7 @@ fn restack(shell: &WKWebView, lifted: bool) {
     }
     // SAFETY: the comparator only reads `order`, which outlives the call; the sort reorders `parent`'s subviews in
     // place, on the main thread (we hold views, which are main-thread only).
-    unsafe { parent.sortSubviewsUsingFunction_context(by_order, &order as *const Vec<*const NSView> as *mut c_void) };
+    unsafe { parent.sortSubviewsUsingFunction_context(by_order, std::ptr::from_ref(order) as *mut c_void) };
 }
 
 /// The mask: the shell outside the pages (disjoint bands) plus the overlay boxes, two shape layers composited in one

@@ -274,6 +274,23 @@ export function dutiesNow(entries: readonly RoomEntry[], now: number): Duty[] {
   }).sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : a.key < b.key ? -1 : 1)).slice(0, SHOWN_MAX);
 }
 
+/** A day somebody else than the day before has a duty. `on`: the day of the reader's calendar it begins on, `at`: the moment. */
+export interface Change { title: string; who: Person; /** Whose turn it is, when somebody else has it. */ for: Person | null; on: number; at: number }
+/** Every change from one day of the reader's to another, both counted. Only of days to come: hand-overs that are over are not kept. */
+export function changesIn(entries: readonly RoomEntry[], from: number, to: number, now: number): Change[] {
+  return dutiesNow(entries, now).flatMap((d) => {
+    const turns = turnsIn(entries, d.key), days = daysIn(entries, d.key), out: Change[] = [];
+    const has = (n: number) => { const t = turnAt(d, turns, dayText(n)), c = coverOn(t, days, dayText(n)); return { who: c ?? t.who, for: c ? t.who : t.handed ? t.by : null }; };
+    // A day there can begin on the day before or after it here.
+    for (let n = Math.max(from, localDay(now)) - 1; n <= to + 1; n++) {
+      if (d.every === "day" && !isWorkday(n)) continue;
+      const at = beginOf(d.zone, dayText(n)), on = localDay(at), last = d.every === "day" && !isWorkday(n - 1) ? n - 3 : n - 1, h = has(n);
+      if (on >= from && on >= localDay(now) && on <= to && h.who.id !== has(last).who.id) out.push({ title: d.title, who: person(h.who), for: h.for && person(h.for), on, at });
+    }
+    return out;
+  });
+}
+
 /**
  * What a removed duty left behind, and hand-overs that are all over, once nobody wrote there for a while: cleared at once, it would
  * go from under somebody who hands over a turn at that moment, or presses Undo. Anyone who may write clears them.
@@ -293,7 +310,7 @@ export const FULL = `The team has ${DUTIES_MAX} duties already. Remove one you n
 
 // ---------------------------------------------------------------- words
 
-const localDay = (at: number): number => { const d = new Date(at); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS; };
+export const localDay = (at: number): number => { const d = new Date(at); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS; };
 /** "tomorrow", "Monday", "Mon 26 Jan": a day of the reader's calendar. */
 export function dayWord(n: number, now: number): string {
   const left = n - localDay(now);

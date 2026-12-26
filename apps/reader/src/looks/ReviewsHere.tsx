@@ -1,7 +1,7 @@
 // The project's reviews on the start screen (Labs: the Reader's `labsReviewMarks`; docs/design/review-looks.md): what waits for me
 // first, and in a few words how many have looked. The room is opened only when the project has reviews.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, LinkButton } from "@mini/kit";
+import { Icon, LinkButton, useMakesRoom } from "@mini/kit";
 import { mini, type CollabScope } from "@mini/sdk";
 import type { ReviewClient, ReviewRef } from "../review";
 import { inOrder, readLooks, type ReviewFacts, shortWords, waitsFor } from "./model";
@@ -20,7 +20,8 @@ export function ReviewsHere(p: { client: ReviewClient; onOpen(ref: ReviewRef): v
 function InProject(p: { scope: CollabScope; client: ReviewClient; onOpen(ref: ReviewRef): void; project: string; workspace?: string; org?: string }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [all, setAll] = useState(false);
-  const today = useToday();
+  const today = useToday(), box = useRef<HTMLUListElement>(null);
+  useMakesRoom(box, all ? "all" : "", `:scope > :nth-child(n + ${FEW + 1})`);
   const latest = useRef(p.client);
   latest.current = p.client;
   useEffect(() => {
@@ -45,7 +46,7 @@ function InProject(p: { scope: CollabScope; client: ReviewClient; onOpen(ref: Re
     <section aria-label="Reviews in this project">
       <h2>Reviews in this project{waiting ? ` (${waiting} ${waiting === 1 ? "waits" : "wait"} for you)` : ""}</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="recent">
+      <ul ref={box} role="list" class="recent">
         {shown.map(({ r, round }) => {
           const words = shortWords(round, me, today);
           return (
@@ -60,7 +61,7 @@ function InProject(p: { scope: CollabScope; client: ReviewClient; onOpen(ref: Re
         })}
       </ul>
       {list.length > FEW && <LinkButton size="inline" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${list.length}`}</LinkButton>}
-      {room.state === "away" && <p class="look-away" role="status">Not connected right now. Who has looked may have changed.</p>}
+      {room.state === "away" && <p class="look-away" role="status">You are offline. Who has looked may have changed.</p>}
     </section>
   );
 }

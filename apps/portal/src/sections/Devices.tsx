@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -109,6 +110,10 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
     await withDeviceAction(d, () => run({ done: `${d.name} ${deny ? "denied" : "revoked"}`, signal: scope.signal }, () => api.revokeDevice(org, d.id), refresh));
   };
 
+  const deviceName = (d: Device, sub: ComponentChildren) => <span class="pt-who"><Icon name="laptop" size={16} color="var(--muted)" /><span class="pt-who-words"><b class="pt-who-name" title={d.name}>{d.name}</b><span class="muted pt-who-sub">{sub}</span></span></span>;
+  const askAgain = (d: Device) => manage && d.status === "revoked" ? <><br />Ask them to sign in again in Mini.</> : null;
+  const revokeButton = (d: Device) => manage && d.status === "approved" && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button>;
+
   return (
     <Page>
       <PageHead title="Devices" sub={visible.data ? (waiting.length ? <><span class="num">{waiting.length}</span> waiting for approval{decided.length > 0 && <> · {plural(decided.length, "other device")}</>}</> : <>{all.length > 0 && <>{plural(all.length, "device")} · </>}No devices are waiting.</>) : res.loading ? <span role="status">Checking device approvals…</span> : s.org.name}
@@ -151,23 +156,21 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
         {!(visible.data && decided.length === 0 && waiting.length > 0 && !words) && <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={waitingMatches > 0 ? `${plural(waitingMatches, "device")} waiting above ${waitingMatches === 1 ? "matches" : "match"}.` : words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."}
           action={words || f !== "all" ? <Button onClick={() => { setQ(""); setF("all"); }}>Show all devices</Button> : undefined} />}>
           {() => (
-            <TableRows keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={narrow ? [
-              { key: "n", title: "Device", render: (d: Device) => <div class="portal-cell"><b>{d.name}</b><span class="muted">{owner(d)} · {osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}</span>
-                {manage && d.status === "revoked" && <span class="muted">Ask them to sign in again in Mini.</span>}</div> },
-              { key: "s", title: "Status", width: 100, render: (d: Device) => <StatusPill status={d.status} /> },
-              ...(manage || seesAudit ? [{ key: "a", title: <span class="sr-only">Actions</span>, width: 116, align: "right" as const, render: (d: Device) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-05)" }}>
-                {manage && d.status === "approved" && <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button>}
-                {seesAudit && <MoreMenu label={`More for ${d.name}`} items={[{ label: "See audit", icon: "history", onClick: () => openAudit(d) }]} />}
-              </span> }] : []),
+            <TableRows lead keys={rows.map((d) => d.id)} view={f}><Table label="Devices" rows={rows} columns={narrow ? [
+              { key: "n", title: "Device", render: (d: Device) => (
+                <div class="pt-stack" style={{ whiteSpace: "normal" }}>
+                  {deviceName(d, <>{owner(d)} · {osName(d.os)}{d.lastSeenAt ? ` · seen ${ago(d.lastSeenAt)}` : ""}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}{askAgain(d)}</>)}
+                  <div class="pt-stack-row"><StatusPill status={d.status} /><span class="pt-headacts">
+                    {revokeButton(d)}
+                    {seesAudit && <MoreMenu label={`More for ${d.name}`} items={[{ label: "See audit", icon: "history", onClick: () => openAudit(d) }]} />}
+                  </span></div>
+                </div>) },
             ] : [
-              { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
-              { key: "o", title: "Owner", render: owner },
-              { key: "os", title: "OS", render: (d) => osName(d.os) },
-              { key: "v", title: "Mini", width: 110, render: (d) => <span class="num">{d.miniVersion}</span> },
+              { key: "n", title: "Device", render: (d) => deviceName(d, <>{osName(d.os)}{d.miniVersion ? ` · Mini ${d.miniVersion}` : ""}{askAgain(d)}</>) },
+              { key: "o", title: "Owner", width: 180, render: (d) => <span class="pt-cell-cap" title={owner(d)}>{owner(d)}</span> },
               { key: "s", title: "Status", width: 110, render: (d) => <StatusPill status={d.status} /> },
               { key: "seen", title: "Last seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
-              ...(seesAudit ? [{ key: "audit", title: <span class="sr-only">Audit log</span>, width: 100, align: "right" as const, render: auditLink }] : []),
-              ...(manage ? [{ key: "a", title: <span class="sr-only">Actions</span>, width: 150, align: "right" as const, render: (d: Device) => d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : d.status === "revoked" ? <span class="muted">Ask them to sign in again in Mini.</span> : null }] : []),
+              ...(manage || seesAudit ? [{ key: "a", title: <span class="sr-only">Actions</span>, width: 170, align: "right" as const, render: (d: Device) => <span class="portal-cellacts">{seesAudit && auditLink(d)}{revokeButton(d)}</span> }] : []),
             ]} /></TableRows>
           )}
         </Async>}

@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { vi } from "vitest";
-import type { Change, Contact, Draft, Mine } from "../src/types";
+import type { Change, Contact, Draft, GroupDraft, Mine, SavedGroup } from "../src/types";
 
 export const TODAY = new Date(2026, 11, 24, 10);
 let seq = 0;
@@ -10,7 +10,7 @@ export const person = (name: string, more: Partial<Contact> = {}): Contact =>
   ({ id: `c_${String(++seq).padStart(16, "0")}`, name, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: seq, updatedAt: seq, ...more });
 
 const state = {
-  people: [] as Contact[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
+  people: [] as Contact[], groups: [] as SavedGroup[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
   params: {} as Record<string, unknown>, slot: "full-page", fail: new Map<string, { code?: string; message: string }>(), clock: 1000,
   /** People's real worker, in place of the short one below. */
   worker: null as null | ((action: string, input: unknown) => Promise<unknown>),
@@ -28,6 +28,13 @@ const actions: Record<string, (input: never) => unknown> = {
   "people.list.v1": () => ({ people: state.people }),
   "people.notsame.list.v1": () => ({ pairs: state.apart }),
   "people.links.v1": () => ({ links: [] }),
+  "people.groups.v1": () => ({ groups: state.groups }),
+  "people.groups.save.v1": ({ group }: { group: GroupDraft & { id?: string } }) => {
+    const { name, rules, any, id = `g_${String(++seq).padStart(16, "0")}` } = group, kept: SavedGroup = { name, rules, ...(any ? { any } : {}), id, createdAt: 1, updatedAt: ++state.clock };
+    state.groups = [...state.groups.filter((g) => g.id !== id), kept];
+    return { group: kept };
+  },
+  "people.groups.remove.v1": ({ id }: { id: string }) => { state.groups = state.groups.filter((g) => g.id !== id); return { ok: true }; },
   "people.me.v1": () => ({ me: state.people.some((c) => c.id === state.me?.id) ? state.me : null }),
   "people.me.set.v1": ({ me }: { me: Mine | null }) => { state.me = me; return { me }; },
   "people.changes.v1": () => ({ changes: state.log.map(({ before: _b, ...c }) => c) }),
@@ -55,7 +62,7 @@ const actions: Record<string, (input: never) => unknown> = {
     state.people = state.people.filter((x) => x.id !== drop).map((x) => (x.id === keep ? c : x));
     return { contact: c, change: mark("Merged", 2, before) };
   },
-  "people.notsame.v1": ({ a, b }: { a: string; b: string }) => { state.apart = [...state.apart, [a, b].sort().join("|")]; return { ok: true }; },
+  "people.notsame.v1": ({ a, b, again }: { a: string; b: string; again?: boolean }) => { const p = [a, b].sort().join("|"); state.apart = again ? state.apart.filter((x) => x !== p) : [...state.apart, p]; return { ok: true }; },
   "people.undo.v1": ({ change }: { change: string }) => { const c = state.log.find((x) => x.id === change); if (c) { state.people = c.before; state.log = state.log.filter((x) => x !== c); } return { undone: 1, kept: 0 }; },
 };
 const other = (action: string, input: unknown): Promise<unknown> => state.other ? state.other(action, input) : Promise.reject(Object.assign(new Error(`No installed app provides ${action} here.`), { code: "not_found" }));
@@ -92,7 +99,7 @@ export async function mount(App: () => preact.JSX.Element, people: Contact[], o:
 export async function reset(): Promise<void> {
   await act(async () => { render(null, root); });
   root.remove();
-  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null, worker: null });
+  Object.assign(state, { people: [], groups: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null, worker: null });
   call.mockClear(); openView.mockClear();
 }
 export const tell = async (name: string, v: unknown) => { await act(async () => { for (const cb of [...(state.listeners.get(name) ?? [])]) cb(v); }); await flush(); };

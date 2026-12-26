@@ -33,7 +33,7 @@ import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS, TAIL_UNFURL } from "./pointerTail
 import { labPointerTail } from "../state/labSignals";
 import { AGENT_APP, CARET_GAP, EDGE, GAP, HOLD_MS, LINE_MAX, PARK_MS } from "../state/pointerTail";
 import {
-  FRAME_MIN_MS, FRAME_UNFURL_MS, OUT_GRACE_MS, caretAt, pointerAt, resetPointerTailForTest, setTailDepsForTest, tailFocused, tailOpen, tailParked, tailPos, tailShown, wirePointerTail,
+  BLUR_GRACE_MS, FRAME_MIN_MS, FRAME_UNFURL_MS, OUT_GRACE_MS, caretAt, pointerAt, resetPointerTailForTest, setTailDepsForTest, tailFocused, tailOpen, tailParked, tailPos, tailShown, wirePointerTail,
   type TailDeps,
 } from "../state/pointerTailStore";
 import { activityState } from "../state/islandActivities";
@@ -44,6 +44,7 @@ import { apps, coarsePointer, islands, toasts, winW } from "../state/store";
 import { labTabletRooms } from "../state/labSignals";
 import { presenter } from "../state/islandWire";
 import { dock } from "./voice/hostState";
+import { menubarHasPerson } from "../state/desktopBridge";
 import { must } from "../testSupport";
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
@@ -114,12 +115,13 @@ afterEach(() => {
   act(() => render(null, root)); root.remove();
   labPointerTail.value = false;
   resetPointerTailForTest();
-  islands.value = {} as never; sidebarEntries.value = []; apps.value = []; toasts.value = []; dock.value = { w: 0, h: 0 };
+  islands.value = {} as never; sidebarEntries.value = []; apps.value = []; toasts.value = []; dock.value = { w: 0, h: 0 }; menubarHasPerson.value = false;
   applyMotion("system");
   vi.useRealTimers(); vi.clearAllMocks();
 });
 
 const on = () => act(() => { labPointerTail.value = true; });
+const leave = () => { focusedNow = false; act(() => { window.dispatchEvent(new Event("blur")); vi.advanceTimersByTime(BLUR_GRACE_MS + 1); }); };
 
 describe("Pointer tail", () => {
   it("does nothing with the lab off: no tail, the island as it was, and no frame is asked anything", () => {
@@ -362,8 +364,9 @@ describe("Pointer tail", () => {
     expect(menu()).not.toBeNull();
     focusedNow = false;
     act(() => { window.dispatchEvent(new Event("blur")); vi.advanceTimersByTime(1); });
+    expect(tailOpen.value).toBe(false); // the menu folds at once
+    act(() => { vi.advanceTimersByTime(BLUR_GRACE_MS); });
     expect(tailFocused.value).toBe(false);
-    expect(tailOpen.value).toBe(false);
     expect(tail()).toBeNull();
     expect(q("button.island")).not.toBeNull();
     shiftEsc();
@@ -387,9 +390,72 @@ describe("Pointer tail", () => {
     act(() => { dock.value = { w: 360, h: 220 }; });
     expect(q('[data-testid="island-rest"]')).toBeNull();
     act(() => { dock.value = { w: 140, h: 30 }; });
-    focusedNow = false;
-    act(() => { window.dispatchEvent(new Event("blur")); vi.advanceTimersByTime(1); });
+    leave();
     expect(q('[data-testid="island-rest"]')).toBeNull();
+  });
+
+  describe("the Voice button in the top bar", () => {
+    const voicePill = () => q('[data-testid="island-rest"]');
+    const wrap = () => must(q<HTMLElement>(".island-wrap"), "the island's wrap");
+    const withVoice = () => act(() => { apps.value = [...apps.value, app("dev.mini.voice", "Voice")]; });
+    const idle = () => act(() => { islands.value = {} as never; sidebarEntries.value = []; });
+
+    it("is the same pill, mic and word, while Mini draws the island itself: never an empty pill with a hidden button in it", () => {
+      withVoice(); on();
+      expect(presenter.value).toBe("builtin"); // the Island app is starting, updating, or not there
+      expect(voicePill()?.textContent).toBe("Voice");
+      expect(voicePill()?.querySelector("svg")).not.toBeNull();
+      expect(wrap().querySelector('[data-rest="hover"]')).toBeNull();
+      expect(wrap().style.boxShadow).toBe("none"); // the pill has its own edge: no second one round it
+      const was = must(voicePill()).outerHTML;
+      act(() => { presenter.value = "app"; dock.value = { w: 140, h: 30 }; });
+      expect(must(voicePill()).textContent).toBe("Voice");
+      expect(must(voicePill()).className).toBe(must(new DOMParser().parseFromString(was, "text/html").querySelector("button")).className);
+    });
+
+    it("always says its word: nothing in the styles waits for the pointer to show it", () => {
+      const css = readFileSync(resolve(__dirname, "../styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const rules = [...css.matchAll(/([^{}]*rest-label[^{}]*)\{([^}]*)\}/g)].map((m) => m[2] ?? "");
+      for (const body of rules) expect(body).not.toMatch(/opacity:\s*0|max-width:\s*0/);
+      // The band's long rows of buttons never squeeze it to nothing.
+      expect(css).toMatch(/\.island\.rest \{[^}]*max-width: none/);
+    });
+
+    it("stands alone with nothing running, whether the window has the keyboard or not", () => {
+      withVoice(); idle(); on();
+      act(() => { presenter.value = "app"; dock.value = { w: 140, h: 30 }; });
+      expect(voicePill()).not.toBeNull();
+      leave();
+      expect(tailShown.value).toBe(false);
+      expect(voicePill()).not.toBeNull(); // before: the Island app's "Mini" beside Voice
+      act(() => { presenter.value = "builtin"; });
+      expect(voicePill()).not.toBeNull();
+    });
+
+    it("stays as it is while Mini's own menu bar window is open, and gives the status to the island once the person has left", () => {
+      withVoice(); on();
+      act(() => { presenter.value = "app"; dock.value = { w: 140, h: 30 }; });
+      // The desktop shows the window, which takes the keyboard, and then says so.
+      focusedNow = false;
+      act(() => { window.dispatchEvent(new Event("blur")); vi.advanceTimersByTime(20); });
+      expect(voicePill()).not.toBeNull();
+      act(() => { menubarHasPerson.value = true; vi.advanceTimersByTime(BLUR_GRACE_MS * 10); });
+      expect(tailShown.value).toBe(true);
+      expect(voicePill()).not.toBeNull();
+      // Closed, and back in Mini.
+      focusedNow = true;
+      act(() => { menubarHasPerson.value = false; window.dispatchEvent(new Event("focus")); vi.advanceTimersByTime(BLUR_GRACE_MS * 2); });
+      expect(tailShown.value).toBe(true);
+      // Opened again, then closed by going to another app.
+      focusedNow = false;
+      act(() => { window.dispatchEvent(new Event("blur")); menubarHasPerson.value = true; vi.advanceTimersByTime(BLUR_GRACE_MS * 2); });
+      act(() => { menubarHasPerson.value = false; vi.advanceTimersByTime(BLUR_GRACE_MS * 2); });
+      expect(tailShown.value).toBe(false);
+      expect(voicePill()).toBeNull();
+      // Opened from another app, it changes nothing in the window behind it either.
+      act(() => { menubarHasPerson.value = true; vi.advanceTimersByTime(BLUR_GRACE_MS * 2); });
+      expect(tailShown.value).toBe(false);
+    });
   });
 
   it("is not drawn folded while nothing runs, but still unfurls to say so", () => {

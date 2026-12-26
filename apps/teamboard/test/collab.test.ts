@@ -74,7 +74,7 @@ describe("quick triage filters", () => {
     expect(ids(["blocked"])).toEqual(["Upgrade database", "Ship the pricing page", "Audit logs"]);
     expect(ids(["overdue", "blocked"])).toEqual(["Fix login redirect", "Upgrade database", "Ship the pricing page", "Audit logs"]);
     expect(ids([])).toHaveLength(t.length);
-    expect(matchesQuick(t[4]!, "overdue", today)).toBe(true); // without a done column it is just overdue
+    expect(matchesQuick(t[4], "overdue", today)).toBe(true); // without a done column it is just overdue
   });
   it("counts each filter", () => {
     expect(quickCounts(sample(), today, "done")).toEqual({ overdue: 1, soon: 2, blocked: 3 });
@@ -160,7 +160,7 @@ describe("undo a move", () => {
   ];
   it("plans how to put a card back after a move to another column", () => {
     const t = base();
-    const two = t[1]!;
+    const two = t[1];
     const u = planUndo(t, columns, two.id, "review", 1, 1000)!;
     expect(u).toMatchObject({ id: two.id, title: "two", fromColumn: "todo", fromName: "To do", fromIndex: 1, toColumn: "review", toName: "Review", toIndex: 1, toCount: 3, expires: 1000 + UNDO_MS });
     expect(undoMessage(u)).toBe("Moved to Review");
@@ -169,30 +169,30 @@ describe("undo a move", () => {
   });
   it("a move to the end remembers the old position", () => {
     const t = base();
-    const u = planUndo(t, columns, t[0]!.id, "doing", undefined, 0)!;
+    const u = planUndo(t, columns, t[0].id, "doing", undefined, 0)!;
     expect(u).toMatchObject({ fromIndex: 0, toIndex: 0, toCount: 1 });
   });
   it("a reorder inside a column is undoable and says so; a no-op is not", () => {
     const t = base();
-    const u = planUndo(t, columns, t[0]!.id, "todo", 2, 0)!;
+    const u = planUndo(t, columns, t[0].id, "todo", 2, 0)!;
     expect(u).toMatchObject({ fromIndex: 0, toIndex: 2 });
     expect(undoMessage(u)).toBe("Reordered in To do");
-    expect(planUndo(t, columns, t[1]!.id, "todo", 1, 0)).toBeNull();
+    expect(planUndo(t, columns, t[1].id, "todo", 1, 0)).toBeNull();
     expect(planUndo(t, columns, "missing", "todo", 0, 0)).toBeNull();
   });
   it("applying the plan's undo restores the column and index", async () => {
     const { moveLocal } = await import("../src/core");
     const t = base();
-    const u = planUndo(t, columns, t[1]!.id, "review", 0, 0)!;
-    const moved = moveLocal(t, t[1]!.id, "review", 0);
-    expect(groupByColumn(columns, moved).review!.map((x) => x.title)).toEqual(["two", "x", "y"]);
+    const u = planUndo(t, columns, t[1].id, "review", 0, 0)!;
+    const moved = moveLocal(t, t[1].id, "review", 0);
+    expect(groupByColumn(columns, moved).review.map((x) => x.title)).toEqual(["two", "x", "y"]);
     const back = moveLocal(moved, u.id, u.fromColumn, u.fromIndex);
-    expect(groupByColumn(columns, back).todo!.map((x) => x.title)).toEqual(["one", "two", "three"]);
-    expect(groupByColumn(columns, back).review!.map((x) => x.title)).toEqual(["x", "y"]);
+    expect(groupByColumn(columns, back).todo.map((x) => x.title)).toEqual(["one", "two", "three"]);
+    expect(groupByColumn(columns, back).review.map((x) => x.title)).toEqual(["x", "y"]);
   });
   it("lasts eight seconds", () => {
     const t = base();
-    const u = planUndo(t, columns, t[0]!.id, "doing", undefined, 5000)!;
+    const u = planUndo(t, columns, t[0].id, "doing", undefined, 5000)!;
     expect(UNDO_MS).toBe(8000);
     expect(undoLive(u, 5000 + 7999)).toBe(true);
     expect(undoLive(u, 5000 + 8000)).toBe(false);

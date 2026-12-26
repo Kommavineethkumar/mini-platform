@@ -97,7 +97,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
       </div>
       <div class="dash" role="group" aria-label="Dashboard">
         {waiting ? <p class="muted">Running {w.action}…</p>
-          : failed ? <p class="danger" role="alert">{w.action} failed: {res!.error?.message}</p>
+          : failed ? <p class="danger" role="alert">{w.action} failed: {res.error?.message}</p>
           : <WidgetTile title={(widgetDataOk(checkWidgetData(data)) && (data as WidgetData).title) || w.title} data={data} size={size} />}
       </div>
       {!offered && <Banner class="note" tone="warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</Banner>}

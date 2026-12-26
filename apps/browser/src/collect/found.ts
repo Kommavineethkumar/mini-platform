@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): from the raw list to what a person picks from. Two links to one file are one row, a
+// Save what's on this page (`labsCollect`): from the raw list to what a person picks from. Two links to one file are one row, a
 // picture is offered at its largest, and each has a name a person would give it. Pure.
 import { sourceUrl } from "@mini/sdk";
 import { extOfType, fileNameOf, fromAddress, isFile, isPicture, isProgram, isSound, isVideo, linkWords, saysNothing, sizeIn, wordsOfLeaf } from "./names";

@@ -82,12 +82,13 @@ const go = () => panel()?.querySelector<HTMLButtonElement>("button.btn, .timelin
 const click = async (b: HTMLElement | null | undefined) => { if (!b) throw new Error("nothing to press"); await act(async () => { b.click(); }); await tick(60); };
 
 beforeEach(() => {
+  (globalThis as { miniHome?: { country: string } }).miniHome = { country: "US" };
   net = relay(); seq = 0; mocks.on = {}; mocks.kv.clear(); mocks.settings = { labsBoardTime: true };
   put(F, box({ kind: "frame", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 7 * 176, h: 640, fill: "neutral", stroke: "neutral", text: "Launch", timeline: days }));
   put(N, box({ text: "Write the brief\nMore" }));
   put(L, box({ kind: "text", parent: { id: F, pos: "W" }, x: 20, y: 400, w: 100, h: 30, text: "Design" }));
 });
-afterEach(() => { render(null, el); });
+afterEach(() => { render(null, el); delete (globalThis as { miniHome?: unknown }).miniHome; });
 
 it("gives a dropped note its day, as one step of Undo, and says it", async () => {
   await open();
@@ -185,7 +186,7 @@ it("changes its days without changing a date, and refuses a range that leaves so
   expect(go()?.disabled).toBe(true);
   await type("2027-01-06");
   await click(go());
-  expect([timelineOf(at(F)), on(N)]).toEqual([{ v: 1, from: "2027-01-06", by: "day", count: 14 }, "2027-01-08"]);
+  expect([timelineOf(at(F)), on(N)]).toEqual([{ v: 1, from: "2027-01-06", by: "day", count: 14, w: 7 * 176 }, "2027-01-08"]);
   await key("z", { ctrlKey: true });
   expect([timelineOf(at(F)), on(N), at(N).x]).toEqual([days, "2027-01-08", 4 * 176 + 8]);
 }, 20_000);
@@ -197,7 +198,7 @@ it("adds one from the command menu, clear of what is there, and from the empty b
   await click([...(panel()?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])].find((r) => r.textContent === "A year"));
   await click(go());
   const made = [...doc()].filter(([id, s]) => id !== F && s.kind === "frame"), f = made[0]?.[1] as BoxShape;
-  expect([made.length, f.text, timelineOf(f)]).toEqual([1, "Timeline", { v: 1, from: startOf("month", startOf("week", todayKey(), weekStart())), by: "month", count: 12 }]);
+  expect([made.length, f.text, timelineOf(f)]).toEqual([1, "Timeline", { v: 1, from: startOf("month", startOf("week", todayKey(), weekStart())), by: "month", count: 12, w: 12 * 176 }]);
   const old = at(F);
   expect(f.x >= old.x + old.w || f.x + f.w <= old.x || f.y >= old.y + old.h || f.y + f.h <= old.y).toBe(true);
   await key("z", { ctrlKey: true });

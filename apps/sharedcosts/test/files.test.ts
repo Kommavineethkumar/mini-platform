@@ -57,6 +57,20 @@ describe("a Splitwise export", () => {
     // Ben owes all of it, and two paid: each of them exactly what came back to them.
     expect(entries[4]).toMatchObject({ what: "Tickets for Ben", paid: [{ person: "Me", amount: 15 }, { person: "Ana", amount: 25 }] });
   });
+  it("says where a damaged file stops, and does not promise the same balances then", async () => {
+    const p = await look(SPLITWISE.replace('"Taxi, airport"', '"Taxi'), { me: 0 });
+    expect(p).toMatchObject({ adds: 1, leftOut: 0 });
+    expect(p.notes).toContain("The file could be read only up to row 4: a quotation mark there never closes, so nothing from that row on is here. Get the file again, or take that mark out, and choose it once more.");
+    expect(p.notes).toContain("What is left out changes who owes whom, so the balances will not be the same as in the file.");
+    await expect(look(`${HEAD}2026-12-01,"Dinner,Dining out,100.00,EUR,66.66,-33.33,-33.33\n`, { me: 0 })).rejects.toThrow("only up to row 3");
+  });
+  it("says how it reads days that fit two ways, by where its money is used", async () => {
+    const file = (code: string) => `${HEAD}02/03/2026,Dinner,Dining out,100.00,${code},50.00,-50.00,0.00\n`;
+    const eur = await look(file("EUR"), { me: 0 }), usd = await look(file("USD"), { me: 0 });
+    expect([eur.sample[0]?.[1], usd.sample[0]?.[1]]).toEqual(["2 March", "3 February"]);
+    expect([eur.notes.at(-1), usd.notes.at(-1)]).toEqual(["The day 02/03/2026 is read as 2 March. If that is wrong, write the days in the file like 2026-12-24 first.", "The day 02/03/2026 is read as 3 February. If that is wrong, write the days in the file like 2026-12-24 first."]);
+    expect((await look(SPLITWISE, { me: 0 })).notes.join()).not.toContain("is read as");
+  });
   it("leaves out what the file does not settle, says why, and that the balances differ", async () => {
     const p = await look(`${HEAD}2026-12-01,Shared dinner,Dining out,90.00,EUR,10.00,20.00,-30.00
 2026-12-02,Own lunch,Dining out,12.00,EUR,0.00,0.00,0.00
@@ -156,6 +170,26 @@ describe("its own file", () => {
     await bring(f.csv.replace('""Pizza"",60000', '""Pizza"",10000'));
     expect(await dinner()).toMatchObject({ split: "amounts", amount: 1100 });
     expect((await dinner())?.items).toBeUndefined();
+  });
+  it("keeps that a cost comes every month, once, whichever months are in the file", async () => {
+    await run("sharedcosts.group.add.v1", { name: "Flat", people: ["Ben"], currency: "INR" });
+    const rent = await run("sharedcosts.cost.add.v1", { group: "Flat", what: "Rent", amount: 900, date: "2026-10-31", monthly: true });
+    await run("sharedcosts.cost.again.v1", { id: rent.entry.id });
+    const f = await run("sharedcosts.export.v1", {}), next = async () => (await full()).entries.map((e) => [e.what, e.date, !!e.monthly]);
+    expect(await next()).toEqual([["Rent", "2026-11-30", true], ["Rent", "2026-10-31", true]]);
+    restore(); start();
+    await bring(f.csv);
+    expect(await next()).toEqual([["Rent", "2026-11-30", true], ["Rent", "2026-10-31", false]]);
+    await run("sharedcosts.cost.again.v1", { id: (await full()).entries[0]?.id ?? "" });
+    expect((await next())[0]).toEqual(["Rent", "2026-12-31", true]);
+  });
+  it("knows the longest names again", async () => {
+    const long = "Anastasia Maria Konstantinopoulou-Smiths";
+    expect(long).toHaveLength(40);
+    await run("sharedcosts.group.add.v1", { name: "Flat", people: [long], currency: "INR" });
+    await run("sharedcosts.cost.add.v1", { group: "Flat", what: "Rent", amount: 900, split: "parts", shares: [{ person: "Me", value: 2 }, { person: long, value: 1 }] });
+    const f = await run("sharedcosts.export.v1", {});
+    expect(await look(f.csv)).toMatchObject({ adds: 0, people: ["Me", long], notes: ["1 is already here, so it is not added again."] });
   });
   it("reads files saved before the last column was there, with the same balances", async () => {
     await flat();

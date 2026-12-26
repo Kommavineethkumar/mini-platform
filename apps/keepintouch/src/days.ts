@@ -2,44 +2,11 @@
 // `MM-DD`. A day is counted by its calendar place, never by hours, so a clock change neither skips nor repeats one. The words are
 // written here, not by Intl: the worker's runtime has none.
 
-export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
-const SHORT = MONTHS.map((m) => m.slice(0, 3));
+import { addDays, addMonths, dayParts as parts, daySerial as serial, daysBetween, isHistoricalDay as isDay, localDay, MONTHS, padDay as pad, sayDate, SHORT_MONTHS as SHORT } from "@mini/sdk/days";
+export { addDays, addMonths, daysBetween, isDay, localDay, MONTHS };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const DAY_MS = 86_400_000;
-const pad = (n: number, width = 2) => String(n).padStart(width, "0");
-
-/** The person's own day at `at` (their local date, not UTC's). */
-export function localDay(at: number): string {
-  const d = new Date(at);
-  return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-const parts = (day: string): [number, number, number] => [Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8, 10))];
-/** A day's place in the calendar: the next day is one more. */
-const serial = (day: string): number => { const [y, m, d] = parts(day); return Date.UTC(y, m - 1, d) / DAY_MS; };
-const ofSerial = (n: number): string => { const d = new Date(n * DAY_MS); return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
-
-const LONG = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-/** A day that exists, from 1800 to 2199: `2027-02-29` is not one. By arithmetic, for this runs for everyone on each look. */
-export function isDay(v: unknown): v is string {
-  if (typeof v !== "string" || !/^(18|19|20|21)\d\d-\d\d-\d\d$/.test(v)) return false;
-  const [y, m, d] = parts(v);
-  return d >= 1 && d <= (LONG[m - 1] ?? 0) && (m !== 2 || d < 29 || (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)));
-}
 /** A day of the year, 29 February among them. */
 export const isMonthDay = (v: unknown): v is string => typeof v === "string" && /^\d\d-\d\d$/.test(v) && isDay(`2000-${v}`);
-
-export const addDays = (day: string, n: number): string => ofSerial(serial(day) + n);
-/** Whole days from `a` to `b`: positive when `b` is later. */
-export const daysBetween = (a: string, b: string): number => serial(b) - serial(a);
-
-/** The same day of another month, or its last day when it is shorter. */
-export function addMonths(day: string, n: number): string {
-  const [y, m, d] = parts(day);
-  const at = y * 12 + (m - 1) + n, year = Math.floor(at / 12), month = at - year * 12;
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return `${pad(year, 4)}-${pad(month + 1)}-${pad(Math.min(d, last))}`;
-}
 
 // ---------------------------------------------------------------- dates that come round
 
@@ -79,19 +46,19 @@ export const afterRhythm = (day: string, every: Every): string => { const r = rh
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** "2 Nov", with the year once it is far enough away that the day alone could be mistaken for another year's. */
-export function dateText(day: string, today: string): string {
+/** "2 Nov" or "Nov 2", as dates are written where the person is, with the year once it is far enough away that the day alone could be mistaken for another year's. */
+export function dateText(day: string, today: string, weekday?: string): string {
   const [y, m, d] = parts(day);
-  return Math.abs(daysBetween(day, today)) > 300 ? `${d} ${SHORT[m - 1]} ${y}` : `${d} ${SHORT[m - 1]}`;
+  return sayDate(d, SHORT[m - 1] ?? "", Math.abs(daysBetween(day, today)) > 300 ? y : undefined, weekday);
 }
 /** "2 November 1986", or "2 November" for one without its year. */
 export function fullDate(date: string): string {
   const year = yearOf(date), md = monthDayOf(date);
-  return `${Number(md.slice(3))} ${MONTHS[Number(md.slice(0, 2)) - 1]}${year === undefined ? "" : ` ${year}`}`;
+  return sayDate(Number(md.slice(3)), MONTHS[Number(md.slice(0, 2)) - 1] ?? "", year);
 }
 export const weekday = (day: string): string => WEEKDAYS[(((serial(day) + 4) % 7) + 7) % 7] ?? "";
 /** "Saturday 2 Jan". */
-export const weekdayText = (day: string, today: string): string => `${weekday(day)} ${dateText(day, today)}`;
+export const weekdayText = (day: string, today: string): string => dateText(day, today, weekday(day));
 
 /** "today", "tomorrow", "in 9 days". */
 export const inDays = (day: string, today: string): string => { const n = daysBetween(today, day); return n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`; };

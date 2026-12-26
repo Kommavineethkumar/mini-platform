@@ -41,9 +41,9 @@ describe("opening a review note", () => {
 
   it("says where a note on an older revision stands, without moving it", () => {
     const anchor = { kind: "passage" as const, page: 2, quote: "two percent" };
-    expect(noteWhere({ revision: 1, anchor, onLatest: { revision: 2, state: "moved", pages: [1] } })).toBe("Points to rev 1, p. 2 · now on p. 1 in rev 2");
-    expect(noteWhere({ revision: 2, anchor, onLatest: { revision: 2, state: "current", pages: [2] } })).toBe("On rev 2, p. 2");
-    expect(noteWhere({ revision: 1, anchor, onLatest: { revision: 2, state: "unknown", pages: [], reason: "no_text_layer" } })).toMatch(/no text layer/);
+    expect(noteWhere({ revision: 1, anchor, onLatest: { revision: 2, state: "moved", pages: [1] } })).toBe("Page 2 of revision 1, now on page 1");
+    expect(noteWhere({ revision: 2, anchor, onLatest: { revision: 2, state: "current", pages: [2] } })).toBe("Page 2");
+    expect(noteWhere({ revision: 1, anchor, onLatest: { revision: 2, state: "unknown", pages: [], reason: "no_text_layer" } })).toBe("Page 2 of revision 1. Mini cannot tell where it is in revision 2, as that page has no text");
   });
 
   it("the Shared view shows a review revision as its page text, never the PDF bytes", () => {

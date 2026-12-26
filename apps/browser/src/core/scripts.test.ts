@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clickScript, findCountScript, mediaScript, pageColorScript, readScript, searchScript, typeScript } from "./scripts";
+import { clearFindScript, clickScript, findCountScript, mediaScript, pageColorScript, readScript, searchScript, typeScript } from "./scripts";
 
 const run = <T = any>(script: string): T => (0, eval)(script) as T;
 
@@ -53,7 +53,7 @@ describe("typeScript", () => {
   it("types into an input and fires input/change", () => {
     const seen: string[] = [];
     const q = document.getElementById("q") as HTMLInputElement;
-    q.addEventListener("input", () => seen.push("input:" + q.value));
+    q.addEventListener("input", () => seen.push(`input:${q.value}`));
     q.addEventListener("change", () => seen.push("change"));
     expect(run(typeScript({ selector: "#q", text: "tauri v2" }))).toEqual({ ok: true, submitted: false });
     expect(q.value).toBe("tauri v2");
@@ -381,5 +381,27 @@ describe("searchScript", () => {
   it("cuts the page text it keeps for classifying a failure", () => {
     document.body.innerHTML = `<p>${"word ".repeat(400)}</p>`;
     expect(found().text.length).toBe(600);
+  });
+});
+
+describe("clearFindScript", () => {
+  // A page's own selection is stubbed: the test DOM keeps no caret of a box in it, as WebKit does.
+  const run = (sel: Record<string, unknown>, active: unknown) => new Function("window", "document", `return ${clearFindScript}`)({ getSelection: () => sel }, { activeElement: active });
+  const box = () => { const calls: string[] = []; return { calls, el: { tagName: "INPUT", selectionStart: 2, selectionEnd: 2, setSelectionRange: (a: number, b: number) => calls.push(`caret ${a} ${b}`) }, sel: { isCollapsed: false, removeAllRanges: () => calls.push("clear"), collapseToEnd: () => calls.push("collapse"), anchorNode: null as unknown } }; };
+
+  it("takes the match off and puts the caret back in the box being typed in", () => {
+    const b = box();
+    expect(run(b.sel, b.el)).toBe(true);
+    expect(b.calls).toEqual(["clear", "caret 2 2"]);
+  });
+
+  it("leaves a caret alone when nothing was found, and keeps it in rich text", () => {
+    const b = box();
+    run({ ...b.sel, isCollapsed: true }, b.el);
+    expect(b.calls).toEqual([]);
+    run(b.sel, { isContentEditable: true, contains: () => true, tagName: "DIV" });
+    expect(b.calls).toEqual(["collapse"]);
+    run(b.sel, { tagName: "BODY" });
+    expect(b.calls).toEqual(["collapse", "clear"]);
   });
 });

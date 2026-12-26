@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { BUILTIN, type Recipe, validateRecipe } from "../src/core";
+import { QUESTION } from "../src/question";
 import { type ActionInfo, api } from "../src/ui/api";
 import { Editor, type RecipeForm } from "../src/ui/Editor";
 
@@ -106,12 +107,12 @@ describe("filling in a step", () => {
     const standup = BUILTIN.find((r) => r.id === "daily-standup") as Recipe;
     await open(standup);
     expect(field<HTMLSelectElement>(1, "Which day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
-    const note = field(2, "Text (required)");
-    expect(note.value).toBe("Standup [Today’s date]\n\nDone ([Activity from]):\n[Result of step 1: Collect activity]\n\nToday:\n[Today I'll focus on]");
+    const note = field(3, "Text (required)");
+    expect(note.value).toBe("Standup, [Today’s date in words]\n\n[Result of step 2: Put it together]");
     note.focus();
-    await type(note, note.value.replace("Today:", "Next:"));
+    await type(note, note.value.replace("Standup,", "Morning,"));
     await press("Save");
-    expect(saved()?.steps[1]?.input).toEqual({ text: String(standup.steps[1]?.input?.text).replace("Today:", "Next:") });
+    expect(saved()?.steps[2]?.input).toEqual({ text: String(standup.steps[2]?.input?.text).replace("Standup,", "Morning,") });
   });
 
   it("takes every kind of value, shows it in the text, and reads a change made there", async () => {
@@ -156,6 +157,44 @@ describe("filling in a step", () => {
     await type(field(1, "Count (required)"), "");
     await press("Save");
     expect(all('[role="alert"]').at(-1)?.textContent).toBe("Step 1, Say hello: fill in “Count”.");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads what is wrong with a list of choices together with the field", async () => {
+    const PICK: ActionInfo = { ...TEST, id: "fixture.pick.v1", title: "Pick it", input: { type: "object", required: ["title", "size"], properties: { title: { type: "string" }, size: { type: "string", enum: ["small", "large"] } } } };
+    await open(recipe([{ action: PICK.id, input: { title: "a" } }]), undefined, [PICK]);
+    await type(field(1, "Title (required)"), "b");
+    await press("Save");
+    const size = field<HTMLSelectElement>(1, "Size (required)");
+    expect(size.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(size.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/\S/);
+    expect(document.getElementById(size.getAttribute("aria-describedby") ?? "")?.querySelector(".rc-err")).not.toBeNull();
+    await pick(size, "Large");
+    expect(size.getAttribute("aria-invalid")).toBeNull();
+    expect(document.querySelector("[data-step] .rc-err")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads that a question has no list to choose from together with that choice", async () => {
+    await open(recipe([{ action: QUESTION, input: { question: "Which one?", kind: "list" } }]));
+    await type(field(1, "What to ask you (required)"), "Which note?");
+    await press("Save");
+    const from = field<HTMLSelectElement>(1, "Choose from");
+    expect(from.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(from.getAttribute("aria-describedby") ?? "")?.querySelector(".rc-err")?.textContent).toMatch(/\S/);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads what is wrong with a list of texts together with the list", async () => {
+    const TAG: ActionInfo = { ...TEST, id: "fixture.tag.v1", title: "Tag it", input: { type: "object", required: ["title", "tags"], properties: { title: { type: "string" }, tags: { type: "array", items: { type: "string" }, minItems: 1 } } } };
+    await open(recipe([{ action: TAG.id, input: { title: "a" } }]), undefined, [TAG]);
+    await type(field(1, "Title (required)"), "b");
+    await press("Save");
+    const list = card(1).querySelector<HTMLElement>('[data-field="tags"] fieldset');
+    const said = document.getElementById(list?.getAttribute("aria-describedby") ?? "");
+    expect(said?.matches(".rc-err")).toBe(true);
+    expect(said?.textContent).toMatch(/Tags/);
+    expect(list?.contains(document.activeElement)).toBe(true);
     expect(save).not.toHaveBeenCalled();
   });
 

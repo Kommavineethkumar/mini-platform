@@ -154,7 +154,7 @@ it("restores the render scheduler when navigation throws", () => {
 
 it("does not mount an incompatible app and shows why in its kept slot", () => {
   act(() => {
-    apps.value = [{ ...apps.peek()[0]!, enabled: false, notices: [{ kind: "host_range", keepSlot: true, message: "Update Mini to open Test." }] } as never];
+    apps.value = [{ ...apps.peek()[0], enabled: false, notices: [{ kind: "host_range", keepSlot: true, message: "Update Mini to open Test." }] } as never];
   });
   expect(root.querySelector("iframe")).toBeNull();
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Update Mini to open Test.");

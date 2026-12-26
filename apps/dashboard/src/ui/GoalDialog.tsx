@@ -2,7 +2,7 @@
 // "Counts itself from tasks" puts the choice of tasks in place of the number (TaskChoice.tsx); the number stays for when it is
 // taken away again. What is typed for a new goal and left stays for the next time in the same workspace, and never follows the person to another one.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, useMakesRoom } from "@mini/kit";
 import { parseAmount, typedAs } from "../core/amounts";
 import { DAYS_MAX, dayProblem, dayShown, daysLeft, leftWords, mayBe } from "../core/dates";
 import { ruleOf, sameRule } from "../core/goalTasks";
@@ -33,7 +33,10 @@ export function GoalDialog({ id }: { /** The goal to change (its key). */ id?: s
   const [form, setForm] = useState<GoalDraft>(() => (was ? formOf(was) : (id ? null : team.draft.peek()) ?? { title: "", target: "", unit: "", at: "", day: "" }));
   const [problem, setProblem] = useState<{ what: Bad | null; why: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const box = useRef<HTMLDivElement>(null), saved = useRef(false), opened = useRef(!id || !!was);
+  const box = useRef<HTMLDivElement>(null);
+  // A number to reach, or the tasks to count: one takes the other's place.
+  useMakesRoom(box, form.tasks ? "tasks" : "number", `:scope > :has([name="goal-target"]), :scope > .gd-pair, :scope > .gd-pair + .nd-say`);
+  const saved = useRef(false), opened = useRef(!id || !!was);
   useSameTeam(team, saved, "The workspace changed, so your goal was not saved.", opened.current);
   useEffect(() => { if (!opened.current) store.say("Someone just removed this goal.", "warn"); }, []);
 

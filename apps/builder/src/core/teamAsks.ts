@@ -23,6 +23,7 @@ export interface TeamAsk {
   /** Whoever keeps that app says that the change is in it, by name. */
   doneBy?: string;
   by: string;
+  face?: string;
   mine: boolean;
   at: number;
   /** Who else wants it, by name, the person themselves first. */
@@ -37,8 +38,8 @@ export interface TeamAsks {
   /** What is asked for: first what was made for the person, then what no app is shown for yet, and there what most people want. */
   asks(): TeamAsk[];
   ask(text: string, about?: AboutApp): Promise<void>;
-  /** Take one's own ask back, with what the others said to it. */
-  unask(id: string): Promise<void>;
+  /** Take one's own ask back, with what the others said to it. Answers with the way to put the ask itself back. */
+  unask(id: string): Promise<(() => Promise<void>) | undefined>;
   want(id: string, yes: boolean): Promise<void>;
   /** The teammates who wait for the app that the person makes in this project, by name. */
   waitingFor(projectId: string): string[];
@@ -94,7 +95,7 @@ export function teamAsks({ room, me, called, keyOf, list, run }: Here): TeamAsks
         const wants = about("want", e.id, readWant).filter((w) => w.e.by !== e.by), mine = wants.filter((w) => w.e.by === me);
         const did = a.about && makersOf(e.id).find((m) => m.v.done);
         return {
-          id: e.id, text: a.text, ...(a.about ? { about: a.about } : {}), ...(did ? { doneBy: name(did.e, did.v.by) } : {}), by: name(e, a.by), mine: e.by === me, at: e.at, wanted: mine.length > 0, wants: [...mine, ...wants.filter((w) => w.e.by !== me)].map((w) => name(w.e, w.v.by)),
+          id: e.id, text: a.text, ...(a.about ? { about: a.about } : {}), ...(did ? { doneBy: name(did.e, did.v.by) } : {}), by: name(e, a.by), ...(e.by === me && a.by ? { face: a.by } : {}), mine: e.by === me, at: e.at, wanted: mine.length > 0, wants: [...mine, ...wants.filter((w) => w.e.by !== me)].map((w) => name(w.e, w.v.by)),
           makers: makersOf(e.id).map((m) => { const app = apps.get(m.v.as); return { by: name(m.e, m.v.by), mine: m.e.by === me, ...(app ? { app } : {}) }; }), ...(e.pending ? { waiting: true as const } : {}),
         };
       }).sort((a, b) => place(a) - place(b) || b.wants.length - a.wants.length || b.at - a.at || a.id.localeCompare(b.id));
@@ -106,9 +107,11 @@ export function teamAsks({ room, me, called, keyOf, list, run }: Here): TeamAsks
     },
     async ask(text, about) { const to = readAbout(about), value: AskValue = { v: 1, text: words(text, MAX_ASK), by: called, ...(to ? { about: to } : {}) }; if (value.text) await run(() => room.update(`ask~${newId()}~${me}`, value)); },
     async unask(id) {
-      if (!ASK_ID.test(id) || ownerOf(id) !== me) return;
+      const was = ASK_ID.test(id) && ownerOf(id) === me ? readAsk(room.get(id)?.value) : undefined;
+      if (!was) return undefined;
       const said = room.entries().filter((e) => /^(?:want|make)~/.test(e.id) && (e.value as { ask?: unknown } | null)?.ask === id);
       await run(() => room.batch([...said, { id }].map((e) => ({ op: "del", id: e.id }))));
+      return () => run(() => room.update(id, was));
     },
     async want(id, yes) {
       if (!yes) return remove(wantId(id));

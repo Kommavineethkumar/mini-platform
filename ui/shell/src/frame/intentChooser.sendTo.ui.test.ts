@@ -14,7 +14,7 @@ vi.mock("../api/client", async (orig) => {
 });
 vi.mock("../state/store", async (orig) => ({ ...(await orig<typeof import("../state/store")>()), openView: fx.openView, relaySessionId: { peek: () => fx.relay } }));
 const { IntentChooser, intentAsk, onIntentSend } = await import("./IntentChooser");
-const { toasts } = await import("../state/store");
+const { paletteOpen, toasts } = await import("../state/store");
 
 const reply = vi.fn();
 const ctx = { appId: "dev.mini.agent", itemId: "a1", win: { postMessage: reply } } as unknown as FrameCtx;
@@ -52,7 +52,7 @@ it("offers Send to my phone last, with the step it needs, until a phone is paire
   installed = text;
   const one = await open("r1", "share.text", { text: "x" });
   expect(names()).toEqual(["Agent", "Notes", "Schedule", "Remote"]);
-  expect(rowOf("Remote")?.querySelector(".ic-last")?.textContent).toBe("Pair a phone first");
+  expect(rowOf("Remote")?.querySelector(".ic-last")?.textContent).toBe("Connect a phone first");
   key("Escape");
   await one.done;
   fx.phones = [{ id: "p1" }];
@@ -63,7 +63,7 @@ it("offers Send to my phone last, with the step it needs, until a phone is paire
   // The host goes on listing a phone whose time is over until something asks for it: that one is not paired any more.
   Object.assign(fx, { phones: [{ id: "p1", pairedAt: Date.now() - 5 * 3_600_000 }], ttl: 240 });
   const late = await open("r2b", "share.text", { text: "x" });
-  expect(rowOf("Remote")?.textContent).toContain("Pair a phone first");
+  expect(rowOf("Remote")?.textContent).toContain("Connect a phone first");
   // Picked all the same: Remote gets it, keeps it and leads to pairing.
   press("Send to my phone");
   await late.done;
@@ -120,4 +120,15 @@ it("a remembered app's notice has both Open and Change", async () => {
   await onIntentSend(ctx, { id: "r1", intent: "create.task", choose: false, data: { title: "Call" } });
   const t = toasts.value.at(-1);
   expect([t?.text, t?.action, t?.second?.label]).toEqual(["Sent to Board. You chose it for adding a task.", "Open", "Change"]);
+});
+
+it("gives way when the launcher is opened over it, so two dialogs never stand on each other", async () => {
+  installed = text;
+  const one = await open("r9", "share.text", { text: "x" });
+  act(() => { paletteOpen.value = true; });
+  await one.done;
+  expect(intentAsk.value).toBeNull();
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(delivered).toEqual([]);
+  act(() => { paletteOpen.value = false; });
 });

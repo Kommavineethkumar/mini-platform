@@ -1,5 +1,7 @@
 // "Bring sites from another reader": the file another reader wrote, what is in it, and which of those sites to follow. Nothing is
 // followed, and no site is asked anything, before the person presses Follow here.
+import { useGiven } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Icon, TextArea } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { LIST, type ListedSite, listedName, readSiteList, type SiteList, textOfFile, TOO_BIG } from "../core/siteList";
@@ -19,7 +21,7 @@ function useOpened(on = true): boolean {
   return opened;
 }
 
-export function BringDialog({ sites, onClose, onFollow }: { sites: readonly Site[]; onClose: () => void; onFollow: (picked: ListedSite[]) => void }) {
+export function BringDialog({ sites, brought, onClose, onFollow }: { sites: readonly Site[]; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onClose: () => void; onFollow: (picked: ListedSite[]) => void }) {
   const [list, setList] = useState<{ list: SiteList; n: number } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -30,7 +32,7 @@ export function BringDialog({ sites, onClose, onFollow }: { sites: readonly Site
     const r = readSiteList(words);
     if ("problem" in r) { setProblem(r.problem); setList(null); } else { setProblem(null); setList({ list: r, n: ++turn.current }); }
   };
-  const read = async (files: FileList | null | undefined) => {
+  const read = async (files: ArrayLike<File> | null | undefined) => {
     const file = files?.[0], n = ++turn.current;
     if (!file) return;
     if (files.length > 1) { setProblem("Choose one file at a time."); return; }
@@ -40,7 +42,9 @@ export function BringDialog({ sites, onClose, onFollow }: { sites: readonly Site
     if (!bytes) { setProblem("This file could not be read."); return; }
     show(textOfFile(new Uint8Array(bytes)));
   };
+  useGiven(brought, (files) => read(files.map((f) => f.file)));
   // The whole window takes the file while this is open: one let go beside the dialog must never replace the view.
+  const pasteBox = useRef<HTMLDivElement>(null);
   const take = useRef(read); take.current = read;
   useEffect(() => {
     const onOver = (e: DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(true); };
@@ -63,8 +67,9 @@ export function BringDialog({ sites, onClose, onFollow }: { sites: readonly Site
             onChange={(e) => { const box = e.currentTarget; void read(box.files).finally(() => { box.value = ""; }); }} />
         </div>
         {problem && <div role="alert"><ErrorNote error={problem} /></div>}
-        <Disclosure title="Paste its text instead">
-          <div class="bring-paste">
+        {/* The next key is a paste, so the keyboard goes to the box. */}
+        <Disclosure title="Paste its text instead" onToggle={(open) => { if (open) requestAnimationFrame(() => pasteBox.current?.querySelector("textarea")?.focus()); }}>
+          <div class="bring-paste" ref={pasteBox}>
             <TextArea ariaLabel="The text of the file" value={text} onInput={setText} rows={4} mono />
             <Button disabled={!text.trim()} onClick={() => show(text)}>Show the sites</Button>
           </div>

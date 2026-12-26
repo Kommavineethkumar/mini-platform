@@ -11,6 +11,7 @@ import { PALETTE_COMMANDS, runCommand } from "../commands";
 import { api } from "../../api/client";
 import { apps, contexts, paletteOpen, sidebarCollapsed, winW } from "../../state/store";
 import { frameSupport, patchRegion, phase, resetLayoutEditForTests, saveOpen, saved, scope, selection, setScope } from "../../state/layoutEdit";
+import { politeText } from "../../state/announce";
 import { markScope } from "./shellRegions";
 
 vi.mock("../sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
@@ -144,6 +145,26 @@ describe("editing the shell", () => {
     expect(hide.disabled).toBe(true);
   });
 
+  it("selects the region of the control the keyboard is on with Enter, says so, and presses nothing", async () => {
+    const btn = q<HTMLButtonElement>('.sb-foot button[aria-label="Settings"]')!;
+    const onClick = vi.fn();
+    btn.addEventListener("click", onClick);
+    await editing();
+    expect(q('aside[aria-label="Inspector"]')!.textContent).toContain("Select what Tab is on");
+    btn.focus();
+    const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => { btn.dispatchEvent(e); });
+    await settle();
+    expect(e.defaultPrevented).toBe(true);
+    const region = btn.closest<HTMLElement>("[data-mini-region]")!.dataset.miniRegion!;
+    expect(selection.value).toMatchObject({ owner: "shell", region: { id: region } });
+    const label = selection.value!.region.label;
+    expect(q('aside[aria-label="Inspector"]')!.textContent).toContain(label);
+    expect(politeText.value).toBe(`Selected ${label}. Its settings are in the Inspector.`);
+    expect(document.activeElement).toBe(btn);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
   it("takes focus off the inspector when a press selects another region, so Delete reaches it", async () => {
     await editing();
     const list = q('[data-mini-region="shell.sidebar.list"]')!;
@@ -221,16 +242,16 @@ describe("saving", () => {
     expect(q(".ed-dirty")!.textContent).toContain("2 unsaved");
     const boxes = [...dlg.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
     expect(boxes.map((b) => b.getAttribute("aria-label"))).toEqual(["All workspaces", "Personal", "Work", "Side"]);
-    expect(boxes[0]!.getAttribute("aria-checked")).toBe("true"); // a new layout applies everywhere until narrowed
-    act(() => boxes[0]!.click()); // none
+    expect(boxes[0].getAttribute("aria-checked")).toBe("true"); // a new layout applies everywhere until narrowed
+    act(() => boxes[0].click()); // none
     const save = () => [...dlg.querySelectorAll<HTMLButtonElement>(".ft button")].at(-1)!;
     expect(save().disabled).toBe(true);
-    act(() => boxes[1]!.click());
-    act(() => boxes[3]!.click());
-    expect(boxes[0]!.getAttribute("aria-checked")).toBe("mixed");
+    act(() => boxes[1].click());
+    act(() => boxes[3].click());
+    expect(boxes[0].getAttribute("aria-checked")).toBe("mixed");
     expect(save().textContent).toBe("Save to 2 workspaces");
     await act(async () => { save().click(); await new Promise((r) => setTimeout(r, 0)); });
-    const v = (vi.mocked(api.saveCoreSettings).mock.calls[0]![0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY]!;
+    const v = (vi.mocked(api.saveCoreSettings).mock.calls[0][0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY];
     expect(v.workspaces).toEqual(["w1", "w3"]);
     expect(v.shell["shell.sidebar.footer"]).toEqual({ padding: { t: 10 } });
     expect(phase.value).toBe("off");
@@ -239,7 +260,7 @@ describe("saving", () => {
   it("saves to all workspaces as 'all'", async () => {
     const dlg = await withEdit();
     await act(async () => { [...dlg.querySelectorAll<HTMLButtonElement>(".ft button")].find((b) => b.textContent === "Save to all")!.click(); await new Promise((r) => setTimeout(r, 0)); });
-    expect((vi.mocked(api.saveCoreSettings).mock.calls[0]![0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY]!.workspaces).toBe("all");
+    expect((vi.mocked(api.saveCoreSettings).mock.calls[0][0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY].workspaces).toBe("all");
   });
 
   it("reverts to the original layout from the dialog", async () => {

@@ -28,6 +28,10 @@ const left = (s: CollabScope): boolean => {
 };
 /** Nobody else is in the place in front, and nobody left anything there. False in a personal workspace, which has no team at all. */
 export const alone = computed(() => { const s = activeTeamScope.value, k = known.value; return !!s && k?.key === s.key && k.alone && !peopleHere.value.length && !left(s); });
+/** Somebody else is known to be in the place in front. While the Portal has not said, this is false, as `alone` is. */
+export const company = computed(() => { const s = activeTeamScope.value, k = known.value; return !!s && ((k?.key === s.key && !k.alone) || peopleHere.value.length > 0 || left(s)); });
+/** Nobody else is in this place, as far as is known: only the one in front is asked about. */
+export const nobodyIn = (scope: Pick<CollabScope, "key">): boolean => alone.value && scope.key === activeTeamScope.value?.key;
 /** The team place in front, when there is somebody to share it with. */
 export const sharedPlace = computed<CollabScope | null>(() => (alone.value ? null : activeTeamScope.value));
 

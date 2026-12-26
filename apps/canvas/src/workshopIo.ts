@@ -7,6 +7,7 @@
 // device, marked as too late, until their author discards them.
 //
 // Teamboard publication sends one exact reviewed workshop to Portal. Portal owns the atomic task write and receipt.
+import { leftOut } from "./stored";
 import { isMiniError, type CollabEntry, type Kv } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import {
@@ -55,7 +56,9 @@ export async function changeDrafts(kv: Kv, key: string, workspace: string, chang
   for (let tries = 0; tries < 8; tries++) {
     const stored = await kv.get<unknown>(key, workspace);
     const next = change(draftList(stored));
-    const swapped = await kv.compareExchange?.(key, stored, next.length ? next : undefined, workspace);
+    // An idea that could not be read stays with the rest.
+    const all = [...next, ...leftOut(stored, isDraft, "Your ideas that are not shared yet")];
+    const swapped = await kv.compareExchange?.(key, stored, all.length ? all : undefined, workspace);
     if (swapped === true) return next;
     if (swapped === undefined) throw new Error("This Mini cannot safely update workshop drafts.");
   }
@@ -187,7 +190,7 @@ export async function checkPublication(request: PortalRequest, base: string, s: 
   const who = await request<{ user?: { id?: string }; workshopPublicationReceipt?: number }>("GET", "/me");
   signal?.throwIfAborted();
   if (who?.user?.id !== s.facilitator.id) throw new Error("Reconnect the organisation account that owns this workshop.");
-  if (who.workshopPublicationReceipt !== 1) throw new Error("This organisation needs an update to check publication safely. Nothing was sent to Teamboard.");
+  if (who.workshopPublicationReceipt !== 1) throw new Error("This organisation needs an update to check publication safely. Nothing was sent to the Board.");
   const body = publicationBody(s, d);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
   const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");

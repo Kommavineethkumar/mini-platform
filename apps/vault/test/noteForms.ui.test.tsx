@@ -44,7 +44,7 @@ it("a Wi-Fi password becomes a plain secure note, named without its secret", asy
   expect(mock.caps).not.toHaveBeenCalled();
   expect(host.querySelector(".detail h3")?.textContent).toBe("Wi-Fi Home");
   expect(document.documentElement.innerHTML).not.toContain("blue kettle");
-  await press("Read or edit in Settings");
+  await press("Read in Settings");
   expect(mock.open).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
 });
 
@@ -83,6 +83,7 @@ it("drops what was typed when the form closes or the save is on its way, and giv
   await type(input("wifi-network"), "Home");
   await type(input("wifi-password"), "blue kettle 9");
   await act(async () => must(host.querySelector<HTMLElement>('[aria-label="Close new item form"]')).click()); await flush();
+  await press("Discard it");
   await press("New item"); await press("Secure note");
   expect(button("Blank").getAttribute("aria-pressed")).toBe("true");
   await press("Wi-Fi");

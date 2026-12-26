@@ -9,6 +9,7 @@ import { inboxItems, inboxOpen, refreshInbox } from "./inbox";
 import { bellWaiting } from "./inboxBell";
 import { wireCatchUp } from "./inboxCatchUp";
 import { CATCH_UP_AFTER_MS } from "./inboxCatchUpLogic";
+import { bindShellHooks } from "./menusCore";
 import { contexts, toasts } from "./store";
 
 const note = (id: string, o: Record<string, unknown> = {}) => ({ id, sender: "Ana", kind: "task_assigned", taskId: `t_${id}`, assignee: "user:u", title: `Card ${id}`, body: "", workspaceId: null, projectId: null, readAt: null, createdAt: 5, ...o }) as unknown as OrgNotification;
@@ -46,6 +47,24 @@ it("says what came in one notice, once, after a while away", async () => {
   go(false); go(true);
   await later(400);
   expect(texts()).toEqual([]);
+});
+
+it("says it too when the person left and came back while working inside an app", async () => {
+  // The browser tells only the app's frame then; the desktop tells the shell (menusCore.ts).
+  const w: Parameters<typeof bindShellHooks>[0] = {};
+  const hooks = bindShellHooks(w, () => {});
+  hooks.windowBlur?.(); // this page still has the keyboard: nobody left
+  front = false;
+  hooks.windowBlur?.();
+  served = [...served, note("2")];
+  await refreshInbox();
+  await later(CATCH_UP_AFTER_MS);
+  expect(texts()).toEqual([]);
+  front = true;
+  hooks.windowFocus?.();
+  await later(400);
+  expect(texts()).toHaveLength(1);
+  expect(texts()[0]).toContain("While you were away");
 });
 
 it("reads it out once after a moment, with no notice", async () => {

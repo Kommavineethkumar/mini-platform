@@ -55,6 +55,15 @@ describe("the marks in the frame", () => {
     expect(f.marks()).toEqual([]);
     f.stop();
   });
+  it("puts the mark where a heading's words end, and on the corner of what has a box of its own", () => {
+    const f = boot(), range = document.createRange(), words = vi.spyOn(Object.getPrototypeOf(range), "getBoundingClientRect").mockImplementation(() => rect(20, 30, 90, 40));
+    (document.getElementById("in") as HTMLElement).style.backgroundColor = "rgb(20, 20, 20)";
+    f.at.in = rect(10, 110, 180, 30);
+    f.cmd("spots", { paths: ["#t", "#in"] });
+    expect(f.marks().map((m) => m.style.left)).toEqual(["110px", "180px"]);
+    words.mockRestore();
+    f.stop();
+  });
   it("rings what others have selected, under their names, and brings a part into view", () => {
     const f = boot(), names = () => [...document.querySelectorAll<HTMLElement>("[data-person]")], below = document.getElementById("below") as HTMLElement, into = vi.fn();
     f.cmd("people", { people: [{ path: "#t", name: "● Ben <b>", colour: "#1d63d8", on: "#ffffff" }, { path: "#below", name: "■ Chen", colour: "#15803d", on: "#ffffff" }] });

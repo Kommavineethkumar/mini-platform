@@ -19,14 +19,24 @@ pub trait VaultApi: Send + Sync {
     fn create(&self, item: Value) -> MiniResult<Value>;
     fn update(&self, id: &str, patch: Value) -> MiniResult<Value>;
     fn delete(&self, id: &str) -> MiniResult<()>;
+    /// To Recently deleted, where the person can bring it back (`mini_caps::vault::Vault::trash`).
+    fn trash(&self, id: &str) -> MiniResult<()> {
+        self.delete(id)
+    }
     fn reveal(&self, id: &str) -> MiniResult<Value>;
     fn secret(&self, id: &str, field: &str) -> MiniResult<String>;
     /// Every item with its secrets, for an encrypted backup. Needs the vault unlocked.
     fn export_all(&self) -> MiniResult<Vec<Value>> {
         Err(vault_unavailable())
     }
-    /// Add an item from a backup (JSON as `export_all` gave it) keeping its id; `false` when the id exists.
-    fn import_item(&self, _item: Value) -> MiniResult<bool> {
+    /// Add items from a backup (JSON as `export_all` gave them), keeping their ids, together with what `write` writes in the
+    /// database: both or neither (`mini_caps::vault::Vault::import_items`). `write` keeps the mark it is given with its own
+    /// rows; an empty one means that nothing is added. Returns how many were.
+    fn import_items(&self, _items: Vec<Value>, _write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
+        Err(vault_unavailable())
+    }
+    /// Start with an empty vault in place of one that is missing or damaged. A damaged file is kept beside it.
+    fn start_empty(&self) -> MiniResult<Value> {
         Err(vault_unavailable())
     }
 }

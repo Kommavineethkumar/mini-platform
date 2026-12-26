@@ -61,7 +61,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.anywhere("Share with");
     (await until("the box for its picture", () => document.querySelector<HTMLInputElement>("[role=dialog] input[type=checkbox]"))).click();
     await asha.anywhere("Share it");
-    for (const p of [ben, vic]) await p.says("Free · Cellar");
+    for (const p of [ben, vic]) await p.says("Free · ask Asha first · Cellar");
     const room = await ben.mini.collab.room("equipment", { presenceMs: 0 });
     for (const p of [ben, vic]) await until("the picture", () => p.root.querySelector(`img[src="${THUMB}"]`));
     const picture = await until("the picture in the room", () => room.get(`p:${thing.id}`));
@@ -129,7 +129,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("her form closed", () => !document.querySelector("[role=dialog]"));
 
     // What Mini on Ben's computer keeps of the list is enough for his morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("../src/teamCopy"), import("../src/equipment")]);
+    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/equipment")]);
     const copy = await until("Ben's copy with both bookings", async () => {
       const [c] = await readCopies<Value>({ cap: ben.mini.cap } as unknown as WorkerCtx, "equipment", entryProblem, days(0)), v = c?.entries[0]?.value;
       return v?.kind === "item" && v.next?.length === 2 ? c : undefined;
@@ -199,6 +199,41 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("the notice for Asha", () => asha.told().includes("Projector is back, as you asked"));
     await until("nobody asks any more", () => !room.entries().some((e) => e.id.startsWith("b:")));
     await vic.says("Free");
+    // A screen goes with the projector: Asha says so, and Ben takes both in one press and brings both back.
+    await ben.press("Add a shared thing");
+    await ben.fill("What is it", "Screen");
+    await ben.anywhere("Add it");
+    await asha.press("Projector");
+    await asha.press("More for Projector");
+    await asha.anywhere("Choose what goes with it…");
+    (await until("the choice", () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[type=checkbox]")].find((i) => i.labels?.[0]?.textContent === "Screen"))).click();
+    await asha.anywhere("Save");
+    await vic.press("Screen");
+    await vic.says("Goes with");
+    await ben.press("Projector");
+    await ben.press("Take both");
+    await vic.says("2 things, 2 in use");
+    await ben.press("Both are back");
+    await until("both are free", () => !room.entries().some((e) => (e.value as { holder?: object }).holder));
+    await vic.says("2 things");
+    // Ben needs what nobody shares yet. Asha is told, shares hers, and he is told; once he has it the question is gone. Vic reads the thing only.
+    asha.front(false);
+    await ben.press("More");
+    await ben.anywhere("Ask who has a thing");
+    await ben.fill("What do you need", "Label printer");
+    await ben.anywhere("Ask everyone");
+    await until("the notice for Asha", () => asha.told().includes("Ben asks who has this: Label printer"));
+    asha.front(true); ben.front(false);
+    expect(words(vic.root)).not.toContain("Label printer");
+    await asha.press("I have one: Label printer");
+    await asha.fill("What is it", "Brother P900");
+    await asha.anywhere("Add it");
+    await until("the notice for Ben", () => ben.told().includes("Asha has one: Brother P900"));
+    await vic.says("3 things");
+    expect(asha.find("I have one")).toBeUndefined();
+    await ben.press("Show Brother P900");
+    await ben.press("Take it");
+    await until("nobody asks any more", () => !room.entries().some((e) => e.id.startsWith("w:")));
     other.close(); room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.unstubAllGlobals(); vi.doUnmock("@mini/sdk"); await t.end(); }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { titleMatch, type PaletteItem, type PaletteKind } from "../../state/rank";
 import type { PaletteGroup } from "../palette/bar";
-import { liftNamed } from "./named";
+import { liftNamed, understoodFirst } from "./named";
 
 const g = (kind: PaletteKind, ...titles: string[]): PaletteGroup => ({ kind, title: kind, items: titles.map((title): PaletteItem => ({ id: `${kind}:${title}`, kind, title })) });
 const list = (gs: PaletteGroup[]) => gs.map((x) => `${x.kind}: ${x.items.map((i) => i.title).join(", ")}`);
@@ -11,6 +11,17 @@ describe("titleMatch", () => {
     ["lunch menu", "Lunch  Menu ", 3], ["LUNCH", "Lunch menu", 2], ["menu lun", "The lunch menu", 2], ["café", "Cafe", 3],
     ["unch", "Lunch", 1], ["lunch bill", "Lunch menu", 0], ["lch", "Lunch", 0], ["", "Lunch", 0], ["lunch", "", 0],
   ] as const)("%j in %j is %i", (q, t, n) => { expect(titleMatch(q, t)).toBe(n); });
+});
+
+describe("understoodFirst", () => {
+  const add: PaletteGroup = { kind: "thing", key: "thing:books", title: "Books", items: [{ id: "t", kind: "thing", title: "Add to Books: Lunch", data: { changes: true } }] };
+  const out = (...gs: PaletteGroup[]) => list(understoodFirst(gs));
+  it("goes before rows that take any words, and never before something that was found", () => {
+    expect(out(g("calc", "4"), g("typed", "Save a quick note"), add, g("web", "Search"))).toEqual(["calc: 4", "thing: Add to Books: Lunch", "typed: Save a quick note", "web: Search"]);
+    expect(out(g("note", "Lunch"), g("typed", "Save a quick note"), add)[0]).toBe("note: Lunch");
+    expect(out(g("typed", "Save a quick note"), g("thing", "Lunch at noon"))[0]).toBe("typed: Save a quick note");
+    expect(liftNamed([g("note", "Shopping"), add], "lunch")).toEqual([g("note", "Shopping"), add]);
+  });
 });
 
 describe("liftNamed", () => {

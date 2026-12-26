@@ -136,6 +136,7 @@ describe("the show", () => {
     expect(l.getAttribute("aria-label")).toBe("You are presenting");
     expect(l.querySelector(".show-stop .show-text")?.textContent).toBe("Hack week");
     expect(l.querySelector(".show-count")?.textContent).toBe("Stop 1 of 3");
+    expect(l.querySelector<HTMLElement>('.show-stop[aria-label="This stop"]')?.tabIndex).toBe(0);
     expect(l.querySelector(".show-next")?.textContent).toBe("Next: Customer day");
     await click(button(l, "Next"));
     expect(room.update).toHaveBeenLastCalledWith(SHOW_ID, expect.objectContaining({ step: 1, on: true }));

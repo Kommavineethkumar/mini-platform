@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeHourFromParams, filterBacklog, hoursCsv, parseBackup, weeklyAnalytics } from "../src/core";
+import { categories, categoryName, closeHourFromParams, filterBacklog, hoursCsv, namesFrequent, parseBackup, weeklyAnalytics } from "../src/core";
 
 describe("Capital backup", () => {
   it("preserves original fields, including unknown fields and task metadata", () => {
@@ -36,7 +36,7 @@ describe("weekly patterns", () => {
   it("recommends producing evidence from learning or repeating the strongest category", () => {
     const rows = [1,2,3].map(n => ({id:String(n),date:"2026-11-11",status:"completed",category:"Learning"}));
     expect(weeklyAnalytics(rows,"2026-11-11").recommendation).toContain("hour of learning");
-    expect(weeklyAnalytics(rows.map(row => ({...row,category:"Automation & Leverage"})),"2026-11-11").recommendation).toContain("automation & leverage");
+    expect(weeklyAnalytics(rows.map(row => ({...row,category:"Automation & Leverage"})),"2026-11-11").recommendation).toBe("You spent the most hours on saving time later. Your next one could go there too.");
   });
   it("escapes CSV values and preserves extra columns", () => {
     expect(hoursCsv([{ id: "a", notes: 'a, "b"\nline', future: 4 }])).toBe('"id","notes","future"\r\n"a","a, ""b""\nline","4"');
@@ -61,5 +61,17 @@ describe("Focus handoff", () => {
     expect(closeHourFromParams({closeHourId:""})).toBeUndefined();
     expect(closeHourFromParams({closeHourId:42})).toBeUndefined();
     expect(closeHourFromParams(null)).toBeUndefined();
+  });
+});
+
+describe("category names", () => {
+  it("shows every category in everyday words, keeps what is stored, and leaves one it does not know as it is", () => {
+    expect(categories.map(categoryName)).toEqual(["Learning", "Making things", "Finding new work", "Saving time later", "Main work", "Thinking and improving"]);
+    expect(categories).toEqual(["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"]);
+    expect([categoryName("Building"), categoryName(undefined), categoryName("constructor")]).toEqual(["Building", "", "constructor"]);
+  });
+  it("knows its own advice about the category used most", () => {
+    const week = (category: string) => weeklyAnalytics([1, 2, 3].map((n) => ({ id: `h${n}`, date: "2026-11-11", status: "completed", category })), "2026-11-11").recommendation;
+    expect([namesFrequent(week("Work & Domain Depth")), namesFrequent(week("Learning")), namesFrequent("")]).toEqual([true, false, false]);
   });
 });

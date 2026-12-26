@@ -5,6 +5,7 @@ import { Avatar, Icon } from "@mini/kit";
 import { inboxTeam } from "../state/inbox";
 import { presenceLabel } from "../state/inboxLogic";
 import { wireJoinMe } from "../state/joinMe";
+import { wireItemWord } from "../state/itemWord";
 import { followedPerson, following, peopleHere, peopleOpen, stopFollowing, wirePeopleHere } from "../state/peopleHere";
 import { followNote } from "../state/peopleHereLogic";
 import { toast } from "../state/store";
@@ -51,9 +52,12 @@ export function PresenceStack() {
   );
 }
 
+/** What has to run for the team to be seen and heard, with a top bar or without one. */
+export function wireTeamHere(): void { wirePeopleHere(); wireJoinMe(); wireItemWord(); }
+
 /** Under a theme frame there is no top bar: "Here now" (command bar) opens the list at the window's top right, and following says how to stop. */
 export function FramePeopleHere() {
-  useEffect(() => { wirePeopleHere(); wireJoinMe(); }, []);
+  useEffect(wireTeamHere, []);
   const f = following.value;
   const id = f?.id;
   useEffect(() => { if (f) toast(`Following ${f.name}`, { icon: "users", action: "Stop", onAction: () => { if (following.peek()?.id === id) stopFollowing(); } }); }, [id]);

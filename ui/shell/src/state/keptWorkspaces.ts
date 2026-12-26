@@ -33,7 +33,7 @@ export const KEPT_MAX = 20;
 export const CHOICE_TEXT: Record<RemoveChoice, { label: string; sub: string }> = {
   keep: {
     label: "Remove it, keep its data",
-    sub: "Mini keeps its name, folder and layout on this computer, so you can add it back in Settings › Workspaces.",
+    sub: "Mini keeps its name, folder and layout on this computer, so you can add it back in Settings › Accounts › Workspaces.",
   },
   delete: {
     label: "Remove it and delete its data",

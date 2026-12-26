@@ -3,7 +3,7 @@
 // teammates), the bounds of each scope, and a kind this build does not know left out.
 import { describe, expect, it } from "vitest";
 import { exportSvg, fontStack, num, paint, SHAPE_WRITERS, xmlAttr, xmlText, type SvgOptions } from "../src/exportSvg";
-import type { BoxShape, Connector, Doc, ShapeId } from "../src/model";
+import { BOX_KINDS, type BoxShape, type Connector, type Doc, type ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
 import type { TextMeasure } from "../src/textLayout";
 
@@ -69,7 +69,7 @@ describe("each kind", () => {
     expect(body(svg(doc))).toEqual(['<rect x="0" y="0" width="100" height="50" fill="#eeeeee" stroke="#999999" stroke-width="1"/>']);
   });
   it("has a writer for every kind of the model", () => {
-    expect(Object.keys(SHAPE_WRITERS).sort()).toEqual(["cylinder", "diamond", "ellipse", "frame", "hexagon", "pill", "rect", "sticky", "text"]);
+    expect(Object.keys(SHAPE_WRITERS).sort()).toEqual([...BOX_KINDS].sort());
   });
   it("the newer outlines are drawn as their own shapes, not as boxes", () => {
     const paint = 'fill="#eeeeee" stroke="#999999" stroke-width="1"';
@@ -103,7 +103,8 @@ describe("connectors", () => {
     expect(dashed[2]).toBe('<polyline points="100,25 300,25" fill="none" stroke="#999999" stroke-width="1.5" stroke-dasharray="6 4.5" stroke-linejoin="round" stroke-linecap="round"/>');
     expect(dashed[3]).not.toContain("stroke-dasharray");
     const thick = body(svg(two(line({ line: "thick" }))));
-    expect(thick[2]).toBe('<polyline points="100,25 300,25" fill="none" stroke="#999999" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>');
+    // A wide line stops inside its arrowhead, as on the board, so its end never blunts the point.
+    expect(thick[2]).toBe('<polyline points="100,25 293,25" fill="none" stroke="#999999" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>');
     expect(thick[3]).toMatch(/^<polygon points="300,25 .* stroke-width="3" /);
   });
   it("writes its label on a patch of ground at the middle", () => {

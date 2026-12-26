@@ -43,13 +43,13 @@ describe("modelOptions", () => {
     const dead = opts.filter((o) => o.disabled);
     expect(dead).toEqual([expect.objectContaining({ group: "Ollama", reason: "Ollama isn't running.", disabled: true })]);
     // Grouped chips don't repeat the provider in their subtitle.
-    expect(opts[0]!.sub ?? "").not.toContain("acp_naga");
+    expect(opts[0].sub ?? "").not.toContain("acp_naga");
   });
 
   it("is the flat list when the host lists no providers", () => {
     const opts = modelOptions(asModels(ANSWER), []);
     expect(opts.every((o) => o.group === undefined && !o.disabled)).toBe(true);
-    expect(opts[0]!.sub).toContain("acp_naga");
+    expect(opts[0].sub).toContain("acp_naga");
   });
 });
 
@@ -67,7 +67,7 @@ describe("controller model providers", () => {
     const c = new Controller(fake({ catalog: async () => ANSWER, models: async () => ANSWER.models }) as never, init);
     await c.loadModels();
     expect((c.state.modelProviders ?? []).map((p) => p.id)).toEqual(["acp_naga", "acp_codex", "ollama"]);
-    expect(c.state.model).toBe(modelKey(asModels(ANSWER)[0]!));
+    expect(c.state.model).toBe(modelKey(asModels(ANSWER)[0]));
     c.dispose();
   });
 

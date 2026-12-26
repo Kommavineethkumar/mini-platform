@@ -4,6 +4,7 @@
 // The owner chose a drawn window here (docs/DECISIONS.md, D153) over the earlier rule against one. It stays a drawing: sample
 // words, no controls, hidden from screen readers and out of reach of the pointer and the focus. The real, locked sidebar
 // beside the page shows the same name and apps (state/setupDraft.ts), and the steps say everything in words.
+import { MONTHS, sayDate, WEEKDAYS } from "@mini/sdk/days";
 import type { ComponentChildren } from "preact";
 import { Icon } from "@mini/kit";
 import type { Start, Step } from "./logic";
@@ -45,7 +46,7 @@ export function Preview({ view, name, apps, goal, now = new Date() }: { view: Pr
           {view === "home" && (
             <>
               <h2>{greeting(now.getHours())}</h2>
-              <small>{now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</small>
+              <small>{sayDate(now.getDate(), MONTHS[now.getMonth()] ?? "", undefined, WEEKDAYS[now.getDay()])}</small>
               <div class="onb-win-ask">{art("agent")}<span>Ask the Agent to do something</span></div>
               <div class="onb-win-list">
                 <div>{art("notes")}<span>Questions for the design review</span></div>

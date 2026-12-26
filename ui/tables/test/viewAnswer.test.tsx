@@ -32,6 +32,22 @@ it("leads with the figure, says what it is, and says plainly what it leaves out"
   expect(root.querySelector(".tb-left")).toBeNull();
 });
 
+it("leads with the one that was asked for, and with both where two come to the same", () => {
+  const onChoose = showAnswer({ ...byCategory, first: true });
+  expect(root.querySelector(".tb-figure")?.textContent).toBe("Category with the most AmountTravel$18.00 of $28.50");
+  expect(root.querySelector(".tb-figure")?.getAttribute("aria-label")).toBe("Category with the most Amount: Travel, $18.00 of $28.50. Show these rows");
+  press(root.querySelector(".tb-figure"));
+  expect(onChoose).toHaveBeenLastCalledWith(0);
+  expect(bars()).toHaveLength(3);
+  showAnswer({ measure: { of: "rows" }, by: { column: 1 }, only: [], order: "least", first: true });
+  expect(root.querySelector(".tb-figure")?.textContent).toBe("Category with the fewest rowsFood, Home and Travel2 of 6 rows each");
+  showAnswer({ measure: { of: "average", column: 3 }, by: { column: 1 }, only: [], order: "most", first: true });
+  expect(root.querySelector(".tb-figure")?.textContent).toBe("Category with the highest average AmountTravel$9.00");
+  // In an order somebody chose, the whole still leads.
+  showAnswer(byCategory);
+  expect(root.querySelector(".tb-big")?.textContent).toBe("$28.50");
+});
+
 it("shows the rows behind a figure when it is pressed, and lets go of them when it is pressed again", () => {
   const onChoose = showAnswer(byCategory);
   expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual(["Travel: $18.00, 2 rows", "Food: $10.50, 2 rows", "Home: –, 2 rows"]);
@@ -251,6 +267,17 @@ it("says the conditions on the rows as a line whose parts can be changed and tak
   await wait();
   press([...document.querySelectorAll<HTMLElement>(".tb-tick")].find((t) => t.textContent?.startsWith("Home"))?.querySelector("input"));
   expect(onOnly).toHaveBeenLastCalledWith([{ column: 1, is: "any", values: ["Food", "Home"] }, only[1]]);
+});
+
+it("says that a range is the wrong way round, in words that were on the page before", async () => {
+  const sheet = spending(), onOnly = vi.fn();
+  act(() => render(<Conditions sheet={sheet} only={[{ column: 3, is: "between", from: 5, to: 9 }]} onOnly={onOnly} />, root));
+  press(root.querySelector(".tb-word"));
+  await wait();
+  const line = document.querySelector('.tb-panel [role="status"]'), from = document.querySelector(".tb-panel input") as HTMLInputElement;
+  expect(line?.textContent).toMatch(/^The column runs from/);
+  act(() => { from.value = "50"; from.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([line?.isConnected, line?.textContent]).toEqual([true, "The first one has to be the smaller one."]);
 });
 
 it("writes an answer out as a table, with the total only where it is asked for", () => {

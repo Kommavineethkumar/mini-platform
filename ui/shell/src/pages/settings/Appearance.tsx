@@ -1,5 +1,6 @@
 // Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar (its Search entry, Relay chip and Voice button, and its island).
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
+import { barSummary, openNow } from "../../state/now";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range, trackpadName } from "@mini/kit";
 import { rowHere } from "../../state/desktopWords";
@@ -29,6 +30,7 @@ import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
 import { LookBefore } from "./LookBefore";
+import { LookExample } from "./LookExample";
 import { AppLooksSettings } from "./AppLooks";
 import { appLooks } from "../../state/appLooks";
 import { autoPref } from "../../state/autoLook";
@@ -115,23 +117,17 @@ export function Appearance(props: PageProps) {
   return (
     <>
       <SectionHead title="Appearance" sub="Theme, text, colours and the sidebar." />
-      <SettingGroup title="Colours">
+      <SettingGroup title="How Mini looks">
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your system."
           control={<Segmented<ThemePref> kind="choice" label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         <Setting id="accent" title="Accent colour" sub="Buttons, selection and focus rings." help={`System follows your system's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
           control={<Select<Accent> popup ariaLabel="Accent colour" width={220} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
-        {/* Only where Liquid Glass can be drawn: elsewhere the row could not change anything. */}
-        {rowHere("appearance", "look") && showLook && <LookSetting />}
-        <MaterialSetting />
-        {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
-        <ThemePackSetting />
+        {!a11yLab && <Setting id="text-size" title="Text size" sub="Makes Mini's text smaller or larger." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
+          control={<Segmented<TextSize> kind="choice" label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />}
+        <LookExample />
       </SettingGroup>
       {a11yLab && <AccessibilityGroup />}
-      <SettingGroup title="Text, icons and spacing">
-        {!a11yLab && <>
-          <Setting id="text-size" title="Text size" sub="Makes Mini's text smaller or larger." help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
-            control={<Segmented<TextSize> kind="choice" label="Text size" value={textSize} onChange={setTextSize} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
-        </>}
+      <SettingGroup title="Font, icons and theme packs">
         <Setting id="font" title="Font" sub="The letters Mini's text is written in." help="Your system's font by default. Google Sans comes with Mini; the others are installed on this device. Code keeps its own font."
           control={<Select<TextFont> ariaLabel="Font" value={textFont} onChange={setTextFont} options={fonts} width={220} />} />
         <Setting id="icon-pack" title="App icons" sub={ICON_PACKS.find((p) => p.id === iconPack.value)?.about ?? ""}
@@ -139,12 +135,17 @@ export function Appearance(props: PageProps) {
           control={<Segmented<IconPack> kind="choice" label="App icons" value={iconPack.value} onChange={setIconPack} items={ICON_PACKS.map((p) => ({ value: p.id, label: p.name }))} />} />
         <Setting id="density" title="Density" sub="Compact fits more on the screen." help={`Compact makes buttons, rows and fields a little smaller under a mouse or ${trackpadName()}. With touch, targets stay finger-sized.`}
           control={<Segmented<Density> kind="choice" label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
+        {/* Only where Liquid Glass can be drawn: elsewhere the row could not change anything. */}
+        {rowHere("appearance", "look") && showLook && <LookSetting />}
+        <MaterialSetting />
+        {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
+        <ThemePackSetting />
       </SettingGroup>
       {!a11yLab && (
         <SettingGroup title="Easier to see">
           <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
             control={<Segmented<MotionPref> kind="choice" label="Motion" value={pref} onChange={pickMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} />} />
-          <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
+          <Setting id="transparency" title="Reduce transparency" sub="Menus, the command bar and glass turn solid." help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
             control={<Segmented<Transparency> kind="choice" label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }]} />} />
           <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
             control={<Segmented<Contrast> kind="choice" label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
@@ -165,10 +166,10 @@ export function Appearance(props: PageProps) {
       <SettingGroup title="Sidebar" sub={sidebarNote}>
         {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="How the sidebar lists your apps, tabs and day." help="Classic puts your groups on today's timeline, with Day, Groups and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Groups keeps one group on screen; To do lists open and snoozed items as an inbox. Each window remembers its own."
           control={<Select<SidebarLayout> ariaLabel="Sidebar layout" width={220} value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} options={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />}
-        {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse the sidebar for more room."
-          control={<Segmented<"full" | "rail"> kind="choice" label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
-        {can("collapse") && <Setting id="sidebar-collapse" title="When collapsed" sub="Keep a strip of icons or hide the sidebar completely."
-          control={<Segmented<"rail" | "hidden"> kind="choice" label="When collapsed" value={hideSidebarOnCollapse.value ? "hidden" : "rail"} onChange={(v) => {
+        {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Hide it for more room."
+          control={<Segmented<"full" | "rail"> kind="choice" label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Open" }, { value: "rail", label: "Hidden" }]} />} />}
+        {can("collapse") && <Setting id="sidebar-collapse" title="When hidden" sub="Keep a strip of icons, or hide the sidebar completely."
+          control={<Segmented<"rail" | "hidden"> kind="choice" label="When hidden" value={hideSidebarOnCollapse.value ? "hidden" : "rail"} onChange={(v) => {
             hideSidebarOnCollapse.value = v === "hidden";
             if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
           }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}
@@ -209,6 +210,8 @@ export function Appearance(props: PageProps) {
             control={<Toggle label="Remote access button" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />}
           <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
             control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
+          <Setting id="topbar-now" title="What is running" sub={barSummary()} help="Timers, downloads, calls, agents at work and your next event, in the order you choose. The button beside them opens everything."
+            control={<Button onClick={() => openNow({ choose: true })}>Choose…</Button>} />
         </>}
         {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
           control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Install Island"}</Button>} />}

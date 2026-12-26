@@ -6,8 +6,8 @@ describe("sidebar entries", () => {
   it("publishes running sessions as `session` entries and marks the one in view", () => {
     const list = orderSessions([
       { id: "p1", cwd: "/home/v/mini", shell: "/bin/zsh", status: "running", startedAt: 10 } as any,
-      { id: "p2", cwd: "/tmp", shell: "/bin/bash", status: "exited", exitCode: 0 } as any,
-      { id: "p3", cwd: "/srv", shell: "/bin/zsh", status: "running", startedAt: 20 } as any,
+      { id: "p2", cwd: "/tmp", shell: "/bin/bash", status: "exited", exitCode: 0 } as unknown,
+      { id: "p3", cwd: "/srv", shell: "/bin/zsh", status: "running", startedAt: 20 } as unknown,
     ]);
     const e = sidebarEntries(list, "p3");
     expect(e.map((x) => [x.id, x.kind, x.title, x.subtitle, x.openedAt, x.state?.active])).toEqual([

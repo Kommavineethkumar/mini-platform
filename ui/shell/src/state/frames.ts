@@ -1,18 +1,20 @@
 // Live app frames: which iframes exist, which are parked (hidden but alive), and the discard policy
 // (CONTRACT § 5, "Frame lifecycle"). The policy is pure (frameLru.ts); this file holds the signals and wires them
 // to the store. The DOM side (placing frames over their slots) is frame/layer/.
+import * as MINI from "@mini/types/appIds";
 import { batch, computed, effect, signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { api, type ShellApp } from "../api/client";
 import { allFrames, callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { activeContext, appById, contexts, eventTaps, focusView, focusedId, hiddenFrames, hooks, layout, openView, readSetting, setLayout, titles, toast, windowMode } from "./store";
+import { activeContext, appById, contexts, eventTaps, flushSave, focusView, focusedId, hiddenFrames, hooks, layout, openView, readSetting, setLayout, titles, toast, windowMode } from "./store";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { connectOtherWorkspace, otherFrames, type OtherFrame } from "./otherWorkspace";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { postDesktop } from "./occlusion";
 import { setUnsaved, unsavedViews } from "./unsaved";
+import { collabStatus } from "./collabScope";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
 /** Views that left the layout but whose frames stay alive, hidden. */
@@ -126,6 +128,16 @@ function putBack(item: ViewItem): void {
 /** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
 const closing = new Set<string>();
 const closingApps = new Set<string>();
+/**
+ * Closed by the person with a shared room open, where a change can still be on its way to the team: such a view goes out of sight
+ * at once, is told to save and gets the grace a parked one gets, so that change is kept if it does not arrive.
+ */
+const closingRooms = new Set<string>();
+function hasRoom(id: string): boolean {
+  const room = collabStatus.peek()[id], ctx = frameById(id);
+  // The Editor saves through its own checkpoint, and a view with unsaved work is asked about before this.
+  return !!room && room.status !== "closed" && !room.readOnly && !!ctx?.ready && ctx.appId !== MINI.editor;
+}
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // Only the Editor participates in the pilot. Keep failed checkpoints reusable. Retry after
@@ -144,7 +156,7 @@ function discard(ids: readonly string[]) {
     if (next.has(id)) continue;
     next.add(id);
     const ctx = frameById(id);
-    if (ctx?.ready && ctx.appId === "dev.mini.editor") {
+    if (ctx?.ready && ctx.appId === MINI.editor) {
       const ticket = Symbol();
       checks.set(id, ticket);
       void callFrame(ctx, "view.checkpoint.v1", {}, 2500).catch(() => ({ error: { code: "unavailable" } })).then((reply) => {
@@ -203,9 +215,10 @@ function enforce() {
  * `window.__MINI_SHELL__.quitPrep` and waits a bounded time; it never waits on the answer alone.
  */
 export function quitPrep(): Promise<void> {
+  flushSave();
   for (const ctx of allFrames()) {
     if (!ctx.ready) continue;
-    if (ctx.appId === "dev.mini.editor") void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
+    if (ctx.appId === MINI.editor) void callFrame(ctx, "view.checkpoint.v1", {}, DISCARD_GRACE_MS).catch(() => undefined);
     post(ctx, { type: "lifecycle", state: "discarding" });
   }
   return new Promise((resolve) => { setTimeout(resolve, DISCARD_GRACE_MS); });
@@ -240,16 +253,18 @@ export function startFrameLifecycle() {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
       if (!appId && keepsUnsaved(id, i)) continue;
+      if (hasRoom(id)) { closingRooms.add(id); continue; }
       closing.add(id);
       postDesktop({ type: "view.closed", viewInstance: id });
     }
     if (appId) {
       closingApps.add(appId);
       // Parked frames of a stopped app go now, even when no view of it is in the layout.
-      if (parked.peek().some((p) => p.item.appId === appId)) {
-        for (const p of parked.peek()) if (p.item.appId === appId) postDesktop({ type: "view.closed", viewInstance: p.item.id });
-        parked.value = parked.peek().filter((p) => p.item.appId !== appId);
-      }
+      const now = parked.peek().filter((p) => p.item.appId === appId);
+      const rooms = now.filter((p) => hasRoom(p.item.id)), rest = now.filter((p) => !rooms.includes(p));
+      for (const p of rest) postDesktop({ type: "view.closed", viewInstance: p.item.id });
+      if (rest.length) parked.value = parked.peek().filter((p) => !rest.includes(p));
+      discard(rooms.map((p) => p.item.id));
     }
   };
   hooks.reuseFrame = (appId, viewId, want) => reusable(parked.value, appId, viewId, discarding.value, want);
@@ -278,8 +293,9 @@ export function startFrameLifecycle() {
     // A workspace that is no longer the person's is not kept warm behind their back.
     const lost = (id: string) => { const f = leftOthers.get(id); return !!f && !resolveContext(contexts.peek(), f.context); };
     const closedNow = new Set([...closing, ...left.filter((i) => lost(i.id)).map((i) => i.id)]);
-    for (const p of cur) if (closingApps.has(p.item.appId)) closedNow.add(p.item.id);
-    closing.clear(); closingApps.clear();
+    for (const p of cur) if (closingApps.has(p.item.appId) && !discarding.peek().has(p.item.id)) closedNow.add(p.item.id);
+    const saveFirst = [...closingRooms].filter((id) => !closedNow.has(id));
+    closing.clear(); closingApps.clear(); closingRooms.clear();
     if (!left.length && !cur.some((p) => inLayout.has(p.item.id) || closedNow.has(p.item.id))) return;
     batch(() => {
       parked.value = park(cur, left, inLayout, closedNow, Date.now(), (it) => leftOthers.get(it.id) ?? { app: leftApps.get(it.appId), context: leftContext });
@@ -288,6 +304,7 @@ export function startFrameLifecycle() {
       if (back.length) titles.value = { ...titles.peek(), ...Object.fromEntries(back.map((p) => [p.item.id, lastTitles.get(p.item.id)!])) };
     });
     for (const id of closedNow) lastTitles.delete(id);
+    discard(saveFirst.filter((id) => parked.peek().some((p) => p.item.id === id)));
     enforce();
   });
   // Apps that went away (uninstalled, disabled) in their own workspace take their parked frames with them.
@@ -307,5 +324,9 @@ export function startFrameLifecycle() {
     keepAliveLimit.value = clampLimit(v);
   }).catch(() => {});
   void loadLimit();
-  eventTaps.add((ev) => { if (ev.type === "settings.changed") void loadLimit(); });
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => k === "frames.keepAlive" || k === "core.frames.keepAlive" || k === "frames" || k === "core")) void loadLimit();
+  });
 }

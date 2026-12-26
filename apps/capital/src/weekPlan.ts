@@ -1,16 +1,12 @@
 // A week by day: which seven days it is and what it is called, what stands on each, and where an hour lands when it goes to another day. Pure.
+import { homeWeek } from "@mini/types/region";
 import type { Row } from "./core";
 import { dayHours, hourAt, minutesOf, toMinutes } from "./dayTime";
 import { addDays, freeTime, overlapsHour, type Span } from "./planTimes";
 import { dayOf } from "./todayGlanceModel";
 
 /** The day a week starts on where this device is, 1 for Monday to 7 for Sunday. Monday where the device does not say. */
-export function firstWeekday(language: string | undefined = globalThis.navigator?.language): number {
-  try {
-    const locale = new Intl.Locale(language ?? "en-GB") as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-    return (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
-  } catch { return 1; }
-}
+export const firstWeekday = (language?: string): number => homeWeek(language).first;
 
 export interface WeekDay { date: string; hours: Row[] }
 

@@ -10,7 +10,7 @@ import { api } from "../../api/client";
 import { presenting } from "../../state/audience";
 import { apps } from "../../state/store";
 import { STACK_CHANGE_MS, STACK_HOLD_MS, STACK_START } from "../../state/widgetNow";
-import { loadSidebarWidgets, sidebarStack, sidebarWidgets, widgetNow, widgetStates } from "../../state/widgets";
+import { loadSidebarWidgets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetNow, widgetStates } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { must } from "../../testSupport";
 import { SidebarWidgets } from "./Widgets";
@@ -49,7 +49,7 @@ beforeEach(() => {
   apps.value = [NOTES, FOCUS, PLAN];
   sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "todos" }, { id: "b", app: FOCUS.id, widget: "timer" }, { id: "c", app: PLAN.id, widget: "next" }];
   widgetStates.value = {};
-  sidebarStack.value = true;
+  sidebarStack.value = true; sidebarLoaded.value = true;
   stackAt.value = STACK_START;
   widgetNow.value = T0;
   put(NOTES, todos); put(FOCUS, idle); put(PLAN, { kind: "empty", empty: { text: "Nothing coming up." } });
@@ -161,4 +161,16 @@ describe("one widget at a time", () => {
     expect(front()).toBe("To-dos");
     expect(root.textContent).not.toContain("Water plants");
   });
+});
+
+it("a right press on a widget opens the options its ⋯ has, and in its own box the words keep the engine's menu", () => {
+  sidebarStack.value = false;
+  mount();
+  const card = must(root.querySelector<HTMLElement>(".sw"), "a widget");
+  const right = (el: Element) => { const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }); act(() => { el.dispatchEvent(ev); }); return ev; };
+  const field = document.createElement("input"); card.append(field);
+  expect(right(field).defaultPrevented).toBe(false);
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  right(must(card.querySelector(".sw-title"), "its heading"));
+  expect(document.querySelector("[role=menu]")?.getAttribute("aria-label")).toBe("To-dos options");
 });

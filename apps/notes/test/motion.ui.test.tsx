@@ -5,7 +5,8 @@ import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { useMakesRoom, useModeSettle } from "../src/ui/motion";
+import { useMakesRoom } from "@mini/kit";
+import { useBrought, useModeSettle, useSinceAsked, useSwapped } from "../src/ui/motion";
 import type { Mode } from "../src/ui/types";
 
 const name = (node: HTMLElement) => node.className;
@@ -29,7 +30,7 @@ const typeKey = () => { const box = document.createElement("textarea"); el.after
 describe("what opens above the text", () => {
   function Note({ holds }: { holds: string }) {
     const room = useRef<HTMLDivElement>(null);
-    useMakesRoom(room, holds, (box) => [...box.children] as HTMLElement[]);
+    useMakesRoom(room, holds);
     return <><div class="bar" /><div ref={room} class="room">{holds && <div class="history">{holds === "versions" && <i />}</div>}</div><div class="panes" /></>;
   }
   const draw = (holds: string) => act(() => render(<Note holds={holds} />, el));
@@ -64,5 +65,53 @@ describe("Write, Split and Preview", () => {
     press();
     for (const mode of ["split", "preview", "split", "write"] as const) { played = []; act(() => render(<Panes mode={mode} />, el)); seen.push(played); }
     expect(seen).toEqual([["page"], [], ["text"], []]);
+  });
+});
+
+describe("another tag, or the other view of a page", () => {
+  function Page({ view }: { view: string }) {
+    const root = useRef<HTMLDivElement>(null);
+    useSwapped(root, view, ":scope > .links-scroll", ":not(.links-tidy)");
+    return <div ref={root}><div class="bar" /><div key={view} class={`links-scroll${view === "tidy" ? " links-tidy" : ""}`} /></div>;
+  }
+  it("comes in after a press, and never as the page opens", () => {
+    press();
+    act(() => render(<Page view="around" />, el));
+    expect(played).toEqual([]);
+    act(() => render(<Page view="tidy" />, el));
+    expect(played).toEqual(["links-scroll links-tidy"]);
+    act(() => render(<Page view="around" />, el));
+    expect(played).toEqual(["links-scroll links-tidy", "links-scroll"]);
+  });
+});
+
+describe("what a read brings, and what a press changes", () => {
+  const seen: string[] = [];
+  function Pairs({ state, asked }: { state: string; asked: boolean }) { seen.push(useSinceAsked(state, asked)); return null; }
+  it("counts only from the press on", () => {
+    for (const [state, asked] of [["", false], ["pairs", false], ["pairs", true], ["kept", true], ["pairs", true]] as const) act(() => render(<Pairs state={state} asked={asked} />, el));
+    expect(seen).toEqual(["", "", "", "kept", ""]);
+  });
+});
+
+describe("what a press brings beside the text", () => {
+  function Bar({ there, visit }: { there: boolean; visit: number }) {
+    const page = useRef<HTMLDivElement>(null);
+    useBrought(page, ".ticked", there, visit);
+    return <div ref={page}>{there && <span class="ticked">1 ticked</span>}</div>;
+  }
+  const draw = (there: boolean, visit = 1) => act(() => render(<Bar there={there} visit={visit} />, el));
+  it("fades in after a tick, and not with another note, on its way out or while someone types", () => {
+    draw(false);
+    press();
+    draw(true);
+    expect(played).toEqual(["ticked"]);
+    draw(false);
+    draw(true, 2);
+    expect(played).toEqual(["ticked"]);
+    draw(false, 2);
+    typeKey();
+    draw(true, 2);
+    expect(played).toEqual(["ticked"]);
   });
 });

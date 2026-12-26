@@ -10,14 +10,14 @@ import { problemWith } from "../src/comments/model";
 import { FakeRoom, Shared } from "./fakeComments";
 
 const mocks = vi.hoisted(() => ({
-  write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
+  write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
   collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
   call: vi.fn(), cap: vi.fn(), did: vi.fn(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError },
+  fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
@@ -88,7 +88,8 @@ beforeEach(() => {
   mocks.write.mockImplementation(async (p: string, t: string) => { disk[rel(p)] = t; });
   mocks.collab = {
     scope: () => scope, onScope: (fn: (s: unknown) => void) => { onScope.add(fn); return () => { onScope.delete(fn); }; },
-    room: vi.fn(async (_name: string, opts: { validate: (id: string, v: unknown) => string | null }) => { const r = new FakeRoom(sharedOf(scope.key), scope, opts.validate); prepare(r); mine.push(r); return r; }),
+    // The changes to look at have a space of their own (looks.ui.test.tsx): nothing of it is among the comments.
+    room: vi.fn(async (name: string, opts: { validate: (id: string, v: unknown) => string | null }) => { if (name !== "comments") return new FakeRoom(sharedOf(`${name}:${scope.key}`), scope, opts.validate); const r = new FakeRoom(sharedOf(scope.key), scope, opts.validate); prepare(r); mine.push(r); return r; }),
   };
 });
 afterEach(async () => { act(() => render(null, root)); root.remove(); });
@@ -224,6 +225,66 @@ describe("writing a comment", () => {
   });
 });
 
+describe("words typed while others are on their way", () => {
+  /** The next change waits until it is let go. */
+  const hold = () => {
+    const r = room(), update = r.update.bind(r);
+    let go = () => {};
+    r.update = async (...a) => { r.update = update; await new Promise<void>((done) => { go = done; }); return update(...a); };
+    return () => act(async () => { go(); });
+  };
+  const written = () => [...sharedOf("w:ws-a").entries.values()].map((e) => (e.value as { text?: string }).text);
+  it("keeps them for the next comment, and leaves the box open", async () => {
+    await mount(); await open("plan.txt"); await caret(2); await commentKey();
+    await until(() => expect(box("Your comment")).not.toBeNull());
+    await typeAt(box("Your comment"), "First");
+    const go = hold();
+    await press(button("Post comment"));
+    await typeAt(box("Your comment"), "First and a second thing");
+    await go();
+    await until(() => expect(box("Your comment")?.value).toBe("and a second thing"));
+    expect(written()).toEqual(["First"]);
+    await press(button("Post comment"));
+    await until(() => expect(written()).toEqual(["First", "and a second thing"]));
+    expect(box("Your comment")).toBeNull();
+  });
+  it("keeps a reply that was being written when the comment is deleted, to copy or to put away", async () => {
+    const id = wrote("w:ws-a", "plan.txt", 2, "Look here"), other = wrote("w:ws-a", "plan.txt", 3, "And here");
+    await mount(); await open("plan.txt"); await openFirst();
+    await typeAt(box("Your reply"), "Yes, but why?");
+    sharedOf("w:ws-a").entries.delete(`t.${id}`); await arrive();
+    expect(threads().map((t) => t.dataset.thread)).toEqual([other]);
+    const left = () => panel()?.querySelector(".ed-cm-left");
+    expect(text(left())).toBe("Not sentYour reply to a comment that was deleted.Yes, but why?Put awayCopy");
+    await press(button("Put away", left() ?? undefined));
+    expect(left()).toBeNull();
+    expect(room().sent.filter((x) => x.id?.startsWith("r."))).toEqual([]);
+  });
+  it("keeps them in a reply and in an edit", async () => {
+    wrote("w:ws-a", "plan.txt", 2, "Look here");
+    await mount(); await open("plan.txt"); await openFirst();
+    await typeAt(box("Your reply"), "Yes");
+    let go = hold();
+    await press(button("Reply"));
+    await typeAt(box("Your reply"), "Yes, and one more");
+    await go();
+    await until(() => expect(box("Your reply")?.value).toBe(", and one more"));
+    await press(threads()[0]?.querySelector(`[aria-label="Edit"]`));
+    await typeAt(box("Edit your words"), "Yes please");
+    go = hold();
+    await press(button("Save"));
+    await typeAt(box("Edit your words"), "Yes please, today");
+    await go();
+    await until(() => expect(written()).toEqual(["Look here", "Yes please"]));
+    expect(box("Edit your words")?.value).toBe("Yes please, today");
+    await press(button("Save"));
+    await until(() => expect(written()).toEqual(["Look here", "Yes please, today"]));
+    expect(box("Edit your words")).toBeNull();
+    // What is typed stays while the app is open, so it is taken out for the tests after this.
+    await typeAt(box("Your reply"), "");
+  });
+});
+
 describe("with a teammate", () => {
   it("shows a comment as it arrives, counts it as new until it is read, and says it once", async () => {
     await mount(); await open("plan.txt");
@@ -251,8 +312,10 @@ describe("with a teammate", () => {
     expect(document.activeElement).toBe(threads()[0]?.querySelector(".ed-cm-head"));
     expect(root.querySelector(".cm-commented")?.textContent).toBe("beta line two");
     await type(threads()[0]?.querySelector("textarea"), "Yes, done");
-    await press(button("Reply"));
+    // The button has nothing to send after it: the keyboard goes to the box, not nowhere.
+    button("Reply")?.focus(); await press(button("Reply"));
     await until(() => expect(sharedOf("w:ws-a").entries.size).toBe(2));
+    expect(document.activeElement).toBe(threads()[0]?.querySelector("textarea"));
     expect([...sharedOf("w:ws-a").entries.values()][1]).toMatchObject({ by: ADA.id, value: { on: id, text: "Yes, done", by: ADA } });
     await press(button("Resolve"));
     await until(() => expect(marked()).toHaveLength(0));
@@ -371,7 +434,7 @@ describe("when it cannot be as usual", () => {
     await mount(); await open("plan.txt");
     await act(async () => { room().setStatus("offline"); });
     await caret(2); await commentKey();
-    await until(() => expect(text(panel())).toContain("You are offline. What you write is sent when you are back."));
+    await until(() => expect(text(panel())).toContain("You are offline. What you write is sent when you are back online."));
     await type(panel()?.querySelector("textarea"), "From the train"); await press(button("Post comment"));
     await until(() => expect(text(threads()[0])).toContain("Not sent yet"));
     expect(sharedOf("w:ws-a").entries.size).toBe(0);
@@ -438,8 +501,9 @@ describe("when it cannot be as usual", () => {
     wrote("w:ws-a", "plan.txt", 2, "Hello");
     await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("Held back"));
-    await press(button("Let it go"));
+    button("Let it go")?.focus(); await press(button("Let it go"));
     await until(() => expect(text(panel())).not.toContain("Held back"));
+    await until(() => expect(document.activeElement).toBe(panel()?.querySelector("h2")));
   });
   it("offers to try again when the comments could not be opened", async () => {
     const api = mocks.collab as { room: ReturnType<typeof vi.fn> };
@@ -970,10 +1034,8 @@ describe("a task from a comment", () => {
     await until(() => expect(document.activeElement).toBe(button("More for this comment")));
     expect(tasks).toEqual([{ id: "task_1", columnId: "todo", title: "Round this up", notes: `From a comment on plan.txt, line 2.\n\nOpen the comment: mini://open?app=dev.mini.editor&item=comment%3A${id}&ws=ws-a` }]);
     expect(text(threads()[0])).toContain("Task made by you");
-    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    await press(button("Copy link to task"));
-    expect(copy).toHaveBeenLastCalledWith("mini://open?app=dev.mini.teamboard&item=task%3Atask_1&ws=ws-a");
-    expect(mocks.toast).toHaveBeenLastCalledWith("Link copied. Paste it in Mini's search to open the task.");
+    await press(button("Open the task on the Board"));
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "task_1" } });
     expect((await menuOf()).map((x) => text(x))).toEqual(["Copy link"]);
   });
   it("sends the lines and the person only when chosen", async () => {
@@ -986,6 +1048,21 @@ describe("a task from a comment", () => {
     await press(button("Make task"));
     await until(() => expect(tasks).toHaveLength(1));
     expect(tasks[0]).toMatchObject({ assignee: "user:u-ben", notes: expect.stringContaining("beta line two") });
+  });
+  it("still says that no task was made when the form was closed on the way", async () => {
+    const tasks = board();
+    await start();
+    const answer = mocks.call.getMockImplementation();
+    let fail = () => {};
+    mocks.call.mockImplementation((what: string, input: unknown) => (what === CREATE ? new Promise((_, no) => { fail = () => no(Object.assign(new Error("no"), { code: "forbidden" })); }) : answer?.(what, input)));
+    await press(button("Make task"));
+    await until(() => expect(text(dialog())).toContain("Making"));
+    await settle(30);
+    await press([...(dialog()?.querySelectorAll("button") ?? [])].find((b) => text(b) === "Close"));
+    expect(dialog()).toBeNull();
+    await act(async () => { fail(); });
+    await until(() => expect(mocks.toastError).toHaveBeenLastCalledWith("You can't add tasks to this Board."));
+    expect(tasks).toEqual([]);
   });
   it("shows a teammate's task arriving, and stops the form", async () => {
     const tasks = board(), id = await start();

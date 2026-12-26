@@ -1,6 +1,7 @@
 // A day in plain words: "friday", "next friday", "in 3 weeks", "12 march", "the 14th", "3/2", in the person's own language and in
 // English. Dates themselves are read by the templates' reader (templates/dates.ts); here are the words around them. The answer
 // is always shown before it is used, so where a phrase could mean two days the plainer one is taken.
+import { homeDates } from "@mini/types/region";
 import { findDates } from "../templates/dates";
 import { addDays, addMonths, dateOf, nextWeekday, realDay } from "./model";
 
@@ -8,7 +9,7 @@ type NotDay = "empty" | "unknown" | "past" | "today" | "far";
 export type When = { day: string; why?: undefined } | { day: null; why: NotDay };
 const YEARS_MOST = 10;
 
-const languages = (): string[] => { try { return [...(navigator.languages ?? []), navigator.language].filter(Boolean); } catch { return []; } };
+const languages = (): string[] => { try { return [homeDates(), ...(navigator.languages ?? []), navigator.language].filter((l): l is string => !!l); } catch { return []; } };
 const bare = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\s\u00a0]+/g, " ").trim().replace(/[.,!]+$/, "").trim();
 
 const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

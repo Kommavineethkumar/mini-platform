@@ -57,6 +57,12 @@ describe("a hand-off to the Agent is used once", () => {
   });
 });
 
+it("a thing to make an app from is offered once: a table's rows do not stay in the saved layout", () => {
+  const BUILDER = "dev.mini.builder", sent = { intent: "make.app", data: { v: 1, title: "Suppliers", sheet: { rows: [["Ana"]] } }, from: "dev.mini.notes" };
+  expect(withoutHandoff(BUILDER, sent)).toBeUndefined();
+  expect(restingParams(BUILDER, sent)).toBeUndefined();
+});
+
 describe("a tab another app asked for in the Terminal is opened once", () => {
   const TERMINAL = "dev.mini.terminal", asked = { intent: "open.terminal", data: { cwd: "/w", command: "npm test" }, from: "dev.mini.files" };
   it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
@@ -70,6 +76,12 @@ describe("a tab another app asked for in the Terminal is opened once", () => {
     const changes = { intent: "show.changes", data: { paths: ["/w/a.ts"] }, from: "dev.mini.agent" };
     expect(withoutHandoff("dev.mini.editor", changes)).toBeUndefined();
     expect(restingParams("dev.mini.editor", { ...changes, path: "b.ts" })).toEqual({ path: "b.ts" });
+  });
+  it("opens links together once, too: a restored pane does not open them again", () => {
+    const links = { intent: "open.links", data: { title: "Trip plan", links: [{ url: "https://a.example/" }] }, from: "dev.mini.notes" };
+    expect(withoutHandoff("dev.mini.browser", links)).toBeUndefined();
+    expect(withoutHandoff("dev.mini.browser", { ...links, tabId: "t1" })).toEqual({ tabId: "t1" });
+    expect(restingParams("dev.mini.browser", links)).toBeUndefined();
   });
   it("puts a commit message in the box once, not again when the pane starts again", () => {
     const message = { intent: "commit.message", data: { text: "Fix the total" }, from: "dev.mini.agent" };
@@ -109,6 +121,12 @@ it("a change suggested to a shared app opens Builder's box once, not each time i
   const sent = { intent: "builder.suggest", data: { app: "dev.mini.built.a1" }, from: "dev.mini.built.a1" };
   expect(withoutHandoff("dev.mini.builder", sent)).toBeUndefined();
   expect(restingParams("dev.mini.builder", { ...sent, project: "p1" })).toEqual({ project: "p1" });
+});
+
+it("a booking from a page, with its code, is not kept with the pane of Trips or in anything saved", () => {
+  const sent = { intent: "pick.booking", data: { title: "Your trip", url: "https://air.example/trip", bookings: [{ type: "flight", title: "Flight AI 121", code: "HX7K2P" }] }, from: "dev.mini.browser" };
+  expect(withoutHandoff("dev.mini.trips", sent)).toBeUndefined();
+  expect(restingParams("dev.mini.trips", { ...sent, trip: "t1" })).toEqual({ trip: "t1" });
 });
 
 describe("a link to put on a task is asked about once", () => {
@@ -154,5 +172,21 @@ describe("a session to begin in Creative fills its form once", () => {
     expect(withoutHandoff(CREATIVE, open)).toBe(open);
     expect(withoutHandoff("dev.mini.notes", begin)).toBe(begin);
     expect(restingParams("dev.mini.notes", begin)).toBe(begin);
+  });
+});
+
+describe("something to start is started once", () => {
+  const NOTES = "dev.mini.notes", note = { startWith: "note" };
+  it("leaves the pane of any app once its frame has it, and is not kept in anything saved", () => {
+    expect(withoutHandoff(NOTES, note)).toBeUndefined();
+    expect(withoutHandoff("dev.mini.reader", { startWith: "sample", path: "mini:reading-in-mini.pdf" })).toEqual({ path: "mini:reading-in-mini.pdf" });
+    const l = toLayout({ mode: 1, items: [{ id: "a", appId: NOTES, viewId: "main", slot: "pane", params: note }] });
+    expect(fromLayout(l).items[0]?.params).toBeUndefined();
+  });
+  it("does not touch the note that was open, or one that was started under a name: that is the note to come back to", () => {
+    for (const p of [{ noteId: "n1", title: "Offsite" }, { startWith: "note", title: "Notes from my reading" }]) {
+      expect(withoutHandoff(NOTES, p)).toBe(p);
+      expect(restingParams(NOTES, p)).toBe(p);
+    }
   });
 });

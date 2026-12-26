@@ -3,7 +3,7 @@
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole } from "@mini/types";
-import { Interpreter } from "../src/core/lang/interp";
+import { Interpreter } from "@mini/moldscript";
 import { newPage, newSnippet } from "../src/core/notebook";
 import { entryOf, MINE_MOST, pinKey, type PinEntry } from "../src/core/pins";
 import { Session } from "../src/core/session";

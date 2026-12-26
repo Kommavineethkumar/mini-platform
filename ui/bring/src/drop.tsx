@@ -3,24 +3,11 @@ import { FilePicker } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import "./drop.css";
+import { filesUnder } from "./folder";
 
-/** Most files taken from one drop of folders. */
-export const DROP_FILES_MAX = 5000;
+export { DROP_FILES_MAX } from "./folder";
 
 const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-
-const entriesIn = (dir: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> => {
-  const reader = dir.createReader(), all: FileSystemEntry[] = [];
-  // One read gives at most about a hundred; an empty answer is the end.
-  return new Promise((done) => {
-    const more = (): void => reader.readEntries((some) => {
-      all.push(...some);
-      if (some.length && all.length < DROP_FILES_MAX) more();
-      else done(all);
-    }, () => done(all));
-    more();
-  });
-};
 
 export interface BroughtFile {
   file: File;
@@ -32,20 +19,8 @@ export interface BroughtFile {
 export async function filesFromDrop(data: DataTransfer | null): Promise<BroughtFile[]> {
   if (!data) return [];
   const plain = Array.from(data.files, (file) => ({ file, path: file.name }));
-  const roots = Array.from(data.items ?? []).map((i) => i.webkitGetAsEntry?.() ?? null);
-  if (!roots.some((r) => r?.isDirectory)) return plain;
-  const out: BroughtFile[] = [];
-  const walk = async (entry: FileSystemEntry): Promise<void> => {
-    if (out.length >= DROP_FILES_MAX || entry.name.startsWith(".")) return;
-    if (entry.isFile) {
-      const file = await new Promise<File | null>((done) => (entry as FileSystemFileEntry).file(done, () => done(null)));
-      if (file) out.push({ file, path: entry.fullPath.replace(/^\/+/, "") || file.name });
-      return;
-    }
-    for (const child of await entriesIn(entry as FileSystemDirectoryEntry)) await walk(child);
-  };
-  for (const root of roots) if (root) await walk(root);
-  return out;
+  const roots = Array.from(data.items ?? []).flatMap((i) => i.webkitGetAsEntry?.() ?? []);
+  return roots.some((r) => r.isDirectory) ? filesUnder(roots) : plain;
 }
 
 export interface BringFilesProps {

@@ -5,7 +5,6 @@
 // Files alone touches the disk (`files.made.keep.v1`, `files.made.look.v1`, apps/files/src/made/). The path and the revision it
 // answers stay in Canvas's own storage on this device; the board other people have open never carries them.
 import { mini, type Kv } from "@mini/sdk";
-import { PPTX_TYPE } from "@mini/deck";
 import type { TeamLook } from "@mini/types";
 import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -16,14 +15,17 @@ import { appAway } from "./copyWay";
 import { exportPng, previewPng, slidesFile } from "./exportImage";
 import type { ThingsNow } from "./thingDraw";
 import type { ExportScope } from "./exportScope";
-import { slidesIn } from "./exportSlides";
 import { handoffId } from "./handoff";
 import type { ShapeId } from "./model";
 import type { Palette } from "./render";
+import { slidesIn } from "./slides";
 import type { Layout } from "./spatial";
-import { SaveToFilesDialog, type Looked, type Saved, type SaveToFilesProps } from "./SaveToFiles";
+import type { Looked, Saved, SaveToFilesProps } from "./SaveToFiles";
+import { lateView } from "./late";
 import { BOARD_GONE, drawnOf, drawnWith, fileCopy, fileScope, filesProblem, firstKind, isClear, MOST_BYTES, NOTHING_HERE, readKept, readLook, recordFrame, savedWords, standingOf, startName, tooLargeWords, type FileKind, type Standing } from "./saveFiles";
 import { FILES_APP } from "./tableLink";
+
+const SaveToFilesDialog = lateView("Save to Files", () => import("./SaveToFiles").then((m) => m.SaveToFilesDialog), (p: SaveToFilesProps) => p.onClose());
 
 export interface SaveToFilesHost {
   /** The Labs switch. */
@@ -123,7 +125,7 @@ export function useSaveToFiles(host: SaveToFilesHost): SaveToFiles {
       const data = await base64Of(blob);
       // Another board may have opened, or this one closed to the person, while it was drawn.
       if (!still()) return { is: "refused", why: BOARD_GONE };
-      const kept = readKept(await files("files.made.keep.v1", { name: called, mediaType: kind === "slides" ? PPTX_TYPE : "image/png", data, ...(over ? { replace: { path: over.ref, revision: over.stamp } } : {}) }));
+      const kept = readKept(await files("files.made.keep.v1", { name: called, mediaType: kind === "slides" ? blob.type : "image/png", data, ...(over ? { replace: { path: over.ref, revision: over.stamp } } : {}) }));
       if (!kept) return { is: "refused", why: "Files answered something Canvas cannot read. Look in Files before you try again." };
       const made = { id: over?.id ?? handoffId(), board, workspace, scope, kind, kept, drawn: mark, at: Date.now() }, copy = fileCopy(made);
       // The file is there either way: without a record the next save makes a new one.

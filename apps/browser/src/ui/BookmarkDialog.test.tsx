@@ -53,7 +53,7 @@ it("names the folder in the toast", () => {
 
 it("keeps the reviewed name and folder if a bookmark save cannot be confirmed", async () => {
   let reject!: (cause: Error) => void;
-  const pending = new Promise<void>((_, no) => { reject = no; });
+  const pending = new Promise<undefined>((_, no) => { reject = no; });
   // The original regression dispatches from a synchronous callback that did not observe the promise.
   void pending.catch(() => {});
   const onSave = vi.fn(() => pending);

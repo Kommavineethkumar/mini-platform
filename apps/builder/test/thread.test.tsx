@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Thread (build plan §2, phase U2): each ask, what came of it, and the box for the next one.
+import { usesLine } from "../src/core/app/crossApp";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,6 +123,26 @@ describe("Thread", () => {
     expect(root.textContent).not.toMatch(/On screen|Undone/);
   });
 
+  it("says before the next change is sent which versions leave the chat", () => {
+    const turns = ["a", "b", "c", "d"].map((id) => turn(id)), said = () => texts(".bd-going");
+    show({ turns, head: 3 });
+    expect(said()).toEqual([]);
+    show({ turns, head: 2 });
+    expect(said()).toEqual(["Your next change starts from version 3. Version 4 stays in History."]);
+    show({ turns, head: 1 });
+    expect(said()).toEqual(["Your next change starts from version 2. Versions 3 and 4 stay in History."]);
+    show({ turns, head: 0 });
+    expect(said()).toEqual(["Your next change starts from version 1. Versions 2 to 4 stay in History."]);
+    // Under way, or with nothing made yet, there is nothing to say.
+    show({ turns, head: 0, running: { ask: "A timer" } });
+    expect(said()).toEqual([]);
+    show({ turns: [], head: -1 });
+    expect(said()).toEqual([]);
+    show({ turns, head: 1, docked: true });
+    expect(root.querySelector(".bd-dock-meta .num")?.textContent).toBe("Version 2 of 4");
+    expect(said()).toEqual(["Your next change starts from version 2. Versions 3 and 4 stay in History."]);
+  });
+
   it("leaves Undo to the header, and offers \"Undo this\" only beside a change that did not come out right", async () => {
     const onUndo = vi.fn();
     show({ turns: [turn("a"), turn("b"), turn("c")], head: 2, onUndo });
@@ -159,6 +180,32 @@ describe("Thread", () => {
     show({ unsent: { ask: "A tally", message: "The provider is down." } });
     expect(root.textContent).toContain("there is no app yet");
     expect(button("Try again")).toBeUndefined();
+  });
+
+  it("under the app, offers Show changes from the first change on, not on the version it began with", () => {
+    show({ turns: [turn("a")], head: 0, docked: true, onShowChanges: vi.fn() });
+    expect(root.querySelector(".bd-dock-turn")).toBeTruthy();
+    expect(buttons("Show changes")).toHaveLength(0);
+    show({ turns: [turn("a"), turn("b")], head: 1, docked: true, onShowChanges: vi.fn() });
+    expect(buttons("Show changes")).toHaveLength(1);
+  });
+
+  it("in a narrow window with the app on show, says what a new version did over the box, until it is dismissed or read in the chat", async () => {
+    const news = () => root.querySelector(".bd-thread-news")?.textContent ?? "";
+    show({ turns: [turn("a")], head: 0, apart: true, onShowChanges: vi.fn() });
+    expect(news()).toBe("");
+    show({ turns: [turn("a"), turn("b", { say: "Added a total." })], head: 1, apart: true, onShowChanges: vi.fn() });
+    expect(news()).toContain("Added a total.");
+    expect(news()).toContain("Version 2");
+    await click("Dismiss");
+    expect(news()).toBe("");
+    expect(document.activeElement).toBe(box());
+    const three = [turn("a"), turn("b"), turn("c", { say: "Added a chart." })];
+    show({ turns: three, head: 2, apart: true });
+    expect(news()).toContain("Added a chart.");
+    show({ turns: three, head: 2 });
+    show({ turns: three, head: 2, apart: true });
+    expect(news()).toBe("");
   });
 
   it("opens the changes of the turn asked for", async () => {
@@ -207,12 +254,16 @@ describe("Thread", () => {
   it("asks before an app that reads from other apps is kept, with Allow and Not now", async () => {
     const onAllow = vi.fn();
     const onNotNow = vi.fn();
-    show({ running: { ask: "My notes at a glance", uses: 'read "List notes" from Notes' }, onAllow, onNotNow });
-    expect(root.textContent).toContain('This lets the app read "List notes" from Notes. It can only read, never change anything there.');
+    show({ running: { ask: "My notes at a glance", uses: usesLine([{ id: "notes.list.v1", title: "List notes", app: "Notes" }]) }, onAllow, onNotNow });
+    expect(root.textContent).toContain("This lets the app read \"List notes\" from Notes. It can only read, never change anything there.");
+    expect(root.textContent).not.toContain("once more");
     await click("Allow");
     expect(onAllow).toHaveBeenCalledOnce();
     await click("Not now");
     expect(onNotNow).toHaveBeenCalledOnce();
+    // Website data: Mini asks about each source itself, so the second question comes as no surprise.
+    show({ running: { ask: "My rates", uses: usesLine([{ id: "browser.sitedata.read.v1", title: "Exchange rates", app: "rates.example" }]), usesWeb: true } });
+    expect(root.textContent).toContain('This lets the app read "Exchange rates" from rates.example. It can only read, never change anything there. Mini asks you once more when the app first opens.');
   });
 
   it("names the exact site and the app's reason before a new app that reaches outside itself is kept", async () => {

@@ -3,9 +3,11 @@
 // saved, git's own folder changed (a commit, a branch), the person came back to the window. Never a clock. Git is only read, and
 // with the switch off, or no repository, nothing here is asked and everything is as before.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { holderOf } from "@mini/kit/src/gitFolders";
 import { mini } from "@mini/sdk";
 import { labSwitchOn, useLabSwitch } from "../labSwitch";
 import { WORKSPACE } from "../policy";
+import { lookAll } from "./gitHere";
 import { changesIn, changesOf, countsOf, newestFirst, NO_COMMIT, rowOf, whyNot, type Change, type ChangedRow, type Why } from "./model";
 
 export const GIT_KEY = "labsGitMarks";
@@ -17,7 +19,9 @@ const SETTLE_MS = 250;
 export const TIMED = 400;
 const AT_ONCE = 12;
 
-const NONE: ReadonlyMap<string, Change> = new Map(), NO_COUNTS: ReadonlyMap<string, number> = new Map();
+const NONE: ReadonlyMap<string, Change> = new Map(), NO_COUNTS: ReadonlyMap<string, number> = new Map(), NO_PROJECTS: readonly string[] = [];
+/** An app may hold 16 watches: this many projects are followed, the one on screen first. The others are asked again on coming back. */
+const WATCHED = 6;
 
 export interface GitHost {
   workspace: string | undefined;
@@ -33,7 +37,7 @@ export interface GitHost {
   revision: string | undefined;
 }
 
-interface Look { workspace?: string; head?: string; changes?: ReadonlyMap<string, Change>; why?: Why }
+interface Look { workspace?: string; head?: string; projects?: readonly string[]; changes?: ReadonlyMap<string, Change>; why?: Why }
 
 export interface FilesGit {
   /** The switch is on and Files may read the folder. */
@@ -49,6 +53,8 @@ export interface FilesGit {
   /** The rows of the Changed view, or nothing while their times are read. */
   rows?: ChangedRow[];
   head: string;
+  /** The folders of the projects, where the workspace folder is not in git and holds some that are. */
+  projects: readonly string[];
   /** Another object with every answer of git. */
   answer: unknown;
   refresh: () => void;
@@ -81,8 +87,8 @@ export function useFilesGit(host: GitHost): FilesGit {
     asked.current = Date.now();
     const mine = turn.current, from = mini.context?.workspace, late = () => mine !== turn.current;
     try {
-      const status = await mini.git.status();
-      if (!late()) setLook(status.head ? { workspace: from, head: status.head, changes: changesOf(status) } : { workspace: from, why: NO_COMMIT });
+      const status = await lookAll();
+      if (!late()) setLook(status.head ? { workspace: from, head: status.head, projects: status.projects, changes: changesOf(status) } : { workspace: from, why: NO_COMMIT });
     } catch (e) {
       const why = whyNot(e);
       // One look that failed takes nothing away; that there is no access or no repository does.
@@ -121,13 +127,15 @@ export function useFilesGit(host: GitHost): FilesGit {
   // A commit, or another branch, changes git's own folder and no file of the person's. Where `.git` is no folder (a copy that
   // shares its repository) or can't be watched, coming back to the window tells.
   const mine = look.workspace === workspace ? look : {}, ready = on && !!mine.changes;
+  const all = mine.projects ?? NO_PROJECTS, own = holderOf(`${folder}/`, all), followed = [...(own ? [own] : []), ...all.filter((d) => d !== own)].slice(0, WATCHED).join("\n");
   useEffect(() => {
     if (!ready) return;
-    let stop: (() => void) | undefined, gone = false, timer: ReturnType<typeof setTimeout> | undefined;
+    const stops: (() => void)[] = [];
+    let gone = false, timer: ReturnType<typeof setTimeout> | undefined;
     const heard = () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
-    (async () => mini.fs.watch(`${WORKSPACE}/.git`, heard))().then((off) => { if (gone) off(); else stop = off; }, () => {});
-    return () => { gone = true; clearTimeout(timer); stop?.(); };
-  }, [ready, workspace, refresh]);
+    for (const dir of followed.split("\n")) (async () => mini.fs.watch(`${WORKSPACE}/${dir ? `${dir}/` : ""}.git`, heard))().then((off) => { if (gone) off(); else stops.push(off); }, () => {});
+    return () => { gone = true; clearTimeout(timer); for (const stop of stops) stop(); };
+  }, [ready, workspace, refresh, followed]);
 
   const changes = ready && mine.changes ? mine.changes : NONE;
   const counts = useMemo(() => (changes.size ? countsOf(changes) : NO_COUNTS), [changes]);
@@ -145,7 +153,7 @@ export function useFilesGit(host: GitHost): FilesGit {
   }, [viewing, here, place]);
 
   return {
-    on, ready, why: on ? mine.why : undefined, changes, counts, here, head: mine.head ?? "", answer: mine.changes,
+    on, ready, why: on ? mine.why : undefined, changes, counts, here, head: mine.head ?? "", projects: mine.projects ?? NO_PROJECTS, answer: mine.changes,
     rows: viewing && timed?.at === place ? timed.rows : undefined,
     refresh: () => void refresh(),
   };

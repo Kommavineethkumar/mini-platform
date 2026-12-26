@@ -38,3 +38,25 @@ export function isCleanPageUrl(u: unknown): u is string {
   if (!m || (m[4] !== undefined && !PLAIN_PLACE.test(m[4]))) return false;
   return !(m[3] ?? "").split("&").some((part) => part !== "" && isSecret(plain(part.split("=", 1)[0] ?? "")));
 }
+
+/** Words in an address that say the odd-looking part after them lets someone in: `/reset/…`, `/magic-link/…`. An "author" is not one. */
+const DOOR = /reset|magic|invit|verif|confirm|token|log-?in|sign-?in|auth(?!or)|activat|password/i;
+/** One part of an address that no person wrote: long, with letters and digits mixed, and not words with a number between them. */
+const oddPart = (p: string): boolean => p.length >= 16 && /^[\w.~=-]+$/.test(p) && p.split(/[-_.~=]+/).some((x) => x.length >= 6 && /\d/.test(x) && /[a-z]/i.test(x));
+/** A signed token, wherever it stands. */
+const JWT = /\beyJ[\w-]{8,}\.[\w-]{8,}/;
+
+/**
+ * Whether a link may let whoever has it in: a user name or password, a query or fragment value named like a sign-in, a one-time
+ * part in the path (`/magic-link/9f3a…`), or a signed token. Such a link can be opened once and is never kept: taking the part
+ * out, as `pageUrl` does, would keep a link that no longer works. Works without a URL parser, for app workers.
+ */
+export function carriesSignIn(u: string): boolean {
+  const m = /^https?:[\\/]+([^/?#\\]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/is.exec(u.trim());
+  if (!m) return false;
+  if ((m[1] ?? "").includes("@") || JWT.test(u)) return true;
+  const named = (part: string) => part.split(/[?&;]/).some((x) => x.includes("=") && isSecret(plain(x.split("=", 1)[0] ?? "")));
+  if (named(m[3] ?? "") || named(m[4] ?? "")) return true;
+  const path = plain(m[2] ?? ""), at = path.search(DOOR);
+  return at >= 0 && path.slice(at).split("/").some(oddPart);
+}

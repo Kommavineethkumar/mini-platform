@@ -1,13 +1,23 @@
 // "3 of 24" in the find bar: how many times the text being looked for is in the file, and which of them is selected.
-// CodeMirror's own bar has no count, so this adds one line of text to it and keeps it current while the bar is open.
+// CodeMirror's own bar has no count, so this adds one line of text to it and keeps it current while the bar is open. With none in
+// this file, a button beside it looks in all of them.
 import { getSearchQuery, searchPanelOpen } from "@codemirror/search";
-import type { EditorState } from "@codemirror/state";
+import { type EditorState, Facet } from "@codemirror/state";
 import { type EditorView, type ViewUpdate, ViewPlugin } from "@codemirror/view";
 
 /** Counting stops here: a common letter in a long file is not worth reading the whole file for. */
 export const MATCH_COUNT_MAX = 999;
+const NONE = "No matches";
 /** Typing in a long file does not count again on every key. */
 const SETTLE_MS = 120;
+
+/** Looks for a text in every file of the folder. Without one, the bar only says that there is none here. */
+export const lookInAllFiles = Facet.define<(text: string) => void>();
+/** What to look for in all files: nothing for a pattern, which only this bar reads, or for less than Find in files takes. */
+export function lookFor(state: EditorState): string {
+  const q = getSearchQuery(state), text = q.search.trim();
+  return q.valid && !q.regexp && text.length > 1 && state.facet(lookInAllFiles).length ? text : "";
+}
 
 export function matchCountLabel(state: EditorState, max = MATCH_COUNT_MAX): string {
   const query = getSearchQuery(state);
@@ -20,7 +30,7 @@ export function matchCountLabel(state: EditorState, max = MATCH_COUNT_MAX): stri
     total++;
     if (r.value.from === from && r.value.to === to) at = total;
   }
-  if (!total) return "No matches";
+  if (!total) return NONE;
   return at ? `${at} of ${total}` : `${total} ${total === 1 ? "match" : "matches"}`;
 }
 
@@ -43,7 +53,22 @@ export const matchCount = ViewPlugin.fromClass(class {
       el.className = "cm-match-count";
       bar.querySelector("[name=search]")?.after(el);
     }
-    el.textContent = matchCountLabel(this.view.state);
+    const said = matchCountLabel(this.view.state);
+    el.textContent = said;
+    this.offer(el, said === NONE && !!lookFor(this.view.state));
+  }
+  private offer(count: HTMLElement, on: boolean) {
+    const had = count.parentElement?.querySelector<HTMLElement>(".cm-look-all");
+    if (!on) {
+      if (had && had === had.ownerDocument.activeElement) count.parentElement?.querySelector<HTMLElement>("[name=search]")?.focus();
+      had?.remove();
+      return;
+    }
+    if (had) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "cm-button cm-look-all"; b.textContent = "Look in all files";
+    b.addEventListener("click", () => { const text = lookFor(this.view.state); if (text) this.view.state.facet(lookInAllFiles)[0]?.(text); });
+    count.after(b);
   }
   destroy() { clearTimeout(this.timer); }
 });

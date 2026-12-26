@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Anchor, capture, locate, locateAll, MAX_NEAR, MAX_QUOTE, stillSays } from "../src/comments/anchor";
+import { worked } from "./cpu";
 
 const FILE = `import { a } from "./a";
 
@@ -149,15 +150,15 @@ describe("finding the lines again", () => {
   it("is quick on a huge file with many comments", () => {
     const big = Array.from({ length: 100_000 }, (_, i) => `  row(${i}, "value ${i % 97}");`);
     const anchors = Array.from({ length: 200 }, (_, i): Anchor => ({ ...at(1, 1, big.slice(i * 450, i * 450 + 5)), line: i * 450 + 1, to: i * 450 + 1 }));
-    const t = performance.now();
+    const t = worked();
     expect(locateAll(["new", ...big], anchors).map((p) => p?.line)).toEqual(anchors.map((a) => a.line + 1));
-    expect(performance.now() - t).toBeLessThan(2_000);
+    expect(worked() - t).toBeLessThan(2_000);
   });
   it("is quick on a huge file whose lines are all the same", () => {
     const flat = Array.from({ length: 100_000 }, () => "the same words"), one = at(50_000, 50_000, flat);
-    const t = performance.now();
+    const t = worked();
     expect(locateAll(flat, Array.from({ length: 200 }, () => one)).every((p) => p?.line === 50_000)).toBe(true);
-    expect(performance.now() - t).toBeLessThan(2_000);
+    expect(worked() - t).toBeLessThan(2_000);
   });
 });
 

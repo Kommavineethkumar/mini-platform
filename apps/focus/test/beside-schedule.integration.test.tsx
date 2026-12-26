@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // Focus with Schedule beside it, a real Portal and a real Mini each: the times Asha is offered go round what she and Ben have, and what
 // she keeps free is in her own Schedule alone. Schedule's own page and worker answer. Skipped without MINI_E2E_BINARY.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
@@ -47,18 +49,24 @@ const openSchedule = async (mini: Mini) => {
   return p;
 };
 
-it.skipIf(!process.env.MINI_E2E_BINARY)("a time that suits both, kept free by one and taken out again", async () => {
-  // The pages live on a Monday at eight, whatever day it is: Focus looks for times on working days.
+/** The pages live on a Monday at eight, whatever day it is: Focus looks for times on working days. `day`: as Schedule writes a day. */
+function onMonday() {
   const Real = globalThis.Date, now = new Real();
   const monday = new Real(now.getFullYear(), now.getMonth(), now.getDate() + 8 - (now.getDay() || 7), 8, 0, 5).getTime(), ahead = monday - Real.now();
   class Moved extends Real { constructor(...a: unknown[]) { super(...((a.length ? a : [Real.now() + ahead]) as [number])); } static now() { return Real.now() + ahead; } }
   const at = (h: number, m = 0, days = 0) => { const d = new Real(monday); return new Real(d.getFullYear(), d.getMonth(), d.getDate() + days, h, m).getTime(); };
+  const day = (ms: number) => { const d = new Real(ms), two = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+  return { at, day, begin: () => { globalThis.Date = Moved as DateConstructor; }, end: () => { globalThis.Date = Real; } };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a time that suits both, kept free by one and taken out again", async () => {
+  const { at, day, begin, end } = onMonday();
   const t = await team({ people: ["Asha", "Ben"], apps: [FOCUS, SCHEDULE] });
   const pages: { close: () => void }[] = [];
   try {
     const asha = t.of("Asha"), ben = t.of("Ben");
     const [calA, calB] = [await asha.mini(SCHEDULE), await ben.mini(SCHEDULE)];
-    globalThis.Date = Moved as DateConstructor;
+    begin();
     // Both are in a meeting from nine to ten. Ben shares that he is busy from ten to eleven, and never why.
     const shared = await calA.collab.room("schedule");
     await shared.update("m", { title: "Planning", kind: "meeting", start: at(9), end: at(10), host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] });
@@ -66,7 +74,6 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a time that suits both, kept free by on
     await busy.update(`benscomputer~${ben.id}`, { to: at(0, 0, 20), spans: [[at(10), at(11)]] });
     pages.push(await openSchedule(calA));
     const list = () => asha.action("schedule.events.list.v1", { from: day(at(9)), to: day(at(9)) }) as Promise<{ events: { title: string; private?: boolean }[]; othersBusy?: { person: string }[] }>;
-    const day = (ms: number) => { const d = new Real(ms), two = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
     await until("Ben's time in Asha's Schedule", async () => { const l = await list(); return l.events.length === 1 && l.othersBusy?.[0]?.person === "Ben"; });
 
     // Asha plans one: the first time offered is after both. A press fills the form, and Propose is still hers to press.
@@ -109,10 +116,77 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a time that suits both, kept free by on
     await until("only the meeting is left", async () => (await list()).events.length === 1);
     await until("nothing more said of it", () => !/still keeps it free/.test(a.root.querySelector(".coming")?.textContent ?? ""));
     shared.close(); busy.close();
-  } finally { for (const p of pages) p.close(); globalThis.Date = Real; vi.doUnmock("@mini/sdk"); await t.end(); }
+  } finally { for (const p of pages) p.close(); end(); vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
 
 type Who = { mini: (app: string) => Promise<Mini> };
 /** The plans as the room has them. */
 const calPlans = async (who: Who) => { const room = await (await who.mini(FOCUS)).collab.room("focus-plans", { presenceMs: 0 }), entries = await until("the plan", () => (room.entries().length ? room.entries() : undefined)); room.close(); return entries; };
 const tagOf = (entries: { id: string }[]) => entries[0]?.id.split(":")[0] ?? "";
+
+/** The Schedule beside this Focus knows time that a team keeps free of meetings. */
+const offerIn = (root: HTMLElement) => root.querySelector("[data-kept-free] .in-focus-line")?.textContent ?? "";
+const KEEPS_FREE = readFileSync(join(import.meta.dirname, "../../schedule/manifest.json"), "utf8").includes('"keptFree"');
+it.skipIf(!process.env.MINI_E2E_BINARY || !KEEPS_FREE)("time the team keeps free of meetings comes first in a plan, and who is away is said before it is sent", async () => {
+  const { at, day, begin, end } = onMonday();
+  const t = await team({ people: ["Asha", "Ben"], apps: [FOCUS, SCHEDULE] });
+  const pages: { close: () => void }[] = [];
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [calA, calB] = [await asha.mini(SCHEDULE), await ben.mini(SCHEDULE)];
+    begin();
+    // The team keeps Monday from eight to eleven free. Ben is away on Tuesday. A meeting in the afternoon is how Schedule knows his name.
+    const shared = await calA.collab.room("schedule"), kept = await calA.collab.room("schedule-kept"), away = await calB.collab.room("schedule-away");
+    await shared.update("m", { title: "Planning", kind: "meeting", start: at(15), end: at(16), host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] });
+    await kept.update("team", { name: "Asha", times: [{ id: "one", days: [1], from: 480, to: 660, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }] });
+    await away.update(`trip~${ben.id}`, { from: day(at(9, 0, 1)), to: day(at(9, 0, 1)), name: "Ben" });
+    pages.push(await openSchedule(calA), await openSchedule(calB));
+    type List = { keptFree?: unknown[]; away?: { person: string }[] };
+    for (const who of [asha, ben]) await until("the day in Schedule", async () => { const l = await who.action("schedule.events.list.v1", { from: day(at(9)), to: day(at(9, 0, 1)) }) as List; return l.keptFree?.length === 1 && l.away?.[0]?.person === "Ben"; });
+
+    const a = await openFocus(await asha.mini(FOCUS)), b = await openFocus(await ben.mini(FOCUS));
+    pages.push(a, b);
+    for (const p of [a, b]) await until("the offer", () => /^Your team keeps this time free of meetings, until 11:00/.test(offerIn(p.root)));
+
+    // Planning one: that time first, with why, and tomorrow Ben is away.
+    await a.press("Propose a time");
+    const first = await until("times that suit", () => a.root.querySelector<HTMLButtonElement>(".propose-fit button"));
+    expect(first.closest(".propose-kept")?.textContent).toMatch(/^9:00.*Your team keeps this free of meetings$/);
+    const on = [...a.root.querySelectorAll("fieldset label")].find((l) => l.firstChild?.textContent === "Day")?.querySelector("select");
+    if (!on) throw new Error("No day");
+    on.value = "1"; on.dispatchEvent(new Event("change", { bubbles: true }));
+    await until("who is away", () => a.root.querySelector(".propose-clash")?.textContent === "Ben is away tomorrow.");
+    for (const room of [shared, kept, away]) room.close();
+  } finally { for (const p of pages) p.close(); end(); vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY || !KEEPS_FREE)("in time the team keeps free of meetings one starts, and the other joins", async () => {
+  // Blocks run by the computer's own clock. The time is agreed on in a zone where it is about noon now, so that it is never cut by midnight.
+  const now = new Date(), off = 12 - now.getUTCHours(), zone = off ? `Etc/GMT${off > 0 ? "-" : "+"}${Math.abs(off)}` : "UTC", noon = 720 + now.getUTCMinutes();
+  const t = await team({ people: ["Asha", "Ben"], apps: [FOCUS, SCHEDULE] });
+  const pages: { close: () => void }[] = [];
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [calA, calB] = [await asha.mini(SCHEDULE), await ben.mini(SCHEDULE)];
+    const kept = await calA.collab.room("schedule-kept");
+    await kept.update("team", { name: "Asha", times: [{ id: "one", days: [1, 2, 3, 4, 5, 6, 7], from: noon - 30, to: noon + 60, zone }] });
+    pages.push(await openSchedule(calA), await openSchedule(calB));
+    for (const who of [asha, ben]) await until("the time in Schedule", async () => ((await who.action("schedule.events.list.v1", {})) as { keptFree?: unknown[] }).keptFree?.length);
+    const a = await openFocus(await asha.mini(FOCUS)), b = await openFocus(await ben.mini(FOCUS));
+    pages.push(a, b);
+    for (const p of [a, b]) await until("the offer", () => /^Your team keeps this time free of meetings, until /.test(offerIn(p.root)));
+
+    // Ben lets others see it and starts; Asha's one line is about him then, and her block ends when his does.
+    (await until("the switch", () => b.root.querySelector<HTMLButtonElement>(".in-focus [role=switch]:not(:disabled)"))).click();
+    await b.press("Focus until ");
+    await until("Ben in it", () => offerIn(a.root) === "Ben is focusing in the time your team keeps free of meetings");
+    await a.press("Join");
+    await until("Asha's block", () => a.root.querySelector(".timer"));
+    const ends = async (who: typeof asha) => Date.parse(((await who.action("focus.session.status.v1", {})) as { session: { endsAt: string } }).session.endsAt);
+    // Whole minutes from the press: within one of each other, and of the end of the time that is kept.
+    const [hers, his] = [await ends(asha), await ends(ben)], over = Math.floor(now.getTime() / 60_000) * 60_000 + 60 * 60_000;
+    for (const at of [hers, his]) expect(Math.abs(at - over)).toBeLessThanOrEqual(60_000);
+    for (const p of [a, b]) expect(offerIn(p.root)).toBe("");
+    kept.close();
+  } finally { for (const p of pages) p.close(); vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);

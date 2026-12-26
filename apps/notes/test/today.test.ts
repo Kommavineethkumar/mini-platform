@@ -24,7 +24,7 @@ describe("which note is a day's note", () => {
     expect(dayBook(null)).toEqual({ notes: {} });
   });
   it("takes the book first, a renamed note included, then notes titled with the day they were made", () => {
-    const notes = [note("a", "Renamed\nx", "2026-12-23"), note("b", `${dayTitle("2026-12-21")}\nx`, "2026-12-21"), note("c", `${dayTitle("2026-12-20")}`, "2026-12-24")];
+    const notes = [note("a", "Renamed\nx", "2026-12-23"), note("b", `${dayTitle("2026-12-21")}\nx`, "2026-12-21"), note("c", "Plans for Friday", "2026-12-24")];
     expect(dayNotes({ notes: { "2026-12-23": "a", "2026-12-22": "deleted" } }, notes, (id) => id === "deleted")).toEqual([{ day: "2026-12-21", id: "b" }, { day: "2026-12-23", id: "a" }]);
   });
 });

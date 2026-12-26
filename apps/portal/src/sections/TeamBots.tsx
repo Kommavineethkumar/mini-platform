@@ -3,7 +3,7 @@ import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Sel
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead, type Resource } from "../kitx";
+import { Async, confirmDialog, copyText, EmptyState, Failed, Note, Page, PageHead, run, SearchBox, toast, type Resource, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtTime, plural } from "../util";
@@ -68,8 +68,8 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
             <>
               <PageHead icon="zap" title="Team bots" sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
                 right={canPublish && bots.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
-              {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
-              {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" page /></div>}
+              {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots.</Note>}
+              {bots.length > 0 && <div class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Search bots" page /></div>}
               {bots.length === 0 ? (
                 <EmptyState icon="zap" title="No team bots yet" sub={canPublish ? "Publish a role your team keeps repeating: a release manager, a triager, a weekly summariser." : "When someone publishes a bot for your team it appears here."}
                   action={canPublish ? <Button kind="primary" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
@@ -111,18 +111,18 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
   };
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
+      <div class="pt-bothead">
         <BotAvatar {...botDrawn(bot)} size="lg" />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{bot.name}</h3>
+        <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{bot.name}</h3>
+        {bot.canEdit && <span class="pt-bothead-acts">
+          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
+          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
+        </span>}
+        <div class="pt-bothead-words">
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.role}</div>
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: "var(--pt-fs-sm)", overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
-        {bot.canEdit && <>
-          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
-          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
-        </>}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {access && <Pill kind="ok">You can use</Pill>}
@@ -133,7 +133,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         </span>}
         <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
       </div>
-      <Button size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
+      <Button class="pt-flush" size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
         label={`${open ? "Hide details for" : "Show details for"} ${bot.name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Show details"}
       </Button>
@@ -256,9 +256,7 @@ export function BotSheet({ org, bot, workspaces, roster, onClose, onSaved }: {
         </Fold>
         <div>
           {roster?.loading && <p role="status">Checking workspaces…</p>}
-          {roster?.error && <p role="alert">Could not check workspaces.{" "}
-            <Button size="sm" disabled={busy || roster.loading} onClick={() => void retryRoster()}>Retry workspaces</Button>
-          </p>}
+          {roster?.error && <Failed error="Could not check workspaces."><Button size="sm" disabled={busy || roster.loading} onClick={() => void retryRoster()}>Retry workspaces</Button></Failed>}
           <Select label="Available to" value={f.workspaceId} options={[{ value: "", label: "Whole organisation" }, ...workspaceChoices]}
             onChange={(v) => set("workspaceId", v)} hint="A workspace bot is shown only to people who can see that workspace." />
         </div>

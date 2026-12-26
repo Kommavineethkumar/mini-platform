@@ -128,6 +128,38 @@ describe("session plan", () => {
     expect(room.update).toHaveBeenCalledWith(PLAN_ID, expect.objectContaining({ t: "plan", now: -1, steps: usualSteps("brainstorm") }));
   });
 
+  it("the keyboard goes with a step that is moved, so a second press moves the same one", async () => {
+    await open({ labsHostPlan: true }, [], running(true));
+    await act(() => { button("Plan the steps")?.click(); });
+    const names = () => [...document.body.querySelectorAll<HTMLInputElement>(".plan-editor input")].map((i) => i.value);
+    const move = (label: string) => act(() => { const b = document.body.querySelector<HTMLButtonElement>(`.plan-editor [aria-label="${label}"]`); b?.focus(); b?.click(); });
+    const at = () => document.activeElement?.getAttribute("aria-label");
+    await move("Move step 3 up");
+    expect(at()).toBe("Move step 2 up");
+    await act(() => { (document.activeElement as HTMLElement).click(); });
+    expect(names()).toEqual(["Decide", "Write ideas", "Pick a shortlist"]);
+    expect(at()).toBe("Move step 1 down"); // it cannot go further up
+  });
+
+  it("moves the row itself when a step is moved, and keeps the others when one is removed or added", async () => {
+    const room = await open({ labsHostPlan: true }, [], running(true));
+    await act(() => { button("Plan the steps")?.click(); });
+    const rows = () => [...document.body.querySelectorAll<HTMLElement>(".plan-editor .plan-row")];
+    const press = (label: string) => act(() => { [...document.body.querySelectorAll<HTMLButtonElement>(".plan-editor button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)?.click(); });
+    const [write, pick, decide] = rows();
+    await press("Move step 3 up");
+    expect(rows()).toEqual([write, decide, pick]);
+    await press("Remove step 1");
+    expect(rows()).toEqual([decide, pick]);
+    await press("Add a step");
+    expect(rows().slice(0, 2)).toEqual([decide, pick]);
+    expect(new Set(rows().map((r) => r.dataset.flipKey)).size).toBe(3);
+    await press("Remove step 3");
+    await press("Save the plan");
+    const usual = usualSteps("brainstorm");
+    expect(room.update).toHaveBeenCalledWith(PLAN_ID, expect.objectContaining({ steps: [usual[2], usual[1]] })); // nothing of the editor's own is saved
+  });
+
   it("offers nothing to plan to someone who is not running the session", async () => {
     await open({ labsHostPlan: true }, [], running(false));
     expect(path()).toBeNull();

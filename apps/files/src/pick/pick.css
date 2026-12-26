@@ -31,7 +31,7 @@
 .pick-head .muted { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .pick-grow { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
 .pick-note { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
-.pick-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
+.pick-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-05); }
 .pick-acts .btn { padding: 0 var(--sp-15); flex: 1 1 auto; }
 /* A workspace's name can be long: it is cut, and its title has it whole. */
 .pick-acts .pick-share { max-width: 100%; }

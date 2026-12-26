@@ -3,14 +3,14 @@
 import { useCallback, useMemo } from "preact/hooks";
 import { signal } from "@preact/signals";
 import type { ActionInfo } from "@mini/types";
-import { sidebarCreateLabel } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
 import type { PaletteItem } from "../../state/rank";
 import { activeWorkspaceId, apps, appById, contexts, isRuntimeWindow, phoneMode } from "../../state/store";
 import type { RowAction } from "../picker/Actions";
 import type { Place } from "../picker/Place";
 import type { PaletteGroup } from "./bar";
-import { MAKE_MORE_ID, makeItems, makeOf, makeVerb, newPath, placeMake, type MakePick } from "./make";
+import { mayMake, newLabel } from "../../state/teamWrites";
+import { MAKE_MORE_ID, NOTES, makeItems, makeOf, makeVerb, newPath, placeMake, type MakePick } from "./make";
 import { goTo, openRowActions, openViews } from "./openNowLive";
 import { openNowItems, openOf, placeOpenNow, type OpenView } from "./openNow";
 import { quickOf } from "./quickAdd";
@@ -33,9 +33,9 @@ export function useNowNew(o: { on: boolean; standalone: boolean; q: string; acti
   const mine = contexts.value?.local.find((w) => w.id === activeWorkspaceId.value), folder = !mine || !!mine.folder;
   const all = moreFor.value === o.q, here = apps.value, phone = phoneMode.value;
   const made = useMemo(() => makeItems(o.on ? o.q : "", {
-    actions: o.actions, app, now: Date.now(), usage: o.usage, folder, workspace: !isRuntimeWindow,
+    actions: o.actions, app, now: Date.now(), usage: o.usage, folder, workspace: !isRuntimeWindow, newNote: mayMake(NOTES),
     row: (id) => o.all.find((i) => i.id === id),
-    others: here.flatMap((a) => { const label = app(a.id) ? sidebarCreateLabel(a.manifest) : null; return label ? [{ appId: a.id, app: a.manifest.name, label }] : []; }),
+    others: here.flatMap((a) => { const label = app(a.id) ? newLabel(a) : null; return label ? [{ appId: a.id, app: a.manifest.name, label }] : []; }),
   }, o.quick.map((i) => quickOf(i)?.quick.kind ?? ""), all), [o.on, o.q, o.actions, o.all, o.usage, o.quick, all, here, phone, folder]);
   return useCallback((groups) => placeMake(placeOpenNow(groups, made.items.length ? [] : open, o.q), made, o.q), [open, made, o.q]);
 }

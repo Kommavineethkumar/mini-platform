@@ -2,8 +2,8 @@
 //! zero-rule fast exits, and single-pass agent evaluation in `dispatch.rs`.
 
 use crate::dispatch::glob_match;
+use crate::state::FxHashMap;
 use mini_contract::{Rule, RuleDecision};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -15,10 +15,10 @@ pub(crate) struct RuleMeta {
 #[derive(Default)]
 struct ActorBucket {
     /// Rules whose `action_pattern` has no `*` or `?`, keyed by exact pattern.
-    exact: HashMap<Box<str>, Vec<usize>>,
+    exact: FxHashMap<Box<str>, Vec<usize>>,
     /// Prefix-glob rules (`foo.*` or `foo.bar.*`) indexed by their leading segment before the first `.`
     /// so `app42.*` is never tested against `notes.save.v1` — O(1) even with thousands of namespace wildcards.
-    prefix_by_head: HashMap<Box<str>, Vec<(Box<str>, usize)>>,
+    prefix_by_head: FxHashMap<Box<str>, Vec<(Box<str>, usize)>>,
     /// Catch-all `"*"` rules (always match any action id without running `glob_match`).
     match_all: Vec<usize>,
     /// Remaining arbitrary globs (e.g. `*foo*`, `a?b`).

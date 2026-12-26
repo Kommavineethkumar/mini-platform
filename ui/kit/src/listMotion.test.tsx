@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, Table, useListMotion, type ListMotionOptions } from "./index";
+import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, Table, useListMotion, useMakesRoom, type ListMotionOptions } from "./index";
 
 const ROW = 40;
 interface Played { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
@@ -66,6 +66,42 @@ describe("useListMotion", () => {
     expect(copy.getAttribute("aria-hidden")).toBe("true");
     expect(copy.id).toBe("");
     expect(copy.style.position).toBe("absolute");
+  });
+
+  it("the copy of a removed row still shows what its selects had chosen", () => {
+    const Rows = ({ rows }: { rows: string[] }) => {
+      const ref = useRef<HTMLUListElement>(null);
+      useListMotion(ref, rows);
+      return <ul ref={ref}>{rows.map((k) => <li key={k} data-flip-key={k}><select><option>one</option><option>two</option></select></li>)}</ul>;
+    };
+    act(() => { render(<Rows rows={["a", "b"]} />, root); });
+    (root.querySelectorAll("select")[1] as HTMLSelectElement).selectedIndex = 1;
+    press();
+    act(() => { render(<Rows rows={["a"]} />, root); });
+    expect(copies()[0]?.querySelector("select")?.selectedIndex).toBe(1);
+  });
+
+  it("a row that leaves a box which a fold has set moving is put where it was seen, not that far off it again", () => {
+    const Page = ({ open, rows }: { open: boolean; rows: string[] }) => {
+      const fold = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
+      useMakesRoom(fold, open ? "open" : "");
+      useListMotion(list, rows);
+      return <div><div ref={fold}>{open && <p>more</p>}</div><section><ul ref={list}>{rows.map((k) => <li key={k} data-flip-key={k}>{k}</li>)}</ul></section></div>;
+    };
+    // 30 px further down once the fold is open, and drawn where it stood from the moment that the fold slides it.
+    let slid = false;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const top = this.closest("section") ? 100 + (document.querySelector("p") && !slid ? 30 : 0) : 0;
+      return { left: 0, top, right: 100, bottom: top + ROW, width: 100, height: ROW, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    act(() => { render(<Page open={false} rows={["a", "b"]} />, root); });
+    press();
+    const real = proto.animate as (f: Keyframe[], o: KeyframeAnimationOptions) => unknown;
+    proto.animate = function (this: HTMLElement, f: Keyframe[], o: KeyframeAnimationOptions) { if (this.tagName === "SECTION") slid = true; return real.call(this, f, o); };
+    act(() => { render(<Page open rows={["a"]} />, root); });
+    expect(slid).toBe(true);
+    expect(copies()).toHaveLength(1);
+    expect(Number.parseFloat(copies()[0]?.style.top ?? "x")).toBe(0);
   });
 
   it("a table's removed row fades as a table of its own, its cells as wide as they were", () => {
@@ -181,6 +217,65 @@ describe("useListMotion", () => {
     expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, -100px)" });
   });
 
+  it("columns that are scrolled go sideways only", () => {
+    let beside = false, reads = 0;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const left = beside ? 40 : 0, top = beside ? -1600 : 0; // The page is scrolled anew by the time the new places are read.
+      return { left, top, right: left + 100, bottom: top + 9000, width: 100, height: 9000, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    show(["a"], { layout: "", aside: true }); press();
+    const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const place = read.getMockImplementation() as (this: HTMLElement) => DOMRect;
+    read.mockImplementation(function (this: HTMLElement) { if (++reads > 1) beside = true; return place.call(this); });
+    show(["a"], { layout: "beside", aside: true });
+    expect(of("a")[0]?.frames[0]).toEqual({ transform: "translate(-40px, 0px)" });
+  });
+
+  it("a list that scrolls to the row it is about slides none of the others the way it scrolled", () => {
+    // 4 rows of 40 px in a box of 120: the new one at the end is brought into sight in the same frame.
+    const box = () => root.querySelector("ul") as HTMLElement;
+    let top = 0;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const y = Math.max(0, [...document.querySelectorAll("[data-flip-key]")].indexOf(this)) * ROW - (this.tagName === "LI" ? top : 0);
+      return { left: 0, top: y, right: 100, bottom: y + ROW, width: 100, height: ROW, x: 0, y, toJSON: () => ({}) } as DOMRect;
+    });
+    const scrolls = (to: () => number) => {
+      Object.defineProperty(box(), "scrollTop", { configurable: true, get: () => top });
+      Object.defineProperty(box(), "clientHeight", { configurable: true, value: 120 });
+      Object.defineProperty(box(), "scrollHeight", { configurable: true, get: () => box().querySelectorAll("li").length * ROW });
+      // Once the rows are drawn the box is somewhere else.
+      const add = box().insertBefore.bind(box());
+      box().insertBefore = ((n: Node, ref: Node | null) => { const r = add(n, ref); top = to(); return r; }) as never;
+    };
+    show(["a", "b", "c", "d"]); scrolls(() => 80); press(); show(["a", "b", "c", "d", "e"]);
+    for (const k of ["a", "b", "c", "d"]) expect(of(k)).toEqual([]);
+    expect(of("e")[0]?.frames[0]).toMatchObject({ opacity: 0 });
+  });
+
+  it("a list at the foot of a column does not cut off the rows that come down into its room, and one that was scrolled still does", () => {
+    // The list ends at 200 and is as tall as its rows; `hidden` px of them were scrolled out at its top before.
+    let hidden = 0;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const rows = [...document.querySelectorAll("ul > [data-flip-key]")], tall = rows.length * ROW, i = rows.indexOf(this);
+      const y = i < 0 ? 200 - tall + (rows.length > 2 ? hidden : 0) : 200 - tall + i * ROW, h = i < 0 ? 200 - y : ROW;
+      return { left: 0, top: y, right: 100, bottom: y + h, width: 100, height: h, x: 0, y, toJSON: () => ({}) } as DOMRect;
+    });
+    const box = () => root.querySelector("ul") as HTMLElement;
+    show(["a", "b", "c"]);
+    box().style.overflowY = "auto";
+    press(); show(["a", "c"]);
+    expect(of("a")[0]?.frames[0]).toEqual({ transform: "translate(0px, -40px)" });
+    expect(box().style.overflowY).toBe("visible");
+    vi.advanceTimersByTime(2000);
+    expect([box().style.overflowX, box().style.overflowY]).toEqual(["", "auto"]);
+    act(() => { render(null, root); });
+    hidden = 20;
+    show(["a", "b", "c"]);
+    box().style.overflowY = "auto";
+    press(); show(["a", "c"]);
+    expect(box().style.overflowY).toBe("hidden");
+  });
+
   it("reduced motion keeps the fades and slides nothing; off does nothing", () => {
     applyMotion("reduced");
     show(["a", "b", "c"]); press(); show(["a", "c", "d"]);
@@ -200,6 +295,14 @@ describe("useListMotion", () => {
     vi.advanceTimersByTime(2000);
     expect(copies()).toEqual([]);
     expect(root.querySelector<HTMLElement>("#c")?.getAttribute("style") ?? "").toBe("");
+  });
+
+  it("the middle button, which closes a tab, is a press; the right one only asks for a menu", () => {
+    const aux = (button: number) => { root.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, button })); };
+    show(["a", "b", "c"]); aux(2);
+    expect(personActed()).toBe(false);
+    aux(1); show(["a", "c"]);
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, 40px)" });
   });
 
   it("a press the shell draws counts once it is marked", () => {

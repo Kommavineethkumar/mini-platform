@@ -31,6 +31,8 @@ export interface BoardsHost {
   team: TeamBoards;
   /** What the board on screen would put on a new team board, or null when it is not one to share. */
   shareOps(): CanvasOp[] | null;
+  /** Whether the board on screen has speaker notes. */
+  notes(): boolean;
   openBoard(board: string | null): void;
   /** Open a board's room on this device; the caller closes it. */
   openRoom(name: string): Promise<CanvasRoom>;
@@ -43,6 +45,10 @@ export interface BoardsHost {
   /** The same for something that was done. */
   toastDone(text: string): void;
   explain(e: unknown): string;
+  /** The person made this board here, with New board (projectBoard.ts tells Mini). */
+  made?(board: string): void;
+  /** A deleted board was emptied: what is kept beside it goes too. */
+  forget?(board: string): Promise<unknown>;
 }
 
 export interface BoardsApi {
@@ -61,8 +67,10 @@ export interface BoardsApi {
   /** Can boards be made here: not in an older Mini, or outside it. */
   can: boolean;
   create(): Promise<void>;
-  /** Show one of the person's own boards, as a press on its row in the sidebar does. One that is not on the list is left alone. */
-  open(board: string): void;
+  /** A board of the person's own with these shapes on it, opened once `before` is done (a project laid out, useProjectBoard.tsx). Answers its id. */
+  lay(title: string, ops: CanvasOp[], before: (board: string) => Promise<unknown>): Promise<string>;
+  /** Show one of the person's own boards, as a press on its row in the sidebar does. One that is not on the list is left alone (`missing` hears it). */
+  open(board: string, missing?: () => void): void;
   /** Ask for a new team board's name; absent where there is no team, or the person may only look. */
   createForTeam?: () => void;
   /** Ask to share this board of the person's own with the team; absent where it cannot be. */
@@ -71,11 +79,17 @@ export interface BoardsApi {
   asking: { ask: NewBoardAsk; busy: boolean; make(title: string, team: boolean): void; close(): void } | null;
   /** The team board on screen was taken off the list: what to say, and the way back for those who may. */
   removed: { text: string; putBack?: () => void } | null;
+  /** One with this name, opened: a new one, or the one `id` names while it is there. Null when there is no room for another, which was said. */
+  make(title: string, id?: string): Promise<string | null>;
   rename(title: string): void;
   /** A copy made for another pane (duplicate.ts) has a name. */
   note(board: string, title: string): void;
   /** A copy was deleted again (duplicate.ts emptied it): off the list. */
   drop(board: string): void;
+  /** Delete one of the person's own boards, as its row in the sidebar does, with Undo. */
+  remove(board: string): Promise<void>;
+  /** Say what was done, with Undo for a moment. */
+  offerUndo(words: string, back: () => Promise<unknown>): void;
 }
 
 export function useBoards(host: BoardsHost): BoardsApi {
@@ -125,6 +139,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
         const ops: CanvasOp[] = [...r.entries().map((e): CanvasOp => ({ op: "del", id: e.id })), ...Object.keys(r.arrangement()).map((key): CanvasOp => ({ op: "arr", key, value: null }))];
         if (ops.length) await r.batch(ops);
       } finally { r.close(); }
+      await h.current.forget?.(g.id);
     }
     if (gone.length) await change((b) => forgotten(b, gone.map((g) => g.id)));
   };
@@ -149,13 +164,39 @@ export function useBoards(host: BoardsHost): BoardsApi {
   const title = !copyBoard ? null : isTeamBoard(copyBoard) ? theirs?.title ?? null : boards.boards.find((b) => b.id === copyBoard)?.title ?? null;
   useEffect(() => { if (title && room) try { mini.ui.setTitle("Canvas", title); } catch { /* a host without titles */ } }, [title, room]);
 
-  const create = async (name?: string) => {
+  const make = async (title: string, id = newBoardName()): Promise<string | null> => {
+    await change((b) => withBoard(b, { id, title: cleanTitle(title) || nextTitle(b), at: Date.now() }));
+    if (!listRef.current.boards.some((b) => b.id === id)) { h.current.setToast("You have as many boards as Canvas keeps. Delete one first."); return null; }
+    h.current.openBoard(id);
+    return id;
+  };
+  const FULL = "You have as many boards as Canvas keeps. Delete one first.";
+  const lay = async (title: string, ops: CanvasOp[], before: (board: string) => Promise<unknown>): Promise<string> => {
+    const id = newBoardName();
+    await change((b) => withBoard(b, { id, title: cleanTitle(title) || nextTitle(b), at: Date.now() }));
+    if (!listRef.current.boards.some((b) => b.id === id)) throw new Error(FULL);
+    try {
+      const r = await h.current.openRoom(id);
+      try { await r.batch(ops); } finally { r.close(); }
+      await before(id);
+    } catch (e) {
+      await change((b) => forgotten(deleted(b, id, Date.now()), [id])).catch(() => { /* an empty board is left on the list */ });
+      throw e;
+    }
+    h.current.openBoard(id);
+    return id;
+  };
+  /** Answers the board it made, or null when there is no room for one. */
+  const create = async (name?: string): Promise<string | null> => {
     const id = newBoardName();
     await change((b) => withBoard(b, { id, title: cleanTitle(name ?? "") || nextTitle(b), at: Date.now() }));
-    if (!listRef.current.boards.some((b) => b.id === id)) { h.current.setToast("You have as many boards as Canvas keeps. Delete one first."); return; }
+    if (!listRef.current.boards.some((b) => b.id === id)) { h.current.setToast(FULL); return null; }
     h.current.openBoard(id);
     if (name === undefined) setNaming(id);
+    return id;
   };
+  /** New board, pressed here in Canvas or asked for by name: Mini hears which one, for the project the window is in. */
+  const createHere = async (name?: string): Promise<void> => { const id = await create(name); if (id) h.current.made?.(id); };
   /** Whether a team board can be made here, by this person. */
   const canTeam = () => h.current.team.team && h.current.team.canWrite;
   const askNew = (forTeam: boolean) => {
@@ -165,7 +206,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
   const made = async (ask: NewBoardAsk, name: string, forTeam: boolean) => {
     setBusy(true);
     try {
-      if (!forTeam) { await create(name); setAsking(null); return; }
+      if (!forTeam) { await createHere(name); setAsking(null); return; }
       const ops = ask.kind === "share" ? h.current.shareOps() : undefined;
       if (ops === null) { h.current.setToast("This board can’t be shared now. Try again when it has opened."); setAsking(null); return; }
       const id = await h.current.team.make(name, ops);
@@ -252,14 +293,17 @@ export function useBoards(host: BoardsHost): BoardsApi {
       };
     },
     title, several: boards.boards.length > 0, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
-    open: (board) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board })); },
+    lay,
+    open: (board, missing) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board }).then((r) => { if ((r as { opened?: boolean }).opened === false) missing?.(); })); else missing?.(); },
     canRename: !isTeamBoard(copyBoard) || (!!theirs && !theirs.gone && team.canWrite),
     ...(real() && team.team && team.canWrite ? { createForTeam: () => askNew(true) } : {}),
-    ...(real() && team.team && team.canWrite && title && isOwnBoard(copyBoard) && !isChatBoard(copyBoard) ? { share: () => setAsking({ kind: "share", team: true, title, given: title, where: h.current.team.where }) } : {}),
+    ...(real() && team.team && team.canWrite && title && isOwnBoard(copyBoard) && !isChatBoard(copyBoard) ? { share: () => setAsking({ kind: "share", team: true, title, given: title, where: h.current.team.where, notes: h.current.notes() }) } : {}),
     asking: asking && { ask: asking, busy, make: (name, forTeam) => void made(asking, name, forTeam), close: () => setAsking(null) },
     removed: theirs?.gone ? { text: goneWords(theirs.gone, team.me), ...(team.canWrite ? { putBack: () => quietly(putBack(theirs.id)) } : {}) } : null,
-    create: () => create().catch((e) => h.current.setToast(h.current.explain(e))),
+    create: () => createHere().catch((e) => h.current.setToast(h.current.explain(e))),
+    make,
     rename: (t) => { if (isTeamBoard(copyBoard)) quietly(team.rename(copyBoard, t)); else if (copyBoard) quietly(change((b) => renamed(b, copyBoard, t))); },
+    remove: removeBoard, offerUndo: (words, back) => offerUndo(words, back),
     drop: (board) => quietly(change((b) => forgotten(deleted(b, board, Date.now()), [board]))),
     note: (board, t) => quietly(change((b) => withBoard(b, { id: board, title: t, at: Date.now() }))),
   };

@@ -139,7 +139,7 @@ export class MailWatcher {
     const now = this.h.now?.() ?? Date.now();
     // The portal's "not delivered" notice is not work (the gate's `never`): the owner sees it on the Mail page as a line from
     // the portal, and nothing runs on it.
-    if (!isMailWork(m, address)) {
+    if (!isMailWork(m)) {
       const at = { id: m.id, conversation: item.id, seq: m.seq, from: m.from, hops: m.hops, at: m.at, ...(m.notice ? { notice: m.notice } : {}) };
       if (!(await getBotMail(kv, bot.id, m.id))) await claimBotMail(kv, bot.id, at, now, { skip: "notice" });
       this.h.changed?.();
@@ -202,7 +202,7 @@ export class MailWatcher {
     if (bot.botHealth?.circuitOpen || (await this.h.busy(bot.id))) return "busy";
     const m = (await this.h.mailbox.after(rec.conversation, Math.max(0, rec.seq - 1))).find((x) => x.id === messageId);
     // Not even its owner starts a bot on what is not work: the record says what the message was when it came.
-    if (!m || !isMailWork(m, address) || !startsNow(mailGate(m, address, bot.botMailAllow, resolveRules(bot)), true)) return "gone";
+    if (!m || !isMailWork(m) || !startsNow(mailGate(m, address, bot.botMailAllow, resolveRules(bot)), true)) return "gone";
     const members = rec.members ?? [m.from, address];
     if (!(await takeWaitingMail(kv, bot.id, messageId, now))) return "gone";
     const again = async () => { await backToWaiting(kv, bot.id, messageId, members); this.h.changed?.(); return "busy" as const; };

@@ -46,7 +46,7 @@ describe("Hands on the desk in Requests", () => {
     expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once"]));
     expect(button("More ways to allow")).toBeUndefined();
     expect(button("Allow for this task")).toBeUndefined();
-    expect(button("Always allow")).toBeUndefined();
+    expect(button("Allow for a while")).toBeUndefined();
     expect(decide).not.toHaveBeenCalled();
   });
 
@@ -84,7 +84,7 @@ describe("Hands on the desk in Requests", () => {
     await mount();
     await press("More ways to allow");
     expect(button("Allow for this task")).toBeTruthy();
-    expect(button("Always allow")).toBeUndefined();
+    expect(button("Allow for a while")).toBeUndefined();
     expect(decide).not.toHaveBeenCalled();
   });
 });
@@ -123,14 +123,14 @@ describe("a refused decision on the Requests page", () => {
     await mount();
     // Simple first: the longer-lasting choices wait behind one button.
     expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once", "More ways to allow"]));
-    expect(button("Always allow")).toBeUndefined();
+    expect(button("Allow for a while")).toBeUndefined();
     await press("More ways to allow");
-    expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once", "Allow for this task", "Always allow"]));
+    expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once", "Allow for this task", "Allow for a while"]));
     await press("Allow for this task");
     expect(root.textContent).toContain("This has text from other sites, so it can only be allowed once.");
     expect(root.textContent).not.toContain("refused: stained");
     expect(button("Allow for this task")).toBeUndefined();
-    expect(button("Always allow")).toBeUndefined();
+    expect(button("Allow for a while")).toBeUndefined();
     expect(button("Don't allow")).toBeTruthy();
     expect(button("Allow once")!.className).toContain("primary");
     expect(toast).not.toHaveBeenCalled();
@@ -152,8 +152,8 @@ describe("a refused decision on the Requests page", () => {
     decide.mockRejectedValueOnce(new HostError(409, { code: "conflict" as never, message: "This request is already allowed." }));
     await mount();
     await press("More ways to allow");
-    await press("Always allow");
+    await press("Allow for a while");
     expect(root.textContent).toContain("This request is already allowed.");
-    expect(button("Always allow")).toBeTruthy();
+    expect(button("Allow for a while")).toBeTruthy();
   });
 });

@@ -2,7 +2,7 @@
 // A frame kept as a note and brought up to date (Labs, `labsOutAndBack`; useCopies.tsx, CopyMark.tsx, CopySheet.tsx): the whole Canvas over a
 // faked host, with Notes played by a few lines that refuse what the real one refuses. The menu row, the mark, the small panel, the sheet,
 // one step of Undo on both sides, and what happens when the note changed meanwhile, is gone, or Notes is not there.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -30,8 +30,12 @@ import { App } from "../src/App";
 import { commands, type CommandContext } from "../src/commands";
 import { COPIES_KEY, readCopies } from "../src/copies";
 import type { Doc, ShapeId } from "../src/model";
+import { loadEvery } from "../src/late";
 import { menuRows, rowLabel } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
@@ -130,7 +134,7 @@ describe("Keep as a note", () => {
     await open();
     expect(can("copies.note.keep", ["f:1"])).toBe(false);
     await press(el.querySelector('button[aria-label="Export"]') as HTMLElement);
-    expect(menuRows("Export").map(rowLabel)).toContain("Save to Notes");
+    expect(menuRows("Export").map(rowLabel)).toContain("Write up as a note…");
     expect(menuRows("Export").map(rowLabel)).not.toContain("Keep as a note");
     expect(get.mock.calls.some(([k]) => k === COPIES_KEY)).toBe(false);
     expect(mocks.call.mock.calls.filter(([a]) => String(a).startsWith("notes."))).toEqual([]);
@@ -142,7 +146,7 @@ describe("Keep as a note", () => {
     const row = async () => { await press(el.querySelector('button[aria-label="Export"]') as HTMLElement); return menuRows("Export"); };
     const first = await row();
     expect(first.map(rowLabel)).toContain("Keep as a note");
-    expect(first.map(rowLabel)).not.toContain("Save to Notes");
+    expect(first.map(rowLabel)).not.toContain("Write up as a note…");
     await press(first.find((b) => rowLabel(b) === "Keep as a note") as HTMLElement);
     await eventually(() => expect(notes.size).toBe(1));
     expect(note().text).toMatch(/\n\n- On its own\n\n## Launch plan\n\n- Book the venue\n/);

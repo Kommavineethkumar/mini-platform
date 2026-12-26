@@ -24,7 +24,7 @@ export const isAllDay = (e: Span): boolean => e.end - e.start >= DAY_MINUTES * M
 
 /** Time this person set aside: for a task of another app, or held as focus time. `allMine`: a schedule of this person's alone. */
 export const isPlanned = (o: Pick<Occurrence, "value" | "private">, allMine: boolean): boolean =>
-  (o.private || allMine) && (o.value.about !== undefined || o.value.notes === FOCUS_NOTE);
+  (o.private || allMine) && (o.value.about !== undefined || o.value.plan !== undefined || o.value.notes === FOCUS_NOTE);
 
 export interface Pair {
   /** What is remembered about it: the same for every date of time that repeats, another one once the time itself is moved. */
@@ -162,7 +162,8 @@ export const taskOf = (o: Occurrence): string | null => boardTaskOf(o.value);
 // ------------------------------------------------------------------ words
 
 const NAME_MAX = 60;
-const name = (title: string): string => { const t = [...title.trim()]; return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : t.join(""); };
+/** A title as a line says it: cut when it is long. */
+export const name = (title: string): string => { const t = [...title.trim()]; return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : t.join(""); };
 const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 const shortDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });

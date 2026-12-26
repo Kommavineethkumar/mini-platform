@@ -1,10 +1,13 @@
 // Who is signed in, which organisation is active, and what the nav should badge.
-import { createContext, ComponentChildren } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as api from "./portal";
 import { hostStatus, isSessionEnded, mini, toPortalError, type PortalError } from "./host";
 import { seesAdminGroup, isAdminRole, canOpenSection, type SectionId } from "./perms";
-import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
+import { forgetAccount, forgetOthers, keepMe, keptMe } from "./keptHere";
+import { keepOnlyOf } from "./keptReads";
+import { UnderOfflineLine, notReached, useOffline } from "./reach";
+import { LIVE_SCOPES, createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
 import { FORMER, bare, hostOf } from "./util";
 import { readWaiting, waitingTotal } from "./waitingApprovals";
@@ -37,6 +40,8 @@ export interface Session {
   liveOn: boolean;
   /** When the last live change arrived (unix ms), or 0. */
   liveAt: number;
+  /** The portal gives no answer now. What is on show may be older, and a page may show what it kept on this computer. */
+  offline?: boolean;
 }
 
 function httpOrigin(address: string): string | undefined {
@@ -108,8 +113,17 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     api.setAccount(account);
     setBoot({ state: "loading" });
     setMe(null);
-    api.me().then((m) => { if (live) setMe(m); }, (e) => { if (live) setBoot(bootErrorFor(e)); });
-    hostStatus().then((s) => { const p = s.portals?.find((x) => x.id === account); if (live && p) setPortalLocation({ account, url: p.url }); }, () => {});
+    api.me().then((m) => { if (live) { setMe(m); keepMe(account, m); keepOnlyOf(account, m); } }, async (e) => {
+      // Without a connection it opens as the person it opened as last; every page still asks the portal for what it shows.
+      const kept = notReached(e) ? await keptMe(account) : null;
+      if (isSessionEnded(e)) void forgetAccount(account);
+      if (!live) return;
+      if (kept) setMe((m) => m ?? kept); else setBoot(bootErrorFor(e));
+    });
+    hostStatus().then((s) => {
+      const p = s.portals?.find((x) => x.id === account);
+      if (live && p) { setPortalLocation({ account, url: p.url }); void forgetOthers(s.portals!.map((x) => x.id)); }
+    }, () => {});
     return () => { live = false; };
   }, [account, attempt]);
 
@@ -135,8 +149,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     if (rosterScope.current === scope && mine === rosterSeq.current) setRoster({ scope, rows });
   }, [scope, org?.id]);
   /** A background call found the sign-in gone while the app is open: stop showing stale data and say so. */
-  const endedCheck = useCallback((e: unknown) => { if (isSessionEnded(e)) setBoot(bootErrorFor(e)); }, []);
-  const reloadMe = useCallback(async () => { try { setMe(await api.me()); } catch (e) { endedCheck(e); throw e; } }, [endedCheck]);
+  const endedCheck = useCallback((e: unknown) => { if (isSessionEnded(e)) { void forgetAccount(account); setBoot(bootErrorFor(e)); } }, [account]);
+  const reloadMe = useCallback(async () => { try { const m = await api.me(); setMe(m); keepMe(account, m); } catch (e) { endedCheck(e); throw e; } }, [endedCheck, account]);
 
   const refreshBadges = useCallback(async () => {
     if (!org || !seesAdminGroup(role)) { setBadges({ approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }); return; }
@@ -197,6 +211,18 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     return () => { stopPoll(); offActive(); co.dispose(); window.removeEventListener("focus", onFocus); offs.forEach((f) => f()); };
   }, [org?.id, role, account]);
 
+  // Without a connection nothing is read again until it is back; then everything is, as after a gap in the feed.
+  const offline = useOffline(account), wasOffline = useRef(false);
+  useEffect(() => {
+    if (wasOffline.current && !offline && me) {
+      void reloadMe().catch(() => { /* the next change reads it again */ });
+      void reloadOrg();
+      void refreshBadges();
+      publishLive(new Set(LIVE_SCOPES));
+    }
+    wasOffline.current = offline;
+  }, [offline]);
+
   const go = useCallback((section: SectionId, params: Record<string, string> = {}) => { const n = { section, params }; setNav(n); onNavRef.current(n); }, []);
 
   const nameOf = useCallback((id?: string | null) => {
@@ -240,14 +266,14 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
         account, me, org, orgInfo, role, isAdmin: isAdminRole(role), seesAdmin: seesAdminGroup(role), isOperator: !!me.user.isOperator,
         portalHost: hostOf(portalUrl), portalOrigin: httpOrigin(portalUrl), people, nameOf, badges, nav, go,
         switchOrg: (id) => { setOrgId(bare(id)); go("home"); },
-        reloadMe, reloadOrg, reloadPeople, refreshBadges, liveOn, liveAt,
+        reloadMe, reloadOrg, reloadPeople, refreshBadges, liveOn, liveAt, offline,
       },
     });
-  }, [me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account, liveOn, liveAt]);
+  }, [me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account, liveOn, liveAt, offline]);
 
   return { boot, reload: () => setAttempt((n) => n + 1) };
 }
 
 export function SessionProvider({ session, children }: { session: Session; children?: ComponentChildren }) {
-  return <Ctx.Provider value={session}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={session}><UnderOfflineLine.Provider value={!!session.offline}>{children}</UnderOfflineLine.Provider></Ctx.Provider>;
 }

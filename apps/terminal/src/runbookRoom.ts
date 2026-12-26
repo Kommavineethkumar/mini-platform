@@ -3,7 +3,8 @@
 // other. What a run-through leaves behind (runThrough.ts) belongs to the runbook: its author takes it off, and it goes with the runbook.
 import type { CollabRoom } from "@mini/sdk";
 import type { CollabEntry } from "@mini/types";
-import { newId, type SharedCommand, type SharedSnippet } from "./commandShare";
+import { newId, once, type SharedCommand, type SharedSnippet } from "./commandShare";
+import { PLAN_KEPT, planKey, readPlan, type Plan } from "./plan";
 import { bookId, bookKey, isBookKey, markOf, readMark, readRunbook, renewSteps, startKey, tickKey, tidyBook, type BookDraft, type Mark, type Runbook, type Step } from "./runbook";
 import { RUNS_KEPT, noteKey, readNote, readRecord, recordAt, recordKey, recordOf, tidyNote, type RunRecord, type StepNote } from "./runThrough";
 import type { Suggestion, Worked } from "./suggest";
@@ -14,6 +15,8 @@ export const MY_BOOKS_MOST = 20;
 /** Who did it, as they are called now ("You" for me), and when. */
 export interface Tick { who: string; by: string; mine: boolean; at: number; /** The workspace's own order. */ seq: number; /** Kept on this device until there is a connection. */ waiting: boolean }
 export interface TeamNote extends Tick { text: string }
+/** Somebody plans to do it, at `when`. */
+export interface TeamPlan extends Tick { when: number }
 export interface TeamStep extends Step {
   /** The oldest first. Nobody has done it while this is empty. */
   ticks: Tick[];
@@ -48,8 +51,10 @@ export interface TeamRunbook {
   earlier: TeamRun[];
   /** When all its steps were done last, and by whom. */
   lastDone: { at: number; people: string[] } | null;
+  /** The soonest first: those made since it was last done, unless their time is long past. */
+  plans: TeamPlan[];
 }
-export type Shared = SharedCommand | SharedSnippet | Runbook | Mark | Suggestion | Worked | StepNote | RunRecord;
+export type Shared = SharedCommand | SharedSnippet | Runbook | Mark | Suggestion | Worked | StepNote | RunRecord | Plan;
 
 export interface RunbookRoom {
   /** Newest first. */
@@ -64,6 +69,10 @@ export interface RunbookRoom {
   note(key: string, step: string, text: string): Promise<boolean>;
   /** The answer puts it back. */
   takeNote(key: string, step: string): Promise<() => Promise<void>>;
+  /** Tell the team when I plan to do it, or change that. True when it waits for a connection. */
+  plan(key: string, when: number): Promise<boolean>;
+  /** The answer puts it back. */
+  unplan(key: string): Promise<() => Promise<void>>;
   /** For a runbook of mine: an earlier run-through goes for everyone. The answer puts it back. */
   forget(key: string, run: string): Promise<() => Promise<void>>;
 }
@@ -78,15 +87,16 @@ export interface Rules {
 }
 
 type Kept = TeamRun & { id: string; book: string; seq: number; value: RunRecord };
-/** What goes with a runbook of mine: its records, whoever kept them, and my own notes. */
+/** What goes at once with a runbook of mine: its records, whoever kept them, and my own notes and plan. */
 export interface Along { ids: string[]; /** Puts it back, with one record for each run-through, as mine. */ back: { op: "set"; id: string; value: Shared }[] }
 
-export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, since, fair, does }: Rules): RunbookRoom & { leftovers(but?: string): string[]; goesWith(key: string): Along } {
+export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, since, fair, does }: Rules): RunbookRoom & { leftovers(but?: string): string[]; goesWith(key: string): Along; /** Every mark, note and record of it, whoever wrote them. */ hangsOn(key: string): string[] } {
+  const bookIn = once(readRunbook), markIn = once(readMark), noteIn = once(readNote), recordIn = once(readRecord), planIn = once(readPlan);
   /** Each runbook's run-through: the start the workspace got last. */
   const starts = () => {
     const last = new Map<string, { run: string; seq: number; id: string; tick: Tick }>();
     for (const e of room.entries()) {
-      const at = markOf(e.id, e.by), m = at && !at.step ? readMark(e.value) : null;
+      const at = markOf(e.id, e.by), m = at && !at.step ? markIn(e.value) : null;
       if (at && m?.kind === "start" && e.seq > (last.get(at.book)?.seq ?? 0)) last.set(at.book, { run: m.run, seq: e.seq, id: e.id, tick: tickOf(e, m) });
     }
     return last;
@@ -94,7 +104,7 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
   const tickOf = (e: CollabEntry<Shared>, m: { by: string; at: number }): Tick => ({ who: e.by, by: called(e.by, m.by), mine: e.by === me, at: since(m, e), seq: e.seq, waiting: !!e.pending });
 
   const readKept = (e: CollabEntry<Shared>): Kept | null => {
-    const at = recordAt(e.id, e.by), r = at ? readRecord(e.value) : null;
+    const at = recordAt(e.id, e.by), r = at ? recordIn(e.value) : null;
     if (!at || !r) return null;
     const names = r.people.map((p) => called(p.id, p.name)), ended = since({ at: r.ended }, e);
     const people = names.map((by, i) => ({ by, ticked: r.steps.filter((s) => s.who.includes(i)).length })).filter((p) => p.ticked).sort((a, b) => b.ticked - a.ticked);
@@ -119,27 +129,31 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
   const kept = (key: string) => records(bookId(key)).get(bookId(key)) ?? [];
   const asMine = (key: string, r: Kept) => ({ op: "set" as const, id: recordKey(key, r.run, me), value: { ...r.value, by: name } });
   const goesWith = (key: string): Along => {
-    const notes = room.entries().filter((e) => e.id.startsWith("n~") && markOf(e.id, me)?.book === bookId(key));
+    const notes = room.entries().filter((e) => /^[nd]~/.test(e.id) && markOf(e.id, me)?.book === bookId(key));
     return { ids: [...recordIds(key), ...notes.map((e) => e.id)], back: [...kept(key).map((r) => asMine(key, r)), ...notes.map((e) => ({ op: "set" as const, id: e.id, value: e.value }))] };
   };
+  const hangsOn = (key: string) => [...room.entries().filter((e) => markOf(e.id, e.by)?.book === bookId(key)).map((e) => e.id), ...recordIds(key)];
   const finished = (r: Kept) => r.done === r.steps.length;
   /** Its author can change a step after all were done. The record of that holds, unless somebody took a tick back. */
   const stands = (r: Kept, now: readonly TeamStep[]) => now.every((s) => s.ticks.length || !r.steps.some((x) => x.id === s.id));
 
-  const runbooks = (): TeamRunbook[] => {
-    const start = starts(), runs = records(), ticks = new Map<string, Tick[]>(), notes = new Map<string, TeamNote[]>();
+  const stale = (p: Plan) => p.when < Date.now() - PLAN_KEPT;
+  /** `of`: that one alone, by the middle of its key. */
+  const read = (of?: string): TeamRunbook[] => {
+    const start = starts(), runs = records(of), ticks = new Map<string, Tick[]>(), notes = new Map<string, TeamNote[]>(), plans = new Map<string, TeamPlan[]>();
     const add = <T extends Tick>(to: Map<string, T[]>, step: string, x: T) => { to.set(step, [...to.get(step) ?? [], x].sort((a, b) => a.at - b.at)); };
     for (const e of room.entries()) {
-      const at = markOf(e.id, e.by);
-      if (!at?.step) continue;
+      const at = markOf(e.id, e.by), plan = at && !at.step && e.id.startsWith("d~") ? planIn(e.value) : null;
+      if (at && plan && !stale(plan)) plans.set(at.book, [...plans.get(at.book) ?? [], { ...tickOf(e, plan), when: plan.when }]);
+      if (!at?.step || (of && at.book !== of)) continue;
       // One from an earlier run-through says nothing about this one.
-      const run = start.get(at.book)?.run ?? "", step = `${at.book}~${at.step}`, m = readMark(e.value), n = readNote(e.value);
+      const run = start.get(at.book)?.run ?? "", step = `${at.book}~${at.step}`, m = markIn(e.value), n = noteIn(e.value);
       if (e.id.startsWith("t~") && m?.kind === "tick" && m.run === run) add(ticks, step, tickOf(e, m));
       if (e.id.startsWith("n~") && n?.run === run) add(notes, step, { ...tickOf(e, n), text: n.text });
     }
     const all: (TeamRunbook & { writer: string })[] = [];
     for (const e of room.entries()) {
-      const b = isBookKey(e.id, e.by) ? readRunbook(e.value) : null;
+      const b = isBookKey(e.id, e.by) && (!of || bookId(e.id) === of) ? bookIn(e.value) : null;
       if (!b) continue;
       const id = bookId(e.id), run = start.get(id)?.run ?? "", mine = runs.get(id) ?? [], earlier = mine.filter((r) => r.run !== run).slice(0, RUNS_KEPT);
       const said = (step: string) => earlier[0]?.notes.filter((n) => earlier[0]?.steps[n.step]?.id === step).map(({ by, text }) => ({ by, text })) ?? [];
@@ -148,23 +162,25 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
       const people = (list: { by: string }[]) => [...new Set(list.map((x) => x.by))];
       const was = mine.find((r) => finished(r) && (r.run !== run || stands(r, steps)));
       const lastDone = done === steps.length ? { at: Math.max(...steps.map((s) => s.ticks[0]?.at ?? 0)), people: people(steps.flatMap((s) => s.ticks)) } : was ? { at: was.ended, people: people(was.people) } : null;
-      all.push({ key: e.id, writer: e.by, by: called(e.by, b.by), mine: e.by === me, title: b.title, steps, at: since(b, e), got: e.at, seq: e.seq, waiting: !!e.pending, done, started: start.get(id)?.tick ?? null, run, earlier, lastDone });
+      all.push({ key: e.id, writer: e.by, by: called(e.by, b.by), mine: e.by === me, title: b.title, steps, at: since(b, e), got: e.at, seq: e.seq, waiting: !!e.pending, done, started: start.get(id)?.tick ?? null, run, earlier, lastDone, plans: (plans.get(id) ?? []).filter((p) => p.at >= (lastDone?.at ?? 0)).sort((a, b) => a.when - b.when || a.seq - b.seq) });
     }
     return fair(all.sort((a, b) => b.at - a.at || b.seq - a.seq), MY_BOOKS_MOST);
   };
-  const bookAt = (key: string) => runbooks().find((b) => b.key === key);
+  const runbooks = () => read();
+  const bookAt = (key: string) => read(bookId(key)).find((b) => b.key === key);
 
-  /** My marks, notes and records that nothing counts any more: their runbook, step or run is gone. A teammate's are theirs to remove. */
+  /** My marks, notes, plans and records that nothing counts any more: their runbook, step or run is gone. A teammate's are theirs to remove. */
   const leftovers = (but?: string): string[] => {
     if (room.status !== "live") return [];
     const start = starts(), steps = new Map<string, Set<string>>();
-    for (const e of room.entries()) if (isBookKey(e.id, e.by)) steps.set(bookId(e.id), new Set(readRunbook(e.value)?.steps.map((s) => s.id)));
+    for (const e of room.entries()) if (isBookKey(e.id, e.by)) steps.set(bookId(e.id), new Set(bookIn(e.value)?.steps.map((s) => s.id)));
     return room.entries().filter((e) => {
       if (e.by !== me || e.id === but) return false;
       const at = markOf(e.id, me), record = recordAt(e.id, me);
       if (!at) return !!record && !steps.has(record.book);
-      const run = start.get(at.book);
-      return at.step ? !steps.get(at.book)?.has(at.step) || (readMark(e.value) ?? readNote(e.value))?.run !== (run?.run ?? "") : !steps.has(at.book) || run?.id !== e.id;
+      const run = start.get(at.book), plan = planIn(e.value);
+      if (plan) return stale(plan) || !steps.has(at.book);
+      return at.step ? !steps.get(at.book)?.has(at.step) || (markIn(e.value) ?? noteIn(e.value))?.run !== (run?.run ?? "") : !steps.has(at.book) || run?.id !== e.id;
     }).map((e) => e.id);
   };
   /** Records of this runbook past the newest ones, whoever kept them: they are the runbook's, and somebody has to let them go. */
@@ -200,7 +216,7 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
   };
 
   return {
-    runbooks, leftovers, goesWith,
+    runbooks, leftovers, goesWith, hangsOn,
     async shareRunbook(what, key = bookKey(me)) {
       const was = readRunbook(room.get(key)?.value);
       if (!was && runbooks().filter((b) => b.mine).length >= MY_BOOKS_MOST) throw new Error(`You share ${MY_BOOKS_MOST} runbooks, the most one person can. Stop sharing one first.`);
@@ -223,16 +239,27 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
       await tidy(key, id);
     }),
     startOver: (key) => does(async () => {
-      const id = startKey(key, me), before = starts().get(bookId(key)), was = before?.id === id ? room.get(id)?.value : undefined, b = bookAt(key);
-      const record = recordKey(key, b?.run ?? "", me), had = room.get(record)?.value;
-      const onRecord = b && b.done < b.steps.length ? kept(key).find((r) => r.run === b.run && finished(r) && stands(r, b.steps)) : undefined;
+      const id = startKey(key, me), before = starts().get(bookId(key)), run = before?.run ?? "", was = before?.id === id ? room.get(id)?.value : undefined, b = bookAt(key);
+      const record = recordKey(key, run, me), had = room.get(record)?.value, stood = recordIds(key, run);
+      const onRecord = b && b.done < b.steps.length ? kept(key).find((r) => r.run === run && finished(r) && stands(r, b.steps)) : undefined;
       const keep = b?.done && !onRecord ? recordOf(b, name) : null;
       // In one piece, so there is never a fresh run-through without what the one before left.
       await room.batch([...(keep ? [{ op: "set" as const, id: record, value: keep }] : []), { op: "set", id, value: mark("start", newId()) }]);
-      return () => does(async () => {
-        if (starts().get(bookId(key))?.id !== id) return; // someone started over since
-        await room.batch([was ? { op: "set", id, value: was } : { op: "del", id }, ...(!keep ? [] : [had ? { op: "set" as const, id: record, value: had } : { op: "del" as const, id: record }])]);
-      });
+      return async () => {
+        // Two people can press at the same moment, so all that was started over since goes, and either one's Undo brings the ticks back.
+        const marks = room.entries().filter((e) => markOf(e.id, e.by)?.book === bookId(key)), begun = marks.filter((e) => markIn(e.value)?.kind === "start");
+        const since = begun.filter((e) => markIn(e.value)?.run !== run && e.seq > (before?.seq ?? 0)), runs = new Set(since.map((e) => markIn(e.value)?.run));
+        if (!since.length) return; // somebody's Undo was first
+        // A record of one of them: it had ticks, and somebody started that one over too.
+        if (marks.some((e) => e.by !== me && !since.includes(e) && runs.has((markIn(e.value) ?? noteIn(e.value))?.run)) || kept(key).some((r) => runs.has(r.run))) throw new Error("A teammate has gone on with the new run-through, so it stays. The one before is under Earlier run-throughs.");
+        const left = begun.filter((e) => !since.includes(e)).reduce<(typeof begun)[number] | null>((a, e) => (a && a.seq > e.seq ? a : e), null);
+        /** The start of the one before is gone, or was mine and written over. */
+        const again = run && markIn(left?.value)?.run !== run ? was ?? mark("start", run) : null;
+        await does(() => room.batch([
+          ...since.filter((e) => !again || e.id !== id).map((e) => ({ op: "del" as const, id: e.id })), ...(again ? [{ op: "set" as const, id, value: again }] : []),
+          ...recordIds(key, run).filter((x) => !stood.includes(x)).map((x) => ({ op: "del" as const, id: x })), ...(keep && had ? [{ op: "set" as const, id: record, value: had }] : []),
+        ]));
+      };
     }),
     async note(key, step, text) {
       const b = bookAt(key), id = noteKey(key, step, me);
@@ -249,6 +276,20 @@ export function runbooksOf(room: CollabRoom<Shared, never>, { me, name, called, 
       await room.remove(id);
       await follow(key);
       return () => does(async () => { if (was && !room.get(id)) { await room.update(id, was); await follow(key); } });
+    }),
+    async plan(key, when) {
+      if (!bookAt(key)) throw new Error("This runbook is no longer shared.");
+      const id = planKey(key, me);
+      return does(async () => {
+        const waits = !!(await room.update(id, { v: 1, kind: "plan", by: name, at: Date.now(), when })).pending;
+        await tidy(key, id);
+        return waits;
+      });
+    },
+    unplan: (key) => does(async () => {
+      const id = planKey(key, me), was = room.get(id)?.value;
+      await room.remove(id);
+      return () => does(async () => { if (was && !room.get(id)) await room.update(id, was); });
     }),
     forget: (key, run) => does(async () => {
       const was = isBookKey(key, me) ? kept(key).find((r) => r.run === run) : undefined;

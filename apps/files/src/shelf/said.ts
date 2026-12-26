@@ -1,3 +1,4 @@
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /**
@@ -19,14 +20,18 @@ export function useSaid(rows: readonly { id: string; words: string }[], ready: b
   return said;
 }
 
+/** Mini keeps an app that is not in front running, and its document never says hidden: only `mini.visible` knows. An older SDK has neither part. */
+const shell = mini as { visible?: boolean; onActive?: (cb: () => void) => () => void };
+const inFront = () => document.visibilityState !== "hidden" && shell.visible !== false;
 /** Whether this page is on screen. What arrives while it is not has not been looked at. */
 export function useLooking(): boolean {
-  const [on, setOn] = useState(() => document.visibilityState !== "hidden");
+  const [on, setOn] = useState(inFront);
   useEffect(() => {
-    const look = () => setOn(document.visibilityState !== "hidden");
+    const look = () => setOn(inFront());
     look();
     document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
+    const off = shell.onActive?.(look);
+    return () => { document.removeEventListener("visibilitychange", look); off?.(); };
   }, []);
   return on;
 }

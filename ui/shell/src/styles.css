@@ -64,6 +64,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center { padding-left: max(0px, var(--tb-pill-x, 0px) * 2); padding-right: max(0px, var(--tb-pill-x, 0px) * -2); }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
+/* The resting Voice pill is quiet in its own ink: paler still, its word is hard to read. */
+.tb-center.idle:has(.island.rest):not(:focus-within):not(:hover) { opacity: 1; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { display: flex; align-items: center; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
@@ -73,17 +75,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead.tb-crumb:has(.ttl) .app { color: var(--muted); font-weight: var(--fw-regular); }
 /* One type scale on the band: the title in --fs-body medium, the crumb before it and the subtitle after it in --fs-body regular and muted. */
 .phead.tb-crumb .ttl { font-weight: var(--fw-medium); }
-.phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
-/* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
-.tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
 /* Where there is little room the detail gives way first, then the title, and the app's name last: each so much sooner than the next
    that the next does not lose the part of a pixel that already draws an ellipsis. */
 .phead .sub { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 99999999 auto; }
+.phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
+/* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
+.tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
 /* The pane's state word ("Working", "Needs you"): the same meta step as the subtitle, agent ink when it asks for you. */
 .phead .ph-state { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
 .tb-view { display: flex; align-items: center; gap: var(--sp-1); }
+/* A link drawn as a button (the update sheet, Settings › About) reads as the buttons beside it, not as a link inside a button. */
+a.btn { text-decoration: none; }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-1); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
@@ -95,21 +99,29 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-layouts .ib:disabled { opacity: var(--op-disabled); }
 /* The band's right-hand cluster: one flex group, so the shell can measure it (TopBand.tsx writes --tb-right-w for the mic chip). */
 .tb-right { display: flex; align-items: center; gap: var(--sp-1); flex: none; min-width: 0; }
+/* These stand on the page's own colour (state/cardInk.ts), so they read in its inks, as the address beside them does. In the theme's
+   own they were white on white over a light page in dark mode. */
+.tb-right { --tb-ink: var(--card-ink, var(--ink)); --tb-ink2: var(--card-ink-muted, var(--ink2)); --tb-fill: color-mix(in srgb, var(--tb-ink) 7%, transparent); }
+.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl) .ib { color: var(--tb-ink2); }
+.tb-right > :is(.tb-inbox-wrap, .tb-ctl) .ib:hover:not(:disabled), .tb-right > .tb-layouts .ib:not([data-on="1"]):hover:not(:disabled) { background-color: var(--tb-fill); color: var(--tb-ink); }
+.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl) .ib:is([data-on="1"], [aria-expanded="true"]) { color: var(--tb-ink); }
+.tb-right :is(.tb-chip, .tb-st):not([data-tint]), .tb-right .tb-st:not([data-tint]) .tb-st-t { color: var(--tb-ink); }
 /* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
-   the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
-.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
+   who can see this, the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as five groups. */
+.tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
-:is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+:is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--tb-fill, var(--sel)); color: var(--tb-ink, var(--ink)); }
 .tb-ctl { position: relative; display: inline-flex; }
+.tb-ctl-picks { --motion-shift: 0px; } /* choices fade in where they stand: a row on its way down would pass under the resting pointer and light up */
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
    Scoped to the band so it wins over each chip's own file (offlineChip.css, topbarActions.css, intents.css), which load later. */
-.topband .tb-chip { border: 0; cursor: default; border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
-.topband .tb-chip:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.topband .tb-chip { border: 0; cursor: default; border-radius: var(--r-pill); background: var(--tb-fill, var(--fill2)); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.topband .tb-chip:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--tb-fill, var(--fill2)), var(--tb-ink, var(--ink)) 8%); }
 .tb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.tb-status .tb-st { border-radius: var(--r-pill); background: var(--fill2); }
-.tb-status .tb-st:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.tb-status .tb-st { border-radius: var(--r-pill); background: var(--tb-fill, var(--fill2)); }
+.tb-status .tb-st:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--tb-fill, var(--fill2)), var(--tb-ink, var(--ink)) 8%); }
 .tb-right .tb-st { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 /* Quiet counts (quiet.css): the number sits beside its icon instead of in a badge over it, so the button grows to hold it.
    A needs-you or on-state dot sits in the corner, where the old dots were. */
@@ -131,24 +143,28 @@ button { -webkit-tap-highlight-color: transparent; }
   .island .isl-act { display: none; }
 }
 /* With no sidebar and no title beside it, it is centred between the buttons, not in the window: at the window's middle it lay over the
-   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). */
+   bell on a phone, and on a tablet the row of buttons left it room for its last word only ("Review"). With the Browser's bar on the
+   left it stays in the middle: from the edge it lay over Back, Reload and the address. */
 @media (max-width: 900px) {
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
-  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .tb-center { inset-inline: 58px calc(var(--tb-right-w, 0px) + var(--sp-25)); }
+  .shell.nosb:not(.traffic) .topband:not(:has(.tb-title.solo, .bb-left)) .island-wrap[data-presenter="builtin"] { max-width: min(100%, 520px); }
 }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
    title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
 .island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
+/* Beside the Browser's address it says less, so that the address says more than its first letters. */
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
+.topband:has(.bb-left) .island { max-width: min(320px, 40vw); }
 .island-wrap .island:hover, .island-wrap .island:focus-visible { color: var(--ink); }
 .island-wrap .island .isl-idle-t { font-weight: var(--fw-medium); }
 /* An idle island (Island.tsx marks it data-idle) is not a pill: no fill and no shadow, only a 6 px dot where the pill was. It stays
    the same button in the same place (the way into the activity list and Voice); the dot darkens under the pointer or the keyboard.
    A live microphone keeps its pill, because then the island carries the banner. */
 .island-wrap:has(> .island[data-idle]):not(:has(> .mic-live)) { background: transparent; box-shadow: none; }
+.island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 .island-wrap:has(> .island[data-idle]) .voice::before { display: none; }
 .island-wrap > .island[data-idle]:not(.rest) > svg { display: none; }
 .island-wrap > .island[data-idle]:not(.rest)::before { content: ""; inline-size: 6px; block-size: 6px; flex: none; border-radius: var(--r-round); background: var(--faint); transition: background-color var(--dur-fast) var(--ease); }
@@ -156,7 +172,6 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Voice beside Mini or an activity: uses the same --ink2 → --ink contrast so Mini and Voice read as one pill. */
 .island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); min-width: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 11px 0 var(--sp-25); color: var(--ink2); font-weight: var(--fw-medium); font-size: var(--fs-sm); border-radius: 0 var(--r-pill) var(--r-pill) 0; -webkit-app-region: no-drag; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island-wrap .voice:hover, .island-wrap .voice:focus-visible { color: var(--ink); background: var(--hover); }
-.island-wrap .voice::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 /* The live microphone chip: one look for the built-in island's (.mic-live) and the shell's own over the island app (.vi-mic, voice/voice.css). */
 .mic-live, .vi-mic { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); box-sizing: border-box; border: 0; color: var(--danger-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; }
 .mic-live .rec, .vi-mic .rec { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--danger); flex: none; animation: mic-rec 1.4s ease-in-out infinite; }
@@ -165,23 +180,36 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap .mic-live { position: relative; min-height: var(--isl-h, 30px); background: transparent; padding: 0 var(--sp-25); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .island-wrap .mic-live::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--hair2); }
 @keyframes mic-rec { 50% { opacity: .35 } }
-/* The resting pill the shell draws when the island app has nothing to show: a mic and, on hover or focus, a word. */
-.island.rest { gap: 0; padding: 0 var(--sp-25); color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); }
-.island.rest .rest-label { max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease), margin var(--dur-layout) var(--ease); }
+/* The resting pill the shell draws when the island has nothing to show there: a mic and its word, always both, at its own size
+   (a long row of an app's buttons leaves the island's own width rule nothing). */
+.island.rest { gap: var(--sp-15); padding: 0 var(--sp-3) 0 var(--sp-25); max-width: none; flex: none; color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); }
+.island.rest .rest-label { font-weight: var(--fw-medium); }
 .tb-center:hover .island.rest, .tb-center:focus-within .island.rest, .island.rest:hover, .island.rest:focus-visible { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
-.tb-center:hover .island.rest .rest-label, .tb-center:focus-within .island.rest .rest-label, .island.rest:hover .rest-label, .island.rest:focus-visible .rest-label { max-width: 96px; opacity: 1; margin-left: var(--sp-15); }
-:root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
 .island-card { position: absolute; left: 50%; top: calc((var(--band-h) - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 /* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
+/* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
+/* The notch's own `.isl-more` (pages/island/island.css) is a link; here it is a count that stands in the middle of the pill. */
+.island .isl-more { align-self: center; text-decoration: none; display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
+.island .isl-dot { display: inline-flex; }
+.island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.island-slot { flex: none; }
+/* A long title keeps the whole first line; its buttons then sit under it, at the end. */
+.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
+.isl-tools { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.island-card .isl-act[data-stale] { opacity: .6; }
+/* Under the row's words, past its icon. */
+.island-card :is(.isl-body, .isl-kv) { flex-basis: 100%; font-size: var(--fs-sm); padding-left: 22px; }
+.island-card .isl-body { padding-bottom: var(--sp-05); }
+.island-card .isl-kv { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
-/* Two lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
-.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Three lines: names that start alike, and what each one wants, are told apart before Review is pressed. */
+.isl-need .s { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 /* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
 .isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
@@ -220,7 +248,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
   font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
-.pane-switch button .ps-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-switch button:has(> .ps-ico) { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); }
+.pane-switch .ps-ico { flex: none; display: inline-flex; }
+.pane-switch button .ps-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-switch button:hover { background: var(--hover); }
 .pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
 .pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -295,9 +325,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .frame-fault .ts { white-space: normal; }
 /* In a narrow pane its buttons go under the words instead of squeezing them into a column. */
 .frame-fault { flex-wrap: wrap; row-gap: var(--sp-15); }
-.frame-fault .tt { flex: 1 1 180px; }
+.frame-fault .tt { flex: 1 1 180px; display: block; } /* all of the words: they were cut at two lines, right after a full stop ("longer.…") */
 .frame-fault .ta { margin-inline-start: auto; }
-.frame-fault { position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* The cross keeps the end of the notice: with a button beside it, a narrow pane sent it to a line of its own at the start. */
+.frame-fault:has(> .ta):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }
+.frame-fault:has(> .ta) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
+/* Centred by its margins, not a transform: the kit's rise moves the transform, so the notice slid in from half a pane to the right. */
+.frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
 .frame-note.frame-note-card > .mini-error-state { width: 100%; }
@@ -317,7 +351,7 @@ button { -webkit-tap-highlight-color: transparent; }
   max-height: min(var(--pal-h), calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head input { flex: 1; min-width: min(260px, 40%); /* room for a few words: with less beside them, the scopes go under the field */ border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
@@ -476,7 +510,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .shot { display: block; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .shot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: var(--scrim-lightbox); display: flex; align-items: center; justify-content: center;
+.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: var(--scrim-lightbox); animation: mini-fade var(--dur-base) var(--ease); display: flex; align-items: center; justify-content: center;
   padding: calc(40px + var(--safe-top)) calc(64px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(64px + var(--safe-left)); }
 .lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: var(--sp-2); align-items: center; }
 .lightbox img { max-width: min(1100px, 100%); max-height: calc(var(--vvh) - 140px - var(--safe-top) - var(--safe-bottom)); border-radius: var(--r-md); box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--ground); }
@@ -514,7 +548,9 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
-  .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
+  /* While searching, the results take the room: the page under them is not what is being looked at. */
+  .set-layout > nav:has(.set-hits) { max-height: 70%; }
+  .set-layout .set-hits { max-height: none; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
@@ -528,6 +564,8 @@ button { -webkit-tap-highlight-color: transparent; }
   /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
   .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
   .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  /* The list has the pane to itself here, so the title stays while searching and the field stays put. */
+  .set-responsive[data-drill="list"] .set-layout > nav:has(.set-hits) .set-title { display: block; }
   /* biome-ignore lint/complexity/noImportantStyles: the kit's SubNav sets `display: flex` inline, which only !important can hide */
   .set-responsive[data-drill="page"] .set-layout > nav { display: none !important; }
   .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
@@ -538,12 +576,16 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout .set-row .tx { flex-basis: 100%; }
 }
 .set-layout > nav { background: var(--fill); }
+/* The list grows with larger text, so its longest name is read whole. */
+@container (min-width: 760px) { .set-layout > nav { min-width: calc(204px * var(--text-scale)); } }
 .set-layout > nav:has(.set-hits) > .mini-subnav-items { display: none; }
 .set-layout > nav:has(.set-hits) .set-search { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.set-search-f { position: relative; display: flex; align-items: center; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
-.set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-layout > nav .sec { letter-spacing: .01em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
+/* A long name goes on under itself, so larger text in a narrow window never cuts it ("Devices and remote a…"). */
+.set-layout > nav .row > .t { white-space: normal; overflow: visible; line-height: 1.3; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
@@ -552,18 +594,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: var(--fw-semibold); font-size: var(--fs-title); letter-spacing: var(--track-title); }
 .set-search { padding: 0 var(--sp-2) var(--sp-2); }
-.set-search-f { position: relative; display: flex; align-items: center; }
 .set-search-f > svg { position: absolute; left: 8px; color: var(--faint); pointer-events: none; }
 .set-search-f .inp { height: calc(var(--field-h) - 2px); padding-left: 26px; font-size: var(--field-fs); width: 100%; box-sizing: border-box; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
+.set-hit { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
-.set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The setting's name and, under it, the page it is on: each goes on under itself for a second line rather than being cut. */
+.set-hit .tl :is(.a, .b) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
+.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); }
 
 /* ---- quicklinks editor (P5) ---- */
 .ql-ed { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -602,7 +645,7 @@ body { overscroll-behavior: none; }
   .tb-layouts { display: none; }
   .topband { gap: var(--sp-05); padding-right: var(--sp-15); }
   .tb-right { gap: var(--sp-05); }
-  .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
+  .tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
   .island { max-width: min(520px, calc(100vw - 210px)); }
   .shell { --card-gap: 6px; }
   .main { right: calc(max(6px, var(--card-gap)) + var(--safe-right)); bottom: calc(max(6px, var(--card-gap)) + var(--safe-bottom)); }
@@ -698,7 +741,6 @@ body { overscroll-behavior: none; }
    `.panes` itself stays transparent so empty split slots and pane headers let the continuous shell plane shine through. */
 .pane { background: var(--ground); border-radius: var(--pane-r); }
 .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r) 0 var(--stage-r) var(--stage-r); }
-.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0 0 var(--stage-r) var(--stage-r); }
 .pane > .pbody { background: var(--ground); }
 .panes:not([data-cols="1"]), .panes[data-dock] { background: transparent; border-radius: var(--pane-r); }
 /* A drop zone that fills a slot (data-pos set by Panes.tsx) wears the corners of the pane under it. */
@@ -709,6 +751,7 @@ body { overscroll-behavior: none; }
 .panes[data-dock="all"] > .pane:not([data-dock]),
 .panes[data-dock="first"] > .pane[data-pos="first"],
 .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.shell.nosb .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: 0 0 var(--stage-r) var(--stage-r); }
 .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
 .panes:not([data-cols="1"]) > .pane:not([data-focus="1"]), .panes[data-dock] > .pane:not([data-focus="1"]) { box-shadow: none; }
 /* The Agent panel as the rightmost column sits on the plane, not on a card (design brief D5). frame/agentPlane.ts sets `data-plane` on
@@ -863,6 +906,9 @@ body { overscroll-behavior: none; }
 .first-run[data-goals] .first-run-choices { width: min(100%, 460px); gap: 0; margin-top: var(--sp-4); border-top: 1px solid var(--hair); } /* style-ok: a readable measure */
 .first-run[data-goals] .first-run-choices > li { border-bottom: 1px solid var(--hair); }
 .first-run[data-goals] .first-run-btn { align-items: center; padding-block: var(--sp-2); }
+.first-run-more { display: flex; flex-direction: column; gap: var(--sp-4); width: min(100%, 460px); margin-top: var(--sp-2); } /* style-ok: the same measure as the list above */
+.first-run-more h3 { margin: 0; text-align: start; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
+.first-run[data-goals] .first-run-more .first-run-choices { width: 100%; margin-top: var(--sp-1); }
 .first-run-icon { flex: none; display: flex; justify-content: center; width: var(--sp-6); color: var(--muted); }
 .first-run-name > b { display: block; font-weight: var(--fw-semibold); }
 .first-run-name > small { display: block; font-size: var(--fs-body); color: var(--muted); }
@@ -952,14 +998,14 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--warn) 45%, transparent) 0 2px, transparent 2px 4px);
   box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 55%, transparent); }
 @media (forced-colors: active) { .stain-hint-mark { background: repeating-linear-gradient(-45deg, CanvasText 0 1px, transparent 1px 4px); } }
+/* What a yes in place would write or send, whole: longer words are read on the full card (frame/Overlays.tsx wordsFit). */
+.toast-words { display: block; margin-top: var(--sp-1); color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .toast-stain, .isl-need-stain, .inbox-stain, .req-row-stain { font-size: var(--fs-sm); color: var(--muted); }
 .isl-need-copies { display: block; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); } }
-:root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .island.rest .rest-label { transition: opacity var(--dur-base) linear; } }
 
 /* Jelly icons stand free, with no plate behind them, and are pale along the top, so on a light ground the edge is
    lost. A short shadow gives it back: a hairline where the shape meets the ground, and a soft one that falls down and
@@ -975,6 +1021,10 @@ img.mini-app-icon[src$="#jelly"] {
     drop-shadow(0 calc(var(--jelly-s) * 0.012) calc(var(--jelly-s) * 0.012) var(--icon-edge))
     drop-shadow(calc(var(--jelly-s) * 0.02) calc(var(--jelly-s) * 0.045) calc(var(--jelly-s) * 0.05) var(--icon-fall));
 }
+/* The pinned icons are drawn once and kept: without it each repaint of the sidebar works their two shadows out again, a good
+   part of the wait when the person switches apps. On the icon's box, not on the image: a kept image has its own filter worked
+   out again on every frame of any app, and scrolling a list was slower for it. */
+.sb-pins .mini-icon-stack { will-change: transform; }
 
 /* Mini's mark on the About page (settings/MiniMark.tsx): the flower, with its eyes as a second image laid over it, so
    they can blink once after the page opens. The eyes close toward their own centre line, 31 of the 64 rows down. */
@@ -1010,7 +1060,8 @@ img.mini-app-icon[src$="#jelly"] {
 .tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus-ring); width: 2px; left: 3px; }
 .tools-grip:focus-visible { outline: none; }
 /* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
-.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
+.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; opacity: 1; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); /* solid: it lies over the panes' own zones and words */ }
+.tools-drop.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
 /* Closed: a small tab on the window's right edge brings it back. */
 .tools-tab { position: absolute; z-index: 4; /* style-ok: over the pane it sits on, as the tablet slide tab (4); under the grips (6) */ right: var(--safe-right); top: 50%; transform: translateY(-50%); width: max(14px, calc(var(--hit, 28px) / 2)); height: max(64px, calc(var(--hit, 28px) * 2)); padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .tools-tab > span { width: 4px; height: 36px; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }

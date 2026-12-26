@@ -2,9 +2,12 @@
 // event opens it as the Day view does, and a press on an open time starts a new event in the usual form. Nothing is moved,
 // drawn or saved here. It has its own scroll area, both ways, with the names and the hours always in sight.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { Button, Icon, IconButton } from "@mini/kit";
+import type { Away } from "./away";
+import { markSaid, type KeptSpan } from "./kept";
 import type { SharedBusy } from "./busy";
-import { COLUMNS, busyOn, columnsOf, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy, type Column } from "./everyonesDay";
+import { COLUMNS, busyOn, columnsOf, goneOn, named, newIn, openSaid, openTogether, peopleHere, togetherGoesBy, type Column } from "./everyonesDay";
 import { DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, atMinute, clock, layoutDay, minuteOfDay, rangeLabel, startOfDay, statusOf, type Block, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
@@ -45,12 +48,18 @@ export interface DayTogetherProps {
   secondClock: SecondClock | undefined;
   /** Who is coming to an event of a shared schedule. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
+  /** Who is away on this day (AwayView.tsx). */
+  whoIsAway?: ComponentChildren;
+  /** Everyone's days away: whoever is away on this day has no open time. */
+  awayDays?: readonly Away[];
+  /** The parts of this day that the team keeps free of meetings: no open time then. */
+  kept?: readonly KeptSpan[];
   onOpen: (o: Occurrence) => void;
   /** Starts a new event at that time, with these people on it. */
   onCreate: (span: Span, people: Person[]) => void;
 }
 
-export function DayTogether({ day, stored, entries, faint, me, allMine, read, onlyMe, shared, sharedMissing, offline, now, hour12, canCreate, secondClock, turnout, onOpen, onCreate }: DayTogetherProps) {
+export function DayTogether({ day, stored, entries, faint, me, allMine, read, onlyMe, shared, sharedMissing, offline, now, hour12, canCreate, secondClock, turnout, whoIsAway, awayDays = [], kept = [], onOpen, onCreate }: DayTogetherProps) {
   const [limit, setLimit] = useState(COLUMNS);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const box = useRef<HTMLElement>(null);
@@ -76,8 +85,8 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
   const others = inSight.filter((p) => !left.has(p.id));
   const more = everyone.length - inSight.length;
   const leftOut = inSight.length - others.length;
-  const columns = columnsOf(entries, me, others, allMine, busy);
-  const open = read ? openTogether(columns, day, now) : [];
+  const columns = columnsOf(entries, me, others, allMine, busy, goneOn(awayDays, day));
+  const open = read ? openTogether(columns, day, now, kept) : [];
   const zone = secondClock?.choice ?? null;
   const zoneHours = useMemo(() => (zone ? planColumn([day], zone.zone, hour12).gutter : null), [day, zone, hour12]);
   const names = others.map((p) => p.name);
@@ -129,18 +138,20 @@ export function DayTogether({ day, stored, entries, faint, me, allMine, read, on
     <section ref={box} class={`grid together${zone ? " two-clocks" : ""}`} aria-label="Everyone’s day" tabIndex={-1}>
       <div class="together-line">
         <p>
-          <span role="status">{read ? openSaid({ open: open.length, day, now, hour12 }) : "Reading the events…"}</span>{" "}
+          <span role="status">{read ? openSaid({ open: open.length, day, now, hour12, away: { me: columns.some((c) => c.me && c.away), others: columns.filter((c) => !c.me && c.away).map((c) => c.person.name) } }) : "Reading the events…"}</span>{" "}
+          {kept.map((s) => `${markSaid(s, hour12)}. `).join("")}
           {everyone.length === 0 && read && "No event here names anyone else yet. "}{togetherGoesBy({ onlyMe, offline, busy: { shared, missing: sharedMissing, people: others, me, now, day } })}
         </p>
         {leftOut > 0 && <Button size="sm" onClick={() => { refocus.current = 0; setLeft(new Set()); }}>Bring back {leftOut} left out</Button>}
         {more > 0 && <Button size="sm" onClick={() => { refocus.current = others.length; setLimit(limit + COLUMNS); }}>Show {Math.min(COLUMNS, more)} more</Button>}
       </div>
+      {whoIsAway}
       <div class="together-scroll" ref={scroller} style={{ "--people": columns.length }}>
         <div class="together-names">
           <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
           {columns.map((c, i) => (
             <div key={c.me ? "me" : c.person.id} class="together-name">
-              <span class="t" title={c.person.name}>{c.me ? "You" : c.person.name}</span>
+              <span class="together-who"><span class="t" title={c.person.name}>{c.me ? "You" : c.person.name}</span>{c.away && <span class="together-gone">Away</span>}</span>
               {!c.me && <IconButton icon="x" size={12} label={`Leave out ${c.person.name}`} onClick={() => { refocus.current = i - 1; setLeft(new Set([...left, c.person.id])); }} />}
             </div>
           ))}

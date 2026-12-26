@@ -27,4 +27,5 @@
 :root[data-motion="reduced"] .pp-several-bar { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pp-several-bar { animation-name: mini-fade; } }
 @media (prefers-contrast: more) { .pp-row[aria-checked="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); } }
+:root[data-contrast="more"] .pp-row[aria-checked="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); }
 @media (forced-colors: active) { .pp-row[aria-checked="true"] { outline: var(--bw) solid Highlight; } }

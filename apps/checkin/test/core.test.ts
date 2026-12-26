@@ -5,6 +5,10 @@ describe("check-in and release calculations", () => {
   it("formats a readable check-in with empty sections", () => {
     expect(markdown({ done: "- Done", next: "", blockers: "  " })).toBe("## Completed\n- Done\n\n## Up next\nNone\n\n## Blockers\nNone");
   });
+  it("says what to do when the portal or Mini did not answer", () => {
+    expect(explain({ code: "upstream_error", message: "Could not reach the portal: timeout: global" })).toBe("The portal could not be reached. Check your connection, then try again.");
+    expect(explain({ code: "network_error", message: "Could not reach the Mini host (127.0.0.1)" })).toBe("Mini did not answer. Wait a moment, then try again.");
+  });
   it("explains both snapshot and project-update secret refusals", () => {
     expect(explain({ detail: { reason: "secret_detected", paths: ["body.text"] } })).toContain("body.text");
     expect(explain({ detail: { code: "secret_detected" } })).toContain("Remove it");
@@ -19,7 +23,7 @@ describe("check-in and release calculations", () => {
     const tasks = [task("done", "done"), task("risk", "todo", { blocked: true, due: "2026-01-01", labels: ["high risk"] })];
     const sign = [{ id: "1", title: "QA", reviewedAt: null }];
     expect(readiness(tasks, sign, "done", "2026-02-01")).toMatchObject({ total: 2, done: 1, blocked: 1, overdue: 1, unapproved: 1, unsigned: 1, ready: false });
-    expect(readiness([task("done", "done")], [{ ...sign[0]!, reviewedAt: 1 }])).toMatchObject({ ready: true });
+    expect(readiness([task("done", "done")], [{ ...sign[0], reviewedAt: 1 }])).toMatchObject({ ready: true });
     expect(readiness([], []).ready).toBe(false);
     expect(readiness([task("high risk", "done", { labels: ["high risk"] })], []).unapproved).toBe(1);
   });

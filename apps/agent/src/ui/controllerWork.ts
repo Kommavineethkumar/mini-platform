@@ -1,6 +1,7 @@
 // The Agent view's bot work: the Work page (each bot's queue from the portal, with Start, Post and Turn down for what waits
 // for the owner) and Bot Studio's "Can take work" (registering a bot at the portal). The host runs work headless; what the
 // owner starts here runs in this view, where Mini can ask them about each action, through the same steps (core/work-run.ts).
+import { fitTaskChat, readTaskWords } from "../core/harness/board";
 import type { Mini } from "@mini/sdk";
 import { botAddress, type BotAddress } from "@mini/types";
 import { loadEngine } from "../core/session";
@@ -57,10 +58,11 @@ export class ControllerWork {
       kv: h.platform.store,
       owner: sc.owner,
       bot: (id) => h.store.getConversation(id).catch(() => undefined),
-      run: async (bot, prompt, trigger, signal) => {
+      run: async (bot, prompt, trigger, signal, task) => {
         const id = workChatId(bot.id, trigger.taskId);
         if (await h.store.getConversation(id).catch(() => undefined)) await h.store.withBotLock(id, () => h.store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
         else await h.store.saveConversation(workChat(bot, trigger.taskId, Date.now()));
+        await fitTaskChat(h.store, id, readTaskWords(task), Date.now());
         // Nothing of the owner's open chat (pins, plan, worktree) or memory goes with it; the rules are the work chat's copy.
         const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(bot.id);
         const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) };
@@ -86,7 +88,7 @@ export class ControllerWork {
   }
 
   private loadKey(scope: TeamScope | undefined, bots: readonly ConversationSummary[]): string {
-    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
+    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0].localeCompare(b[0]))]);
   }
 
   /** A teammate's changes during a read require one fresh queue, even if several events arrive. */
@@ -150,7 +152,7 @@ export class ControllerWork {
         const tag = tags[i];
         const tasks = queue.filter((t) => t.assignee === address);
         const member = members?.find((m) => m.address === address);
-        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), ...(members ? { registered: !!member } : {}), ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), ...(members ? { registered: !!member } : {}), ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]])) };
       });
       if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {

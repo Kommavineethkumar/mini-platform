@@ -110,6 +110,8 @@
 .bd-start-ideas > :is(.bd-start-ideas-head, .bd-start-chips) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
 /* A narrow window: with apps of the person's own under them, two ideas are enough, and More ideas shows the rest. */
 @media (max-width: 720px) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(n + 3) { display: none; } }
+/* Where three stand in a row (StarterPictures.css), the third stays, so the row has no hole. */
+@media (max-width: 720px) { @container bd-start-ideas (min-width: 500px) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(3) { display: flex; } } }
 .bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
@@ -216,6 +218,7 @@
 .bd-notes-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-notes-line > svg { flex: none; margin-inline: 1px; }
 .bd-notes-line.has-notes > svg { color: var(--accent); }
+p.bd-going { margin: var(--sp-2) var(--sp-3) 0; text-wrap: pretty; }
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
@@ -251,7 +254,9 @@
 .bd-work-apps:hover { color: var(--ink); }
 /* The app being made and the version on screen read as one thing. */
 .bd-work-id { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
-.bd-work-version { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
+.bd-work-version { flex: none; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-pill); background: var(--fill2); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-work-version:hover:not(:disabled) { background: color-mix(in srgb, var(--fill2), var(--ink) 6%); color: var(--ink); }
+.bd-work-version:disabled { cursor: default; }
 .bd-work-id:has(.bd-work-live) .bd-work-version { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 /* The app name reads as a title until pressed; then it is a field of the same size. */
@@ -432,11 +437,14 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub .ed-issues { border-radius: var(--r-sm); }
 .bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
 .bd-pub-since ul { display: grid; gap: var(--sp-05); margin: var(--sp-05) 0 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
-.bd-pub-older { align-self: flex-start; }
+.bd-pub-older, .bd-pub-settle { align-self: flex-start; }
 .bd-pub-rows { display: grid; gap: var(--sp-2); max-height: 260px; margin: 0 -1px; padding: 1px; overflow-y: auto; list-style: none; }
 .bd-pub-rows li { display: flex; align-items: center; gap: var(--sp-2); }
 .bd-pub-rows li > .grow { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh); }
 .bd-pub-rows b { font-weight: var(--fw-semibold); }
+.bd-share-next { display: grid; gap: var(--sp-3); }
+.bd-share-next :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
+.bd-share-next .muted ul { margin-top: var(--sp-1); padding-inline-start: var(--sp-4); }
 .mini-banner-body ul.bd-loss { margin: 0 0 var(--sp-1); padding: 0; list-style: none; overflow-wrap: anywhere; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
@@ -486,11 +494,13 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-narrow[data-side="chat"] .bd-work > .bd-thread { flex: 1; }
 .bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] :is(.bd-thread-log, .bd-newest, .bd-versions) { display: none; }
 .bd-narrow .bd-thread-composer { margin: var(--sp-2); }
-.bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word { display: none; }
+.bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word, .bd-narrow .bd-work-vibe-word { display: none; }
 /* The words keep their size and give up their side room, so more of the app's name shows. */
 .bd-narrow .bd-work-head { gap: var(--sp-05); padding-right: var(--sp-2); }
 .bd-narrow .bd-work-head > .btn.ghost.sm { padding-inline: var(--sp-1); }
 /* At a phone's width Redo is there once there is something to redo; until then its place is the name's. */
+/* Before the app's name is squeezed, these two are their pictures; each keeps its name for a screen reader and in its tooltip. */
+@media (max-width: 900px) { .bd-work-vibe-word, .bd-work-share-word { display: none; } }
 @media (max-width: 480px) { .bd-narrow .bd-work-head > .btn[aria-label="Redo"]:disabled { display: none; } }
 /* The window is about a phone's width already, so there is no other size to try. */
 .bd-narrow .bd-stage-device { display: none; }
@@ -571,6 +581,8 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* Capability rows are `.bd-cap`: the kit's `.cap` is its uppercase caption style and must not reach them. */
 .bd-cap + .bd-cap { border-top: 1px solid var(--hair); }
 .cap-h .txt b { font-size: var(--fs-body); }
+.bd-cap-title { overflow-wrap: anywhere; }
+.bd-cap-title .mono { font-size: var(--fs-meta); }
 .cap-b { display: grid; gap: var(--sp-2); padding: var(--sp-05) var(--sp-25) var(--sp-3) var(--sp-25); }
 .hint-row { display: flex; gap: var(--sp-15); align-items: flex-start; color: var(--muted); font-size: var(--fs-sm); }
 .hint-row svg { flex: none; margin-top: var(--sp-05); }
@@ -1041,23 +1053,8 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 .bd-asked-change > p { flex: 1 1 200px; margin: 0; }
 .bd-asked-problem { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-thread-send:has(> .bd-ask-btn) { display: flex; align-items: center; gap: var(--sp-05); }
-/* Every size at once (Labs): phone, tablet and wide side by side at one scale; the live app waits hidden behind them. */
+/* The live app waits behind the test and the map. */
 .bd-stage-view[hidden] { display: none; }
-.bd-sizes { flex: 1; min-height: 360px; display: flex; flex-direction: column; gap: var(--sp-2); }
-/* The three copies fill the room there is and never ask for more, so the box under them keeps its width. */
-.bd-sizes-row { flex: 1; box-sizing: border-box; width: 0; min-width: 100%; min-height: 0; display: flex; align-items: flex-start; justify-content: center; gap: var(--sp-3); overflow: hidden; }
-.bd-size { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
-.bd-size-frame { overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--ground); }
-.bd-size-frame > iframe { display: block; border: 0; transform-origin: 0 0; background: var(--ground); }
-.bd-size figcaption { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
-.bd-size-name { align-self: flex-start; display: inline-flex; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-1) * -1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
-.bd-size-name:hover { background: var(--hover); }
-.bd-size-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.bd-size-fit { display: inline-flex; align-items: flex-start; gap: var(--sp-05); line-height: var(--lh); }
-.bd-size-fit > .muted { display: inherit; align-items: inherit; gap: inherit; }
-.bd-size-fit.bad { color: var(--warn-ink); }
-.bd-size-fit .icon, .bd-size-fit svg { flex: 0 0 auto; margin-top: var(--sp-05); }
-.bd-sizes-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); margin: 0; }
 
 /* The turn in flight: its progress line, with a quiet count of how long it has run once that passes a few seconds. */
 .bd-turn-quiet { padding-left: calc(var(--sp-35) + var(--sp-2)); font-size: var(--fs-sm); }
@@ -1090,9 +1087,10 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
-/* The four typefaces share the row, so the track has no empty end. */
-.bd-look > .mini-seg > button { flex: 1; }
+/* The four typefaces share the row, so the track has no empty end; close enough that all four fit at the largest text size. */
+.bd-look > .mini-seg > button { flex: 1; padding-inline: var(--sp-1); }
 
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
 @media (forced-colors: active) { .bd-start-box:focus-within, .bd-thread-composer:focus-within { outline: 2px solid Highlight; outline-offset: -1px; } }
 @media (forced-colors: active) { .bd-start-box, .bd-app, .bd-thread-composer, .bd-build, .bd-compare-tag, .panel, .skill, .tile, .rp-take, .fo-tile, .pv-toast, .palette, .fo-note { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .draftbar, .db-sheet, .st-talk, .sa, .kind { border: 1px solid CanvasText; } .bd-name-glyph[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -105,7 +105,7 @@ function AgentDetail({ c, s, node: given, above, onOpen, onBack, stepsUnavailabl
   const viewHere = useCallback((_runId: string, id: string) => openNow.current(id), []);
   const started = tools.flatMap((x) => [x.subRunId, ...(x.children ?? []).map((k) => k.subRunId)]).map((id) => (id ? s.runs[id] : undefined));
   const trace = useMemo(
-    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider> : null),
+    () => (tools.length ? <AgentViewContext.Provider value={viewHere}><div class="steps ag-agent-steps"><StepList steps={tools} run={own} c={c} trace /></div></AgentViewContext.Provider> : null),
     [tools, c, s.convs, ...started],
   );
   const reply = own ? (masked ? shownMasked(replyText(own)) : replyText(own)) : "";
@@ -228,9 +228,9 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
       [...panel.querySelectorAll<HTMLElement>("[data-agent-id]")].find((el) => el.dataset.agentId === previous.id)?.focus({ preventScroll: true });
     }
   }, [c, openId, runId]);
-  if (!run) return <EmptyPanel size="compact" icon="users" title="No run yet." body="Send a message. The helpers its run starts are listed here." />;
+  if (!run) return <EmptyPanel size="compact" icon="users" title="No run yet" body="Send a message. The helpers its run starts are listed here." />;
   const open = (id?: string) => c.set({ agentFocus: { runId: run.id, ...(id ? { id } : {}) } });
-  if (!sorted.length) return <EmptyPanel size="compact" icon="users" title="This run started no helpers." body="When the agent hands part of its work to a helper or a bot, each one is listed here." />;
+  if (!sorted.length) return <EmptyPanel size="compact" icon="users" title="This run started no helpers" body="When the agent hands part of its work to a helper or a bot, each one is listed here." />;
   const counts = familyCounts(sorted);
   // A list with a bot in it is not all sub-agents: its heading is the tab's own word, true of both.
   const everyone = flatFamily(sorted);

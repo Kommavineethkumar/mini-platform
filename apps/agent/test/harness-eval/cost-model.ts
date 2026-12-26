@@ -2,8 +2,8 @@
  * What a run's requests cost, worked out from the requests themselves: no network and no provider.
  *
  * It lays a request out the way `anthropic_body_with` (crates/mini-caps/src/model/wire.rs) does (tools, system, messages,
- * then `tail`, with cache marks after the tools, the system prompt and the last block of the conversation) and applies the
- * provider's published rules: an entry is written only at a mark, a read looks back over at most 20 positions from each
+ * then `tail`, with cache marks after the tools, the system prompt, all but the newest four messages, and the last block
+ * of the conversation) and applies the provider's published rules: an entry is written only at a mark, a read looks back over at most 20 positions from each
  * mark for an entry an earlier request wrote, and a run of tool calls or of tool results counts as one position.
  * https://platform.claude.com/docs/en/build-with-claude/prompt-caching (read 2026-12-24)
  *
@@ -14,6 +14,8 @@ import type { CompleteRequest, ContentBlock, ToolSpec } from "../../src/core/typ
 
 const CHARS_PER_TOKEN = 3.5;
 const LOOKBACK = 20;
+/** The newest messages, behind the mark on what is settled (`RECENT_MESSAGES` in wire.rs). */
+const RECENT = 4;
 /** Prices as a multiple of a fresh input token: the standard five-minute write and the standard read. */
 export const WRITE = 1.25;
 export const READ = 0.1;
@@ -29,12 +31,16 @@ function layout(req: CompleteRequest): Block[] {
   if (tools.length) tools[tools.length - 1].mark = true;
   const system: Block[] = req.system ? [{ text: req.system, kind: "system", mark: true }] : [];
   const talk: Block[] = [];
-  for (const m of req.messages) {
+  let settled = -1;
+  for (const [i, m] of req.messages.entries()) {
     const blocks: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
     for (const b of blocks) if (b.type !== "text" || b.text) talk.push({ text: `${m.role}${JSON.stringify(b)}${loadedBy(b).map((t) => JSON.stringify([t.name, t.description, t.inputSchema])).join("")}`, kind: b.type });
+    if (i === req.messages.length - 1 - RECENT) settled = talk.length;
   }
-  const last = talk.filter((b) => b.kind !== "thinking" && b.kind !== "redacted_thinking").pop();
-  if (last) last.mark = true;
+  for (const part of [talk.slice(0, Math.max(0, settled)), talk]) {
+    const last = part.filter((b) => b.kind !== "thinking" && b.kind !== "redacted_thinking").pop();
+    if (last) last.mark = true;
+  }
   return [...tools, ...system, ...talk, ...(req.tail ? [{ text: req.tail, kind: "tail" }] : [])];
 }
 

@@ -79,6 +79,75 @@ describe("with the switch on", () => {
     expect(H.grabbedAt.value.ag).toBeUndefined();
   });
 
+  it("does not revive a Visible hands hint on a later pause without a new grab receipt", async () => {
+    vi.useFakeTimers();
+    const driving = tab({ control: "agent", paused: false });
+    const paused = tab({ control: "person", paused: true });
+    const hint = () => root.querySelector(".hands-hint");
+    const readout = Date.now();
+    H.handsTracks.value = { wv1: { cursor: { x: 50, y: 60 }, trail: [] } };
+    H.grabbedAt.value = { ag: readout };
+    await show(paused);
+    expect(hint()?.textContent).toBe(HINT_TEXT);
+
+    // Only the incoming display metadata changes here: no cursor, pause or resume action is invoked.
+    await show(driving);
+    expect(hint()).toBeNull();
+    await show(paused);
+    const revived = hint();
+
+    await show(driving);
+    await act(() => {
+      vi.advanceTimersByTime(10);
+      H.grabbedAt.value = { ag: Date.now() };
+    });
+    expect(Date.now() - readout).toBeLessThan(HINT_MS);
+    expect(hint()).toBeNull(); // A real new receipt can wait for its first confirmed pause.
+    await show(paused);
+    expect(hint()?.textContent).toBe(HINT_TEXT);
+    expect(pauseAgent).not.toHaveBeenCalled();
+    expect(revived).toBeNull();
+  });
+
+  it("retires only the native-overlay grab whose hint timer expired", async () => {
+    vi.useFakeTimers();
+    const first = Date.now();
+    expect(await H.runGrab(tab())).toBe(true);
+    expect(H.grabbedAt.value.ag).toBe(first);
+    vi.advanceTimersByTime(HINT_MS / 2);
+    const second = Date.now();
+    // The next driving metadata represents a resumed tab. pauseAgent is just the local recorder.
+    expect(await H.runGrab(tab())).toBe(true);
+    expect(H.grabbedAt.value.ag).toBe(second);
+    vi.advanceTimersByTime(HINT_MS / 2);
+    expect(H.grabbedAt.value.ag, "the earlier expiry does not erase the new hint").toBe(second);
+    vi.advanceTimersByTime(HINT_MS / 2);
+    expect(H.grabbedAt.value.ag, "the new hint still expires").toBeUndefined();
+    expect(pauseAgent.mock.calls).toEqual([["ag"], ["ag"]]);
+  });
+
+  it("an expired overlay timer cannot remove a fresh same-clock grab after Off and On", async () => {
+    vi.useFakeTimers();
+    const at = Date.now();
+    expect(await H.runGrab(tab())).toBe(true);
+    settings.value = { ...DEFAULT_SETTINGS, labsHands: false };
+    expect(H.grabbedAt.value.ag).toBeUndefined();
+    expect(await H.runGrab(tab())).toBe(false);
+    settings.value = { ...DEFAULT_SETTINGS, labsHands: true };
+    // A different receipt can have the same clock timestamp; the fake second pause is still awaiting a receipt.
+    let confirm!: () => void;
+    pauseAgent.mockImplementationOnce(() => new Promise<void>(resolve => { confirm = resolve; }));
+    const next = H.runGrab(tab());
+    expect(H.grabbedAt.value.ag).toBe(at);
+    vi.advanceTimersByTime(HINT_MS);
+    expect(H.grabbedAt.value.ag, "the retired timer cannot remove its replacement").toBe(at);
+    confirm();
+    expect(await next).toBe(true);
+    vi.advanceTimersByTime(HINT_MS);
+    expect(H.grabbedAt.value.ag).toBeUndefined();
+    expect(pauseAgent.mock.calls).toEqual([["ag"], ["ag"]]);
+  });
+
   it("shows no hint when the person took over rather than pausing", async () => {
     walk([50, 60]);
     H.markGrabbed("ag");
@@ -88,12 +157,12 @@ describe("with the switch on", () => {
 
   it("draws the last three targets as fading marks while the agent drives", async () => {
     walk([10, 10], [20, 20], [30, 30], [40, 40], [50, 50]);
-    H.handsTracks.value = { wv1: { ...H.handsTracks.value.wv1!, trail: [{ x: 40, y: 40, box: { x: 30, y: 30, w: 20, h: 20 } }, ...H.handsTracks.value.wv1!.trail.slice(1)] } };
+    H.handsTracks.value = { wv1: { ...H.handsTracks.value.wv1, trail: [{ x: 40, y: 40, box: { x: 30, y: 30, w: 20, h: 20 } }, ...H.handsTracks.value.wv1.trail.slice(1)] } };
     await show(tab());
     const marks = [...root.querySelectorAll<HTMLElement>(".hands-trail")];
     expect(marks).toHaveLength(3);
-    expect(marks[0]!.classList.contains("box")).toBe(true);
-    expect(marks[0]!.style.width).toBe("28px");
+    expect(marks[0].classList.contains("box")).toBe(true);
+    expect(marks[0].style.width).toBe("28px");
     expect(marks.map((m) => Number(m.style.opacity))).toEqual([0.55, 0.35, 0.18]);
   });
 

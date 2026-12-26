@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { api, explain } from "../api";
 import { useRowKeys } from "../focus";
 import { type FileEntry, fileIcon, fileTone, formatBytes, sortEntries } from "../core";
+import { useSwapped } from "../motion";
 import { holdsWords, shareProblem } from "./shelf";
 
 /** More than this and a filter is quicker than looking; far more and drawing them all is slow. */
@@ -19,6 +20,10 @@ export function ChooseFile({ name, what, title = `Choose a file for ${name}`, su
   const [failed, setFailed] = useState("");
   const list = useRef<HTMLElement>(null), box = useRef<HTMLDivElement>(null);
   const keys = useRowKeys(box, "button.shelf-choice");
+  // The folder whose names are shown, once they were read.
+  const read = useRef(start);
+  if (entries) read.current = folder;
+  useSwapped(list, read.current);
   useEffect(() => {
     let live = true;
     const workspace = mini.context?.workspace;

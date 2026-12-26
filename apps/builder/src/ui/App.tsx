@@ -6,8 +6,10 @@ import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
-import { keptAfter, liveLine, liveVersion, markedOut, putBack } from "../core/published";
-import { History, type ProjectInfo, type Store } from "../core/persist";
+import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
+import { readScreens } from "../core/screensRead";
+import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
+import { History, type KvLike, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -25,11 +27,13 @@ import { fanOutOn } from "../core/fanOut";
 import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
+import type { HandHeld } from "./HandPanel";
 import { pinNext, pointOn, pointedPaths, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
 import { ideasFor, ideasOn } from "../core/ideas";
-import { READY_SAY, makeReady, readyAsk, readyFrom, readyName } from "../core/ready";
+import type { StarterChoices } from "../core/starterChoices";
+import { READY_SAY, READY_SAY_EMPTY, makeReady, readyAsk, readyFrom, readyName } from "../core/ready";
 import { freshFollowUps } from "../core/examples";
 import { noCodeOn, withNoCode } from "../core/noCode";
 import { keptThings, screensOf } from "../core/appDetails";
@@ -46,7 +50,6 @@ import { NotesDialog } from "./NotesDialog";
 import { waysOn } from "../core/ways";
 import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
-import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
 import { type AwayNote, type AwayWhat, awayNote, awayWhat } from "../core/awayNote";
 import { afterTurn } from "../core/afterTurn";
@@ -54,7 +57,9 @@ import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
-import { readCatalog, usesSentence } from "../core/app/crossApp";
+import { readCatalog, usesLine } from "../core/app/crossApp";
+import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
+import { readWebSources, webIdOk, type WebSource } from "../core/app/webData";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
@@ -69,6 +74,7 @@ import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
 import { readStartPrefs, withPin } from "../core/startPrefs";
 import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
+import { type TypedStore, useTypedWords } from "./useTypedWords";
 import { THREAD_WIDTH } from "../core/chatWidth";
 import { type ChatWidthStore, useChatWidth } from "./useChatWidth";
 import { DownloadToast, useDownload } from "./useDownload";
@@ -92,25 +98,30 @@ import { Header, type MoreTarget } from "./Header";
 import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./PublishMenu";
 import { ShareButton, type SharePackage } from "./ShareButton";
 import { useShortcuts } from "./useShortcuts";
+import { useVersionHistory } from "./useVersionHistory";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
+import { AGENT_SETUP_START } from "../core/app/agentSetup";
+import { setupStartParam } from "../core/handoff";
 import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, nameAppParam, nameProjectParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
+import { LIST_WORDS, START_WORDS } from "../core/typedWords";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { KIND_WORD, originFor, originOf, seedOffers, senderOf, type AppSeed, type Origin } from "../core/seed";
 import { MAKE_APP_INTENT, readAppSeed } from "@mini/sdk";
 import { SeedCard } from "./SeedCard";
+import { SeedSheet } from "./SeedSheet";
 import { OriginRow, useOrigins, type OriginStore } from "./origins";
 import { appPlace, backArrived, promptArrived, promptBox, workScreen } from "./trailArrive";
 import { useSketchBook, useSketchNotes, useTellMade } from "./sketchHome";
@@ -141,7 +152,19 @@ import { withoutHanded } from "../core/teamHand";
 import { teamKeyFor } from "../core/app/team";
 import { otherPreferred } from "../core/teamPicks";
 import { IN_LINE_ASK, keepsLine } from "../core/teamRules";
+import type { PlaceHost } from "../core/vibe/place";
+import { fixOf, lookTurn } from "../core/vibe/fix";
+import { type PutRight, useStyles } from "./useStyles";
+import { useStarters } from "./useStarters";
+import { inLineAsk, restyled, type HouseStyle } from "../core/vibe/styles";
+import { applyStyle, readStyle } from "../core/app/look";
 import { aheadOf, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../core/teamSuggest";
+import type { AppHeader } from "../core/app/format";
+import type { OwnApp } from "../core/ready/own";
+import type { SheetPlan, SheetRows } from "../core/fromSheet";
+import type { HeldRows } from "../core/keptRows";
+import { trialStore } from "../core/keptTrial";
+import { type RowsHost, useKeptRows } from "./useKeptRows";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -218,15 +241,6 @@ type WorkSide = "app" | "chat";
 /** The version of the app a draft shows, by its turn; undefined while there is no app. */
 const versionOf = (d: Draft | null): string | undefined => (d?.app ? `${d.projectId ?? ""}:${d.app.turns[d.app.head]?.id ?? ""}` : undefined);
 const NO_VIEWS: Views = { names: [], at: -1 };
-const CHAT_KEY = "builder:chat-open";
-/** App first: whether the person keeps the chat beside the app, remembered on this device. */
-function savedChatOpen(): boolean {
-  try { return localStorage.getItem(CHAT_KEY) === "1"; } catch { return false; }
-}
-function keepChatOpen(on: boolean) {
-  try { localStorage.setItem(CHAT_KEY, on ? "1" : "0"); } catch { /* it still holds until Builder closes */ }
-}
-
 /** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
@@ -278,6 +292,11 @@ export interface Host extends TeamHost {
   theme: () => "light" | "dark";
   onTheme: (f: (t: "light" | "dark") => void) => void;
   setTitle: (t: string, sub?: string) => void;
+  /** Where the place's app styles are kept (core/vibe/place.ts), and what the places are called. Absent outside Mini. */
+  styles?: PlaceHost;
+  placeNames?: () => { org?: string; workspace?: string; project?: string } | undefined;
+  /** Says which app is open, by its id and name, to an Agent beside Builder (CONTRACT § 5, `beside.item`). Absent outside Mini. */
+  besideItem?: (item: { kind: "app"; id: string; title: string } | null) => () => void;
   /** Canvas's board kits (Labs). Absent outside Mini. */
   kits?: KitShelf | null;
   /** The kits that the workspace or project Builder is open in shares; null in a person's own copy. */
@@ -317,6 +336,9 @@ export interface Host extends TeamHost {
   model?: HostModel | null;
   /** Reads one action of another app for the person (Labs, core/app/realPreview.ts). Absent outside Mini. */
   readApp?: RealRead;
+  /** Website data the person saved in the Browser (core/app/webData.ts): the list, and one's own description. No rows. Absent outside Mini. */
+  webApi?: { list(): Promise<unknown> };
+  webData?: { list(): Promise<unknown>; describe(id: string): Promise<Record<string, unknown>> };
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Your apps in Mini's sidebar (ui/useSideRows.ts). Absent outside Mini. */
@@ -329,6 +351,10 @@ export interface Host extends TeamHost {
   keepInProject?: (row: string, project?: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
+  /** Asks Mini's own window what an added app can do in the person's day (docs/design/builder-settle-in.md). Absent outside Mini. */
+  settle?: (appId: string) => void;
+  /** Where the rows of a spreadsheet an app was made from are kept, and how they get into the app (ui/useKeptRows.tsx). Absent outside Mini. */
+  rows?: RowsHost;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
   share?: (pkg: SharePackage) => void;
   /** Hands an app to Mini's window that copies it to another workspace (Labs), which asks where. Absent outside Mini. */
@@ -349,8 +375,16 @@ export interface Host extends TeamHost {
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
   startPrefs?: PrefsStore;
+  /** Where the person's own starters are kept (core/starters.ts). Absent outside Mini, where they last while Builder is open. */
+  starters?: KvLike;
+  /** The words typed and not sent, kept on this device (core/typedWords.ts). Absent outside Mini. */
+  typedWords?: TypedStore;
   /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
   chatWidth?: ChatWidthStore;
+  /** App first: whether the person keeps the chat beside the app. Read before the first frame, like the width. */
+  chatOpen?: { kept: unknown; set(on: boolean): Promise<void> };
+  /** Whether there was no model when Start was last here: without one it is another page, and asking takes a moment, so it opens as it was. */
+  noModel?: { kept: unknown; set(none: boolean): Promise<void> };
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
   trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
   /**
@@ -383,11 +417,13 @@ export interface Host extends TeamHost {
 /** Words that fill Start's box: a prompt from Canvas or Creative, or an app an agent asked for (`project`: built in that draft). */
 /** How many of the newest apps are looked through for a copy of a teammate's. */
 const COPIES_LOOKED_AT = 30;
+/** The longest a build waits to hear what website data the person has. */
+const WEB_LIST_MS = 4000;
 /** Someone else's app, or one's own from somewhere else. */
 const NOT_HERE = "That app isn't among your apps here. A teammate made it, or you did in another workspace or on another computer.";
 type Arrival = Omit<PromptArrival, "from"> & { from: PromptArrival["from"] | "agent" | "team" | "seed"; project?: string; /** The app that a teammate asked for (core/teamAsks.ts), by its id. */ asked?: string; quiet?: true; trail?: TrailStop[];
   /** Make an app from this (core/seed.ts): what came, and the app Mini says it came from. Only with `from` "seed". */
-  seed?: { seed: AppSeed; app: string; appName?: string };
+  seed?: { seed: AppSeed; app: string; appName?: string; /** The person would rather say what it should do in words. */ inWords?: true };
 };
 
 export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
@@ -399,8 +435,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [noCode, setNoCode] = useState(() => { try { return noCodeOn(labs()); } catch { return false; } });
   // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
   const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
+  const keptRows = useKeptRows({ rows: host.rows, installed: host.installed, onShown: host.onShown, load: (id) => host.store.project(id) }, draft);
+  // The person's own rows are what they want to see the app with.
+  const hasRows = keptRows.sample !== undefined;
+  useEffect(() => { if (hasRows) setStageData("sample"); }, [hasRows, draft.projectId]);
   const [startPrefs, changeStartPrefs] = useStartPrefs(host.startPrefs, atStart);
-  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(() => (host.model && host.noModel?.kept === true ? { access: "none" } : null));
+  const noModelKept = useRef(host.noModel?.kept === true);
+  const keepNoModel = (none: boolean) => { if (none !== noModelKept.current) { noModelKept.current = none; void host.noModel?.set(none).catch(() => { /* Start waits for the answer next time, as it did */ }); } };
   const modelAccess = useRef<ModelStatus["access"]>();
   modelAccess.current = modelStatus?.access;
   // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
@@ -413,6 +455,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stoppedFirst, setStoppedFirst] = useState<string | undefined>(undefined);
   /** The version whose change the person stopped: the chat says so while that version is on show and nothing else was asked. */
   const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
+  /** The test is on show (ui/TestFix.tsx), and the last change came from it: what it did is said there. */
+  const [testing, setTesting] = useState(false);
+  const [byTest, setByTest] = useState(false);
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
@@ -433,7 +478,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
   // What Start just deleted or cleared, kept in memory for a few seconds so its toast's Undo can put it back.
-  const [deleted, setDeleted] = useState<{ drafts: Draft[]; text: string } | null>(null);
+  const [deleted, setDeleted] = useState<{ drafts: Draft[]; rows?: { id: string; held: HeldRows }; trial?: { id: string; had: [string, Record<string, unknown>][] }; text: string } | null>(null);
   // The copy Start's Duplicate just made, for its toast's Open.
   // A teammate's app that is looked at (ui/TeamAppView.tsx), and the project whose "With the team" dialog is open.
   const [teamKey, setTeamKey] = useState<string | null>(null);
@@ -467,7 +512,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
   const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length);
-  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt]);
+  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -483,6 +528,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.actionsPromise.then((list) => { if (live) setLoadedActions(list); }, () => {});
     return () => { live = false; };
   }, [host.actions, host.actionsPromise]);
+  // Asked again each time it is needed: the person may save some while Builder is open. A Mini or a Browser without it, or one that is
+  // slow to answer, has none.
+  const webSaved = useCallback(async (): Promise<WebSource[]> => {
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
+    return host.webData ? readWebSources(await Promise.race([host.webData.list(), late]).catch(() => null)) : [];
+  }, [host]);
+  /** The calls of the website APIs the person made, the same way. */
+  const siteCalls = useCallback(async (): Promise<SiteCall[]> => {
+    const late = new Promise<null>((done) => { setTimeout(() => done(null), WEB_LIST_MS); });
+    return host.webApi ? readSiteCalls(await Promise.race([host.webApi.list(), late]).catch(() => null)) : [];
+  }, [host]);
+  const [webAtStart, setWebAtStart] = useState<WebSource[]>([]);
   const [firstLook, setFirstLook] = useState(() => { try { return labs()?.labsFirstLook === true; } catch { return false; } });
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
@@ -553,18 +610,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Labs: App notes. Off unless the Builder setting `labsAppNotes` is on. `notesSkipped` is the turn whose offer was turned down.
   const [notesLab, setNotesLab] = useState(() => { try { return notesOn(labs()); } catch { return false; } });
   const [notesOpen, setNotesOpen] = useState(false);
+  // The styles of the place that apps are made in, and the vibe check (useStyles.tsx).
+  const putRight = useRef<PutRight>(() => {});
+  const styles = useStyles(host, () => host.placeNames?.(), putRight, Boolean(running));
   const [rulesOpen, setRulesOpen] = useState(false);
   /** What Builder keeps in mind with an ask in this app: the person's own notes for it, and their team's rules. */
   const minded = (d: Draft): Minded | undefined => {
     const notes = notesLab ? d.notes ?? [] : [], rules = d.noTeamRules ? [] : (teamNow.current?.rules() ?? []).map((r) => r.text);
-    return rules.length ? { notes, rules } : notes.length ? notes : undefined;
+    const style = styles.minded(d);
+    return rules.length || style ? { notes, rules, ...(style ? { style } : {}) } : notes.length ? notes : undefined;
   };
   const [notesSkipped, setNotesSkipped] = useState<string | null>(null);
   // Labs: Ask without changing. Off unless the Builder setting `labsAskAbout` is on. Questions and answers live only while the app
   // is open; nothing in the app changes.
   const [askLab, setAskLab] = useState(() => { try { return askOn(labs()); } catch { return false; } });
-  // Labs: Every size at once. Off unless the Builder setting `labsAllSizes` is on: the Device size switch gains All.
-  const [sizesLab, setSizesLab] = useState(() => { try { return sizesOn(labs()); } catch { return false; } });
   // Labs: Line up changes. Off unless the Builder setting `labsLineUp` is on. The line lives only while this app is open.
   const [lineLab, setLineLab] = useState(() => { try { return lineUpOn(labs()); } catch { return false; } });
   const [lined, setLined] = useState<readonly LinedUp[]>([]);
@@ -679,7 +738,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setWaysLab(waysOn(s));
     setVersionsLab(versionsOn(s));
     setAskLab(askOn(s));
-    setSizesLab(sizesOn(s));
     const line = lineUpOn(s); setLineLab(line); if (!line) { setLined([]); setLineHold(undefined); }
     const where = whereOn(s); setWhereLab(where); if (!where) { setTour(undefined); setToured(undefined); }
     const watch = watchOn(s); setWatchLab(watch); if (!watch) { watchRef.current = []; setWatched({ claims: [], phase: "running" }); }
@@ -906,6 +964,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Start is not one app's screen, so it does not carry the name of the last one.
   const shownTitle = useSettled(atStart ? "Your apps" : activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
+  const besideId = atStart ? undefined : draft.projectId;
+  useEffect(() => host.besideItem?.(besideId ? { kind: "app", id: besideId, title: shownTitle } : null), [besideId, shownTitle]);
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
   const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };
@@ -918,7 +978,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => {
     if (!(atStart || working) || !host.model) return;
     let live = true;
-    const ask = () => { host.model?.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); }); };
+    const ask = () => { host.model?.catalog().then((st) => { if (live) { setModelStatus(st); keepNoModel(st.access === "none"); } }, () => { if (live) setModelStatus({ access: "none" }); }); };
     ask();
     // The notice sends the person to Settings; it goes by itself when they come back with a model chosen.
     const back = () => { if (modelAccess.current !== "ready") ask(); };
@@ -1005,7 +1065,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const reads = realLab && host.readApp ? realReads(draft, readCatalog(loadedActions)) : null;
     return reads && host.readApp ? { ...reads, read: host.readApp } : undefined;
   }, [realLab, draft.app, draft.fromTeam, loadedActions, host]);
-  const appIdeas = useMemo(() => (atStart ? ideasFrom(readCatalog(loadedActions), dayOf(new Date())) : []), [atStart, loadedActions]);
+  useEffect(() => {
+    if (!atStart || !host.webData) return;
+    let live = true;
+    void webSaved().then((all) => { if (live) setWebAtStart(all); });
+    return () => { live = false; };
+  }, [atStart, host, webSaved]);
+  const appIdeas = useMemo(() => (atStart ? ideasFrom(readCatalog(loadedActions), dayOf(new Date()), webAtStart) : []), [atStart, loadedActions, webAtStart]);
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
   const runAsk = async (ask: string, base: Draft, ctl = new AbortController(), answered?: { question?: string }) => {
@@ -1015,13 +1081,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     runCtl.current = ctl;
     const live = () => runCtl.current === ctl;
     setRunning({ ask });
+    setByTest(false);
     setUnsent(null);
     setStoppedFirst(undefined);
     setStoppedAt(undefined);
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
-    const engine = await loadEngine();
+    const [engine, web, calls] = await Promise.all([loadEngine(), webSaved(), siteCalls()]);
     const catalog = readCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
@@ -1075,6 +1142,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(minded(base) ? { appNotes: minded(base) } : {}),
         ...(material ? { material } : {}),
         ...(!base.app && base.projectId && backgrounds.current.has(base.projectId) ? { background: backgrounds.current.get(base.projectId) } : {}),
+        ...(!base.app ? { house: styles.of(base) } : {}),
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
@@ -1132,6 +1200,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
         // reads from them is kept.
         ...(catalog.length ? { actions: catalog } : {}),
+        // Website data the person saved, asked about the same way.
+        ...(web.length ? { web } : {}),
+        ...(calls.length ? { calls } : {}),
+        ...(host.webData ? { webRecipe: host.webData.describe } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
         shows: showsOn(labs()),
@@ -1148,7 +1220,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
-          setRunning((r) => r && { ...r, uses: usesSentence(added) });
+          setRunning((r) => r && { ...r, uses: usesLine(added), usesWeb: added.some((u) => webIdOk(u.id)) });
           tellAway("asks");
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
@@ -1243,7 +1315,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const empty = await host.store.create("", undefined, into);
       // The words stay with an agent's draft until it is built, so a build that came to nothing can be started again from Start.
       // A person's own words stay too, so a row with no app says what it was for (core/neverMade.ts).
-      const fresh = { ...empty, wanted: ask, ...(into ? { asked: ask } : {}) };
+      const fresh = { ...empty, style: styles.next(ask).id, wanted: ask, ...(into ? { asked: ask } : {}) };
       await host.store.save(fresh);
       // Said as soon as the app is kept, not when it is built: by then the person may be in another project.
       if (madeFor && fresh.projectId) {
@@ -1280,25 +1352,67 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
     }
   };
+  // The list of all ready-made apps over Start, opened from Mini's launcher or on a starter that was just kept.
+  const [readyShelf, setReadyShelf] = useState<{ key: number; id?: string } | undefined>();
+  const starters = useStarters(host.starters ?? null, theme, atStart, (id) => {
+    openMore("start");
+    setReadyShelf((s) => ({ key: (s?.key ?? 0) + 1, id }));
+  });
   // Start › Use this app: a ready-made app (core/ready) as a new app of the person's own, at version 1. No model takes part, so it is
   // there at once; its plan is kept with it, so a later change by asking knows what the app is.
-  const useReady = async (id: string) => {
+  // `choices`: what the person made their own in the gallery (core/starterChoices.ts), on the page as it was tried there.
+  const useReady = async (id: string, choices?: StarterChoices) => {
     try {
-      const { html, header, plan } = await makeReady(id);
-      const base = currentDraft.current ?? draft;
-      stop();
-      cancelPendingSave();
-      if (stored.current !== base) await host.store.save(base);
-      const name = readyName(header.name, (apps ?? []).map((a) => a.name));
-      const app = await commit(undefined, { html: renameInPage(html, [header.name], name), header: { ...header, name }, ask: readyAsk(header.name), say: READY_SAY, status: "done", plan, mine: true });
-      const fresh = withApp({ ...await host.store.create(name), name }, app);
-      await host.store.save(fresh);
-      setArrivalProblem(undefined); setProblem(undefined); setUnsent(null); setPlanAsk(null); setNewChat(null); setSample(undefined);
-      update(fresh);
-      setAtStart(false);
-      setWorking(true);
-      setSide("app");
+      // One of the person's own keeps the look it was kept with; a ready-made one takes that of the place.
+      const mine = starters.open(id), { plan, ...made } = await (mine ?? makeReady(id)), page = mine ? made : { ...made, html: styles.made(made.html) };
+      const { starterOffers, withChoices } = await import("../core/starterChoices");
+      const got = choices ? withChoices(page, choices) : page;
+      if ("problem" in got) throw new Error(got.problem);
+      await openMade({ ...got, plan }, { ask: mine ? `Start from my starter ${made.header.name}` : readyAsk(made.header.name), say: starterOffers(got).examples ? READY_SAY : READY_SAY_EMPTY, dressed: true });
     } catch (e) { setArrivalProblem(`This app could not be opened. ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  /** Opens an app that Builder wrote by itself as a new app of the person's own. `rows`: what is kept beside it before it shows. */
+  const openMade = async ({ html, header, plan }: { html: string; header: AppHeader; plan: string }, how: { ask: string; say: string; dressed?: true; rows?: HeldRows; from?: Arrival["seed"] }) => {
+    const base = currentDraft.current ?? draft;
+    stop();
+    cancelPendingSave();
+    if (stored.current !== base) await host.store.save(base);
+    const name = readyName(header.name, (apps ?? []).map((a) => a.name));
+    const app = await commit(undefined, { html: renameInPage(how.dressed ? html : styles.made(html), [header.name], name), header: { ...header, name }, ask: how.ask, say: how.say, status: "done", plan, mine: true });
+    const fresh = withApp({ ...await host.store.create(name), name }, app);
+    await host.store.save(fresh);
+    if (how.rows && fresh.projectId) await keptRows.keep(fresh.projectId, how.rows);
+    // No model wrote it, so nothing of what it came from is kept but its name and the way back.
+    if (how.from && fresh.projectId) {
+      const { material: _, ...from } = originOf(fresh.projectId, how.from.seed, how.from.app, how.from.appName ?? "", Date.now());
+      origins.keep(from);
+      setArrival(null);
+    }
+    setArrivalProblem(undefined); setProblem(undefined); setUnsent(null); setPlanAsk(null); setNewChat(null); setSample(undefined);
+    update(fresh);
+    setAtStart(false);
+    setWorking(true);
+    setSide("app");
+  };
+  /** Start › Make the app, from a spreadsheet (core/fromSheet.ts). Its rows are kept beside the draft and are no part of the app. */
+  const useSheet = async (plan: SheetPlan, rows: SheetRows, from?: Arrival["seed"]) => {
+    const [{ appOf }, { ownApp }, { composeApp, planOf }, { holdRows, partsOf: inParts }] = await Promise.all([import("../core/fromSheet"), import("../core/ready/own"), import("../core/ready/compose"), import("../core/keptRows")]);
+    const spec = ownApp(appOf({ ...plan, name: readyName(plan.name.trim(), (apps ?? []).map((a) => a.name)) }));
+    const parts = inParts(rows) ?? [];
+    const many = spec.tables[spec.main]?.many ?? "rows";
+    const count = parts.reduce((n, x) => n + x.records.length, 0);
+    await openMade({ ...composeApp(spec), plan: planOf(spec) }, {
+      ask: from ? `Make an app from my ${KIND_WORD[from.seed.kind]} “${from.seed.title}”` : `Make an app from my spreadsheet: ${spec.name}`,
+      say: count ? `Your app is ready, with your ${count.toLocaleString()} rows in it. They are not part of the app: they stay on this device, and go in when you add it to your Mini.` : "Your app is ready. Add your first one, or bring rows in once it is in your Mini.",
+      ...(count ? { rows: holdRows(parts, spec.main, many, `sheet-${uniqueId()}`) } : {}),
+      ...(from ? { from } : {}),
+    });
+  };
+  /** Start › Your own list (core/ownList.ts). */
+  const useOwnList = async (list: OwnApp) => {
+    const [{ ownApp }, { composeApp, planOf }, { ownListAsk, OWN_LIST_SAY }] = await Promise.all([import("../core/ready/own"), import("../core/ready/compose"), import("../core/ownList")]);
+    const spec = ownApp({ ...list, name: readyName(list.name, (apps ?? []).map((a) => a.name)) });
+    await openMade({ ...composeApp(spec), plan: planOf(spec) }, { ask: ownListAsk(list), say: OWN_LIST_SAY });
   };
   const sendWithModel = async (ask: string) => {
     // With no model a change cannot be made. The words stay in the chat, with the way to a model beside them; the app is as it was.
@@ -1317,7 +1431,28 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void runAsk(ask, currentDraft.current ?? draft);
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
-  const sendPointed = (ask: string) => void sendWithModel(withPointed(ask, pointLab ? pinsRef.current : []));
+  // What was changed by hand and not kept yet is kept first, so the change is made on the app as it looks.
+  const sendPointed = (ask: string) => { const now = withPointed(ask, pointLab ? pinsRef.current : []); if (heldByHand.current) void heldByHand.current.keep().then(() => sendWithModel(now)); else void sendWithModel(now); };
+  // What a vibe check found, put right: the look by code, as a step of its own, and the rest as one change. Once that is kept the
+  // app is checked again, one time: what is still found then is the person's to press for.
+  putRight.current = async (house, found) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const fix = fixOf(base.app.html, house, found);
+    if (fix.html !== base.app.html) {
+      try {
+        const app = await commit(base.app, { ...lookTurn(house), html: fix.html });
+        if ((currentDraft.current ?? draft) !== base) return;
+        setProblem(undefined);
+        update(withApp(base, app));
+      } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); return; }
+    }
+    if (!fix.ask) { styles.again(currentDraft.current ?? draft); return; }
+    setSide("chat");
+    await runAsk(fix.ask, currentDraft.current ?? draft);
+    const now = currentDraft.current, made = now?.app?.turns[now.app.head];
+    if (now && made?.ask === fix.ask && made.status === "done") styles.again(now);
+  };
   // Line up changes (Labs): when a change is over and was kept, the first one in line starts by itself; anything else holds
   // the line until the person says Go on. Each lined-up change runs as its own turn, so each has its own Undo step.
   useEffect(() => {
@@ -1359,6 +1494,75 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  // Another style for the open app: its colours, size and headings change at once, as one step, and the ask that brings its words
+  // and workings in line waits in the box.
+  const restyleApp = async (house: HouseStyle) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    try {
+      const app = await commit(base.app, { html: applyStyle(base.app.html, restyled(readStyle(base.app.html), house)), ask: `Use the style “${house.name}”`, say: `Changed the colours, size and headings to ${house.name}.`, status: "done", mine: true });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+      if (house.rules.length) { setSide("chat"); fillBox(inLineAsk(house)); }
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // Fields: what the app keeps, changed by hand in the page's own declaration (core/fieldsEdit.ts), as one step.
+  const keepFields = async (html: string, ask: string) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || html === base.app.html) return;
+    try {
+      const app = await commit(base.app, { html, ask, say: FIELDS_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
+  // Click to edit: what was changed by hand on the stage (ui/HandPanel.tsx), as one step. `from`: the page it was changed on.
+  const heldByHand = useRef<HandHeld | null>(null);
+  const keepHand = async (from: string, html: string, ask: string, say: string): Promise<boolean> => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || base.app.html !== from) return false;
+    try {
+      const app = await commit(base.app, { html, ask, say, status: "done", mine: true });
+      if ((currentDraft.current ?? draft) !== base) return false;
+      setProblem(undefined);
+      update(withApp(base, app));
+      return true;
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  };
+  // Test and fix (ui/useTestFix.ts): a fix that was tried on a copy first, kept as a version; and one change by Builder for what a test
+  // found. Each answers with the page that is on show after it, null when the app is as it was,
+  // or false when the person stopped it.
+  const keepTested = async (html: string, ask: string, say: string): Promise<string | null> => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || html === base.app.html) return null;
+    const app = await commit(base.app, { html, ask, say, status: "done" });
+    if ((currentDraft.current ?? draft) !== base) return null;
+    setProblem(undefined);
+    setByTest(true);
+    update(withApp(base, app));
+    return app.html;
+  };
+  const askTested = async (ask: string): Promise<string | null | false> => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return null;
+    const ctl = new AbortController();
+    const stopped = new Promise<void>((done) => ctl.signal.addEventListener("abort", () => done(), { once: true }));
+    const run = runAsk(ask, base, ctl);
+    setByTest(true);
+    await Promise.race([run, stopped]);
+    if (ctl.signal.aborted) { setStoppedAt(undefined); return false; }
+    const now = currentDraft.current;
+    return now?.app && now.projectId === base.projectId && now.app.html !== base.app.html ? now.app.html : null;
+  };
   const retextApp = async (r: Retext) => {
     const base = currentDraft.current ?? draft;
     if (!base.app || runCtl.current) return;
@@ -1368,6 +1572,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const app = await commit(base.app, { html: got.html, ask: retextAsk(r), say: RETEXT_SAY, status: "done", mine: true });
       if ((currentDraft.current ?? draft) !== base) return;
       setProblem(undefined);
+      // The part that was pressed to type over is selected too: its chip says what stands there now.
+      setPins((now) => now.map((p) => (p.path === r.path ? { ...p, text: retextPointed({ ...r, before: r.after }).text, ...(p.words ? { words: r.after } : {}) } : p)));
       update(withApp(base, app));
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e));
@@ -1404,6 +1610,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const moveTurn = (dir: "undo" | "redo") => {
     const d = currentDraft.current;
     if (!d?.app) return;
+    // On the stage by hand and not a version yet: the last of those changes goes first.
+    if (dir === "undo" && heldByHand.current?.undo()) return;
     update(movedTo(d, (dir === "undo" ? undo : redo)(d.app)));
     setProblem(undefined);
   };
@@ -1490,12 +1698,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
   const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
   const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
+  const versionHistory = useVersionHistory({ draft, now: () => currentDraft.current, keep: (d) => { update(d); save(); setProblem(undefined); }, busy: running !== undefined, theme, sample: keptRows.few ?? sample });
   useShortcuts(working && !atStart && !teamKey, {
     save,
     undo: () => { if (turnUndoable) moveTurn("undo"); },
     redo: () => { if (turnRedoable) moveTurn("redo"); },
     focus: () => { document.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea")?.focus(); },
     help: () => setKeysOpen(true),
+    history: versionHistory.show,
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
@@ -1516,9 +1726,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "about") { setAboutOpen(true); return; }
+    if (to === "history") { versionHistory.show(); return; }
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
     if (to === "origin") { if (madeFrom) openOrigin(madeFrom)?.(); return; }
     if (to === "send") return;
+    if (to === "starter") { if (currentDraft.current) starters.keep(currentDraft.current); return; }
     if (to === "carry") { if (currentDraft.current) void carryApp(currentDraft.current); return; }
     // A build goes on where it is: a new app starts in another view of Builder.
     if (to === "start" && runCtl.current && host.another) { host.another({ start: true }); return; }
@@ -1656,7 +1868,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const copyTeamApp = async (from: TeamApp, page: TeamPage, carry?: { records?: string }) => {
     if (runCtl.current) throw new Error("Builder is still making a change to your own app. Make the copy when that is done.");
     const [{ teamCopy }, kept] = await Promise.all([import("../core/teamCopy"), host.store.projects()]);
-    const taken = kept.map((a) => a.name.trim().toLowerCase()).includes(from.name.toLowerCase());
+    // What is carried on with keeps its name, since the team finds it in the place of the one before.
+    const taken = !carry && kept.map((a) => a.name.trim().toLowerCase()).includes(from.name.toLowerCase());
     const fresh = await host.store.create(taken ? duplicateName(from.name, kept.map((a) => a.name)) : from.name);
     if (!fresh.projectId) throw new Error("Builder couldn't make the copy. Try again in a moment.");
     // An app that is handed over goes to one person: nothing stays behind here for someone who was not the first.
@@ -1801,6 +2014,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const suggesting = others?.open && team?.canWrite() ? others : null;
   const changes = team?.canWrite() && working && !atStart && draft.app ? changesFor(team.asks(), draft.id) : [];
   const ideaIn = changes.find((a) => wasAsked(draft.app, a.text) && !ideasLater.includes(`in ${a.id}`)), idea = ideaIn ?? changes.find((a) => !wasAsked(draft.app, a.text) && !ideasLater.includes(a.id));
+  // What is new from the team about the open app, and at most one thing to do about it. It goes away once it is read or done.
+  const teamLine = teamUi.news && !teamOpen ? (
+    <Banner tone="info" role="status" title={teamUi.news}
+      action={<Button size="sm" onClick={() => openMore("team")}>Read</Button>} />
+  ) : origin && originNewer && !teamOpen && teamUi.unopened(origin) ? (
+    <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
+      action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
+  ) : idea && !teamOpen && !running ? (
+    <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The change that ${idea.by} suggested is in the app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
+      action={ideaIn ? <Button size="sm" onClick={() => { void changedAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
+      {idea.text}{!ideaIn && askLine(idea) ? ` (${askLine(idea)}.)` : ""}
+    </Banner>
+  ) : null;
   // Two people don't make the same app without knowing it: what a teammate shows or asked for that is like the words being typed.
   const teamSame = team ? { apps: withoutHanded(team.list(), team).filter((a) => !a.mine), asks: team.asks().filter((a) => !a.mine && !a.about) } : undefined;
   const teamSameMod = useLazy(loadTeamSame, atStart && Boolean(teamSame && teamSame.apps.length + teamSame.asks.length));
@@ -1848,7 +2074,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setStartedFor(project);
       setNotHere(false);
       if (project) setTeamKey(null);
+      if (setupStartParam(params)) { setArrivalProblem(undefined); setArrival({ id: `agent-setup-${Date.now()}`, from: "seed", title: "", prefill: AGENT_SETUP_START, quiet: true }); }
       toStart();
+      return;
+    }
+    // "Make an app" in Mini's launcher: the ready-made apps, over Start.
+    const ready = readyParam(params);
+    if (ready) {
+      if (!host.model) return;
+      if (runCtl.current && host.another) { host.another({ ready }); return; }
+      toStart();
+      setReadyShelf((s) => ({ key: (s?.key ?? 0) + 1, ...(ready === true ? {} : { id: ready }) }));
       return;
     }
     // An app's row in the sidebar: Name and icon, over what is on screen here. Start comes first from elsewhere in the studio.
@@ -1881,6 +2117,30 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (host.model) { setWorking(false); setAtStart(true); }
       const theirs = (await host.installed?.().catch(() => []))?.find((r) => r.id === change);
       setOthers(theirs?.name ? { app: change, name: theirs.name, open: wants !== null } : null);
+      setAppsNotice(NOT_HERE);
+      return;
+    }
+    // Mini's Share window, where only apps that pass the vibe check are shared: Fix it. The app opens, is checked, and what is
+    // found is put right.
+    const fix = fixVibeParam(params), fixed = fix?.app;
+    if (fix && fixed) {
+      let seen: string[] = [];
+      try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+      const again = handedIn.current.has(fix.once) || seen.includes(fix.once);
+      await catchUp.current();
+      if (currentDraft.current?.id !== fixed || atStart || !working) {
+        if (runCtl.current && host.another) { host.another({ fixVibe: fixed, once: fix.once }); return; }
+        const id = currentDraft.current?.id === fixed ? currentDraft.current.projectId : await host.store.projectOf(fixed).catch(() => null);
+        if (id) await openApp(id);
+      }
+      if (currentDraft.current?.id === fixed) {
+        if (again || runCtl.current) return;
+        handedIn.current.add(fix.once);
+        void host.handoffsSeen?.set(addSeen(seen, fix.once)).catch(() => {});
+        styles.check(currentDraft.current, { fix: true });
+        return;
+      }
+      if (host.model) { setWorking(false); setAtStart(true); }
       setAppsNotice(NOT_HERE);
       return;
     }
@@ -1937,11 +2197,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void host.handoffsSeen?.set(addSeen(seen, seed.id)).catch(() => {});
     const appName = (await host.installed?.().catch(() => []))?.find((a) => a.id === app)?.name;
     setArrivalProblem(undefined);
-    setArrival({ id: seed.id, from: "seed", title: seed.title, prefill: seedOffers(seed)[0]?.words ?? "", seed: { seed, app, ...(appName ? { appName } : {}) } });
+    setArrival({ id: seed.id, from: "seed", title: seed.title, prefill: seed.sheet ? "" : seedOffers(seed)[0]?.words ?? "", seed: { seed, app, ...(appName ? { appName } : {}) } });
     setWorking(false);
     setAtStart(true);
   };
   useEffect(() => host.onHanded?.((i) => { void onHanded.current(i); }), [host]);
+  /** Start's box with words for a table that was handed over, as for anything else that is. Its rows stay out of it. */
+  const inWords = (a: Arrival) => { if (a.seed) setArrival({ ...a, id: `${a.id}-words`, prefill: seedOffers(a.seed.seed)[0]?.words ?? "", seed: { ...a.seed, inWords: true } }); };
   const openOrigin = (o: Pick<Origin, "app" | "back">) => (o.back && host.openView ? () => { if (o.back) host.openView?.({ app: o.app, view: o.back.view, params: o.back.params }); } : undefined);
   // Build together (Labs, core/together.ts): a Creative session on this device sends what the group chose, after the bench
   // person pressed Build it there. It is built like an ask typed in the chat: in a new app, or in the app the session built
@@ -2116,6 +2378,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
       const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
       await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
+      if (fresh.projectId) await keptRows.copy(id, fresh.projectId);
       if (fresh.projectId) setDuplicated({ id: fresh.projectId, name: fresh.name });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be duplicated."); }
     refreshApps();
@@ -2131,8 +2394,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       await host.store.remove(id);
       deletedOrigin.current = origins.drop(id);
+      const rows = await keptRows.drop(id);
+      const trial = host.rows ? await trialStore(host.rows.kv).remove(id) : [];
       if (open?.projectId === id) { update(await host.store.load(DEFAULT_BLUEPRINT)); edited.current = false; setUnsent(null); setWorking(false); }
-      setDeleted(kept && { drafts: [kept], text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
+      setDeleted(kept && { drafts: [kept], ...(rows ? { rows: { id, held: rows } } : {}), trial: { id, had: trial }, text: `Deleted ${appName({ name: kept.name, ask: askTitle(kept.wanted ?? "") })}${team && withoutHanded(team.list(), team).some((a) => a.key === team.keyOf(id)) ? `. It is still shown in ${team.name}: open it there to stop that` : ""}` });
     } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be deleted."); }
     refreshApps();
   };
@@ -2161,7 +2426,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     deletedOrigin.current = null;
     setDeleted(null);
     if (!back) return;
-    try { for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
+    try { if (back.trial && host.rows) await trialStore(host.rows.kv).putBack(back.trial.id, back.trial.had); if (back.rows) await keptRows.putBack(back.rows.id, back.rows.held); for (const d of back.drafts) await host.store.save(d); if (from && back.drafts.some((d) => d.projectId === from.project)) origins.keep(from); } catch (e) { setAppsNotice(e instanceof Error ? e.message : "The app could not be put back."); }
     refreshApps();
   };
   /** Mini's own "Connect a model" sheet over Builder; an older Mini opens Settings › Models. */
@@ -2257,6 +2522,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // the app opens and when Builder is shown again; not while a change runs, when the box is for lining up the next one.
   const [changeNote, setChangeNote] = useState<string | null>(null);
   useEffect(() => { if (running) setChangeNote(null); }, [running]);
+  const kept = useMemo(() => (noCode && draft.app ? readFields(draft.app.html) : null), [noCode, draft.app?.html]);
+  const handScreens = useMemo(() => (noCode && draft.app ? readScreens(draft.app.html) : null), [noCode, draft.app?.html]);
+  const [screensOpen, setScreensOpen] = useState<{ key: number; name?: string; add?: boolean } | undefined>(undefined);
+  const [fieldsOpen, setFieldsOpen] = useState<{ key: number; table?: string } | undefined>(undefined);
   const lookForChange = useRef(() => {});
   lookForChange.current = () => {
     const id = draft.projectId;
@@ -2280,6 +2549,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // arrival) have a place of their own, so what was typed before they came is there again once they are used.
   const startTyped = useRef(new Map<string, string>());
   const startKey = arrival?.id ?? "start";
+  // They are there again after Mini was closed, too (core/typedWords.ts): Start's own, and each app's.
+  const keptWords = useTypedWords(host.typedWords);
   const madeFrom = originFor(origins.book, draft.projectId);
   // Where this app is (Labs, Trail; ui/WhereItIs.tsx): the app's own chip opens the places it has gone to, one row each.
   const placesOn = trailLab && working && !atStart;
@@ -2307,14 +2578,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // App first (docs/design/builder-no-code.md): in the no-code view the app has the window, with the box to ask under it, its
   // screens down the side and on a map, and the chat a press away. A narrow window keeps one thing at a time.
   const appFirst = noCode && !narrow;
-  const [chatOpen, setChatOpenState] = useState(savedChatOpen);
-  const setChatOpen = (on: boolean) => { setChatOpenState(on); keepChatOpen(on); };
+  const [chatOpen, setChatOpenState] = useState(host.chatOpen?.kept === true);
+  const setChatOpen = (on: boolean) => { setChatOpenState(on); void host.chatOpen?.set(on).catch(() => { /* it still holds until Builder closes */ }); };
   const [modeSlot, setModeSlot] = useState<HTMLElement | null>(null);
   const [toolsSlot, setToolsSlot] = useState<HTMLElement | null>(null);
   const [views, setViews] = useState<Views>(NO_VIEWS);
   const [openView, setOpenView] = useState<{ key: number; name: string } | undefined>(undefined);
   const [mapOn, setMapOn] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
+  /** What Share does, for the Publish panel to offer too. */
+  const shareGo = useRef<(() => void) | null>(null);
   useEffect(() => { setViews(NO_VIEWS); setOpenView(undefined); setMapOn(false); }, [draft.projectId, atStart]);
   useEffect(() => { if (views.names.length < 2) setMapOn(false); }, [views.names.length]);
   const manyScreens = noCode && working && !atStart && Boolean(draft.app) && views.names.length > 1;
@@ -2325,7 +2598,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Pictures are of the app with sample data in it, so a screen looks like itself before anything has been kept.
   // Publish and About this app show them too, also of an app with one screen.
   const wantPictures = noCode && working && !atStart && Boolean(draft.app) && (appFirst || mapOn || aboutOpen || publishOpen);
-  const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, sample, sample !== undefined || sampleFailed === appHtml);
+  const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, keptRows.few ?? sample, keptRows.few !== undefined || sample !== undefined || sampleFailed === appHtml);
   const planned = useMemo(() => (mapOn && draft.app ? screensOf(draft.app) : []), [mapOn, appHtml]);
   const links = useMemo(() => (mapOn && appHtml ? screenLinks(views.names, appHtml) : []), [mapOn, appHtml, views.names.join("\n")]);
   const keeps = useMemo(() => (mapOn && draft.app ? keptThings(draft.app) : []), [mapOn, appHtml]);
@@ -2360,9 +2633,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={onScreen} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
-          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); } }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
+          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); if (!arrival) keptWords.put(START_WORDS, t); }, kept: arrival ? undefined : keptWords.before(START_WORDS) }}
+          listWords={{ get: () => keptWords.of(LIST_WORDS), set: (t) => keptWords.put(LIST_WORDS, t) }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           {...(arrival?.seed && !arrival.quiet ? { seed: {
             offers: seedOffers(arrival.seed.seed),
+            ...(arrival.seed.seed.sheet && !arrival.seed.inWords ? { table: <SeedSheet key={arrival.id} {...arrival.seed} onMake={(plan, rows) => useSheet(plan, rows, arrival.seed)}
+              onClose={() => setArrival((a) => a && { ...a, quiet: true, seed: undefined })} onFail={() => inWords(arrival)}
+              {...(modelStatus?.access === "ready" ? { onDescribe: () => inWords(arrival) } : {})} /> } : {}),
             // Left out, the words stay in the box, and what is made from them then is a new app like any other.
             card: <SeedCard key={arrival.id} {...arrival.seed} onDismiss={() => setArrival((a) => a && { ...a, quiet: true, seed: undefined })}
               {...(openOrigin({ app: arrival.seed.app, back: arrival.seed.seed.back }) ? { onOpen: openOrigin({ app: arrival.seed.app, back: arrival.seed.seed.back }) } : {})} />,
@@ -2389,7 +2666,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               if (now.access === "none") { connectModel?.(); return; }
             }
             if (arrival) startTyped.current.delete(startKey);
-            else startTyped.current.set(startKey, "");
+            else { startTyped.current.set(startKey, ""); keptWords.put(START_WORDS, ""); }
             pendingSeed.current = arrival?.seed ?? null;
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
@@ -2402,25 +2679,28 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             void startApp(ask, undefined, into, madeFor ? { name: madeFor.name, ...(startedFor ? { id: startedFor.id, ...(startedFor.about ? { about: startedFor.about } : {}) } : {}) } : undefined);
           }}
           onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app || running)); }}
-          onUseReady={useReady} appIdeas={appIdeas} onChooseModel={connectModel}
+          onUseReady={useReady} dress={styles.made} {...(starters.own ? { starters: starters.own } : {})} onKeepStarter={(id) => { host.store.project(id).then(starters.keep, () => setAppsNotice("The app could not be read. Try again.")); }} onUseSheet={useSheet} onUseOwn={useOwnList} appIdeas={appIdeas} theme={theme} {...(readyShelf ? { shelf: readyShelf } : {})} onShelf={() => setReadyShelf(undefined)} onChooseModel={connectModel}
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={suggesting && appsNotice === NOT_HERE ? undefined : appsNotice} {...(others && !others.open && appsNotice === NOT_HERE && team?.canWrite() ? { noticeAct: { label: "Suggest a change…", run: () => { setAppsNotice(undefined); setOthers({ ...others, open: true }); } } } : {})} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} {...(canCarry ? { onCarryApp: (id: string) => { void carryApp(id); } } : {})} onDeleteApp={(id) => { void deleteApp(id); }} onClearNeverMade={() => { void clearNeverMade(); }}
           {...(!arrival?.asked && teamSameMod ? { same: (text: string) => sameLine(text, arrival ? {} : { onMake: (a) => {
             // The person's own words stay: they are for a teammate now, too.
             const id = `team-${a.id}`;
-            startTyped.current.set(startKey, ""); startTyped.current.set(id, text);
+            startTyped.current.set(startKey, ""); startTyped.current.set(id, text); keptWords.put(START_WORDS, "");
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
           {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onChanged={changedAsked}
-              about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => setOthers(null)} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
+              about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => { setOthers(null); setAppsNotice((n) => n === NOT_HERE ? undefined : n); }} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
-          {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
+          {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} style={styles.start} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" || arrival.from === "team" || arrival.from === "seed" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {naming.view}
+        {starters.view}
+        {keptRows.view}
         {rulesWindow}
+        {styles.windows}
         {deleted && (
           <ToastStack label="Deleted app" center items={[{
             id: `deleted-${deleted.drafts[0]?.projectId ?? ""}`, icon: "trash", text: deleted.text, duration: 8000,
@@ -2445,6 +2725,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const askInBox = (ask: string) => { setSide("chat"); fillBox(ask); };
     const versions = draft.app?.turns.length ?? 0;
     const askFor = (words: string) => { fillBox(words); };
+    // A page Mini did not compose is changed by the model, so without one there is nothing to offer for it.
+    const fields = noCode && draft.app && kept && (kept.byHand || (host.model && modelStatus?.access !== "none")) ? kept : null;
+    const openFields = (list: string) => { setMapOn(false); setSide("app"); setFieldsOpen((o) => ({ key: (o?.key ?? 0) + 1, table: fields?.tables.find((t) => t.many.toLowerCase() === list.toLowerCase())?.name })); };
+    // Screens of a page Mini composed are changed by hand; for any other page the sentence starts in the chat, as before.
+    const openScreens = (at: { name?: string; add?: boolean }) => { setMapOn(false); setSide("app"); setScreensOpen((o) => ({ key: (o?.key ?? 0) + 1, ...at })); };
+    const addScreen = () => { if (handScreens) openScreens({ add: true }); else askFor("Add a screen that shows "); };
+    const changeScreen = (name: string) => { if (handScreens) openScreens({ name }); else askFor(`On the ${name} screen, `); };
     const showScreen = (name: string) => { setMapOn(false); setOpenView((o) => ({ key: (o?.key ?? 0) + 1, name })); };
     const view = host.openView;
     const access = modelStatus?.access;
@@ -2454,13 +2741,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
-          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
+          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")} {...(draft.app ? { onVersion: versionHistory.show } : {})}
+          scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), starter: Boolean(draft.app && draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
-          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
+          {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
+          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
-            install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
-            onOut={(version, to) => { void keepOut(draft.id, version, to); }} onName={() => { void naming.open(); }}
+            install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
+            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
@@ -2476,8 +2764,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ask={askSession.canAsk ? { busy: askSession.busy, onAsk: askSession.send, places: askSession.places, chosen: askSession.chosen, onToggle: askSession.toggle } : null}
           questions={askSession.questions} asked={askSession.said} notesFrom={notesFrom?.project === draft.projectId ? notesFrom : null} />}
         {whereIs.sheet}
-        {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
-        {storageNote ? storageNote : access === "none" ? (
+        {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. News from the team comes before what
+            stays as it is: a Mini without a model says so all day, and would never tell that somebody suggests a version. */}
+        {storageNote ? storageNote : (access === "none" || access === "denied") && draft.app && teamLine ? teamLine : access === "none" ? (
           <Banner tone="info" role="status" title={draft.app ? "Changing this app in words needs a model." : "Builder needs a model to write apps."}
             action={connectModel && <Button size="sm" onClick={connectModel}>Connect a model</Button>} />
         ) : access === "denied" ? (
@@ -2491,18 +2780,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : changeNote && changeNote === draft.projectId ? (
           <Banner tone="info" role="status" title="An agent wrote this change for you. Read it in the box, then send it."
             action={<Button size="sm" onClick={() => setChangeNote(null)}>Dismiss</Button>} />
-        ) : teamUi.news && !teamOpen ? (
-          <Banner tone="info" role="status" title={teamUi.news}
-            action={<Button size="sm" onClick={() => openMore("team")}>Read</Button>} />
-        ) : origin && originNewer && !teamOpen && teamUi.unopened(origin) ? (
-          <Banner tone="info" role="status" title={`${origin.by} shows version ${origin.number} of ${origin.name}, which you copied.`}
-            action={<Button size="sm" onClick={() => setTeamKey(origin.key)}>See it</Button>}>{origin.changed}</Banner>
-        ) : idea && !teamOpen && !running ? (
-          <Banner key={idea.id} tone="info" role="status" title={ideaIn ? `The change that ${idea.by} suggested is in the app.` : `${idea.by} suggests a change to this app.`} onDismiss={() => setIdeasLater((l) => [...l, ideaIn ? `in ${idea.id}` : idea.id])} dismissLabel="Not now"
-            action={ideaIn ? <Button size="sm" onClick={() => { void changedAsked(idea).catch((e: unknown) => setSendNote(e instanceof Error ? e.message : "That didn't work. Try again in a moment.")); }}>Tell them</Button> : <Button size="sm" onClick={() => { void changeAsked(idea); }}>Change this</Button>}>
-            {idea.text}{!ideaIn && askLine(idea) ? ` (${askLine(idea)}.)` : ""}
-          </Banner>
-        ) : null}
+        ) : teamLine}
         {narrow && (
           <div class="bd-work-side">
             <Segmented<WorkSide> label="Show" value={side} onChange={setSide}
@@ -2513,9 +2791,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         <div ref={partRef} class="bd-work">
           {screensShown && (
-            <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={() => askFor("Add a screen that shows ")} />
+            <ScreenRail names={views.names} at={views.at} pictures={pictures0} onOpen={showScreen} onAdd={addScreen} byHand={Boolean(handScreens)} />
           )}
-          <Thread key={chatKey} docked={docked} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+          <Thread key={chatKey} docked={docked} told={testing && byTest} apart={narrow && side === "app"} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
@@ -2523,7 +2801,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
-            published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
+            published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
             {...(lineLab && (draft.app || running) ? { lineUp: {
               waiting: lined, ...(lineHold ? { hold: lineHold } : {}), lifted,
@@ -2535,13 +2813,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               onClear: () => { setLined([]); setLineHold(undefined); },
             } } : {})}
             {...(anotherLab && draft.app && canBranch(draft.app) ? { onAnother: () => setAnotherAt(draft.app?.head ?? null) } : {})}
+            style={styles.line(draft, (house) => { void restyleApp(house); }, Boolean(running))}
             {...(team && teamRules.length ? { rules: { line: keepsLine(team.name, teamRules.length, Boolean(draft.noTeamRules)), on: !draft.noTeamRules, onOpen: () => setRulesOpen(true) } } : {})}
             {...(notesLab ? { notes: {
               line: notesLine(draft.notes), count: draft.notes?.length ?? 0, onOpen: () => setNotesOpen(true),
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
             } } : {})}
             {...(fillAsk && fillAsk.project === draft.projectId && fillAsk.key !== filledKey.current ? { fill: fillAsk } : {})} onFilled={(key) => { filledKey.current = key; }}
-            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); } }}
+            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); if (draft.projectId) keptWords.put(draft.projectId, t); }, kept: draft.projectId ? keptWords.before(draft.projectId) : undefined }}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,
@@ -2562,13 +2841,31 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {draft.app
               ? (previewMod
                 ? <previewMod.AppStage key={draft.projectId} draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
-                    onWidth={setStageWidth} sample={sample}
+                    onWidth={setStageWidth} sample={keptRows.sample ?? sample} {...(keptRows.sample ? { dataName: "With your rows" } : {})}
                     {...(previewAnswer ? { answer: previewAnswer } : {})}
                     {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
-                    {...(sizesLab ? { sizes: { onFix: (ask: string) => fillBox(ask) } } : {})}
-                    {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
+                    test={{ smoke: smokeOnce, onKeep: keepTested, onAsk: askTested, onUndo: undoTurn, onStop: stop, onShow: setTesting, model: Boolean(host.model) && modelStatus?.access !== "none", busy: Boolean(running) }}
+                    {...(pointLab ? { hand: {
+                      onKeep: keepHand, busy: Boolean(running), held: heldByHand,
+                      onAsk: (ask: string, about: Pointed) => { const words = withPointed(ask, [about]); setSide("chat"); if (running && lineLab) setLined((l) => lineUp(l, ask, [about], `line-${++lineSeq.current}`)); else void sendWithModel(words); },
+                    } } : {})}
+                    // Select a part changes words too, so typing over them has no button of its own beside it.
+                    {...(wordsLab && !pointLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
+                    {...(fields ? { fields: {
+                      html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
+                      onKeep: keepFields, onAsk: (ask: string) => { setSide("chat"); fillBox(ask); }, busy: Boolean(running),
+                    } } : {})}
+                    {...(host.rows ? { keptTrial: trialStore(host.rows.kv) } : {})}
+                    {...(host.installed && host.rows ? { saved: {
+                      id: draft.id, live: livePage(draft), installed: host.installed, call: host.rows.call,
+                      ...(host.openView ? { onOpen: () => host.openView?.({ app: draft.id, view: "main" }) } : {}),
+                    } } : {})}
+                    {...(handScreens ? { screens: {
+                      html: draft.app.html, open: screensOpen, onKeep: keepFields, busy: Boolean(running),
+                      ...(host.model && modelStatus?.access !== "none" ? { onAsk: (ask: string) => { setSide("chat"); fillBox(ask); } } : {}),
+                    } } : {})}
                     {...(whereLab ? { where: {
                       ...(tour ? { tour: { key: tour.key, before: tour.before } } : {}),
                       onToured: (key: number, t: Toured) => { if (tour && tour.key === key) setToured({ sha: tour.sha, t }); },
@@ -2582,7 +2879,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
                     {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
                       <ScreenMap screens={screensSeen(planned, views.names)} at={views.at} pictures={pictures0} links={links} keeps={keeps}
-                        onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => askFor(`In ${list}, also keep `)} />
+                        onOpen={showScreen} onChange={changeScreen} onAdd={addScreen} screensByHand={Boolean(handScreens)} onKeep={(list) => { if (fields) openFields(list); else askFor(`In ${list}, also keep `); }} byHand={Boolean(fields)} />
                     ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
@@ -2626,7 +2923,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           <NotesDialog name={draft.name} notes={draft.notes ?? []} typed={{ get: () => notesTyped.current.get(chatKey), set: (t) => keepTyped(notesTyped.current, chatKey, t) }} onClose={() => setNotesOpen(false)}
             onSave={(notes) => { keepNotes(notes); setNotesOpen(false); }} />
         )}
+        {keptRows.view}
         {rulesWindow}
+        {styles.windows}
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} waiting={draft.projectId ? team.waitingFor(draft.projectId) : []} {...(teamUi.card ? { shown: teamUi.card } : {})}
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
@@ -2638,7 +2937,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
           <AppDetails {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}
-            onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
+            onAsk={(ask) => { setSide("chat"); fillBox(ask); }} {...(fields ? { onFields: openFields } : {})} {...(handScreens ? { onScreens: openScreens } : {})}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {
               const d = currentDraft.current;
@@ -2654,6 +2953,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
+        {versionHistory.view}
+        {starters.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>
@@ -2754,7 +3055,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {!fanOutLab && fanStart && pane === "compose" && (
             <Banner class="note" tone="info" role="status" title={`${fanStart.start.lines.length === 1 ? "A line" : `${fanStart.start.lines.length} lines`} to make, from ${fanStart.start.from?.title || "another app"}`}
               action={<Button size="sm" onClick={() => setFanStart(null)}>Not now</Button>}>
-              Fan out makes an app for each line, side by side. It's in Labs and off: turn on Fan out in Settings › Labs and they'll be made here.
+              Fan out makes an app for each line, side by side. It's in Labs and off: turn on Fan out in Settings › Advanced › Labs and they'll be made here.
             </Banner>
           )}
           {picked && pane === "compose" && !rapiding && (
@@ -2834,14 +3135,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     : <Loading what="Loading editor…" />)
                   : (
                     <div class="editor">
-                      <div class="ed-bar"><span class="muted">Built from your choices. It is what the host reads.</span><CopyButton text={() => manifestText} label="Copy manifest.json" word="Copy manifest" /></div>
+                      <div class="ed-bar"><span class="muted">Built from your choices. It is what Mini reads.</span><CopyButton text={() => manifestText} label="Copy manifest.json" word="Copy manifest" /></div>
                       <pre class="code mono ro" tabIndex={0} aria-label="manifest.json, read only">{manifestText}</pre>
                     </div>
                   )}
                 {draft.app?.lastReply !== undefined && (
                   <details class="bd-last">
                     <summary>Last reply</summary>
-                    <pre class="code mono ro">{draft.app.lastReply}</pre>
+                    <pre class="code mono ro" tabIndex={0} aria-label="Last reply, read only">{draft.app.lastReply}</pre>
                   </details>
                 )}
               </section>

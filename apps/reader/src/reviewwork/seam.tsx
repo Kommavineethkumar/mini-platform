@@ -34,6 +34,6 @@ export function useReviewWork(view: ReviewView | undefined): { api: WorkApi | nu
   return {
     api: view ? api : null,
     // Another review, or another place, starts from nothing.
-    draw: (tasks) => view ? <Work key={JSON.stringify([account, workspace, project, view.review.id])} view={view} marks={tasks?.marks} onApi={setApi} /> : null,
+    draw: (tasks) => view ? <Work key={JSON.stringify([account, workspace, project, view.review.id])} view={view} marks={tasks?.marks} resolved={tasks?.progress?.resolved} onApi={setApi} /> : null,
   };
 }

@@ -1,19 +1,6 @@
 // The ways a card can leave the app: the clipboard, a file the person saves, and a link to the device's own mail, phone and messages apps.
 import { plainDigits } from "../core/keys";
 
-/** Copies plain text. A frame that may not use the Clipboard API can still copy a selection. */
-export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* not allowed in this frame: the older way below */ }
-  const before = document.activeElement;
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.className = "sr-only";
-  document.body.append(area);
-  try { area.select(); return document.execCommand("copy"); }
-  catch { return false; }
-  finally { area.remove(); if (before instanceof HTMLElement) before.focus({ preventScroll: true }); }
-}
-
 /** Hands the person a file to save, as Mini's apps do: a link to it, pressed for them. False when this frame cannot. */
 export function saveFile(name: string, parts: BlobPart[], type: string): boolean {
   try {

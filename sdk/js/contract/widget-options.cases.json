@@ -27,6 +27,12 @@
     {"name": "a number without a default", "options": [{"id": "days", "label": "Days ahead", "kind": "number"}], "problem": "option days needs a default number from min to max"},
     {"name": "a default out of range", "options": [{"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "max": 5}], "problem": "option days needs a default number from min to max"},
     {"name": "a range the wrong way round", "options": [{"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 9, "max": 2}], "problem": "option days: min and max must be numbers, min not above max"},
-    {"name": "a switch with a word", "options": [{"id": "all", "label": "Whole days", "kind": "switch", "default": "on"}], "problem": "option all: default must be true or false"}
+    {"name": "a switch with a word", "options": [{"id": "all", "label": "Whole days", "kind": "switch", "default": "on"}], "problem": "option all: default must be true or false"},
+    {"name": "a choice that is the title", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "None yet"}], "from": "thing.list.v1", "title": true}], "problem": null},
+    {"name": "a choice that says it is not the title", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "None yet"}], "title": false}, {"id": "all", "label": "Whole days", "kind": "switch", "title": false}], "problem": null},
+    {"name": "a title that is a word", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "None yet"}], "title": "Note"}], "problem": "option note: title must be true or false"},
+    {"name": "a number as the title", "options": [{"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "title": true}], "problem": "option days: title only goes with a choice"},
+    {"name": "two titles", "options": [{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "None yet"}], "title": true}, {"id": "board", "label": "Board", "kind": "choice", "choices": [{"value": "", "label": "This board"}], "title": true}], "problem": "option board: only one option can be the title"},
+    {"name": "the key of the typed words", "options": [{"id": "find", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}]}], "problem": "an option's id cannot be find: from gets the typed words there"}
   ]
 }

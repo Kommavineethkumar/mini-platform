@@ -28,7 +28,7 @@ beforeEach(() => {
     { id: "h1", status: "completed", date: "2026-06-03", startTime: "09:00", intention: "Mail" },
   ] }));
   host.state.actions.set(TASKS, () => ({ board: { columns }, tasks: [
-    { id: "tsk_a", title: "Explore the files in this workspace", columnId: "todo" },
+    { id: "tsk_a", title: "Move this card to Doing", columnId: "todo", starter: true },
     { id: "tsk_b", title: "Call the printer", columnId: "todo", due: "2026-06-03" },
   ] }));
 });

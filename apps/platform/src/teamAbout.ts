@@ -24,6 +24,11 @@ export async function abouts(ctx: WorkerCtx, at: Place, now: number): Promise<Ma
   const doc = parseCoreDoc(await portal(ctx, "GET", orgPath(at, `collab/workspace/${encodeURIComponent(at.workspace)}/${CORE_APP}/about`)));
   return new Map(doc.entries.flatMap((e) => { const a = parseAbout(e); return a ? [[a.who, { name: a.name, wrote: wrote(a, now) }] as const] : []; }));
 }
+/** By person, only the hours, as they wrote them. */
+export async function hoursBy(ctx: WorkerCtx, at: Place): Promise<Map<string, Hours>> {
+  const doc = parseCoreDoc(await portal(ctx, "GET", orgPath(at, `collab/workspace/${encodeURIComponent(at.workspace)}/${CORE_APP}/about`)));
+  return new Map(doc.entries.flatMap((e) => { const a = parseAbout(e); return a?.hours ? [[a.who, a.hours] as const] : []; }));
+}
 const fold = (v: string): string => v.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** What someone does, or what is good to know about them, holds every word of `about`. */
 export function doesIt(w: Wrote, about: string): boolean {

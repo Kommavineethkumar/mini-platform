@@ -1,6 +1,7 @@
 // A shared deck on screen: the line on its page, the decks to add from the workspace, and the two questions before others see
 // something or stop seeing it.
-import { Button, BusyButton, ErrorNote, ListRow } from "@mini/kit";
+import { Button, BusyButton, ErrorNote, KindTile, ListRow, toneOf } from "@mini/kit";
+import { cardsStackGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { words } from "./api";
@@ -10,7 +11,7 @@ import { Ask } from "./dialogs";
 import { dayWords } from "./KnowBy";
 import { Dots, Words } from "./parts";
 import { LaterRoundMenu, laterRound } from "./RoundPlans";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import type { Shared, TeamDecks } from "./useTeamDecks";
 
 /** Under a shared deck's name: what is everyone's here, and what is not. */
@@ -64,10 +65,10 @@ export function SharedDecks({ team, tell, focus, onFocused, onAdd }: { team: Tea
       <h2 id={id}>In {team.place}</h2>
       <ErrorNote error={error} />
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="rows decks" ref={list} aria-labelledby={id} onKeyDown={moveRows}>
+      <ul role="list" class="rows mini-home-list decks" ref={list} aria-labelledby={id} onKeyDown={moveRows}>
         {team.others.map((d) => (
           <li key={d.id} data-shared={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={[counted(d.cards, "card"), <>Shared by <bdi>{d.who}</bdi></>, laterRound(team, d.id), ((by) => by && `Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))].filter(Boolean)} />}
+            <ListRow size="lg" wrap lead={<KindTile glyph={cardsStackGlyph} tone={toneOf(d.name)} />} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={[counted(d.cards, "card"), <>Shared by <bdi>{d.who}</bdi></>, laterRound(team, d.id), ((by) => by && `Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))].filter(Boolean)} />}
               actions={<span class="do" data-col="add"><BusyButton size="sm" busy={adding === d.id} label={`Add ${d.name} to my decks`} onClick={() => void add(d)}>Add to my decks</BusyButton><LaterRoundMenu team={team} id={d.id} tell={tell} /></span>} />
           </li>
         ))}

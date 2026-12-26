@@ -36,7 +36,7 @@ const openCard = async (name: string) => {
 };
 
 /** Builder in Mini with four apps, on Start. `mem` is Builder's storage, which a second window shares. */
-async function builder(mem = new Map<string, unknown>()) {
+async function builder(mem = new Map<string, unknown>(), more: Partial<Host> = {}) {
   const kv = { get: async (k: string) => mem.get(k), set: async (k: string, v: unknown) => { mem.set(k, structuredClone(v)); } };
   const store = new Store(kv);
   if (mem.size === 0) {
@@ -50,6 +50,7 @@ async function builder(mem = new Map<string, unknown>()) {
     model: { complete: async function* () { yield { type: "done" as const }; }, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) },
     settings: () => ({}),
     startPrefs: { get: () => kv.get("prefs"), set: (v) => kv.set("prefs", v) },
+    ...more,
   };
   await act(async () => { render(h(App, { initial: await store.open(), host }), root); });
   await wait();
@@ -59,6 +60,15 @@ async function builder(mem = new Map<string, unknown>()) {
 const restart = () => act(async () => { render(null, root); });
 
 describe("Your apps keeps its order and pins", () => {
+  it("tells Mini which app is open, by its id and name, and none on Start", async () => {
+    const besideItem = vi.fn(() => () => {}), { mem } = await builder(new Map(), { besideItem });
+    expect(besideItem).toHaveBeenLastCalledWith(null);
+    await openCard("Delta");
+    await wait(350);
+    const delta = need((mem.get("builder:projects:v2") as { id: string; name: string }[]).find((p) => p.name === "Delta"), "Delta");
+    expect(besideItem).toHaveBeenLastCalledWith({ kind: "app", id: delta.id, title: "Delta" });
+  });
+
   it("after an app was opened, and after Builder was closed", async () => {
     const { mem } = await builder();
     await click("A–Z");
@@ -116,5 +126,50 @@ describe("Start's box keeps what was typed", () => {
     await openCard("Beta");
     await click("Apps");
     expect(box().value).toBe("");
+  });
+});
+
+/** Builder's own storage for words that are not sent, as Mini gives it. */
+const typedIn = (mem: Map<string, unknown>): Partial<Host> => ({ typedWords: { get: async () => mem.get("typed"), set: async (b) => { mem.set("typed", structuredClone(b)); } } });
+const field = (label: string) => need([...root.querySelectorAll<HTMLInputElement>("input")].find((i) => (i.getAttribute("aria-label") ?? i.labels?.[0]?.textContent) === label), label);
+const fill = (label: string, value: string) => act(async () => { field(label).value = value; field(label).dispatchEvent(new Event("input", { bubbles: true })); });
+
+describe("After Mini was closed", () => {
+  it("Start's description is there again, until it is sent", async () => {
+    const mem = new Map<string, unknown>();
+    await builder(mem, typedIn(mem));
+    await type("A log of who has the van keys"); await wait(700); await restart();
+    await builder(mem, typedIn(mem));
+    expect(box().value).toBe("A log of who has the van keys");
+    await click("Make it"); await wait();
+    expect(mem.get("typed")).toEqual({});
+  });
+
+  it("each app has the change that was being written for it", async () => {
+    const mem = new Map<string, unknown>(), chat = () => need([...root.querySelectorAll<HTMLTextAreaElement>("textarea")][0], "chat box");
+    await builder(mem, typedIn(mem));
+    await openCard("Beta");
+    await act(async () => { chat().value = "Add a search"; chat().dispatchEvent(new Event("input", { bubbles: true })); }); await wait(700); await restart();
+    await builder(mem, typedIn(mem));
+    expect(box().value).toBe("");
+    await openCard("Beta"); expect(chat().value).toBe("Add a search");
+    await click("Apps"); await openCard("Gamma"); expect(chat().value).toBe("");
+  });
+
+  it("the form of your own list is filled in as it was, and empty once the app is made", async () => {
+    const mem = new Map<string, unknown>();
+    await builder(mem, typedIn(mem));
+    await click("Or start with your own list"); await fill("What is it a list of?", "Plants"); await wait(700); await restart();
+    await builder(mem, typedIn(mem));
+    await click("Or start with your own list"); expect(field("What is it a list of?").value).toBe("Plants");
+    await click("Make the app"); await wait(100); await click("Apps");
+    await click("Or start with your own list"); expect(field("What is it a list of?").value).toBe("");
+  });
+
+  it("works as before when nothing can be kept", async () => {
+    const no = async () => { throw new Error("Mini could not save because the disk is full."); };
+    await builder(new Map(), { typedWords: { get: no, set: no } });
+    await type("A log"); await wait(700); await openCard("Beta"); await click("Apps");
+    expect(box().value).toBe("A log");
   });
 });

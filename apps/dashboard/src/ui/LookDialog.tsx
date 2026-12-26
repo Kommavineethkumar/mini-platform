@@ -15,12 +15,13 @@ import { tileView } from "./Grid";
 import { Modal } from "./Modal";
 import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
+import { chosenTitle } from "./tileChoice";
 
 const close = () => { modal.value = null; };
 
 export function LookDialog({ store, id }: { store: Store; id: string }) {
-  const inst = store.doc.value?.items.find((i) => i.id === id);
-  // The tile went away (another workspace, another layout): so does its large view.
+  const inst = store.aside.value.has(id) ? undefined : store.doc.value?.items.find((i) => i.id === id);
+  // The tile went away (another workspace, another layout, another project): so does its large view.
   useEffect(() => { if (!inst) close(); }, [inst]);
   return inst ? <Look store={store} inst={inst} /> : null;
 }
@@ -35,7 +36,7 @@ function Look({ store, inst }: { store: Store; inst: Instance }) {
   const act: Actions = { open: (t) => store.open(t), run: (a) => store.runAction(inst.id, a) };
   const data = st.data as WidgetData | undefined;
   const builtin = inst.ref.t === "builtin" ? inst.ref.id : undefined;
-  const title = inst.title ?? (builtin ? builtinSpec(builtin)?.title : data?.title) ?? store.titleOf(inst);
+  const title = chosenTitle(store, inst, inst.title ?? (builtin ? builtinSpec(builtin)?.title : data?.title) ?? store.titleOf(inst), data);
   const r = redact(st.data, privacy);
   const kind = builtin ? undefined : data?.kind;
   const footer = tileView(store, inst, st, act).footer;
@@ -51,7 +52,8 @@ function Look({ store, inst }: { store: Store; inst: Instance }) {
         <span class="c-spacer" />
         {app?.name && <Button icon="popout" onClick={() => store.open({ app: app.id })}>{`Open ${app.name}`}</Button>}
       </>}>
-      <div class="lc wg-themed" data-kind={kind ?? "builtin"} data-testid="lookcloser">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: what it shows can be longer than the dialog, and the arrow keys scroll it from here. */}
+      <div class="lc wg-themed" role="group" aria-label={title} tabIndex={0} data-kind={kind ?? "builtin"} data-testid="lookcloser">
         {builtin ? <BuiltinView inst={inst} state={st} id={builtin} />
           : r.level === "full" ? <Whole data={withoutOwnFooter(normalizeWidgetData(r.data), app?.id, app?.name)} act={r.interactive ? act : null} />
           : data && <AudienceView data={data} privacy={privacy} act={act} />}

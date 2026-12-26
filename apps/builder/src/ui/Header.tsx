@@ -32,6 +32,8 @@ export interface MoreScope {
   from?: string;
   /** Labs, Copy to another workspace: the lab is on and the person has another one. */
   carry?: boolean;
+  /** The app is kept, so it can be kept as a starter for new ones (ui/useStarters.tsx). */
+  starter?: boolean;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -43,7 +45,7 @@ export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; ico
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin" | "carry";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "origin" | "carry" | "starter" | "history";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -55,11 +57,13 @@ export function moreRows(scope: MoreScope): MoreRow[] {
   if (scope.app) {
     const rows: (MoreRow | false)[] = [
       { label: "About this app", to: "about", icon: "info" },
+      { label: "History", to: "history", icon: "history" },
       scope.from !== undefined && { label: `Open the ${scope.from} it came from`, to: "origin", icon: "link" },
       scope.team !== undefined && { label: scope.team === "shown" ? "What the team says" : scope.suggestTo ? `Suggest to ${scope.suggestTo}…` : "Show to the team…", to: "team", icon: "chat" },
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
       scope.carry === true && { label: "Copy to another workspace…", to: "carry", icon: "layers" },
+      scope.starter === true && { label: "Keep as a starter…", to: "starter", icon: "grid" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
       { label: "Export the project", to: "ship", icon: "download", dev: true },
@@ -95,6 +99,8 @@ export interface HeaderProps {
   version?: string;
   /** Said beside it when people have another one: "version 3 is published". */
   live?: string;
+  /** Opens History (VersionHistory.tsx). */
+  onVersion?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -105,6 +111,8 @@ export interface HeaderProps {
   publish: ComponentChildren;
   /** The Share button (ShareButton.tsx). Absent where Mini cannot share: Builder open on its own. */
   share?: ComponentChildren;
+  /** The Vibe check button (Styles.tsx `VibeButton`), once there is an app. */
+  vibe?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
   /** Put a link to the open app on a Board task. Absent where Mini is not there, and for an app that is not kept yet. */
@@ -113,7 +121,7 @@ export interface HeaderProps {
 
 /**
  * The working screen's header: Apps (back to Start, where the other apps and a new one are), the app name with its version,
- * Undo, Redo, More, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
+ * Undo, Redo, More, Vibe check, Share and Publish. Publish is the only filled one. Undo and Redo are words, not arrows: arrows read as back and
  * forward, and the kit's curved arrows are the Reload glyph. Undo, Redo and Publish wait for an app to use them on.
  */
 export function Header(p: HeaderProps) {
@@ -133,7 +141,8 @@ export function Header(p: HeaderProps) {
       <Button kind="ghost" size="sm" class="bd-work-apps" label="Apps" title="Your apps, and a new one" onClick={pick("start")}><Icon name="left" size={14} /><span class="bd-work-apps-word">Apps</span></Button>
       <span class="bd-work-id">
         <AppName name={p.name} {...(p.face ? { face: p.face } : {})} onName={p.onName} />
-        {p.version && <span class="bd-work-version muted num" {...(p.live ? { title: `People go on using theirs until you publish. ${p.live.charAt(0).toUpperCase()}${p.live.slice(1)}.` } : {})}>{p.version}{p.live && <span class="bd-work-live">{`, ${p.live}`}</span>}</span>}
+        {p.version && <button type="button" class="bd-work-version muted num" aria-haspopup="dialog" onClick={p.onVersion} disabled={!p.onVersion}
+          title={p.live ? `People go on using theirs until you publish. ${p.live.charAt(0).toUpperCase()}${p.live.slice(1)}. Press to see every version.` : shortcutTitle("See every version", "H")}>{p.version}{p.live && <span class="bd-work-live">{`, ${p.live}`}</span>}</button>}
       </span>
       {p.middle ? <><span class="grow" /><span class="bd-work-mode" ref={p.middle} /><span class="grow" /></> : <span class="grow" />}
       {!p.scope.empty && (
@@ -148,6 +157,7 @@ export function Header(p: HeaderProps) {
           setSending(false);
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
+      {!p.scope.empty && p.vibe}
       {!p.scope.empty && p.share}
       {!p.scope.empty && p.publish}
       {menu && (

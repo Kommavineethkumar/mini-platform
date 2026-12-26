@@ -378,7 +378,7 @@ const fact = (label: string, value: unknown): KeptFact[] => {
   return v ? [{ label: oneLine(label, KEPT_LIMITS.factLabel), value: v }] : [];
 };
 
-const day = (t: unknown) => (typeof t === "number" && Number.isFinite(t) && t > 0 ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+const day = (t: unknown) => (typeof t === "number" && Number.isFinite(t) && t > 0 ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "");
 
 const AUTHOR_WORDS: Record<MemoryItem["author"], string> = {
   person: "You", agent: "The Agent, while working", dream: "The Agent's tidy-up", external: "Another tool, through the Agent", import: "Imported from earlier notes",

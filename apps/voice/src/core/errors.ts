@@ -8,17 +8,17 @@ const NO_ANSWER = "Mini did not answer. Try again in a moment.";
 /** What went wrong, in the words it came with; one that never reached Mini names an address nobody can use, so it is said plainly. */
 export const said = (e: unknown): string => (code(e) === "network_error" || /https?:\/\//i.test(msg(e)) ? NO_ANSWER : msg(e) || NO_ANSWER);
 
-export const SETUP: VoiceError = { kind: "setup", message: "To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer." };
+export const SETUP: VoiceError = { kind: "setup", message: "Voice needs a speech model to understand you. Add one in Settings › Agent › Models." };
 
 /** What the island's one line says before the provider's own words. The card has it in its title. */
 const NOT_READ = "The speech service could not turn that into text: ";
 /** A failed `model/transcribe` call. */
 export function explainTranscribe(e: unknown): VoiceError {
-  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech service has no API key yet. Add one in Settings › Models." };
+  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech service has no API key yet. Add one in Settings › Agent › Models." };
   switch (code(e)) {
     case "not_found": return SETUP;
     case "capability_not_granted":
-    case "capability_not_declared": return { kind: "transcribe", message: "Voice is not allowed to use your speech model. Allow its Model permission in Settings › Permissions." };
+    case "capability_not_declared": return { kind: "transcribe", message: "Voice is not allowed to use your speech model. Allow its Model permission in Library › Installed › Voice." };
     case "upstream_error": return { kind: "transcribe", message: `${NOT_READ}${msg(e)}` };
     case "invalid_input": return { kind: "transcribe", message: msg(e) };
     case "timeout": return { kind: "transcribe", message: "The speech service took too long. Try a shorter message." };
@@ -118,7 +118,7 @@ export function explainWebSpeech(errorCode: string): VoiceError {
     case "service-not-allowed": return explainMic({ name: "NotAllowedError" });
     case "audio-capture": return explainMic({ name: "NotFoundError" });
     case "no-speech": return { kind: "no_speech", message: "I didn't hear anything. Check that the right microphone is selected, then try again." };
-    case "network": return { kind: "transcribe", message: "Browser speech recognition needs an internet connection and could not reach its service. Or add a speech model in Settings › Models: one on this computer, or your own AI service." };
+    case "network": return { kind: "transcribe", message: "Browser speech recognition needs an internet connection and could not reach its service. Or add a speech model in Settings › Agent › Models: one on this computer, or your own AI service." };
     default: return { kind: "transcribe", message: `Browser speech recognition stopped: ${errorCode}.` };
   }
 }
@@ -145,7 +145,7 @@ export function errorCard(e: { kind: string; message: string; steps?: readonly s
 }
 
 /** The Agent has nothing to answer with: the words are fine, and can still become a note, a task or an event. */
-export const NO_MODEL: VoiceError = { kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Models, or keep your words as something else." };
+export const NO_MODEL: VoiceError = { kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Agent › Models, or keep your words as something else." };
 export const needsModel = (e: { message: string }): boolean => e.message === NO_MODEL.message;
 /** A failed hand-off to the Agent. */
 export const explainSend = (e: unknown): VoiceError => (/no models? (?:configured|provider)|add a model|no model is set up/i.test(msg(e)) ? NO_MODEL : { kind: "send", message: `Could not hand that to the Agent: ${said(e)}` });

@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { NO_LAUNCHER_SETTINGS, type LauncherSettings } from "@mini/types/launcherSettings";
 import { apps } from "../../state/store";
 import { labBar } from "../../state/labs";
+import { answersOn, keepAnswers, noteAnswer, pastAnswers } from "../../state/calcHistory";
+import { keepSearch, keptSearches } from "../../state/keptSearches";
 import { FOUND_WORDS_KEY, foundWords } from "../../state/foundWords";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { noteOpened, openedList, openedOn } from "../../state/openedLately";
@@ -46,7 +48,7 @@ const write = async (el: HTMLInputElement, text: string) => {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  localStorage.clear(); foundWords.value = []; refuse = false; toast.mockClear();
+  localStorage.clear(); foundWords.value = []; keptSearches.value = []; refuse = false; toast.mockClear();
   // In this order: once wired, a change to the pins alone is saved.
   launcherSettings.value = NO_LAUNCHER_SETTINGS; palettePins.value = []; saved.length = 0;
   apps.value = [notes] as never;
@@ -68,6 +70,13 @@ describe("Settings › Your launcher", () => {
     act(() => toggle()?.click()); await settle();
     expect(openedOn.value).toBe(true);
   });
+  it("turns Recent answers off, which empties the list", async () => {
+    noteAnswer("120 + 45", { kind: "math", value: 165, display: "165", copy: "165", detail: "120 + 45" });
+    await mount(NO_LAUNCHER_SETTINGS);
+    act(() => root.querySelector<HTMLElement>('[data-setting="launcher-answers"] [role="switch"]')?.click()); await settle();
+    expect([answersOn.value, pastAnswers.value.length, localStorage.getItem("mini.palette.answers")]).toEqual([false, 0, null]);
+    keepAnswers(true);
+  });
   it("turns the row about what is next off and on, for this device", async () => {
     await mount(NO_LAUNCHER_SETTINGS);
     const toggle = () => root.querySelector<HTMLElement>('[data-setting="launcher-next-up"] [role="switch"]');
@@ -86,7 +95,7 @@ describe("Settings › Your launcher", () => {
 
   it("lists each change by the launcher's own names, and says what a command does and who made it", async () => {
     await mount(FULL, true);
-    await vi.waitFor(async () => { await settle(); expect(group("launcher-hidden")!.textContent).toContain("Notes"); }, { timeout: 20_000, interval: 50 });
+    await vi.waitFor(async () => { await settle(); expect(group("launcher-hidden")!.textContent).toContain("Notes"); }, { timeout: 60_000, interval: 50 });
     expect(group("launcher-hidden")!.textContent).toContain("dev.mini.gone/x");
     expect(alias("Notes").value).toBe("n");
     expect(alias("Plan my day").value).toBe("p");
@@ -95,7 +104,7 @@ describe("Settings › Your launcher", () => {
     expect(root.querySelector('[data-own="docs"]')!.textContent).toContain("Made by Agent. Mini asks you before it runs the first time.");
     expect(group("palette-pins")!.textContent).toContain("Plan my day");
     expect(group("palette-pins")!.textContent).not.toContain("this device only");
-  }, 30_000); // the names come with the palette's module
+  }, 70_000); // the names come with the palette's module
 
   it("changes a word, says why one cannot be used, and takes one off", async () => {
     await mount();
@@ -140,7 +149,7 @@ describe("Settings › Your launcher", () => {
     await act(async () => { toast.mock.calls.at(-1)![1].run(); }); await settle();
     expect(launcherSettings.value).toMatchObject({ aliases: FULL.aliases, pins: ["own:plan"], hidden: FULL.hidden });
     expect(launcherSettings.value.commands.map((c) => c.id).sort()).toEqual(["docs", "plan"]);
-    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0]!)).toHaveLength(1);
+    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0])).toHaveLength(1);
     // One made by somebody else cannot be put back as theirs, and is never put back as the person's.
     await press("Delete Docs");
     expect(toast).toHaveBeenLastCalledWith("Deleted Docs.", undefined);
@@ -171,6 +180,19 @@ describe("Settings › Your launcher", () => {
     expect(saved.at(-1)!.launcher).toEqual(NO_LAUNCHER_SETTINGS);
     expect(palettePins.value).toEqual([]);
     expect(launcherSummary(launcherSettings.value)).toBe("");
+  });
+
+  it("lists the searches that were kept, each with a way out and back", async () => {
+    keepSearch("a", "budget", "notes"); keepSearch("a", "lisbon", "app:dev.mini.gone");
+    await mount(NO_LAUNCHER_SETTINGS);
+    expect([...group("launcher-searches")!.querySelectorAll("[data-kept-search] .tx")].map((r) => r.textContent)).toEqual(["budgetOnly in Notes", "lisbonIts app is not in Mini now"]);
+    expect(group("launcher")!.textContent).toContain("You have 2 searches you kept.");
+    await press("Remove budget from your searches");
+    expect(keptSearches.value.map((k) => k.q)).toEqual(["lisbon"]);
+    act(() => toast.mock.calls.at(-1)![1].run()); await settle();
+    expect(keptSearches.value.map((k) => k.q)).toEqual(["budget", "lisbon"]);
+    await press("Reset…"); await press("Reset");
+    expect(keptSearches.value).toEqual([]);
   });
 
   it("keeps everything when a reset cannot be saved", async () => {

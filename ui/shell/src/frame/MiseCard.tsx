@@ -8,6 +8,7 @@ import { shownMise, useSuggestionUp } from "../state/nextThingStore";
 import type { Room } from "../state/rooms";
 import { appName } from "../state/sidebar";
 import { Miniature } from "./sidebar/Miniature";
+import { useHomeCard } from "./homeMoves";
 import "./sidebar/rooms.css";
 import "./mise.css";
 
@@ -29,10 +30,11 @@ const keepFocus = () => setTimeout(() => {
 export function MiseCard() {
   const p = shownMise.value;
   useSuggestionUp(p !== null);
+  useHomeCard("mise", p?.key);
   if (!p) return null;
   const id = "mise-title";
   return (
-    <section class="mise" aria-labelledby={id} aria-describedby="mise-because" data-mise={p.source.kind}>
+    <section class="mise" data-home-card="mise" aria-labelledby={id} aria-describedby="mise-because" data-mise={p.source.kind}>
       <div class="mise-mini"><Miniature room={asRoom(p)} size="small" /></div>
       <h2 class="mise-title" id={id}>{p.title}</h2>
       <p class="mise-because" id="mise-because">{p.because}</p>

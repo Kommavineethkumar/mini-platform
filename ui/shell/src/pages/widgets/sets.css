@@ -1,5 +1,5 @@
 /* Ready-made sets (Sets.tsx): the Widget Gallery's card, holding a small picture of each widget it adds. Tokens only. */
-.wsets { display: flex; flex-direction: column; gap: var(--sp-25); margin: var(--sp-1) 0 var(--sp-4); }
+.wsets { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-25); margin: var(--sp-1) 0 var(--sp-4); }
 .wsets > h2, .wg-all-h { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .wg-all-h { margin-bottom: var(--sp-25); }
 .wsets-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--sp-4); }
@@ -12,6 +12,12 @@
 .wset-pv { position: relative; }
 /* A set of three: the last one sits in the middle, not beside a hole. */
 .wset-pv:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; }
+/* Two cards beside each other and one left over: it takes the whole row, its pictures in one line, and not half of it beside a hole. */
+@container (min-width: 616px) and (max-width: 931.98px) {
+  .wset:last-child:nth-child(odd):not(:first-child) { grid-column: 1 / -1; }
+  .wset:last-child:nth-child(odd):not(:first-child) .wset-stage { grid-template-columns: repeat(4, auto); }
+  .wset:last-child:nth-child(odd):not(:first-child) .wset-pv:last-child:nth-child(odd) { grid-column: auto; justify-self: auto; }
+}
 /* A widget of an app that is not here yet: the words under the picture say which. */
 .wset-pv[data-missing] .wg-pv { opacity: .5; }
 .wset-tick { position: absolute; top: var(--sp-1); right: var(--sp-1); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-round); background: var(--ok-fill); color: var(--on-accent); }
@@ -19,3 +25,4 @@
 .wset-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); outline: none; }
 .wset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); }
 .wset-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink, var(--ink)); }
+@media (forced-colors: active) { .wset { border: 1px solid CanvasText; } }

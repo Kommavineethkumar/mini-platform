@@ -29,8 +29,8 @@ describe("schemaToFields", () => {
     expect(by.text).toMatchObject({ required: true, label: "Text", description: "What to write" });
     expect(by.folder).toMatchObject({ label: "Working folder", required: false, default: "~/mini" });
     expect(by.count).toMatchObject({ min: 1, max: 5 });
-    expect(by.shell!.options!.map((o) => o.value)).toEqual(["zsh", "bash"]);
-    expect(by.long!.multiline).toBe(true);
+    expect(by.shell.options!.map((o) => o.value)).toEqual(["zsh", "bash"]);
+    expect(by.long.multiline).toBe(true);
   });
   it("is empty for schemas without properties", () => {
     for (const s of [undefined, null, 5, {}, { type: "string" }, []]) expect(schemaToFields(s)).toEqual([]);

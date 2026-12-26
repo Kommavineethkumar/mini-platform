@@ -6,8 +6,9 @@
 // Every action and field is checked against the apps' manifests in test/starts.test.ts. All of them run in Ask mode: nothing
 // here sends anything out or deletes anything, so nothing waits for a yes that nobody is there to give.
 import type { Recipe } from "../core";
-import { missingApps } from "../gallery";
-import type { When } from "../when";
+import { missingApps, plain, searchBy, wordsOf } from "../gallery";
+import { type When, kindWords, whenWords } from "../when";
+import { DOCUMENT_STARTS } from "./documents";
 import { TIDY } from "./tidy";
 
 /** What starts it. The folder is the one thing only the person knows. */
@@ -54,7 +55,7 @@ export const STARTS: readonly Start[] = [
       prompt: "",
       // People and a link are not on every event, and a line with nothing after it reads as if something went wrong.
       steps: [
-        { label: "Make the note", action: "notes.create.v1", input: { text: "# {{title}}, {{today}}\n\n## About\n\n## Notes\n\n\n## Decisions\n\n\n## To-dos\n\n" } },
+        { label: "Make the note", action: "notes.create.v1", input: { text: "# {{title}}, {{date}}\n\n## About\n\n## Notes\n\n\n## Decisions\n\n\n## To-dos\n\n" } },
         { label: "Add the time", action: "notes.append.v1", input: { id: "{{steps.0.output.id}}", heading: "About", text: "- {{time}}" }, when: { value: "{{time}}", is: "some" } },
         { label: "Add who is coming", action: "notes.append.v1", input: { id: "{{steps.0.output.id}}", heading: "About", text: "- With {{people}}" }, when: { value: "{{people}}", is: "some" } },
         { label: "Add the link", action: "notes.append.v1", input: { id: "{{steps.0.output.id}}", heading: "About", text: "- Join: {{link}}" }, when: { value: "{{link}}", is: "some" } },
@@ -142,24 +143,21 @@ export const STARTS: readonly Start[] = [
   },
   {
     id: "meeting-brief",
-    title: "Look back before each meeting",
+    title: "Have a short brief before each meeting",
     when: { on: "meeting", before: 30 },
-    eventInputs: { title: "title", people: "people" },
+    eventInputs: { event: "eventId" },
     recipe: {
       id: "meeting-look-back",
-      title: "Look back before a meeting",
-      description: "The agent finds your notes about a meeting and the people in it, and saves one short note: what was said last, what is still open, what to ask.",
+      title: "Prepare for a meeting",
+      description: "The agent gathers who is coming, what was said last time and what is still open with them, and saves one short note for you.",
       icon: "clock",
       category: "notes",
-      inputs: [
-        { name: "title", label: "Meeting", type: "text", required: true },
-        { name: "people", label: "Who is coming", type: "text", placeholder: "Optional" },
-      ],
+      inputs: [{ name: "event", label: "Event", type: "event", required: true }],
       prompt:
-        "I have a meeting soon. Its title: {{title}}. Who is coming: {{people}}. Search my notes with notes.search.v1 for the title's main words and for each person's name, at most eight searches, and read the ones that matter with notes.get.v1. If the title says only that it is private, or nothing in my notes is about this meeting or these people, make no note and say so in one line. Otherwise save one note with notes.create.v1 whose first line is \"Before \" and the title, then at most ten lines in all: what was said last time, what is still open and with whom, and what I may want to ask. Give the title of the note each thing came from. Write only what the notes say.",
+        "I have a meeting soon. Its event is {{event}}. Read it once with schedule.meeting.brief.v1, giving that as id. If it can't be read, or it holds no notes, no open tasks and no agenda, make no note and say so in one line. Otherwise save one note with notes.create.v1 whose first line is \"Before \" and the title, then at most ten short lines in all: who is coming, what was said last time, what is still open and with whom, and what I may want to ask. Give the title of the note a thing came from. Add what its missing says. When two people share a name, say which one is meant. Write only what it says.",
       steps: [],
-      apps: [NOTES],
-      actions: ["notes.search.v1", "notes.get.v1", "notes.create.v1"],
+      apps: [SCHEDULE, NOTES],
+      actions: ["schedule.meeting.brief.v1", "notes.create.v1"],
       mode: "ask",
     },
   },
@@ -180,7 +178,7 @@ export const STARTS: readonly Start[] = [
         { name: "note", label: "Note to add it to", type: "text", required: true, default: "Downloads" },
       ],
       prompt: "",
-      steps: [{ label: "Add a line", action: "notes.append.v1", input: { title: "{{note}}", at: "top", text: "- {{today}}: {{name}}, from {{site}}" } }],
+      steps: [{ label: "Add a line", action: "notes.append.v1", input: { title: "{{note}}", at: "top", text: "- {{date}}: {{name}}, from {{site}}" } }],
       apps: [NOTES],
       actions: ["notes.append.v1"],
       mode: "ask",
@@ -211,15 +209,25 @@ export const STARTS: readonly Start[] = [
   },
 ];
 
+/** What starts it, in words: "When a transcript arrives in a folder". */
+export const startWords = ({ when: w, what }: Start): string => (w.on === "file" ? `When ${what ?? kindWords(w.match)} arrives in a folder` : whenWords(w));
+/** What else a person calls it: Schedule's words say "an event", and few say "arrives" of a download. */
+const CALLED: Record<When["on"], string> = { file: "new file", meeting: "meeting", download: "download" };
+
+/** The ones a search of the Recipes tab finds, as it finds recipes: by their name, by what starts them and by what they do. */
+export const searchStarts = (starts: readonly Start[], q: string): Start[] =>
+  searchBy(starts, q, (s) => s.title, (s) => plain([s.title, startWords(s), CALLED[s.when.on], wordsOf(s.recipe)].join(" \n ")));
+
 /** The app that tells what starts it, or that its folder is chosen with. */
 const TOLD_BY: Record<When["on"], string> = { file: FILES, meeting: SCHEDULE, download: BROWSER };
 
 /**
  * The ones that work here: every app is installed and offers every action. `routines`: what the person has already, so that
  * one that waits for every meeting or every download is not offered twice; one for a folder can be made for another folder.
+ * `documents`: the ones that read what a file says are on (Labs, `labsReadInside`), and come first.
  */
-export function startsFor(installed: ReadonlySet<string>, actions: readonly { id: string }[], routines: readonly { recipeId: string; when?: When }[] = []): Start[] {
+export function startsFor(installed: ReadonlySet<string>, actions: readonly { id: string }[], routines: readonly { recipeId: string; when?: When }[] = [], documents = false): Start[] {
   const ids = new Set(actions.map((a) => a.id));
-  return STARTS.filter((s) => installed.has(TOLD_BY[s.when.on]) && !missingApps(s.recipe, installed).length && s.recipe.actions.every((a) => ids.has(a))
+  return [...(documents ? DOCUMENT_STARTS : []), ...STARTS].filter((s) => installed.has(TOLD_BY[s.when.on]) && !missingApps(s.recipe, installed).length && s.recipe.actions.every((a) => ids.has(a))
     && (s.when.on === "file" || !routines.some((r) => r.recipeId === s.recipe.id && r.when?.on === s.when.on)));
 }

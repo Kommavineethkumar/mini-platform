@@ -142,8 +142,8 @@ function Door({ shop: s, headRef, onBack, onGet, onUpdate, onDetails, onSettings
       <div class="st-door-acts">
         {s.canAdd && <Button kind="primary" label={`Install ${s.name}`} onClick={() => onGet(e)}>Install…</Button>}
         {s.update && <Button kind="primary" label={`Update ${s.name}`} onClick={() => onUpdate(e)}>Update…</Button>}
-        {s.installed && <Button onClick={() => onSettings(e.packageId)}>Settings</Button>}
-        <Button onClick={() => onDetails(e)}>More about it</Button>
+        {s.installed && <Button label={`Settings of ${s.name}`} onClick={() => onSettings(e.packageId)}>Settings</Button>}
+        <Button label={`More about it: ${s.name}`} onClick={() => onDetails(e)}>More about it</Button>
         <span class="st-gap" />
         <Button kind="ghost" onClick={onBack}>Back to the street</Button>
       </div>

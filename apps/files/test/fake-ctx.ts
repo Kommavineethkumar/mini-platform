@@ -59,7 +59,7 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
         }
         case "list": {
           if (path && !descendants.length && !dirs.has(path)) throw new Error("folder not found");
-          const names = new Set(descendants.map((k) => k.slice(path ? path.length + 1 : 0).split("/")[0]!));
+          const names = new Set(descendants.map((k) => k.slice(path ? path.length + 1 : 0).split("/")[0]));
           const entries = [...names].map((name) => {
             const full = path ? `${path}/${name}` : name;
             const file = files.get(full);

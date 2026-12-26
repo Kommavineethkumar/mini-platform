@@ -1,7 +1,11 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
+mod announcement;
 mod knowledge;
+pub mod message_later;
+pub mod message_polls;
+pub mod thanks;
 mod p32_doc_review;
 
 mod p34_check_digest;
@@ -10,8 +14,12 @@ mod p93_review_coverage;
 mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
+mod time_away;
+mod vibe;
 mod webhook_inbox;
+pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
 use crate::events::{MembershipDelta, StreamScopes};
@@ -1491,6 +1499,8 @@ CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
     REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
 "# },
+    // What people say about themselves (service::profiles). Their hours stay in the room `core/about`.
+    Migration { name: "member_profiles", hooks: &[], sql: profiles::SCHEMA },
     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
     Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
@@ -1559,6 +1569,47 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_changes", hooks: &[message_change_columns], sql: "SELECT 1;" },
     // Messages kept at the top of their conversation (docs/design/collaboration-framework.md § Kept at the top).
     Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
+    // Polls in a conversation, and the votes (docs/design/collaboration-framework.md § Polls).
+    Migration { name: "message_polls", hooks: &[], sql: message_polls::SCHEMA },
+    // A person's own messages that wait for their time, and the ones they saved (docs/design/collaboration-framework.md).
+    Migration { name: "messages_later", hooks: &[], sql: message_later::LATER },
+    Migration { name: "messages_saved", hooks: &[], sql: message_later::SAVED },
+    // Thanks between people (docs/PORTAL_API.md, "Thanks").
+    Migration { name: "thanks", hooks: &[], sql: thanks::SCHEMA },
+    // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
+    Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).
+    Migration { name: "deleted_tasks", hooks: &[], sql: deleted_tasks::SCHEMA },
+    // Who an entry of a core room has named, so an Undo can put a teammate's name back (service/collab_actors.rs).
+    Migration { name: "collab_named", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS collab_named(
+  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
+  key TEXT NOT NULL, named_json TEXT NOT NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, key),
+  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
+    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
+"# },
+    // What a removal or a deletion ends from now on, for the ones before it: open invites to and from a removed member,
+    // their portfolio seats, and the snapshots of a deleted project or workspace.
+    Migration { name: "ended_with_their_scope", hooks: &[], sql: r#"
+UPDATE invites SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+WHERE accepted_at IS NULL AND revoked_at IS NULL AND EXISTS (
+  SELECT 1 FROM org_members m JOIN users u ON u.id = m.user_id
+  WHERE m.org_id = invites.org_id AND m.status = 'removed'
+    AND ((m.user_id = invites.created_by AND u.is_operator = 0) OR (u.email = invites.email AND invites.created_at <= m.offboard_at)));
+DELETE FROM portfolio_viewers WHERE EXISTS (
+  SELECT 1 FROM portfolios p JOIN org_members m ON m.org_id = p.org_id
+  WHERE p.id = portfolio_viewers.portfolio_id AND m.user_id = portfolio_viewers.user_id AND m.status = 'removed');
+UPDATE snapshots SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
+WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NOT IN (SELECT id FROM projects)
+  ELSE workspace_id IS NOT NULL AND workspace_id NOT IN (SELECT id FROM workspaces) END;
+"# },
+    // What admins tell the organisation or a workspace, and who read it (service/announcements.rs).
+    Migration { name: "announcements", hooks: &[], sql: announcement::SCHEMA },
+    // Whether a shared app keeps to the style and rules of its place, and who looked (service/vibe.rs).
+    Migration { name: "vibe_checks", hooks: &[], sql: vibe::SCHEMA },
+    // Who is away on which days, and who covers (service/time_away.rs).
+    Migration { name: "time_away", hooks: &[], sql: time_away::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -1865,14 +1916,18 @@ const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_request
 
 /// `state` of an assignment or a hand-over note that waits on nobody any more.
 const SETTLED: &str = "settled";
+/// `state` of an assignment that an agent, or a rule of the team, made for its sender: this, and its name.
+const VIA: &str = "via:";
 /// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
 /// The note that asks whoever has the task to give it back.
 const ASKED_BACK: &str = "Can I have this back?";
-/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
-const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
+/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved or is not finished yet.
+const WANTED: [&str; 3] = [ASKED_BACK, "Sent back.", "Not finished yet."];
 /// The note that asks somebody to look at work that stays with the person who did it.
 const TO_REVIEW: [&str; 1] = ["Ready for review."];
+/// SQL for a notification of a "Ready for review.": the index `org_notifications_look` is of these.
+const LOOK_ASKED: &str = "state IS NULL AND instr(body, 'Ready for review.') = 1";
 /// SQL for a comment's notification whose text starts with one of `firsts` and names the person it is for.
 fn note_to_reader(firsts: &[&str]) -> String {
     let any = firsts.iter().flat_map(|f| ["@{", "@{user:"].map(|at| format!("instr(body, '{f} {at}' || recipient_id || '}}') = 1"))).collect::<Vec<_>>().join(" OR ");
@@ -1928,6 +1983,7 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
         "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
          CREATE INDEX IF NOT EXISTS org_notifications_task ON org_notifications(task_id);
          CREATE INDEX IF NOT EXISTS org_notifications_conversation ON org_notifications(conversation_id);
+         CREATE INDEX IF NOT EXISTS org_notifications_look ON org_notifications(org_id,sender_id,created_at DESC) WHERE {LOOK_ASKED};
          DELETE FROM org_notifications AS o WHERE {ONE_PER_TASK} AND EXISTS
            (SELECT 1 FROM org_notifications n WHERE n.kind = o.kind AND n.task_id = o.task_id AND n.recipient_id = o.recipient_id
               AND (n.created_at > o.created_at OR (n.created_at = o.created_at AND n.rowid > o.rowid)));
@@ -2073,9 +2129,64 @@ pub struct SqliteBackend {
     available: Condvar,
 }
 
+#[cfg(debug_assertions)]
+fn fast_test_db() -> bool {
+    crate::http::fast_test_mode()
+}
+
+#[cfg(not(debug_assertions))]
+#[inline]
+const fn fast_test_db() -> bool {
+    false
+}
+
+/// Runs all `MIGRATIONS` once per test process into a clean, WAL-checkpointed SQLite image so
+/// fresh test databases initialize in <1ms instead of re-executing 180 DDL transactions per test.
+/// Compiled out of release builds; existing/non-empty databases always run the live migration path.
+#[cfg(debug_assertions)]
+fn pristine_migrated_db() -> Option<&'static [u8]> {
+    static TEMPLATE: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| {
+            let uniq = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let path = std::env::temp_dir()
+                .join(format!("mini-portal-pristine-{}-{uniq}.db", std::process::id()));
+            let result = (|| -> Option<Vec<u8>> {
+                {
+                    let c = open_conn(&path).ok()?;
+                    migrate(&c).ok()?;
+                    let _ = c.pragma_update(None, "journal_mode", "DELETE");
+                }
+                std::fs::read(&path).ok()
+            })();
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+            let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+            result
+        })
+        .as_deref()
+}
+
 impl SqliteBackend {
     /// Opens (and migrates) `path`, keeping 1 dedicated writer + `size` concurrent WAL readers.
     pub fn open(path: &Path, size: usize) -> MiniResult<Self> {
+        #[cfg(debug_assertions)]
+        if fast_test_db() {
+            let is_file_path = !path
+                .to_str()
+                .is_some_and(|s| s == ":memory:" || s.starts_with("file:"));
+            let is_fresh = is_file_path
+                && (!path.exists()
+                    || path.metadata().ok().is_some_and(|m| m.len() == 0));
+            if is_fresh {
+                if let Some(bytes) = pristine_migrated_db() {
+                    let _ = std::fs::write(path, bytes);
+                }
+            }
+        }
         let writer = open_conn(path)?;
         migrate(&writer)?;
         let reader_count = size.max(1);
@@ -2116,6 +2227,9 @@ impl SqliteBackend {
 
 impl Drop for SqliteBackend {
     fn drop(&mut self) {
+        if fast_test_db() {
+            return;
+        }
         // Clean-shutdown passive WAL checkpoint + bounded query-plan optimize:
         // guarantees instant 0ms WAL replay on next restart with minimal flash writes.
         if let Ok(writer) = self.writer.lock() {
@@ -2153,16 +2267,21 @@ fn open_reader_conn(path: &Path) -> MiniResult<Connection> {
     )
     .map_err(db_err)?;
     c.busy_timeout(Duration::from_secs(10)).map_err(db_err)?;
+    let fast_test = fast_test_db();
     let compact = compact_mode();
     let _ = c.pragma_update(None, "query_only", "ON");
-    let _ = c.pragma_update(None, "cache_size", if compact { -4_000i64 } else { -16_000i64 });
+    let _ = c.pragma_update(
+        None,
+        "cache_size",
+        if fast_test { -1_000i64 } else if compact { -4_000i64 } else { -16_000i64 },
+    );
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
     let _ = c.pragma_update(
         None,
         "mmap_size",
-        if compact { 67_108_864i64 } else { 268_435_456i64 },
+        if fast_test { 0i64 } else if compact { 67_108_864i64 } else { 268_435_456i64 },
     );
-    c.set_prepared_statement_cache_capacity(if compact { 128 } else { 256 });
+    c.set_prepared_statement_cache_capacity(if fast_test { 64 } else if compact { 128 } else { 256 });
     Ok(c)
 }
 
@@ -2175,22 +2294,27 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
         let _ = c.pragma_update(None, "page_size", 4096i64);
         let _ = c.pragma_update(None, "auto_vacuum", "INCREMENTAL");
     }
+    let fast_test = fast_test_db();
     let compact = compact_mode();
     c.pragma_update(None, "journal_mode", "WAL")
         .map_err(db_err)?;
     c.pragma_update(None, "foreign_keys", "ON")
         .map_err(db_err)?;
-    c.pragma_update(None, "synchronous", "NORMAL")
+    c.pragma_update(None, "synchronous", if fast_test { "OFF" } else { "NORMAL" })
         .map_err(db_err)?;
     // Deleted rows (revoked tokens, removed messages, offboarded people's data) are overwritten with zeros instead of
     // lingering in free pages. Every connection that can write sets it, before migrations run.
     c.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
-    let _ = c.pragma_update(None, "cache_size", if compact { -16_000i64 } else { -64_000i64 });
+    let _ = c.pragma_update(
+        None,
+        "cache_size",
+        if fast_test { -2_000i64 } else if compact { -16_000i64 } else { -64_000i64 },
+    );
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
     let _ = c.pragma_update(
         None,
         "mmap_size",
-        if compact { 67_108_864i64 } else { 268_435_456i64 },
+        if fast_test { 0i64 } else if compact { 67_108_864i64 } else { 268_435_456i64 },
     );
     let _ = c.pragma_update(
         None,
@@ -2201,7 +2325,7 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
     // while keeping crash recovery WAL replay under a few milliseconds.
     let _ = c.pragma_update(None, "wal_autocheckpoint", if compact { 2000i64 } else { 4000i64 });
     let _ = c.pragma_update(None, "analysis_limit", 400i64);
-    c.set_prepared_statement_cache_capacity(if compact { 128 } else { 256 });
+    c.set_prepared_statement_cache_capacity(if fast_test { 64 } else if compact { 128 } else { 256 });
     Ok(c)
 }
 
@@ -2917,7 +3041,7 @@ fn snapshot_storage_room(tx: &mut SqliteTx<'_>, org_id: &str, more: u64) -> Mini
     if let Some(limit) = limit.filter(|_| more > 0) {
         if tx.snapshot_payload_bytes(org_id)?.saturating_add(more) > limit {
             return Err(MiniError::new(ErrorCode::Conflict,
-                "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
+                "This organisation has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
                 .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
         }
     }
@@ -3034,7 +3158,7 @@ fn webhook_delivery_row(r: &Row) -> rusqlite::Result<WebhookDeliveryRow> {
 }
 fn webhook_event_name(action: &str) -> &str {
     match action {
-        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
+        "task.create" | "task.restore" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
         "task.delete" => "task.deleted", "task.comment" => "task.commented", "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided", "task.dependency.add" => "task.dependency.added",
         "task.dependency.remove" => "task.dependency.removed", "project.update" => "project.updated",
@@ -4321,6 +4445,10 @@ impl SqliteTx<'_> {
     pub fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
     }
+    /// The ones that come after the update `id` of the time `at` in `project_updates`. An empty `id` leaves out that whole moment.
+    pub fn project_updates_before(&mut self, project_id: &str, at: i64, id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
+        self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 AND created_at <= ?2 AND (created_at < ?2 OR id < ?3) ORDER BY created_at DESC, id DESC LIMIT ?4"), params![project_id, at, id, limit], project_update_row)
+    }
     pub fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
         self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
             params![org, project, author, operation], |r| r.get(0))
@@ -4499,6 +4627,10 @@ impl SqliteTx<'_> {
             false,
             "DELETE FROM workspace_members WHERE user_id = ?2 AND workspace_id IN \
              (SELECT id FROM workspaces WHERE org_id = ?1)",
+            [org_id, user_id],
+        )?;
+        self.exec(
+            "DELETE FROM portfolio_viewers WHERE user_id = ?2 AND portfolio_id IN (SELECT id FROM portfolios WHERE org_id = ?1)",
             [org_id, user_id],
         )?;
         if n1 > 0 || n2 > 0 {
@@ -5185,6 +5317,21 @@ impl SqliteTx<'_> {
             user_row,
         )
     }
+    /// Those of `people` whose email address `viewer` may not see: `viewer` is a guest somewhere, and shares no org with
+    /// them in which `viewer` is more than a guest. Somebody who is nowhere a guest is answered with nobody.
+    pub fn addresses_hidden_from(&mut self, viewer: &str, people: &[String]) -> MiniResult<Vec<User>> {
+        let j = serde_json::to_string(people).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+             FROM json_each(?1) j CROSS JOIN users u ON u.id = j.value \
+             WHERE u.id <> ?2 \
+               AND EXISTS (SELECT 1 FROM org_members g WHERE g.user_id = ?2 AND g.role = 'guest') \
+               AND NOT EXISTS (SELECT 1 FROM org_members v JOIN org_members p ON p.org_id = v.org_id AND p.user_id = u.id \
+                               WHERE v.user_id = ?2 AND v.role <> 'guest')",
+            params![j, viewer],
+            user_row,
+        )
+    }
     pub fn messages_tail_of(&mut self, conv_ids: &[&str]) -> MiniResult<Vec<(String, MessageRow)>> {
         if conv_ids.is_empty() {
             return Ok(Vec::new());
@@ -5526,10 +5673,14 @@ impl SqliteTx<'_> {
         Ok(())
     }
     pub fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
+        let done_via;
         let (kind, task, comment, conversation, message, address, state) = match about {
             NotificationAbout::TaskComment { task, comment } => ("mention", Some(task), Some(comment), None, None, None, None),
             NotificationAbout::Message { conversation, message } => ("mention", None, None, Some(conversation), Some(message), None, None),
-            NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
+            NotificationAbout::TaskAssigned { task, assignee, via } => {
+                done_via = via.map(|v| format!("{VIA}{v}"));
+                ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), done_via.as_deref())
+            }
             NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
             NotificationAbout::ReviewRequested { task } => ("review_requested", Some(task), None, None, None, None, None),
             NotificationAbout::AssignedPlanChanges { task, result } => ("assigned_plan_changes", Some(task), None, None, None, None, Some(result)),
@@ -5583,6 +5734,8 @@ impl SqliteTx<'_> {
                             v["state"] = state.into();
                         } else if state.as_deref() == Some(SETTLED) {
                             v["settled"] = true.into();
+                        } else if let Some(via) = state.as_deref().and_then(|s| s.strip_prefix(VIA)) {
+                            v["via"] = via.into();
                         }
                         v["kind"] = kind.into();
                     } else if matches!(kind.as_str(), "review_requested" | "assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
@@ -5638,10 +5791,10 @@ impl SqliteTx<'_> {
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
     /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
     pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
-        let (theirs, review) = (note_to_reader(&[HANDED, WANTED].concat()), note_to_reader(&TO_REVIEW));
+        let (theirs, review) = (note_to_reader(&[&HANDED[..], &WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
-                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
+                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NOT '{SETTLED}' AND ( \
                  (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
                  ({theirs} AND (?3 OR 'user:' || recipient_id IS NOT ?2)) OR (?3 AND {review}))"
             ),
@@ -5649,10 +5802,10 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` said "I have this": what gave them the task is read, and so is what asked for it back, which it answers.
+    /// `user` said "I have this": what gave them the task is read, and so is what asked for it back or sent the work back, which it answers.
     pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[HANDED[0], HANDED[1], ASKED_BACK])),
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[&HANDED[..], &WANTED].concat())),
             params![task, user, mini_contract::now_ms()],
         )?;
         Ok(())
@@ -5682,11 +5835,16 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read.
-    pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
+    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read, up to the time of the request
+    /// they answered where they answered one.
+    pub fn notifications_reviewed(&mut self, task: &str, user: &str, upto: Option<i64>) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),
-            params![task, user, mini_contract::now_ms()],
+            &format!(
+                "UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {} \
+                 AND (?4 IS NULL OR comment_id IN (SELECT id FROM task_comments WHERE task_id = ?1 AND created_at <= ?4))",
+                note_to_reader(&TO_REVIEW)
+            ),
+            params![task, user, mini_contract::now_ms(), upto],
         )?;
         Ok(())
     }
@@ -5701,6 +5859,23 @@ impl SqliteTx<'_> {
             "SELECT created_at FROM org_notifications WHERE kind = 'task_assigned' AND task_id = ?1 AND recipient_id = ?2",
             params![task_id, holder],
             |r| r.get(0),
+        )
+    }
+    /// Tasks of `org` that `user` asked a teammate to look at and that waits for their word: the task, who was asked and when, newest first.
+    /// `answers` is how a comment starts that is one. A task that is done was settled, so it is not here.
+    pub fn looks_asked(&mut self, org: &str, user: &str, answers: &[&str], limit: usize) -> MiniResult<Vec<(String, String, i64)>> {
+        let answered = answers.iter().map(|a| format!("instr(c.body, '{a}') = 1")).collect::<Vec<_>>().join(" OR ");
+        self.many(
+            &format!(
+                "SELECT task_id, recipient_id, MAX(created_at) AS asked FROM org_notifications AS n \
+                 WHERE org_id = ?1 AND sender_id = ?2 AND {LOOK_ASKED} AND {} \
+                 AND EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = n.org_id AND m.user_id = n.recipient_id) \
+                 AND NOT EXISTS (SELECT 1 FROM task_comments c WHERE c.task_id = n.task_id AND c.author_id = n.recipient_id AND c.from_address IS NULL AND c.created_at >= n.created_at AND ({answered})) \
+                 GROUP BY task_id, recipient_id ORDER BY asked DESC, task_id LIMIT ?3",
+                note_to_reader(&TO_REVIEW)
+            ),
+            params![org, user, limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
     }
     /// The newest `limit` comments of a task from `since` on, oldest first.
@@ -6553,6 +6728,18 @@ impl SqliteTx<'_> {
     }
     pub fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
+    }
+    /// Ends everything shared from a project that is about to be deleted.
+    pub fn revoke_snapshots_of_project(&mut self, project: &str, at: i64, by: &str) -> MiniResult<u64> {
+        self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE project_id = ?1 AND revoked_at IS NULL", params![project, at, by])
+    }
+    /// Ends everything shared from a workspace that is about to be deleted, its projects included.
+    pub fn revoke_snapshots_of_workspace(&mut self, workspace: &str, at: i64, by: &str) -> MiniResult<u64> {
+        self.exec(
+            "UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE revoked_at IS NULL \
+             AND ((project_id IS NULL AND workspace_id = ?1) OR project_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
+            params![workspace, at, by],
+        )
     }
     pub fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool> {
         let (at, by) = pin.map_or((None, None), |(at, by)| (Some(at), Some(by)));
@@ -7997,9 +8184,31 @@ impl SqliteTx<'_> {
     }
     pub fn collab_purge_tombstones(&mut self, k: &CollabRoomKey, before: i64) -> MiniResult<u64> {
         self.exec(
+            &format!(
+                "DELETE FROM collab_named WHERE {COLLAB_ROOM_WHERE} AND key IN \
+                 (SELECT key FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = 'e' AND tomb = 1 AND at < ?6)"
+            ),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
+        )?;
+        self.exec(
             &format!("DELETE FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND tomb = 1 AND at < ?6"),
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
         )
+    }
+    pub fn collab_named(&mut self, k: &CollabRoomKey, key: &str) -> MiniResult<Option<String>> {
+        self.one(
+            &format!("SELECT named_json FROM collab_named WHERE {COLLAB_ROOM_WHERE} AND key = ?6"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, key],
+            |r| r.get(0),
+        )
+    }
+    pub fn collab_put_named(&mut self, k: &CollabRoomKey, key: &str, named: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO collab_named(org_id, scope_kind, scope_id, app_id, room, key, named_json) VALUES (?1,?2,?3,?4,?5,?6,?7) \
+             ON CONFLICT(org_id, scope_kind, scope_id, app_id, room, key) DO UPDATE SET named_json = excluded.named_json",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, key, named],
+        )?;
+        Ok(())
     }
     pub fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
         // entries go with the room (ON DELETE CASCADE)
@@ -8081,6 +8290,9 @@ impl SqliteTx<'_> {
             params![org, kind, id, title],
             conversation_row,
         )
+    }
+    pub fn conversation_rename(&mut self, id: &str, title: &str) -> MiniResult<()> {
+        self.exec("UPDATE conversations SET title = ?2 WHERE id = ?1", params![id, title]).map(|_| ())
     }
     pub fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)
@@ -8733,6 +8945,39 @@ mod tests {
         c.execute("DELETE FROM tasks WHERE id = 't'", []).unwrap();
         let left: i64 = c.query_row("SELECT COUNT(*) FROM org_notifications", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
+    }
+
+    /// Removals and deletions made before the `ended_with_their_scope` step end what they would end today, and nothing else.
+    #[test]
+    fn what_earlier_removals_and_deletions_left_open_is_ended() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_before(&c, "ended_with_their_scope");
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('op','op@b.c','Op','x',1,1),('a','a@b.c','A','x',0,1),('gone','g@b.c','G','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'op');
+             INSERT INTO org_members(org_id,user_id,role,status,joined_at,offboard_at) VALUES('o','op','owner','removed',1,50),('o','a','admin','active',1,NULL),('o','gone','admin','removed',1,50);
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'a');
+             INSERT INTO projects(id,workspace_id,slug,name,created_at,created_by) VALUES('p','w','api','API',1,'a');
+             INSERT INTO invites(id,org_id,email,role,workspace_ids_json,token_hash,created_by,created_at,expires_at) VALUES
+               ('by_gone','o','n@b.c','member','[]','1','gone',10,99),('to_gone','o','g@b.c','member','[]','2','a',10,99),
+               ('back','o','g@b.c','member','[]','3','a',60,99),('by_a','o','m@b.c','member','[]','4','a',10,99),('by_op','o','k@b.c','member','[]','5','op',10,99);
+             INSERT INTO portfolios(id,org_id,name,lead_user_id,created_at) VALUES('pf','o','Q3','a',1);
+             INSERT INTO portfolio_viewers(portfolio_id,user_id) VALUES('pf','gone'),('pf','a');
+             INSERT INTO snapshots(id,org_id,token_hash,title,kind,content,visibility,workspace_id,project_id,created_by,created_at,expires_at) VALUES
+               ('s_p','o','1','T','note','x','link','w','p','a',1,99),('s_p0','o','2','T','note','x','link','w','p0','a',1,99),
+               ('s_w','o','3','T','note','x','link','w',NULL,'a',1,99),('s_w0','o','4','T','note','x','link','w0',NULL,'a',1,99),('s_o','o','5','T','note','x','link',NULL,NULL,'a',1,99);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        let all = |sql: &str| -> Vec<String> {
+            let mut st = c.prepare(sql).unwrap();
+            let rows = st.query_map([], |r| r.get(0)).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(all("SELECT id FROM invites WHERE revoked_at IS NOT NULL ORDER BY id"), ["by_gone", "to_gone"]);
+        assert_eq!(all("SELECT id FROM snapshots WHERE revoked_at IS NOT NULL ORDER BY id"), ["s_p0", "s_w0"]);
+        assert_eq!(all("SELECT user_id FROM portfolio_viewers"), ["a"]);
     }
 
     /// Every migration after the numbered ones runs again over a database that has it (a numbered database, or one whose
@@ -9756,6 +10001,8 @@ mod tests {
             ("touch_token", (false, false), w(|t| t.touch_token("t2", 5, 9_999_999_999_999).unwrap())),
             ("touch_device", (false, false), w(|t| t.touch_device("d", 5).unwrap())),
             ("conversation_mark_read", (false, false), w(|t| t.conversation_mark_read("c", &Address::user("u").unwrap(), 1).unwrap())),
+            // The caches keep who reads a conversation, not what it is called.
+            ("conversation_rename", (false, false), w(|t| t.conversation_rename("c", "Launch").unwrap())),
             ("message_insert", (false, false), w(|t| {
                 let mut x = t.message_by_id("m").unwrap().unwrap();
                 (x.id, x.seq) = ("m2".into(), 2);

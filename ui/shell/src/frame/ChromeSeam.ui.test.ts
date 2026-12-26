@@ -325,8 +325,8 @@ describe("Chrome on demand: by itself", () => {
     };
     try {
       const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "chromeOnDemand.css"), "utf8");
-      expect(css).toContain('.shell[data-chrome="seam"] > .topband > * { opacity: 0;');
-      expect(css).toContain('.shell[data-chrome="seam"] > .topband * { pointer-events: none;');
+      expect(css).toContain('.shell[data-chrome="seam"]:not([data-bar-peek]) > .topband > * { opacity: 0;');
+      expect(css).toContain('.shell[data-chrome="seam"]:not([data-bar-peek]) > .topband * { pointer-events: none;');
       draw(h(RecordingShell, {}));
       act(() => { expect(startRecording()).toBe(true); });
       expect(pill()?.textContent).toContain("Recording a recipe · nothing yet");

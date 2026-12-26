@@ -1,4 +1,5 @@
-// What the team left somebody, as sentences to hear: a message, and a handoff told in a few sentences instead of its screen's labels.
+// What the team left somebody, as sentences to hear: a message, and a handoff told in sentences instead of its screen's labels.
+// Both are told whole, however long: Next, Pause and Stop are there for one that takes long, and what was heard to its end is not new any more.
 // Pure: no room, no voice, no DOM. The words are teammates', cleaned already as they are for the screen (`plain`), and only ever go to
 // the voice. An address is said by its site, a file by its name, and code and long ids are only mentioned; the screen has them whole.
 import { plainInline, splitSentences, spoken, type Sentence } from "./readAloud";
@@ -13,13 +14,7 @@ export interface ToHear {
   sentences: Sentence[];
   /** For each sentence the line it is from: "title", "summary~0", or a question or task as `pointOf` names it; "" for Voice's own words. */
   parts: string[];
-  /** Some of it is only on the screen, so hearing this to the end is not hearing all of it. */
-  cut: boolean;
 }
-
-/** The most that is said of one line, and of a handoff's summary, questions and tasks each: about seven minutes in all. */
-export const LINE_SAID = 600;
-export const PART_SAID = 2500;
 
 // ------------------------------------------------------------------ words
 
@@ -54,32 +49,20 @@ const nameSaid = (name: string) => spoken(brief(name));
 class Telling {
   readonly sentences: Sentence[] = [];
   readonly parts: string[] = [];
-  cut = false;
   own(say: string) { this.sentences.push({ text: say, say }); this.parts.push(""); }
   line(part: string, text: string, before = "") {
-    let t = brief(text);
-    if (t.length > LINE_SAID) { t = `${t.slice(0, LINE_SAID).replace(/\s+\S*$/, "").replace(/[\uD800-\uDBFF]$/, "")}…`; this.cut = true; }
-    for (const s of splitSentences(ended(before + t))) { this.sentences.push({ text: s, say: spoken(s) }); this.parts.push(part); }
+    for (const s of splitSentences(ended(before + brief(text)))) { this.sentences.push({ text: s, say: spoken(s) }); this.parts.push(part); }
   }
-  /** Whole lines, as many as there is time for. */
-  lines(list: readonly { part: string; text: string; before?: string }[]) {
-    let said = 0;
-    for (const l of list) {
-      if (said && said + Math.min(l.text.length, LINE_SAID) > PART_SAID) { this.cut = true; return; }
-      said += Math.min(l.text.length, LINE_SAID);
-      this.line(l.part, l.text, l.before);
-    }
-  }
+  lines(list: readonly { part: string; text: string; before?: string }[]) { for (const l of list) this.line(l.part, l.text, l.before); }
   done(key: string, lead: string): ToHear {
     // Only pictures or signs: said, so that it does not pass in silence.
     if (!this.sentences.some((s) => s.say)) this.own("There are no words in it to read aloud.");
-    return { key, lead, sentences: this.sentences, parts: this.parts, cut: this.cut };
+    return { key, lead, sentences: this.sentences, parts: this.parts };
   }
 }
 
 export function messageToHear(m: TeamMessage): ToHear {
   const t = new Telling();
-  // A message is heard whole, however long its one line is.
   for (const s of splitSentences(brief(m.text))) { t.sentences.push({ text: s, say: spoken(s) }); t.parts.push(""); }
   return t.done(m.key, leadOf({ ...m, by: nameSaid(m.by) || "a teammate", to: nameSaid(m.to) }));
 }
@@ -93,7 +76,6 @@ export function handoffToHear(h: TeamHandoff): ToHear {
   if (free.length) t.own(free.length === 1 ? "Nobody has taken this task yet." : `Nobody has taken these ${free.length} tasks yet.`);
   t.lines(free.map((x) => { const who = x.forMe ? "you" : x.for ? nameSaid(x.for) : ""; return { part: pointOf("task", x.id), text: x.text, before: who && `For ${who}: ` }; }));
   if (h.finished) t.own("Everything in it is answered and done.");
-  if (t.cut) t.own("There is more in it on the screen.");
   return t.done(h.key, h.mine ? "" : `${nameSaid(h.by) || "A teammate"} shared a handoff: `);
 }
 

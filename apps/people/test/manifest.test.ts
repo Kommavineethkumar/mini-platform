@@ -10,12 +10,12 @@ describe("the manifest", () => {
 
   it("asks for nothing that could send a contact anywhere, and names every action of another app it uses", () => {
     expect(manifest.capabilities.map((c: { id: string }) => c.id)).toEqual(["storage.person", "storage.kv", "actions.invoke", "shell.views"]);
-    expect(manifest.capabilities[2].actions).toEqual(["schedule.events.list.v1", "schedule.with.person.v1", "notes.search.v1", "notes.get.v1", "teamboard.tasks.list.v1", "keepintouch.people.search.v1", "keepintouch.person.get.v1", "keepintouch.person.add.v1", "keepintouch.talked.v1", "keepintouch.undo.v1"]);
+    expect(manifest.capabilities[2].actions).toEqual(["schedule.events.list.v1", "schedule.time.open.v1", "schedule.with.person.v1", "notes.search.v1", "notes.get.v1", "teamboard.tasks.list.v1", "keepintouch.people.search.v1", "keepintouch.person.get.v1", "keepintouch.person.add.v1", "keepintouch.talked.v1", "keepintouch.undo.v1"]);
   });
 
   it("tells the truth about which actions change something", () => {
     const changes = manifest.actions.filter((a: { sideEffect: string }) => a.sideEffect !== "none").map((a: { id: string }) => a.id.split(".")[1]);
-    expect(changes).toEqual(["save", "remove", "tag", "photos", "photo", "import", "merge", "connect", "disconnect", "connect", "notsame", "undo", "me", "agent", "add", "star"]);
+    expect(changes).toEqual(["save", "remove", "tag", "photos", "photo", "import", "merge", "connect", "disconnect", "connect", "notsame", "undo", "me", "groups", "groups", "agent", "add", "star"]);
   });
 
   it("says the same of a lookup as the code does, and lets an agent know what else is refused", () => {

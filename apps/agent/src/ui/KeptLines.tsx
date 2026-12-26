@@ -44,7 +44,7 @@ export function KeptLines({ c, conv, locked }: { c: Controller; conv: Conversati
   return (
     <div ref={root} class="mem-block">
       <div class="cap">Kept from earlier messages</div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>The agent reads these notes in place of the messages it summarized. Correct what is wrong; your own words stay.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>The agent reads these notes in place of the messages it summarised. Correct what is wrong; your own words stay.</div>
       <ul class="ag-pin-list ag-kept-list" aria-label="Kept from earlier messages">
         {shown.map((line, i) => (
           <li key={`${i}:${line}`} data-line={i}>
@@ -69,7 +69,7 @@ export function KeptLines({ c, conv, locked }: { c: Controller; conv: Conversati
           <Button size="sm" kind="ghost" class="ag-kept-undo" disabled={locked || busy} onClick={() => void change({ text: removed }).then((ok) => { if (ok) { next.current = 'input[name="new"]'; setRemoved(""); } })}>Put it back</Button>
         </div>
       )}
-      {lines.length > FIRST && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show all {lines.length}</Button>}
+      {lines.length > FIRST && !all && <Button size="sm" kind="ghost" onClick={() => { next.current = `[data-line="${FIRST}"] button`; setAll(true); }}>Show all {lines.length}</Button>}
       <form style={{ display: "flex", gap: "var(--sp-15)", marginTop: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); const text = added.trim(); if (text) void change({ text }).then((ok) => { if (ok) { setAdded(""); setAll(true); } }); }}>
         <input class="inp" name="new" aria-label="Add a note to keep" placeholder="Something it should keep in mind" maxLength={500} value={added} disabled={locked} onInput={(e) => setAdded(e.currentTarget.value)} style={{ flex: 1, minWidth: 0 }} />
         <Button size="sm" type="submit" disabled={locked || busy || !added.trim()}>Add</Button>

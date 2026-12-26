@@ -1,6 +1,6 @@
 // The actions that bring in a file of shared costs. What a file means is in files.ts; the file's own text is read here again,
 // whatever the window showed.
-import { type Found, leftParts, short } from "@mini/bring/found";
+import { cutShort, type Found, leftParts, short } from "@mini/bring/found";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { dayInWords, dayOf } from "./days";
 import { andWords, type Entry, type Group, GROUP_NAME_MAX, isPayment, NO_SUMS, type Person, worthOf } from "./group";
@@ -69,6 +69,7 @@ export function fileActions(random: () => string) {
     const file = readCostsFile(input.text);
     if (!file) throw refuse("This is not a file that Shared costs knows. It reads the CSV export of a group in Splitwise, and its own.");
     if (file.people.length < 2) throw refuse("There are not two people in this file.");
+    if (!file.rows.length && file.unclosedAt) throw refuse(cutShort(file.unclosedAt));
     if (!file.rows.length) throw refuse("There are no costs in this file.");
     return file;
   }
@@ -96,10 +97,12 @@ export function fileActions(random: () => string) {
         n && !d ? `The new group is called “${name}”. You can change that afterwards.` : "",
         n && d && fresh.length ? `New in “${d.group.name}”: ${andWords(fresh)}.` : "",
         plan.known ? (plan.known === 1 ? "1 is already here, so it is not added again." : `${plan.known} are already here, so they are not added again.`) : "",
-        plan.differs ? "What is left out changes who owes whom, so the balances will not be the same as in the file." : n && !plan.known && !d ? "The balances come out the same as in the file, to the cent." : "",
+        file.unclosedAt ? cutShort(file.unclosedAt) : "",
+        plan.differs || file.unclosedAt ? "What is left out changes who owes whom, so the balances will not be the same as in the file." : n && !plan.known && !d ? "The balances come out the same as in the file, to the cent." : "",
         plan.totalsOff ? "The totals at the end of the file are not what its own rows add up to. The rows are what is used." : "",
         n && file.kind === "splitwise" ? "Splitwise's file does not name who paid. A cost counts as paid by the person who gets money back for it." : "",
         n && file.categories ? "Categories do not come along." : "",
+        n && file.unclear ? `The day ${file.unclear.text} is read as ${dayInWords(file.unclear.date, today)}. If that is wrong, write the days in the file like 2026-12-24 first.` : "",
       ].filter(Boolean);
       return {
         adds: n, message: n ? `${entriesWord(entries)} to add${total ? `, ${say(total)} in all` : ""}.` : "Nothing to add.",

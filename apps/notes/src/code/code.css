@@ -1,0 +1,30 @@
+/* Code kept from the Editor, in a note's preview (code/): one card, a slim head over the code. The code is drawn as every block
+   of code in a note is (.md-code), and its changes on the very same lines, so nothing jumps when they fold away. */
+.notes .md .code-card { margin: 0 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); overflow: clip; }
+.notes .md .code-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-05) var(--sp-3); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); line-height: 1.5; }
+.notes .md .code-what { display: flex; flex: 1 1 auto; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-15); min-width: 0; max-width: 100%; }
+.notes .md .code-what > svg { flex: none; align-self: center; color: var(--muted); }
+.notes .md .code-name { font-weight: var(--fw-semibold); color: var(--ink); overflow-wrap: anywhere; }
+.notes .md .code-where { min-width: 0; color: var(--muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.notes .md .code-side { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-1); min-height: var(--hit-sm); margin-left: auto; }
+.notes .md .code-state { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); color: var(--muted); }
+.notes .md .code-state > svg { flex: none; }
+.notes .md .code-changed { min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--warn-ink); font: inherit; text-align: left; cursor: pointer; }
+.notes .md .code-changed:hover { background: var(--hover); }
+.notes .md .code-changed:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .md .code-card .md-code { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.notes .md .code-card .md-code:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The sign stands in the space before the line, so the code itself is where it always was. */
+.notes .md .code-card .code-lines { padding-inline: 0; font-family: var(--mono); }
+.notes .md .code-line { display: flex; width: max-content; min-width: 100%; min-height: 1lh; }
+.notes .md .code-sign { flex: none; width: var(--sp-3); text-align: center; user-select: none; }
+.notes .md .code-lines .code-line code { padding-right: var(--sp-3); font-size: inherit; }
+/* What is different must be seen without scrolling to it: the lines that changed fold at the edge. */
+.notes .md .code-lines:not(.settled) .code-line:is(.old, .new) { width: 100%; }
+.notes .md .code-lines:not(.settled) .code-line:is(.old, .new) code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .md .code-line.old { background: var(--danger-wash); }
+.notes .md .code-line.old .code-sign { color: var(--danger-ink); }
+.notes .md .code-line.new { background: var(--ok-wash); }
+.notes .md .code-line.new .code-sign { color: var(--ok-ink); }
+.notes .md .code-lines.settled .code-line { background: transparent; }
+.notes .md .code-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: 1.5; }

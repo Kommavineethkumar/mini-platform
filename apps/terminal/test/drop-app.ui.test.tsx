@@ -114,6 +114,30 @@ it("quotes for the shell of the session dropped on, and that pane takes the keyb
   expect(fixture.toast).toHaveBeenCalledWith("2 paths pasted, quoted for the shell · 1 item had no file path here and was left out");
 });
 
+it.each(["stay", "switch", "round trip"])("only returns keyboard focus for a finished drop in its original pane visit (%s)", async (path) => {
+  const one = await start();
+  await act(() => { tabNamed("Second terminal").click(); });
+  await vi.waitFor(() => expect(fixture.panes.has("two")).toBe(true));
+  await act(() => { tabNamed("First terminal").click(); });
+  let finish!: (pasted: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => { finish = resolve; });
+  one.pane.pasteText.mockReturnValueOnce(pending);
+  await act(() => { drop(one.hooks, { paths: ["/fixture/notes about tea.txt"], skipped: 0, text: null }, "one"); });
+  expect(one.pane.pasteText).toHaveBeenCalledExactlyOnceWith("'/fixture/notes about tea.txt'");
+
+  if (path !== "stay") await act(() => { tabNamed("Second terminal").click(); });
+  if (path === "round trip") await act(() => { tabNamed("First terminal").click(); });
+  const expectedTab = path === "switch" ? "Second terminal" : "First terminal";
+  expect(selectedTab()).toContain(expectedTab);
+  expect(fixture.panes.get("one")).toBe(one);
+  one.pane.focus.mockClear();
+  await act(async () => { finish(true); await pending; });
+  expect(one.pane.focus).toHaveBeenCalledTimes(path === "stay" ? 1 : 0);
+  expect(selectedTab()).toContain(expectedTab);
+  expect(pane("two").pane.pasteText).not.toHaveBeenCalled();
+  expect(fixture.toast).toHaveBeenCalledWith("Path pasted, quoted for the shell");
+});
+
 it("pastes nothing for a drop with no file path, and says why", async () => {
   const one = await start();
   await act(async () => { drop(one.hooks, { paths: [], skipped: 1, text: null }, "one"); });

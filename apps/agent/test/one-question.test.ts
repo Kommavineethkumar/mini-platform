@@ -27,7 +27,7 @@ function valid(messages: readonly ModelMessage[]) {
     const results = Array.isArray(next) ? next.flatMap((b) => (b.type === "tool_result" ? [b.toolUseId] : [])) : [];
     expect(results, `the results of message ${i}`).toEqual(uses);
     expect(m.content.length).toBeGreaterThan(0);
-    if (i) expect(m.role).not.toBe(messages[i - 1]!.role);
+    if (i) expect(m.role).not.toBe(messages[i - 1].role);
   });
   expect(JSON.stringify(messages)).not.toContain("oneQuestion");
 }
@@ -40,7 +40,7 @@ describe("a contact that was looked up", () => {
     ]);
     const first = await runTurn(p, { text: "what is Asha's number?", options: chat() });
     expect(sent(p.requests[1])).toContain(PHONE);
-    valid(p.requests[1]!.messages);
+    valid(p.requests[1].messages);
 
     // What is kept: the chat's history without it, the step with it.
     const kept = (await new AgentStore(p.store).getConversation(first.conversation.id))!;
@@ -54,7 +54,7 @@ describe("a contact that was looked up", () => {
     expect(sent(p.requests[2])).not.toContain(PHONE);
     expect(sent(p.requests[2])).toContain("not repeated. Look them up again");
     expect(sent(p.requests[2])).toContain("I found it.");
-    valid(p.requests[2]!.messages);
+    valid(p.requests[2].messages);
   });
 
   it("keeps what the Agent itself wrote, and other results", async () => {
@@ -64,7 +64,7 @@ describe("a contact that was looked up", () => {
     p.invokeImpl = (a) => ({ status: "ok", output: a === "people.lookup.v1" ? card : { notes: ["Milk"] } });
     const { conversation } = await runTurn(p, { text: "what is Asha's number?", options: chat() });
     await runTurn(p, { text: "and now?", conversationId: conversation.id, options: chat() });
-    const later = p.requests[2]!.messages;
+    const later = p.requests[2].messages;
     valid(later);
     expect(sent(p.requests[2])).toContain(`It is ${PHONE}.`);
     expect(sent(p.requests[2])).toContain("Milk");
@@ -82,7 +82,7 @@ describe("a contact that was looked up", () => {
     await runTurn(p, { text: "hello?", conversationId: "conv_1", mustExist: true, options: chat() });
     expect(sent(p.requests[0])).not.toContain(PHONE);
     expect(sent(p.requests[0])).toContain(STAND_IN);
-    valid(p.requests[0]!.messages);
+    valid(p.requests[0].messages);
   });
 
   it("does not go along when a goal goes on by itself", async () => {
@@ -115,7 +115,7 @@ describe("a contact that was looked up", () => {
     expect(sent(p.requests[2])).toContain("asha.example");
     await runTurn(p, { text: "thanks", conversationId: conversation.id, options: chat() });
     expect(sent(p.requests[3])).not.toContain("asha.example");
-    valid(p.requests[3]!.messages);
+    valid(p.requests[3].messages);
   });
 });
 

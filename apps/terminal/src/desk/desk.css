@@ -1,0 +1,40 @@
+/* A project keeps its terminals (desk/useDesk.tsx). The menu is drawn over the page, outside `.term`, so its marks stand on their own. */
+.desk-else { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); font: var(--fs-sm) var(--font); white-space: nowrap; cursor: pointer; }
+.desk-else > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.desk-else:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
+.desk-else:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.desk-of { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; padding: var(--sp-15) var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
+.desk-of > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The folder of another project, beside how the last command ended. In a narrow view the tile stays, and the words are the tab's. */
+.desk-at { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); margin-inline-end: var(--sp-1); color: var(--muted); font: var(--fs-sm) var(--font); white-space: nowrap; }
+.desk-at-words { min-width: 0; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) { .desk-at-words { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+/* Beside a tab's own dot: smaller than at the front of the row, and square where the dot is round. */
+.term .tab .mini-project-tile { width: 8px; height: 8px; }
+/* The same marks as on a tab and in the list of sessions. */
+.desk-dot { flex: none; box-sizing: border-box; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ok); }
+.desk-dot[data-state="busy"] { background: var(--accent); }
+.desk-dot[data-state="failed"] { background: var(--danger); border-radius: 0; }
+.desk-dot[data-state="waiting"] { background: var(--warn); border-radius: 0; transform: rotate(45deg); }
+.desk-dot[data-state="ended"] { background: transparent; border: var(--bw-md) solid var(--muted); }
+/* On the row under the pointer or the keyboard, which is filled, the shape says it. */
+.mi:is(:hover:not([data-keys] *), :focus-visible) .desk-dot { background: currentColor; }
+.mi:is(:hover:not([data-keys] *), :focus-visible) .desk-dot[data-state="ended"] { background: transparent; border-color: currentColor; }
+@media (forced-colors: active) {
+  .desk-dot, .desk-dot[data-state] { forced-color-adjust: none; background: Highlight; }
+  .desk-dot[data-state="ended"] { background: Canvas; border-color: CanvasText; }
+}
+.term .desk-in { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
+.term .hist-top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-inline-end: var(--sp-1); }
+/* Where a past command ran, at the end of its row (HistoryPicker.tsx). The command has the room: in a narrow view the project's name goes first and its tile stays, then the words of the button, then the time. */
+.term .histlist[data-past] { container-type: inline-size; }
+.term .hist-of { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+.term .histpick .hrow .ran { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.term .hrow .ran-go { margin-block: calc(-1 * var(--sp-1)); } /* its height for a finger, without making the row in hand taller than the others */
+.term .hrow .ran-in { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.term .hrow .ran-name { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.term .hrow .ran-when { font-variant-numeric: tabular-nums; }
+.term .hrow .ran-bad { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger-ink); }
+@container (max-width: 460px) { .term .hrow .ran-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); } }
+@container (max-width: 400px) { .term .hrow .ran-go-words { display: none; } }
+@container (max-width: 300px) { .term .hrow .ran-when { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

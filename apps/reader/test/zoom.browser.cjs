@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rectOf, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, fitted, DEEP, readingButton, settledFrom, percent }) => {
+run('zoom', async ({ page, openDoc, readerInfo, frames, scrollTop, topPage, rectOf, topOf, K, LETTER, until, widthOf, zoomMenu, fitted, DEEP, readingButton, settledFrom, percent }) => {
   const near = (a, b) => !!a && !!b && a.page === b.page && Math.abs(a.fx - b.fx) <= 0.005 && Math.abs(a.fy - b.fy) <= 0.005;
   // ---- A. the zoom gesture -------------------------------------------------------------------------------------
   await openDoc('docs/long.pdf', 2);

@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { wireAudience } from "./ui/Redacted";
@@ -13,13 +13,17 @@ import { watchCopyCall } from "./ui/copyCall";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { wirePastedTile } from "./ui/pastedTile";
 import { wirePins } from "./pinState";
-import { DOC_KEY } from "./core/doc";
+import { INBOX_PREFIX } from "./core/inbox";
+import { PAGES_KEY, pageKey, pageOfKey } from "./core/pages";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
+import { AVAILABLE_ACTION } from "./core/widgetsAvailable";
+import { widgetsForAgent } from "./widgetsForAgent";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
 const bridge = createBridge();
+watchProjectHere(mini); // the project the person is in (ui/ProjectTiles.tsx)
 const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {
@@ -34,6 +38,8 @@ mini.ready().then(async () => {
   const writer = new DashWriter(store, mini.kv, { workspace: () => mini.context.workspace, clearShell: () => bridge.send("dashwrite.clear", {}) });
   store.writer = writer;
   bridge.onDashWrite((v) => writer.fromShell(v));
+  // Before anything is drawn or read, so it is there when the first call arrives.
+  mini.handle(AVAILABLE_ACTION, (input: unknown) => widgetsForAgent(input, { host, kv: mini.kv, store, context: () => mini.context }));
   render(<App store={store} writer={writer} />, root);
   // Change it by pointing: the Needs you widget is the part its one setting shapes (pointParts.ts). Only shows and opens.
   watchPointParts();
@@ -46,6 +52,7 @@ mini.ready().then(async () => {
   // ...and a pasted line's confirm step may name a pinned tile here: the shell asks which, and marks it; nothing here runs it.
   wirePastedTile({ handle: (name, fn) => mini.handle(name, fn), on: (ev, fn) => mini.on(ev, fn), send: (tile, rect) => bridge.send("calls.tile", { tile, rect }), store });
   // The catalog: Library widgets come from the shell; "Add to sidebar" and "Get app" go back to it (`widget.place`).
+  bridge.onStarted((ids) => store.heardGoals(ids));
   bridge.onLibrary((w) => { store.library.value = parseWidgets({ widgets: Array.isArray(w) ? w : [] }).map((d) => ({ ...d, library: true })); });
   if (window.parent !== window) store.toShell = (m) => bridge.send("widget.place", m);
 
@@ -83,8 +90,18 @@ mini.ready().then(async () => {
 
   wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });
 
-  // Another view of this Dashboard wrote it. The event names the key, never a value; a hidden one reads when it is shown.
-  mini.on("storage.changed", (e) => { const c = e as { appId?: string; key?: string }; if (c.appId === "dev.mini.dashboard" && c.key === DOC_KEY) { if (store.hidden) store.docOwed = true; else void store.adopt(); } });
+  let inboxTimer: ReturnType<typeof setTimeout> | undefined;
+  // Another view of this Dashboard wrote it, or the list of them. The event names the key, never a value; a hidden one reads when it is shown.
+  mini.on("storage.changed", (e) => {
+    const { appId, key } = e as { appId?: string; key?: string };
+    if (appId !== "dev.mini.dashboard" || !key) return;
+    const page = pageOfKey(key);
+    // An action left something to do here: with the Dashboard in sight it is done now. Several at once are one look.
+    if (key.startsWith(INBOX_PREFIX)) { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => { if (!store.hidden) void store.pullInbox(); }, 80); return; }
+    if (key === PAGES_KEY) void store.pages.heard();
+    else if (key === pageKey(store.page.peek())) { if (store.hidden) store.docOwed = true; else void store.adopt(); }
+    else if (page) void store.pages.heardPage(page);
+  });
 
   await store.load();
   if (store.hidden) store.scheduler.pause();

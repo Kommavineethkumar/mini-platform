@@ -31,7 +31,7 @@ export function teamCopyOf(at: { account?: string; org?: string; workspace: stri
 }
 
 /** The note of one entry of the kept copy, or null: a deleted one, or one the room itself would refuse. */
-function teamNote(row: unknown): Note | null {
+export function teamNote(row: unknown): Note | null {
   const e = row as { value?: Note | null; tomb?: unknown } | null | undefined;
   const n = e && typeof e === "object" && e.tomb !== true ? e.value : null;
   return n && typeof n === "object" && typeof n.id === "string" && validNote(n.id, n) === null ? n : null;

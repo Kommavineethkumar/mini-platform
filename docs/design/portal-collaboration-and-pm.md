@@ -62,6 +62,12 @@ Rows the Portal app shows under Groups and roles (`apps/portal/src/perms.ts`, gr
 
 The client mirrors these to hide controls a person cannot use; it never relies on them. A `403` from the server is shown in plain words (`host.ts` `explain`).
 
+**Several people at once.** "Add several…" beside "Add" in a member list (`addPeople.ts`, `sections/AddPeople.tsx`) ticks people, or takes
+over those of another project or workspace the person can see. Each ticked person's role stands beside them before anything is sent. It is
+the one they have in the other place when both are projects or both are workspaces. Between the two kinds, somebody who runs one comes in as a
+member, and a viewer stays a viewer. They are added one after the other (`POST …/members`), so one refusal keeps nobody else out; whoever
+could not be added stays ticked, with the reason. "Undo" takes out those who were just added.
+
 ## 2. Project management model
 
 ### 2.1 Objects

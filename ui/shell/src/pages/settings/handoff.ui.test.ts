@@ -37,7 +37,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Settings › Hand-off", () => {
+describe("Settings › Devices and remote access › Hand-off", () => {
   it("lists kept stones and paired devices, and says stones stay on this computer", async () => {
     act(() => { labCairn.value = true; });
     act(() => render(h(Handoff, props), root));

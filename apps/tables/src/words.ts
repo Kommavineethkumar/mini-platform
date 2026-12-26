@@ -1,21 +1,17 @@
 // What Tables says when something does not work, in one place and in plain words (docs/dev/CONVENTIONS.md, Copy). Pure.
 import { TableError } from "@mini/tables";
-import { MAX_BYTES, refusalOf, TooBig, type Written } from "./disk";
+import { isNoFolder, MAX_BYTES, NO_FOLDER, refusalOf, TooBig, type Written } from "./disk";
+
+export { isNoFolder, NO_FOLDER };
 
 export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const bytes = (n: number): string => (n < 1000 ? count(n, "byte") : n < 999_500 ? `${Math.round(n / 1000)} KB` : n < 999_500_000 ? `${(n / 1e6).toFixed(n < 9_950_000 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`);
-
-const noFolder = (e: unknown): boolean => {
-  const d = (e as { detail?: { reason?: unknown; detail?: { reason?: unknown } } } | null)?.detail;
-  return d?.reason === "no_workspace_folder" || d?.detail?.reason === "no_workspace_folder" || /workspace has no folder/i.test(String((e as { message?: unknown } | null)?.message ?? ""));
-};
-export const isNoFolder = noFolder;
 
 /** Why a file did not open. */
 export function openFailure(name: string, e: unknown): string {
   if (e instanceof TableError) return e.message;
   if (e instanceof TooBig) return `${name} is ${bytes(e.size)}. Tables opens files up to ${bytes(MAX_BYTES)}.`;
-  if (noFolder(e)) return "This workspace has no folder yet. Set one in Settings › Workspaces, or open a file from this computer.";
+  if (isNoFolder(e)) return "This workspace has no folder yet. Set one up in Files, or open a file from this computer.";
   switch (refusalOf(e)) {
     case "gone": return `${name} is not in the workspace any more. It may have been moved, renamed or deleted.`;
     case "taken": return "Tables may not read this workspace's folder. You can allow it on Tables' page in the Library.";
@@ -24,6 +20,9 @@ export function openFailure(name: string, e: unknown): string {
     default: return String((e as { message?: unknown } | null)?.message ?? e);
   }
 }
+
+/** The file is gone, but changes typed into it are not: where they are, and how they come back. */
+export const goneButKept = (name: string, changes: number): string => `${name} is not in the workspace any more. Your ${count(changes, "unsaved change")} to it ${changes === 1 ? "is" : "are"} kept. If it was moved or renamed, open it where it is now and ${changes === 1 ? "it comes" : "they come"} back.`;
 
 /** The one thing a save that failed offers. */
 export type Way = "again" | "copy" | "look" | "library";
@@ -53,6 +52,8 @@ export function saveFailure(name: string, r: Extract<Written, { ok: false }>, ch
 
 /** Why a copy could not be written, under its name box. */
 export function copyFailure(name: string, r: Extract<Written, { ok: false }>, what = "copy"): string {
+  // The host says "forbidden" for this too, which would read as a folder this computer keeps closed.
+  if (isNoFolder(r.error)) return NO_FOLDER;
   switch (r.why) {
     case "exists": return `There is already a file called ${name} there. Choose another name.`;
     case "notAllowed": case "taken": return "Tables may not add files to this workspace. You can allow it on Tables' page in the Library.";
@@ -60,7 +61,7 @@ export function copyFailure(name: string, r: Extract<Written, { ok: false }>, wh
     case "readOnly": return "This computer did not let Mini write in that folder.";
     case "full": return "The disk is full. Make some room, then try again.";
     case "host": return "Tables could not reach Mini. Try again in a moment.";
-    default: return isNoFolder(r.error) ? "This workspace has no folder yet. Set one in Settings › Workspaces." : `The ${what} could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
+    default: return `The ${what} could not be saved. ${r.error instanceof Error ? r.error.message : ""}`.trim();
   }
 }
 
@@ -70,10 +71,10 @@ const quoted = (words: readonly string[]): string => { const q = words.slice(0, 
 /** How it went with the person's model: not asked, stopped by the person, too slow, not reached, or its reply was no question of this table. */
 export type ModelWent = "unasked" | "stopped" | "slow" | "failed" | "unsure";
 
-/** What could not be placed in the words, and what to do. `reading`: a closest reading is on screen to be corrected. */
-export function unsure(missed: readonly string[], went: ModelWent, reading: boolean, headings: readonly string[]): string {
+/** What could not be placed in the words, and what to do. `second`: a column that the answer could not go by as well. `reading`: a closest reading is on screen to be corrected. */
+export function unsure(missed: readonly string[], went: ModelWent, reading: boolean, headings: readonly string[], second?: string): string {
   const why = went === "slow" ? "Your model took too long. " : went === "failed" ? "Your model could not be reached. " : "";
-  const what = missed.length ? `Not sure what ${quoted(missed)} ${missed.length > 1 ? "mean" : "means"} here.` : reading ? "This is the closest reading of your words." : "Not sure what you mean.";
+  const what = second ? `An answer goes by one column at a time, so “${second}” was left out.` : missed.length ? `Not sure what ${quoted(missed)} ${missed.length > 1 ? "mean" : "means"} here.` : reading ? "This is the closest reading of your words." : "Not sure what you mean.";
   const next = reading ? "Press a word to change it." : headings.length ? `Try words from the headings, such as ${quoted(headings)}.` : "Try other words.";
   // With a reading on screen the line beside its figure says this (modelLine).
   const told = reading || went === "unasked" ? "" : " Your model was asked too. It saw the column names and a few of their values, not your rows.";

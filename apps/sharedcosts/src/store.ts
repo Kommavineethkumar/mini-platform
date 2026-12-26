@@ -5,9 +5,10 @@
 // only the open app changes it, there first (`TeamWriter`), and everything that reads groups finds the copy here. What a person's own
 // group says about Spending stands apart for a shared one, in `mine:<id>`, and is put back in when the group is read.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { isDay, monthOf } from "./days";
-import { andWords, type Cost, ENTRIES_MAX, type Entry, find, type Group, isPayment, newestFirst, readEntry, readGroup, readMonth, readSpent, sumsOf } from "./group";
-import { changesFrom, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
+import { collabScopeKey } from "@mini/types";
+import { isDay, monthOf, MONTHS } from "./days";
+import { andWords, type Cost, ENTRIES_MAX, type Entry, find, type Group, type GroupPart, isPayment, newestFirst, readEntry, readGroup, readMonth, readSpent, sumsOf, unreadParts, unreadRows } from "./group";
+import { changesFrom, LIST_ROOM, roomOf, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
 
 const GROUP = "group:";
 const groupKey = (id: string): string => GROUP + id;
@@ -29,6 +30,10 @@ const MONTH_BYTES = 900_000;
 const BUSY = "The group was changed from another place at the same moment. Try again.";
 export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
+/** What people owe is never begun again over something that could not be read: it is left as it is, and the person is told. */
+const unreadable = (what: string): Error => refuse(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Shared costs, or a backup, may bring it back.`, "conflict");
+const PARTS: Record<GroupPart, string> = { people: "The people of", months: "The costs of", team: "Who shares" };
+
 /** What the open app adds to its own calls for a group a team shares (teamRooms.ts). The host's worker has none. */
 export interface TeamWriter {
   /** Brings the copy kept here up to what the group's room holds now. */
@@ -45,15 +50,26 @@ export const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> =
 const swap = async (ctx: WorkerCtx, checks: Values, entries: Values, deleteKeys: string[]): Promise<boolean> =>
   (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys })).swapped === true;
 
-/** Every group that is not deleted, the ones changed last first. What a project shares is listed in that project alone. */
-export async function listGroups(ctx: WorkerCtx): Promise<Group[]> {
-  const all = (await allGroups(ctx)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
+/** Every group that is not deleted, or those of `ids`, the ones changed last first. What a project shares is listed in that project alone. */
+export async function listGroups(ctx: WorkerCtx, ids?: readonly string[]): Promise<Group[]> {
+  const all = (await allGroups(ctx, ids)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
   const mine = shared.length ? await getMany(ctx, shared) : {};
   return all.map((g) => (g.team ? withMine({ group: g, entries: [] }, readMine(mine[mineKey(g.id)])).group : g));
 }
 
-export async function allGroups(ctx: WorkerCtx): Promise<Group[]> {
-  const { keys = [] } = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
+/** Of `groups`, those that the workspace or project in front shares with the person still: a copy may stay here for a moment after that ended. */
+export async function teamHere(ctx: WorkerCtx, groups: readonly Group[]): Promise<Group[]> {
+  const { account, org, workspace, project } = ctx.context;
+  if (!account) return [];
+  const scope = collabScopeKey(project ? "project" : "workspace", { account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}) });
+  const its = groups.filter((g) => g.team?.scope === scope), shut = (room: string): string => `collab/v1/t/${scope}/${room}/access-removed`;
+  if (!its.length) return [];
+  const values = await getMany(ctx, [shut(LIST_ROOM), ...its.map((g) => shut(roomOf(g.id)))]);
+  return values[shut(LIST_ROOM)] === true ? [] : its.filter((g) => values[shut(roomOf(g.id))] !== true);
+}
+
+export async function allGroups(ctx: WorkerCtx, ids?: readonly string[]): Promise<Group[]> {
+  const { keys = [] } = ids ? { keys: ids.map(groupKey) } : await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
   const values = keys.length ? await getMany(ctx, keys.slice(0, 500)) : {};
   return Object.values(values).flatMap((v) => readGroup(v) ?? []).sort((a, b) => b.changed - a.changed);
 }
@@ -79,6 +95,7 @@ function readMine(v: unknown): Mine {
   const { spend, spent } = (typeof v === "object" && v ? v : {}) as { spend?: unknown; spent?: unknown };
   return { ...(isDay(spend) ? { spend } : {}), spent: new Map(Object.entries(typeof spent === "object" && spent ? spent : {}).flatMap(([id, x]) => { const s = readSpent(x); return s ? [[id, s] as const] : []; })) };
 }
+const lostMine = (v: unknown): boolean => v !== undefined && v !== null && !(typeof v === "object" && !Array.isArray(v) && ["undefined", "object"].includes(typeof (v as { spent?: unknown }).spent));
 const mineOf = ({ group, entries }: Whole): Mine => ({ ...(group.spend ? { spend: group.spend } : {}), spent: new Map(entries.flatMap((e) => (!isPayment(e) && e.spent ? [[e.id, e.spent] as const] : []))) });
 function withMine({ group, entries }: Whole, m: Mine): Whole {
   return { group: m.spend ? { ...group, spend: m.spend } : group, entries: m.spent.size ? entries.map((e) => { const spent = m.spent.get(e.id); return spent && !isPayment(e) ? { ...e, spent } : e; }) : entries };
@@ -87,17 +104,24 @@ function withMine({ group, entries }: Whole, m: Mine): Whole {
 async function changeMine(ctx: WorkerCtx, id: string, work: (m: Mine) => Mine): Promise<void> {
   const key = mineKey(id);
   for (let i = 0; i < TRIES; i++) {
-    const stored = (await getMany(ctx, [key]))[key], next = work(readMine(stored)), value = JSON.parse(JSON.stringify({ v: 1, spend: next.spend, spent: Object.fromEntries(next.spent) }));
+    const stored = (await getMany(ctx, [key]))[key];
+    if (lostMine(stored)) throw unreadable("What you put into Spending from this group");
+    const next = work(readMine(stored)), value = JSON.parse(JSON.stringify({ v: 1, spend: next.spend, spent: Object.fromEntries(next.spent) }));
     const empty = !next.spend && !next.spent.size;
     if (empty ? stored === undefined : same(stored, value)) return;
     if (await swap(ctx, { [key]: stored === undefined ? { present: false } : { present: true, value: stored } }, empty ? {} : { [key]: value }, empty ? [key] : [])) return;
   }
   throw refuse(BUSY, "conflict");
 }
+function mineChanges(before: Whole, after: Whole): { was: Mine; now: Mine; marks: string[] } | null {
+  const was = mineOf(before), now = mineOf(after), marks = [...new Set([...was.spent.keys(), ...now.spent.keys()])].filter((k) => !same(was.spent.get(k), now.spent.get(k)));
+  return was.spend === now.spend && !marks.length ? null : { was, now, marks };
+}
 /** Keeps what a change to a shared group did to it. */
 async function keepMine(ctx: WorkerCtx, id: string, before: Whole, after: Whole): Promise<void> {
-  const was = mineOf(before), now = mineOf(after), marks = [...new Set([...was.spent.keys(), ...now.spent.keys()])].filter((k) => !same(was.spent.get(k), now.spent.get(k)));
-  if (was.spend === now.spend && !marks.length) return;
+  const changes = mineChanges(before, after);
+  if (!changes) return;
+  const { was, now, marks } = changes;
   await changeMine(ctx, id, (m) => {
     const spent = new Map(m.spent);
     for (const k of marks) { const s = now.spent.get(k); if (s) spent.set(k, s); else spent.delete(k); }
@@ -119,11 +143,23 @@ export class Draft {
   private readonly months = new Map<string, Entry[]>();
   private readonly touched = new Set<string>();
   private readonly most: number;
+  /** Rows of a month that cannot be read: they go along with it as they are. */
+  private readonly odd = new Map<string, unknown[]>();
+  /** What cannot be read at all, in words. While there is something, no entry and no sum is written. */
+  private readonly lost: string[];
+  private readonly lostParts: GroupPart[];
+  private readonly oddTrash: unknown[];
 
   constructor(group: Group, private readonly before: Values, readonly now: number) {
     this.group = group;
     this.most = group.team ? TEAM_ENTRIES_MAX : ENTRIES_MAX;
-    for (const m of group.months) this.months.set(m, readMonth(before[monthKey(group.id, m)], m, group.people));
+    this.lostParts = unreadParts(this.stored);
+    this.lost = this.lostParts.map((p) => `${PARTS[p]} “${group.name}”`);
+    for (const m of group.months) {
+      const stored = before[monthKey(group.id, m)], odd = unreadRows(stored, m, group.people);
+      this.months.set(m, readMonth(stored, m, group.people));
+      if (!odd) this.lost.push(`The costs of ${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)} in “${group.name}”`); else if (odd.length) this.odd.set(m, odd);
+    }
     if (group.team) {
       const mine = readMine(before[mineKey(group.id)]), all = new Set(this.entries.map((e) => e.id));
       this.group = withMine({ group, entries: [] }, mine).group;
@@ -132,10 +168,17 @@ export class Draft {
     }
     const items = (before[trashKey(group.id)] as { items?: unknown } | undefined)?.items;
     this.trash = (Array.isArray(items) ? items : []).flatMap((t: { at?: unknown; entry?: unknown } | null) => { const entry = readEntry(t?.entry, group.people); return entry && typeof t?.at === "number" && t.at > now - KEEP_MS ? [{ at: t.at, entry }] : []; });
+    this.oddTrash = (Array.isArray(items) ? items : []).filter((t: { at?: unknown; entry?: unknown } | null) => typeof t?.at === "number" && t.at > now - KEEP_MS && !readEntry(t.entry, group.people));
   }
 
+  get lostMine(): boolean { return lostMine(this.before[mineKey(this.group.id)]); }
   /** The group's own record, as it was read. */
   get stored(): unknown { return this.before[groupKey(this.group.id)]; }
+  /** For a change that puts something else in the place of all of it. */
+  mustBeWhole(): void {
+    const [lost] = this.lost;
+    if (lost || this.odd.size) throw unreadable(lost ?? `Some costs in “${this.group.name}”`);
+  }
   /** Newest first. */
   get entries(): Entry[] { return [...this.months.values()].flat().sort(newestFirst); }
 
@@ -178,19 +221,25 @@ export class Draft {
 
   /** The write: the group with its new sums, and the months that changed. A quiet one keeps the group's place among the others. */
   batch(quiet = false): { entries: Values; deleteKeys: string[] } {
-    const { id } = this.group, entries: Values = {}, deleteKeys: string[] = [];
+    const { id } = this.group, entries: Values = {}, deleteKeys: string[] = [], [lost] = this.lost, was = readGroup(this.stored);
+    if (lost && (this.touched.size || this.lostParts.some((p) => !same(this.group[p] ?? null, was?.[p] ?? null)))) throw unreadable(lost);
     for (const m of this.touched) {
-      const kept = (this.months.get(m) ?? []).sort(newestFirst);
+      const kept = [...(this.months.get(m) ?? []).sort(newestFirst), ...(this.odd.get(m) ?? [])];
       if (!kept.length) { this.months.delete(m); deleteKeys.push(monthKey(id, m)); continue; }
       entries[monthKey(id, m)] = { v: 1, entries: kept };
       if (JSON.stringify(entries[monthKey(id, m)]).length > MONTH_BYTES) throw refuse("That month is full. Settle this group and start a new one.", "conflict");
     }
-    this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
-    entries[groupKey(id)] = { v: 1, ...this.group };
-    if (this.trash.length) entries[trashKey(id)] = { v: 1, items: this.trash };
-    else if (this.before[trashKey(id)] !== undefined) deleteKeys.push(trashKey(id));
+    this.group = { ...this.group, months: [...this.months.keys()].sort(), sums: lost && was ? was.sums : sumsOf(this.group, this.entries), changed: quiet ? this.group.changed + 1 : this.now };
+    entries[groupKey(id)] = { v: 1, ...this.group, ...Object.fromEntries(this.lostParts.map((p) => [p, (this.stored as Values)[p]])) };
+    const items = this.trashed();
+    if (items.length) entries[trashKey(id)] = { v: 1, items };
+    else if (this.trashToo()) deleteKeys.push(trashKey(id));
     return { entries, deleteKeys };
   }
+  /** What is in the trash now, with what is in it and cannot be read. */
+  trashed(): unknown[] { return [...this.trash, ...this.oddTrash]; }
+  /** Whether what is kept as the trash may go: not when it could not be read. */
+  trashToo(): boolean { const v = this.before[trashKey(this.group.id)] as { items?: unknown } | null | undefined; return v !== undefined && (v === null || Array.isArray(v.items)); }
 }
 
 /** Reads a group and all its entries as they are at one moment. */
@@ -224,6 +273,7 @@ export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => 
       if (changesFrom(before, after, before.group.team.by).length) {
         // The host's worker cannot reach the team's rooms, and a change to the copy alone would be a cost nobody else sees.
         if (!team) throw refuse(`“${before.group.name}” is shared with ${before.group.team.place}. Open Shared costs to change it.`, "conflict");
+        if (draft.lostMine && mineChanges(before, after)) throw unreadable("What you put into Spending from this group");
         if (!(await team.commit(before, after))) continue;
         await keepTrash(ctx, draft);
       }
@@ -239,7 +289,7 @@ export async function change<T>(ctx: WorkerCtx, id: string, work: (d: Draft) => 
 
 /** What was deleted from a shared group can be brought back by whoever deleted it, so it stays on this computer. */
 const keepTrash = async (ctx: WorkerCtx, d: Draft): Promise<unknown> =>
-  d.trash.length ? ctx.cap("storage.kv", "set", { key: trashKey(d.group.id), value: { v: 1, items: d.trash } }) : ctx.cap("storage.kv", "deleteMany", { keys: [trashKey(d.group.id)] });
+  d.trashed().length ? ctx.cap("storage.kv", "set", { key: trashKey(d.group.id), value: { v: 1, items: d.trashed() } }) : d.trashToo() && ctx.cap("storage.kv", "deleteMany", { keys: [trashKey(d.group.id)] });
 
 // ------------------------------------------------------------------ copies of what a team shares
 

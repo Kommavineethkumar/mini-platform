@@ -26,8 +26,6 @@ mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
 #[cfg(test)]
-mod scale_bench;
-#[cfg(test)]
 mod stream_load;
 
 pub mod app_servers;
@@ -41,10 +39,12 @@ pub mod events;
 pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
+mod guest_view;
 pub mod http;
 pub mod joint_run;
 pub mod knowledge;
 pub mod mentions;
+pub mod message_due;
 pub mod model;
 pub mod perm;
 pub mod policy_preview;
@@ -54,6 +54,7 @@ pub mod recovery;
 pub mod release_decision;
 pub mod release_decision_http;
 pub mod relay;
+mod data_folder;
 mod invite_page;
 pub mod review_page;
 pub mod scale;
@@ -182,13 +183,17 @@ fn invite_links_need_an_http_origin() {
 
 /// Opens the store and blob dir under `data_dir`.
 pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed: Option<bool>) -> anyhow::Result<PortalState> {
-    std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
+    data_folder::prepare(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
     let blobs = data_dir.join("blobs");
     std::fs::create_dir_all(&blobs).with_context(|| format!("cannot create {}", blobs.display()))?;
     let readers = std::env::var("MINI_PORTAL_DB_READERS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or_else(|| {
+            #[cfg(debug_assertions)]
+            if crate::http::fast_test_mode() {
+                return 2;
+            }
             std::thread::available_parallelism()
                 .map(|n| n.get())
                 .unwrap_or(8)
@@ -288,6 +293,8 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
 
     // offboarding, expired snapshots, lapsed compute leases, held reports and blocked decisions: see `sweep`
     tokio::spawn(sweep::run(state.store.clone(), stop.subscribe()));
+    // messages people asked to send later, and reminders of the ones they saved
+    tokio::spawn(message_due::run(state.clone(), stop.subscribe()));
 
     tokio::spawn(federation::outbox::run(state.clone(), stop.subscribe()));
 

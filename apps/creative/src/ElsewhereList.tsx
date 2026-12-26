@@ -8,6 +8,7 @@ import {
   ELSEWHERE_TITLE, elsewhereLab, failedWords, foundWords, groupsOf, LOOK, LOOK_HINT, momentWords, moreWords, NONE_MATCH, NONE_THERE, OPENING_HINT,
   PLACE_CAP, readLook, REFUSED_WORDS, rowsOf, type Group, type Looked, type Seen,
 } from "./elsewhere";
+import { shortLinks } from "./CardWords";
 import { KIND_ICON, KIND_LABEL, sessionCount, SESSIONS_ROOM, type Listed, type SessionList } from "./model";
 import "./elsewhere.css";
 
@@ -105,7 +106,7 @@ function OtherRow({ group, row, live, when, pick }: { group: Group; row: Listed;
     <li class={`session-row ${row.kind}`} data-other={row.session}>
       <button type="button" class="session-open" title={pick ? undefined : `Opens in ${group.name}`} onClick={() => (pick ?? openThere)(group, row)}>
         <span class="session-title">
-          <span class="t">{row.title}</span>
+          <span class="t">{shortLinks(row.title)}</span>
           <span class="sr-only">{`, in ${group.name}`}</span>
           {live && !pick && <span class="join">Join</span>}
         </span>

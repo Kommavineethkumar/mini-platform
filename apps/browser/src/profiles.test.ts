@@ -6,7 +6,7 @@ const store = new Map<string, unknown>();
 const context = { workspace: "fixture-workspace" };
 const kvGet = vi.fn(async (k: string, _workspace?: string) => store.get(k));
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, structuredClone(v)); });
-const request = vi.fn(async (_m: string, _p: string, _b?: unknown): Promise<any> => ({}));
+const request = vi.fn(async (_m: string, _p: string, _b?: unknown): Promise<unknown> => ({}));
 const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }));
 const cap = vi.fn(async (_capability: string, _op: string, _args: unknown) => ({}));
 const closePage = vi.fn(async () => {});

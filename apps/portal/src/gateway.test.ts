@@ -35,6 +35,8 @@ describe("money", () => {
     expect(formatTokens(1_250)).toBe("1.3K");
     expect(formatTokens(48_000)).toBe("48K");
     expect(formatTokens(3_400_000)).toBe("3.4M");
+    // What rounds up to the next unit is said in it.
+    expect([9_960, 999_600, 9_960_000].map(formatTokens)).toEqual(["10K", "1.0M", "10M"]);
   });
 });
 

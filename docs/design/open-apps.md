@@ -12,8 +12,10 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **Every open app has one row, in the order the apps were opened.** The apps on screen are opened out with their items; each of the others is one line with what it is showing and how many items it holds.
 
-* A press on a row shows the app exactly as it was left. The rows never move because of it.
-* The triangle looks inside an app without leaving the one in front, so an item of another app is one press on the triangle and one on the item. Folding and unfolding is remembered per app.
+* A press on a row of an app that is not in front shows the app exactly as it was left, with its items opened out. The rows never move because of it.
+* A press anywhere on the row of the app in front folds its items, and the next one opens them again: the whole row does what its triangle does. The second press of a double click that brought the app here does nothing. An app with no items only comes to the front, and with Alt or Shift a press opens the app beside, as ever.
+* The triangle looks inside an app without leaving the one in front, so an item of another app is one press on the triangle and one on the item. Folding and unfolding is remembered per app, and what was done last holds: an app folded in front is folded when it is behind too.
+* One small mark at the end of a row says how the app's work stands: a turning ring while it goes, a raised hand while it waits for the person, a warning sign when it stopped before it was done, a dot for something new. While the items are opened out, the item has the mark and the app's row does not.
 * An app joins the list when one of its views is shown in a pane or the dock. It leaves only when the person closes it. A hidden frame that is let go to save memory does not take its row with it.
 * The close button on a row closes the app's views here, shown and hidden, brings back the app before it, and offers Undo.
 * What was only open in the app goes with it: its files, PDFs and pages, the rows with a close button of their own. Before, a closed Editor still stood in the list as "Editor 2" with both files under it. The app keeps them and the search still finds them, and the rows are back when the app is, or with Undo. A pinned row stays, and so does one that works or waits for the person, and an app's own list (notes, boards, chats, tabs).
@@ -29,6 +31,8 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
 
+**Closing many at once is one press.** The heading has a menu (its ⋯ under the pointer, a right press, or the menu key): "Close the 3 apps not on screen" closes every app nobody is looking at, with one Undo. One at work, with something new or with unsaved changes stays. A single app is closed from its own row, by its ×, a middle press or Delete.
+
 **Many open apps above a list are icons.** Rows are the clearer way to show a few apps, but five of them and "More" took a third of a 820 px window, and a dozen open apps left three rows of tabs. So above a list an app has a row while the rows take about a fifth of the window's height (three in a low window, four at 820 px, at most five). With more apps open they all stand side by side as icons, six to a line, in the same order: a dozen take two lines, and the list keeps nine rows where it had three. An icon has what a row has: a press, a drag, the marks for working and waiting, its name and what it shows as a tip, and in its menu (right click or the menu key) the plus of its row and Close. A middle press closes it too. The button on the heading shows the names again, five before "More" (three in a low window), and that choice is kept on this device.
 
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
@@ -40,6 +44,7 @@ The rows are the list itself in the Browser layout. The other layouts sort items
 | Key | What it does |
 | --- | --- |
 | Ctrl+` | Back to the last app; again, and you are back where you were |
+| Alt+Q (Mac: ⌃⌘S) | "Switch apps": the open apps with pictures of what they show ([app-switcher.md](app-switcher.md)) |
 | Ctrl+Shift+` | Into the sidebar, on the row in front; again, and you are back where you were, or in what you opened meanwhile. A hidden sidebar comes up over the page for it (`frame/sidebarKey.ts`) |
 | no key | Next and previous open app, in the sidebar's order (Settings › Shortcuts can give them one) |
 | Hyper+E, with the Hyper lab | The launcher on everything that is open, the view used last first. Typing "go to", "switch" or "open" there does the same (`frame/palette/openNow.ts`). It has no plain key by default, since every one that would suit it belongs to an app or a terminal |
@@ -48,7 +53,7 @@ They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The k
 
 F6, the usual key for going from part to part of a window, is not used for the sidebar: terminal programs and web pages have it, and a bare key is never taken from an app.
 
-In the sidebar, Up and Down go from row to row, from the open apps into the list below them too (among icons the four arrows go by where they stand), Home and End go to the ends of a list, Left and Right fold and unfold, Enter opens, and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
+In the sidebar, Up and Down go from row to row, from the open apps into the list below them too (among icons the four arrows go by where they stand), Home and End go to the ends of a list, Left and Right fold and unfold, Enter or Space does what a press does (go to the app, or fold and unfold the one in front), and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
 
 ## Items of more apps
 
@@ -76,6 +81,9 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 **Long lists fold.** Past the newest five, an app's items wait behind "More", under an open app and in every layout's own list, whether the app is open or not. The one on screen, and one that works or waits for the person, always shows. In the layouts that go by time (Day, To do and the Tabs view) that counts for each app, so forty Builder apps do not bury the rest of the day.
 
 **What the person pinned stays in sight.** A row its app says is pinned (it offers `unpin`: a note, a file, a board, a PDF, a chat) carries a pin and folds after the others, however long ago it was used: up to five of them show, with at least the two newest others. Before, a pinned note went behind "More" as soon as five others were newer.
+
+**Other rows come before an app's tabs.** The Browser lists tabs, and above them the watched pages that changed and are not open
+([page-updates.md](page-updates.md)): at most three rows, and none while nothing is new. Below a long list of tabs they would not be seen.
 
 **The way to the rest comes last.** A list can end with a row that opens all of it in the app ("All notes"): no time, no words beside its name and no actions (CONTRACT § 3.4). It stands after "More", is not counted among the items and has nothing to snooze. The layouts that go by time leave it out.
 

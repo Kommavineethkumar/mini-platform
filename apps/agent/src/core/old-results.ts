@@ -15,6 +15,12 @@ function insidePage(text: string, head: number): string {
   return rule >= 0 && end > rule ? text.slice(rule + 5, end) : text;
 }
 
+/** What a result says, without the fence that marks a page's words as data. */
+export function withoutFence(text: string): string {
+  const page = PAGE.exec(text);
+  return page ? insidePage(text, page[0].length) : text;
+}
+
 export interface OldResults {
   keep: KeepResult;
   /** Resolves once everything kept so far is stored. Answers with the references that are new since the last time. */
@@ -33,12 +39,12 @@ export function oldResults(store: KvStore, run: Run): OldResults {
       if (step.outputRef ?? step.keptRef) return step.outputRef ?? step.keptRef;
       const ref = outputKey(run.id, `${step.id}-kept`);
       const page = PAGE.exec(text);
-      const body = page ? insidePage(text, page[0].length) : text;
+      const body = withoutFence(text);
       const report = page ? undefined : REPORT.exec(text)?.[1];
       const doc: SpilledOutput = {
         v: 1, action: step.action ?? "tool", text: body.slice(0, SPILL_MAX_CHARS), chars: body.length,
         ...(body.length > SPILL_MAX_CHARS ? { truncated: true } : {}),
-        ...(page ? { untrusted: { source: page[1]!, ...(page[2] ? { flagged: true } : {}) } } : {}),
+        ...(page ? { untrusted: { source: page[1], ...(page[2] ? { flagged: true } : {}) } } : {}),
         ...(report ? { report } : {}),
       };
       step.keptRef = ref;

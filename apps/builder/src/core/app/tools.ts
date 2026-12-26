@@ -26,7 +26,7 @@ import {
   codeOnly, jobFunction, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
-import { type AppRecord, FIELD_TYPES, fieldSchema, kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, FIELD_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
 
 export { TOOL_TYPE };
 
@@ -68,7 +68,7 @@ export interface ToolProblem {
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const ID_RE = /^[a-z][a-z0-9-]{0,23}$/;
 /** Ids of actions other parts of an app make (surfaces.ts, jobs.ts). */
-const TAKEN = /^(?:widget|add|reminders|job-.*)$/;
+const TAKEN = /^(?:widget|add|reminders|agent-setup|job-.*)$/;
 
 /** The tools an app's page declares, and what is wrong with the ones that cannot run (each written for the model). */
 export function readTools(html: string): { tools: AppTool[]; problems: ToolProblem[] } {
@@ -164,7 +164,8 @@ const uses = (body: string, call: string) => new RegExp(`(?<![\\w$.])mini\\s*\\.
  */
 export function toolEffect(t: Pick<AppTool, "does" | "body">): "none" | "local" | "external" | "destructive" {
   if (t.does === "removes") return "destructive";
-  if (uses(t.body, "fetch") || uses(t.body, "ask")) return "external";
+  // Website data with an input: what is put in goes into the address Mini asks.
+  if (uses(t.body, "fetch") || uses(t.body, "ask") || uses(t.body, "webCall") || /(?<![\w$.])mini\s*\.\s*webRead\s*\([^,)]*,/.test(t.body)) return "external";
   return t.does === "changes" || uses(t.body, "notify") ? "local" : "none";
 }
 
@@ -175,7 +176,7 @@ export function toolManifestActions(ns: string, name: string, html: string): Rec
   const tables = tablesOf(html);
   return toolsOf(html).map((t) => {
     const required = t.input.filter((f) => f.required).map((f) => f.name);
-    const slow = uses(t.body, "fetch") || uses(t.body, "ask") || uses(t.body, "use");
+    const slow = uses(t.body, "fetch") || uses(t.body, "ask") || uses(t.body, "use") || uses(t.body, "webRead") || uses(t.body, "webCall");
     return {
       id: toolActionId(ns, t.id),
       title: t.title,
@@ -218,7 +219,7 @@ export function toolKit(limits: { answer: number }, records: ReturnType<typeof r
     for (const f of t.input) {
       const v = from[f.name];
       if (records.blank(v)) {
-        if (f.required && f.type !== "yesno") throw new Error(`Give the ${records.say(f.name)}.`);
+        if (f.required && f.type !== "yesno") throw new Error(`Give the ${records.say(f)}.`);
         out[f.name] = records.empty(f);
       } else out[f.name] = records.value(tables, f, v, rowsOf);
     }
@@ -362,7 +363,7 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
       const box = kit.noteBox();
-      const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, fetch: mini.fetch, ask: ask ?? mini.ask, use: mini.use });
+      const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, fetch: mini.fetch, ask: ask ?? mini.ask, use: mini.use, webRead: mini.webRead, webCall: (mini as { webCall?: unknown }).webCall });
       const answer = checks.give(await body(values, over.storage, calls));
       const changes = over.changes();
       const changed = tables?.changes() ?? [];

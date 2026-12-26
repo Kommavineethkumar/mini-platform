@@ -52,6 +52,14 @@ it("holds the first ones, counts the rest, and says when they may be old", () =>
   h.reach.value = false;
   expect(now().old).toBe(true);
 });
+it("does not let the phone mark news as looked at that it could not show", () => {
+  h.mark.value = 2;
+  fill(Array.from({ length: CHANGES_MAX + 4 }, (_, i) => entry(`k${i}`, "Ben", i + 1)));
+  expect(now().head).toBe(2);
+  h.mark.value = 4;
+  fill([...h.entries]);
+  expect(now().head).toBe(99);
+});
 it("opens the one it names, once, and says when it did not", () => {
   const id = must(now().items[0]).id;
   press({ press: "open", id }, "same"); press({ press: "open", id }, "same");

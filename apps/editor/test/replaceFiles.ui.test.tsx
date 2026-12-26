@@ -136,3 +136,18 @@ it("Stop leaves the rest untouched, and a write that fails is said", async () =>
   expect(q(".rep-sum span").textContent).toBe("Stopped. Nothing was changed. a.txt could not be saved. 2 files were not touched.");
   expect(button("Undo")).toBeUndefined();
 });
+
+it("a result lights its line in the file, and a file of prose says how many words it has", async () => {
+  disk.set("c.ts", "const a = 1;\n");
+  await mount(); await find("two Stall");
+  await press(root.querySelector(".fif-hit"));
+  await vi.waitFor(() => expect([...root.querySelectorAll(".cm-place-lit")].map((l) => l.textContent)).toEqual(["two Stall"]));
+  const said = () => [...root.querySelectorAll(".status .sb.lines")].map((s) => s.textContent);
+  expect(said()).toEqual(["3 lines", "4 words"]);
+  await new Promise((r) => { requestAnimationFrame(r); });
+  root.querySelector<HTMLElement>(".cm-content")?.blur();
+  await act(async () => { editor().dispatch({ changes: { from: 0, insert: "and " } }); });
+  await vi.waitFor(() => expect(said()).toEqual(["3 lines", "5 words"]));
+  await open("c.ts");
+  expect(said()).toEqual(["2 lines"]);
+});

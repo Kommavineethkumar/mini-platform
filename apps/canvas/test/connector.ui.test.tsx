@@ -235,11 +235,11 @@ describe("Connectors on the canvas", () => {
     expect(picked()?.textContent).toBe("Connector");
     expect(picked()?.querySelector("[title]")?.getAttribute("title")).toBe("Connector (L)");
     const keys = [...el.querySelectorAll('[role="tablist"][aria-label="Tool"] [title]')].map((t) => t.getAttribute("title")?.slice(-2, -1));
-    expect(keys).toEqual(["V", "R", "T", "S", "L"]);
+    expect(keys).toEqual(["V", "R", "T", "S", "L", "B"]);
     await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="Pick a shape"]')?.click(); });
-    const shapes = menuRows("Shapes").map((b) => b.getAttribute("aria-keyshortcuts"));
-    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "F"]);
-    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(11);
+    const shapes = menuRows("Shapes").map((b) => b.getAttribute("aria-keyshortcuts")).filter(Boolean);
+    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "G", "F"]);
+    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(13);
     await closeMenus();
     expect(lines(await stored())).toEqual([]);
   });

@@ -15,7 +15,7 @@ import { forgetTyped, restLine, TYPED_KEPT_MS } from "./WidgetUnfold";
 const W = { appId: "dev.mini.teamboard", widget: "my-open" }, VAULT = { appId: "dev.mini.vault", widget: "status" };
 const tick = { id: "t.done.v1", label: "Done", icon: "check" };
 const UNDER: GlanceUnfolded = {
-  ...W, appName: "Team board", rows: [{ key: "a", title: "Send the invoice", sub: "Due today", button: tick }, { key: "b", title: "Book the room", button: { id: "t.join.v1", label: "Join" } }],
+  ...W, appName: "Board", rows: [{ key: "a", title: "Send the invoice", sub: "Due today", button: tick }, { key: "b", title: "Book the room", button: { id: "t.join.v1", label: "Join" } }],
   more: 3, hidden: 1, actions: [{ id: "t.plan.v1", label: "Plan my day" }, { id: "t.sort.v1", label: "Sort" }], add: { id: "t.add.v1", label: "Add a task" },
 };
 const model = (over: Partial<GlanceModel> = {}): GlanceModel => ({
@@ -72,7 +72,7 @@ it("draws the rows with tick boxes and buttons, the buttons the row does not hav
   expect(send).toHaveBeenLastCalledWith({ kind: "widget", ...W, id: "t.join.v1", label: "Join", row: "b" });
   await tap(button("Sort"));
   expect(send).toHaveBeenLastCalledWith({ kind: "widget", ...W, id: "t.sort.v1", label: "Sort" });
-  await tap(button("Open Team board"));
+  await tap(button("Open Board"));
   expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: W.appId } });
   // While the row offers Undo, its own button is here.
   await show(model({ widgets: [{ ...W, title: "My open tasks", text: "Marked done", button: { id: "t.open.v1", label: "Undo" } }], unfolded: UNDER }));
@@ -85,9 +85,9 @@ it("lets go of the second click of a double click once the rows have moved, and 
   await tap(button("Done: Book the room"));
   expect(send).not.toHaveBeenCalled();
   await act(() => new Promise<void>((r) => setTimeout(r, CLICK_GUARD_MS + 20)));
-  send.mockResolvedValueOnce({ ok: false, message: "Team board is read only." });
+  send.mockResolvedValueOnce({ ok: false, message: "Board is read only." });
   await tap(button("Done: Book the room"));
-  expect(under()?.querySelector("[role=alert]")?.textContent).toBe("Team board is read only.");
+  expect(under()?.querySelector("[role=alert]")?.textContent).toBe("Board is read only.");
 });
 
 it("shows a day in the words and sends it beside the line", async () => {
@@ -145,7 +145,7 @@ it("walks into the box and out of it with Up and Down, and not out of one with w
   await down();
   expect(document.activeElement).toBe(box);
   await down();
-  expect(document.activeElement).toBe(button("Open Team board"));
+  expect(document.activeElement).toBe(button("Open Board"));
   await key(must(document.activeElement), "ArrowUp");
   expect(document.activeElement).toBe(box);
   await key(box, "ArrowUp");

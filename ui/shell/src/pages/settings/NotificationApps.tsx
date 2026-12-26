@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { APPS_KEY, appRows, appsPatch, notificationsOf, ORG_DETAILS_LOCKED, type NotificationsInfo } from "../../state/notificationsLogic";
 import { applyProactiveSettings, overview, refreshOverview, setAppAlerts, setTrigger, wireProactive } from "../../state/proactive";
 import { ALERTS_KEY, alertsOf, describeTrigger, droppedLine, type AppRow as AlertApp } from "../../state/proactiveModel";
+import { mayShow } from "../../state/inProgress";
 import { apps } from "../../state/store";
 import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
@@ -15,7 +16,7 @@ import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
 import { alertsChanged, noticeApps, noticeLine, showsAnything, type NoticeApp } from "./notificationAppsModel";
 import { switchApps, switchBack, switchedLine, toChange } from "./notificationsBulk";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { Room, Setting, SettingGroup } from "./SettingsUi";
 import { activityLabel, alertsLine, alertsToChange, muteBack, triggerLine, withMuted } from "./topbarAlertsModel";
 
 const APP_FILTERS: readonly ListFilter<NoticeApp>[] = [
@@ -45,6 +46,8 @@ function AppMore({ app, info, allowed, busy, onDetails }: { app: NoticeApp; info
   const held = a ? droppedLine(a.dropped) : "";
   return (
     <div class="ntf-app-more" data-testid="ntf-app-more">
+      <Setting title="Live activities" sub="What it is doing now, in the top bar and on the In progress page."
+        control={<Toggle label={`Live activities from ${name}`} on={mayShow(app.appId)} onChange={(on) => void setAppAlerts(app.appId, { live: on })} />} />
       {note && <Setting title="Show details" sub={info?.detailsLocked ? ORG_DETAILS_LOCKED : "Its notifications may include message text."}
         control={<Toggle label={`Details for ${name}`} on={note.details} disabled={!note.enabled || !!info?.detailsLocked || busy} onChange={onDetails} />} />}
       {a?.activities.map((x) => x.triggers.map((t) => (
@@ -148,7 +151,7 @@ export function NotificationApps({ info, reload, toast }: { /** Left out while i
                     <span class="ntf-open" data-open={open.has(r.appId) ? "" : undefined}><IconButton icon="down" label={`More for ${r.name}`} expanded={open.has(r.appId)} onClick={() => flip(r.appId)} /></span>
                   </div>
                 </div>
-                {open.has(r.appId) && <AppMore app={r} info={info} allowed={allowed} busy={act.busy} onDetails={(on) => saveApp(r.appId, { details: on })} />}
+                <Room shows={open.has(r.appId) ? "more" : ""}>{open.has(r.appId) && <AppMore app={r} info={info} allowed={allowed} busy={act.busy} onDetails={(on) => saveApp(r.appId, { details: on })} />}</Room>
               </div>
             );
           }}</LongList>

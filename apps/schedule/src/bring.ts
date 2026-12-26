@@ -78,6 +78,20 @@ export function readKept(x: unknown): Kept {
   return { v: 1, items };
 }
 
+/**
+ * What to store once `fn` has changed it (undefined: nothing). A thing that cannot be read here (a newer Schedule kept it) stays with
+ * the rest, and when none of it can be read it throws: writing would lose what the person brought.
+ */
+export function changeKept<T>(stored: unknown, fn: (kept: Kept) => { kept: Kept; said: T }): { kept: Kept; said: T; store: unknown } {
+  const r = rec(stored);
+  if (stored !== undefined && stored !== null && (r?.v !== 1 || !Array.isArray(r.items))) throw new Error(NOT_READ);
+  const was = readKept(stored), { kept, said } = fn(was);
+  if (kept === was) return { kept, said, store: stored ?? undefined };
+  const read = new Set<unknown>(was.items.map((b) => b.id)), rest = (Array.isArray(r?.items) ? r.items : []).filter((b) => !read.has(rec(b)?.id));
+  return { kept, said, store: kept.items.length + rest.length > 0 ? { ...kept, items: [...kept.items, ...rest] } : undefined };
+}
+export const NOT_READ = "What was brought to this event could not be read. Nothing was changed, and what was kept is still there. An update of Schedule, or a backup, may bring it back.";
+
 /** The same thing whatever it is called now: one page, one file, one place in one app. */
 export function sameKey(t: Thing): string {
   if (t.kind === "page") return `page ${t.url}`;

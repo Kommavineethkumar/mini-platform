@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, toast: vi.fn() }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = () => () => {};
@@ -16,14 +16,14 @@ vi.mock("@mini/sdk", async (actual) => {
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
       view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
-      ui: { setTitle: () => {}, toast: vi.fn() },
+      ui: { setTitle: () => {}, toast: mocks.toast },
       activeInterval: () => () => {},
     },
   };
 });
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import { ColourBar, type ColourBarProps } from "../src/ColourBar";
+import { ColourBar, wordless, type ColourBarProps } from "../src/ColourBar";
 import { tellGlide } from "../src/glideSignal";
 import { GLIDE_MS } from "../src/motion";
 import type { CanvasRoom } from "../src/collab";
@@ -99,7 +99,7 @@ describe("the colour bar on the board", () => {
     // A labelled group of toggle buttons: Tab reaches each chip (a toolbar would promise arrow keys instead).
     expect(bar()?.getAttribute("role")).toBe("group");
     expect(bar()?.getAttribute("aria-label")).toBe("Colour");
-    const buttons = [...(bar()?.querySelectorAll("button") ?? [])];
+    const buttons = [...(bar()?.querySelectorAll<HTMLButtonElement>("button.colour-chip") ?? [])];
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Neutral", "Accent", "Green", "Blue", "Red", "Purple"]);
     expect(buttons.every((b) => b.title === b.getAttribute("aria-label"))).toBe(true);
     expect(chip("Accent")?.getAttribute("aria-pressed")).toBe("true");
@@ -127,25 +127,75 @@ describe("the colour bar on the board", () => {
     expect(fills()).toEqual({ "me1:1": "accent", "me1:2": "ok" });
   });
 
+  it("leaves the keyboard on the board after a press on a colour or in the toolbar, and says a new colour without a notice", async () => {
+    await open({ "me1:1": rect({ x: 100, y: 200 }) });
+    await press("pointerdown", 190, 290);
+    await press("pointerup", 190, 290);
+    const canvas = el.querySelector("canvas")!, undo = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.getAttribute("aria-label") === "Undo")!;
+    /** A press with the mouse: the button takes the focus unless the page keeps it, as a browser does. */
+    const mouse = async (on: HTMLElement) => { await act(async () => {
+      if (on.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) on.focus();
+      on.click();
+    }); };
+    canvas.focus();
+    await mouse(chip("Red")!);
+    await tick();
+    expect(document.activeElement).toBe(canvas);
+    expect([...el.querySelectorAll('.sr-only[role="status"]')].map((x) => x.textContent).join(" ")).toContain("Colour changed to Red.");
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await mouse(undo);
+    await tick();
+    expect(document.activeElement).toBe(canvas);
+    expect(fills()).toEqual({ "me1:1": "accent" });
+    // Somebody who came to the bar with Tab stays there.
+    chip("Green")!.focus();
+    await mouse(chip("Red")!);
+    expect(document.activeElement).toBe(chip("Red"));
+  });
+
+  it("offers Add text on a shape without words, which opens the editor on it, and not once it has some", async () => {
+    await open({ "me1:1": rect({ x: 100, y: 200 }), "me1:2": rect({ x: 400, y: 200, text: "Two", parent: { id: "root", pos: "W" } }) });
+    const add = () => el.querySelector<HTMLButtonElement>(".colour-bar .add-text");
+    await press("pointerdown", 450, 250);
+    await press("pointerup", 450, 250);
+    expect(bar()).not.toBeNull();
+    expect(add()).toBeNull();
+    await press("pointerdown", 150, 250);
+    await press("pointerup", 150, 250);
+    expect(add()?.textContent).toBe("Add text");
+    await act(async () => { add()?.click(); });
+    const field = await vi.waitFor(() => { const f = el.querySelector<HTMLTextAreaElement>('textarea[data-shape="me1:1"]'); expect(f).not.toBeNull(); return f as HTMLTextAreaElement; });
+    await act(async () => { field.value = "Order comes in"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    // More words than fit: the field is as tall as the box at once, about the same middle.
+    const middle = () => Number.parseFloat(field.style.top) + Number.parseFloat(field.style.height) / 2, was = middle();
+    await act(async () => { field.value = Array.from({ length: 9 }, () => "word").join("\n"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(Number.parseFloat(field.style.height)).toBeGreaterThan(150);
+    expect(middle()).toBe(was);
+    await act(async () => { field.value = "Order comes in"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { field.blur(); field.dispatchEvent(new FocusEvent("blur")); });
+    await vi.waitFor(() => { expect((active?.entries() ?? []).map((e) => (e.value as BoxShape).text)).toEqual(["Order comes in", "Two"]); expect(bar()).not.toBeNull(); });
+    expect(add()).toBeNull();
+  });
+
   it("offers the size of the words beside the colours, for a text box alone too, and sets it for all as one step", async () => {
     const text = (o: Partial<BoxShape>) => rect({ kind: "text", fill: "none", stroke: "none", text: "Title", w: 200, h: 40, ...o });
     await open({ "me1:1": text({ x: 100, y: 200 }), "me1:2": rect({ x: 400, y: 200, text: "Two", textSize: "small", parent: { id: "root", pos: "W" } }) });
     const size = () => el.querySelector<HTMLButtonElement>(".colour-bar .size-chip");
     await press("pointerdown", 150, 250);
     await press("pointerup", 150, 250);
-    expect(bar()?.getAttribute("aria-label")).toBe("Text size");
+    expect(bar()?.getAttribute("aria-label")).toBe("Text");
     expect(bar()?.querySelectorAll("button")).toHaveLength(1);
-    expect(size()?.getAttribute("aria-label")).toBe("Text size: Normal");
+    expect(size()?.getAttribute("aria-label")).toBe("Text style, size Normal");
     await press("pointerdown", 60, 150);
     await press("pointermove", 700, 400);
     await press("pointerup", 700, 400);
-    expect(size()?.getAttribute("aria-label")).toBe("Text size: mixed");
+    expect(size()?.getAttribute("aria-label")).toBe("Text style, size mixed");
     await act(async () => { size()?.click(); });
-    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Text size"] [role="menuitem"]')];
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="Text style"] [role="group"][aria-label="Size"] button')];
     await vi.waitFor(() => expect(rows().map((r) => r.textContent)).toEqual(["Small", "Normal", "Large"]));
     await act(async () => { rows()[2]?.click(); });
     const sizes = () => (active?.entries() ?? []).map((e) => (e.value as BoxShape).textSize);
-    await vi.waitFor(() => { expect(sizes()).toEqual(["large", "large"]); expect(size()?.getAttribute("aria-label")).toBe("Text size: Large"); });
+    await vi.waitFor(() => { expect(sizes()).toEqual(["large", "large"]); expect(size()?.getAttribute("aria-label")).toBe("Text style, size Large"); });
     const undo = await vi.waitFor(() => {
       const b = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((x) => x.getAttribute("aria-label") === "Undo");
       expect(b?.disabled).toBe(false);
@@ -169,6 +219,15 @@ describe("the colour bar on its own", () => {
     return { stage, commit };
   };
   afterEach(() => { for (const s of el.querySelectorAll(".stage")) { render(null, s); s.remove(); } });
+
+  it("offers Add text only for one shape that can hold words and is free to change", () => {
+    const a = "a" as ShapeId, b = "b" as ShapeId, docWith = (...all: BoxShape[]) => new Map(all.map((s, i) => [i ? b : a, s])) as Doc;
+    expect(wordless(docWith(rect()), [a])).toBe(a);
+    expect(wordless(docWith(rect({ kind: "sticky", text: "  " })), [a])).toBe(a);
+    for (const s of [rect({ text: "Go" }), rect({ kind: "frame" }), rect({ kind: "text", text: "" }), rect({ locked: true })]) expect(wordless(docWith(s), [a])).toBeNull();
+    expect(wordless(docWith(rect(), rect()), [a, b])).toBeNull();
+    expect(wordless(docWith(rect()), [])).toBeNull();
+  });
 
   it("sits above the shape, and below it when the shape is at the top", () => {
     const { stage } = mount();

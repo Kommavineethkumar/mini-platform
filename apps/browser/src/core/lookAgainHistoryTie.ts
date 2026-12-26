@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): kept page text lives no longer than the visit that History keeps of it. The hub's
+// Look again (browse.html#look-again): kept page text lives no longer than the visit that History keeps of it. The hub's
 // "To forget: this page's Forget button, or Settings › Privacy › Clear history for both." The Browser's own History page already
 // forgets the text of the rows it deletes; history deleted elsewhere (Settings › Privacy › Delete browsing data, the host's own
 // history retention, clearing a project profile) leaves the Browser's history list without the visit, and this decides which kept

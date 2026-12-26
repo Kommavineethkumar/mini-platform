@@ -11,7 +11,7 @@ import { ChildJobs } from "../src/core/child-jobs";
 import type { Conversation, DeadLetterEntry, Run, ContentBlock } from "../src/core/types";
 
 /** A ctx shaped like the host's QuickJS runtime: model streams arrive collected as one array. */
-function fakeCtx(script: unknown[][], invoke: (args: any) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
+function fakeCtx(script: unknown[][], invoke: (args: unknown) => unknown = () => ({ status: "ok", output: { id: "n_1" }, invocation: "i" })) {
   const kv = new Map<string, unknown>();
   const calls: { cap: string; op: string; args: any }[] = [];
   let n = 0;
@@ -74,6 +74,16 @@ describe("worker", () => {
     expect(runs.runs[0]).toMatchObject({ id: out.runId, status: "done", steps: 1, origin: "worker", tokens: { inputTokens: 120, outputTokens: 13 } });
     const convs = await worker["agent.conversations.list.v1"]({ limit: 5 }, ctx as never);
     expect(convs.conversations[0]).toMatchObject({ id: out.conversationId, title: "Note: milk" });
+  });
+
+  it("lists a bot's chat for another app without what the bot last wrote", async () => {
+    const { ctx } = fakeCtx([]);
+    const store = new AgentStore(createWorkerPlatform(ctx as never).store);
+    await store.saveConversation({ id: "conv_b", title: "Brief", createdAt: 1, updatedAt: 1, items: [], history: [{ role: "assistant", content: "The **landlord** wants an answer." }], scopes: null, bot: true } as never);
+    expect((await store.listConversations())[0]).toMatchObject({ id: "conv_b", bot: true, botSaid: "The landlord wants an answer." });
+    const { conversations } = await worker["agent.conversations.list.v1"]({}, ctx as never);
+    expect(conversations[0]).toMatchObject({ id: "conv_b", title: "Brief" });
+    expect(JSON.stringify(conversations)).not.toContain("landlord");
   });
 
   it("rejects an empty prompt", async () => {
@@ -197,7 +207,7 @@ describe("sub-tasks, modes and questions in the worker", () => {
   const say = (t: string) => [{ type: "text", text: t }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 5, outputTokens: 2 } }];
   const withCap = (base: ReturnType<typeof fakeCtx>, extra: (cap: string, op: string, args: any) => unknown | undefined) => {
     const inner = base.ctx.cap;
-    base.ctx.cap = (async (cap: string, op: string, args: any = {}) => {
+    base.ctx.cap = (async (cap: string, op: string, args: unknown = {}) => {
       const r = extra(cap, op, args);
       return r !== undefined ? r : inner(cap, op, args);
     }) as never;
@@ -280,7 +290,7 @@ describe("sub-tasks, modes and questions in the worker", () => {
       [{ type: "tool_use", id: "q1", name: "ask_user", input: { question: "Which colour?", choices: ["Red", "Blue"] } }, { type: "done", stopReason: "tool_use" }],
       say("Blue it is."),
     ]);
-    const seen: any[] = [];
+    const seen: unknown[] = [];
     withCap(base, (cap, op, args) => {
       if (cap === "actions.invoke" && op === "ask") {
         seen.push(args);
@@ -391,6 +401,26 @@ describe("a bot's mode caps every caller", () => {
     expect(runMode(kv, out.runId)).toBe("read");
   });
 
+  it("tells every run that no window started which day it is where the person is", async () => {
+    // Half past one at night in India: still the day before in UTC.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-03-11T20:00:00Z") });
+    try {
+      const runs: [string, (ctx: never) => Promise<unknown>][] = [
+        ["asked", (ctx) => worker["agent.ask.v1"]({ prompt: "What is on today?" }, ctx)], ["delegated", (ctx) => worker["agent.delegate.v1"]({ task: "Look at today" }, ctx)],
+        ["fired", (ctx) => worker["agent.bot.trigger.v1"]({ conversationId: "bot", triggerId: "t1" }, ctx)], ["tried", (ctx) => worker["agent.bot.test.v1"]({ botId: "bot", text: "What is on today?" } as never, ctx)],
+      ];
+      for (const [name, run] of runs) {
+        const { ctx, calls, kv } = fakeCtx([say("Done"), say("Done")]);
+        const cap = ctx.cap.bind(ctx);
+        ctx.cap = async (name: string, op: string, args?: any) => (name === "model" && op === "models" ? { providers: [], models: [] } : cap(name, op, args));
+        kv.set("device-tz", 330);
+        kv.set("conv:bot", { ...bot("ask"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] });
+        await run(ctx as never);
+        expect(calls.find((c) => c.cap === "model" && c.op === "complete")?.args.system, name).toContain("Today is 2026-03-12 (UTC+05:30).");
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it("a trigger firing runs in the bot's own mode", async () => {
     const { ctx, kv } = fakeCtx([say("Fired")]);
     kv.set("conv:bot", { ...bot("ask"), botTriggers: [{ id: "t1", kind: "webhook", label: "Hook", enabled: true }] });
@@ -488,7 +518,7 @@ describe("agent.conversations.search.v1", () => {
     seedChats(kv, chats);
     const out = await worker["agent.conversations.search.v1"]({ q: "oslo WINTER" }, ctx as never);
     expect(out.conversations.map((c) => c.id)).toEqual(["c_trip"]);
-    const hit = out.conversations[0]!;
+    const hit = out.conversations[0];
     expect(hit).toMatchObject({ id: "c_trip", title: "Trip planning", bot: false, updatedAt: 300 });
     expect(hit.preview.toLowerCase()).toContain("oslo");
     expect(hit.preview.toLowerCase()).toContain("winter");
@@ -502,7 +532,7 @@ describe("agent.conversations.search.v1", () => {
     seedChats(kv, chats);
     const out = await worker["agent.conversations.search.v1"]({ query: "fjord glacier notes" }, ctx as never);
     expect(out.conversations.map((c) => c.id)).toEqual(["c_scattered"]);
-    const hit = out.conversations[0]!;
+    const hit = out.conversations[0];
     expect(paletteMatches("fjord glacier notes", hit.title, hit.summary, hit.preview)).toBe(true);
     expect(hit.preview).toMatch(/Fjord/);
     expect(hit.preview).toMatch(/glacier/);

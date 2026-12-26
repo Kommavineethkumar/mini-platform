@@ -3,6 +3,7 @@
 //
 // A time is open when no event this person hosts or is on, and none of their Only me events, takes any of it. The text holds
 // days and times and nothing else: no title, no person, no name the person gave a place.
+import { sayDate } from "@mini/sdk/days";
 import { openStretches, quarterFrom, takesTimeOf } from "./freeTime";
 import { shortLength, workDay } from "./lengths";
 import { MINUTE, addDays, clock, startOfDay, type Occurrence, type Person, type Span } from "./model";
@@ -26,9 +27,9 @@ export function workingDays(now: number, count: number, hours: WorkHours = COMMO
 }
 
 /** The open times of those days in working hours, soonest first. `me` is null where every event is this person's (a local schedule). */
-export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
+export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; /** What the team keeps free of meetings (kept.ts): not offered for one. */ kept?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
   const { me } = o;
-  const busy: Span[] = [...o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value), ...(o.also ?? [])];
+  const busy: Span[] = [...o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value), ...(o.also ?? []), ...(o.kept ?? [])];
   return o.days.flatMap((d) => openStretches(busy, d, Math.max(o.now, d), false, o.hours)
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= o.shortest * MINUTE));
@@ -37,13 +38,13 @@ export function openTimes(o: { occurrences: Occurrence[]; /** What takes their t
 // ------------------------------------------------------------------ the text
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
-/** "Tue 13 Feb": in English like the rest of the text, with the month in letters so that no reader swaps day and month. */
+/** "Tue 13 Feb", "Tue, Feb 13": in English like the rest of the text, with the month in letters so that no reader swaps day and month. */
 export function dayWords(ts: number, zone?: string): string {
   const key = zone ?? "";
   let f = dayFormats.get(key);
   if (!f) { f = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }); dayFormats.set(key, f); }
   const part = Object.fromEntries(f.formatToParts(ts).map((p) => [p.type, p.value]));
-  return `${part.weekday} ${part.day} ${part.month}`;
+  return sayDate(Number(part.day), part.month ?? "", undefined, part.weekday);
 }
 
 /** Places whose "standard time" is not what their neighbours keep all year: there the word has to stay. */
@@ -87,10 +88,12 @@ const commonHours = (now: number, hour12: boolean): string => {
 };
 
 /** What the times go by, so that an open time is never read as more than it is. `own`: the person's own hours in words, when they set them. */
-export function freeGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; now: number; hour12: boolean; own?: string | undefined }): string {
+export function freeGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; now: number; hour12: boolean; own?: string | undefined; /** Time kept free of meetings was left out. */ kept?: boolean; /** Days this person is away were left out. */ away?: boolean }): string {
   const by = o.onlyMe === "none" ? "the events on this schedule" : `the events you are on in this schedule${o.onlyMe === "counted" ? " and your Only me events" : ""}`;
   return [
     `Goes by ${by}, ${o.own ? `in your working hours: ${o.own}` : `on weekdays from ${commonHours(o.now, o.hour12)}`}. Other calendars are not visible here.`,
+    o.away ? "The days you are away are left out." : "",
+    o.kept ? "Time kept free of meetings here is left out." : "",
     o.onlyMe === "missing" ? "Your Only me events could not be opened, so they are not counted." : "",
     o.offline ? "You are offline, so the latest changes may be missing." : "",
   ].filter(Boolean).join(" ");

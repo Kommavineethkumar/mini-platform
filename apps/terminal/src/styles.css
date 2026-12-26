@@ -188,6 +188,10 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
 /* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
 /* What was run there last, set as the folder above it is: a long command is cut, and whole in the title. */
+/* The foot of a pane whose shell has just ended (endedRun.tsx). It covers the last lines only when they reach down to it, and those still scroll. */
+.term .ended-here { position: absolute; z-index: 2; /* style-ok: over the terminal screen, under the lists that open over it (4) */ box-sizing: border-box; padding: var(--sp-3); pointer-events: none; }
+.term .ended-here > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--sheet); font-family: var(--sans); pointer-events: auto; }
+.term .ended-here p { flex: 1 1 200px; margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .term .endrun { display: block; margin-top: var(--sp-2); }
 .term .endrun-cmd { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); }
 .term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
@@ -255,6 +259,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); padding: var(--sp-05) var(--sp-1) 0; border-top: 1px solid var(--hair); flex: none; }
 
 .pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .pastepre { border: 1px solid CanvasText; } }
 /* The paste question: every line numbered, so a long line that wraps is not read as two commands. */
 .pastepre .pl { display: block; position: relative; min-height: 1lh; padding-inline-start: var(--sp-8); counter-increment: pl; }
 .pastepre { counter-reset: pl; }
@@ -277,6 +282,7 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (prefers-contrast: more) {
   .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
 }
+:root[data-contrast="more"] .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
 @media (forced-colors: active) {
   .term :is(.srow[aria-current="true"], .tab[aria-selected="true"], .findbar) { border: 1px solid CanvasText; }
   .term .dot { background: Highlight; }
@@ -287,7 +293,12 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .tabs .tab { cursor: default; user-select: none; padding: 0 calc(var(--sp-1) + var(--hit-sm) + var(--sp-15)) 0 9px; /* the end is the close button's */ max-width: calc(220px * var(--text-scale)); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .term .tabs .tab .tcount { font: var(--fw-medium) var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
-.term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; }
+.term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; position: relative; }
+.term .tabs .tab-cell[data-drop]::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 1; }
+.term .tabs .tab-cell[data-drop="before"]::before { left: -2px; }
+.term .tabs .tab-cell[data-drop="after"]::before { right: -2px; }
+@media (forced-colors: active) { .term .tabs .tab-cell[data-drop]::before { background: Highlight; } }
+.term .tabs .tab-room { flex: 1; align-self: stretch; }
 .term .tabs .tclose { position: relative; margin-inline: calc(-1 * (var(--hit-sm) + var(--sp-1))) var(--sp-1); display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
 .term .tabs .tab-cell:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] + .tclose { opacity: 1; }
 .term .tabs .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -465,6 +476,7 @@ b, strong { font-weight: var(--fw-semibold); }
 
 /* Labs: Drop files to paste paths (drop.ts). While a file or text is dragged over a pane, a dashed frame says what a drop does.
    Pointer events pass through, so the pane keeps getting the drag events that keep it up. */
+.term .drop-cue { animation: mini-fade var(--dur-base) var(--ease); --exit: on; }
 .term .drop-cue {
   position: absolute;
   inset: var(--sp-4);
@@ -499,11 +511,12 @@ b, strong { font-weight: var(--fw-semibold); }
 
 /* Chat view: the pane's agent session as a conversation. Warm paper surface, one centred column, a rounded composer. */
 .term .viewswitch { display: inline-flex; margin-right: var(--sp-1); padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); }
-.term .viewswitch button { min-height: calc(var(--seg-h) - var(--sp-1)); /* taller for a finger, inside the bar */ border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
+.term .viewswitch button { min-height: calc(var(--seg-h) - var(--sp-1)); /* taller for a finger, inside the bar */ border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); cursor: pointer; transition: color var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
 .term .viewswitch button:hover { color: var(--ink); }
 .term .viewswitch button[aria-pressed="true"] { background: var(--pill); color: var(--ink); box-shadow: var(--pill-shadow); }
 .term .viewswitch button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .term .chatview { position: absolute; z-index: 3; /* style-ok: over the terminal screen it covers, level with the split divider and the find bar (3), under the history list (4) */ display: flex; flex-direction: column; min-height: 0; background: var(--term-bg); color: var(--ink); font: var(--fs-title)/var(--lh-loose) var(--sans, system-ui, sans-serif); }
+.term .chatview { --exit: on; }
 .term .chatview .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-4) var(--sp-3); }
 .term .chatview .chat-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .chatview .chat-col { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -518,7 +531,9 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .chatview .chat-tool summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .term .chatview .chat-tool .chat-toolrow > svg { flex: none; }
 /* Only a step with something to show has the arrow, and it turns when open. */
-.term .chatview .chat-tool .chat-toolopen { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--muted); }
+.term .chatview .chat-tool .chat-toolopen { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--muted); transition: transform var(--dur-layout) var(--ease); }
+:root[data-motion="reduced"] .term .chat-toolopen { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .chat-toolopen { transition: none; } }
 .term .chatview .chat-tool[open] .chat-toolopen { transform: rotate(90deg); }
 .term .chatview .chat-tool summary::-webkit-details-marker { display: none; }
 .term .chatview .chat-tool .chat-toolname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -569,7 +584,7 @@ b, strong { font-weight: var(--fw-semibold); }
 }
 /* A narrow pane: a tab is named by its folder alone, so the next one shows its name too, and find keeps its room for the words. */
 /* Where the tabs do not fit there they first get narrower, so the open one keeps its mark, the start of its name and its close button. */
-@media (max-width: 720px) { .term .tabs .tab:not(:only-child) { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } }
+@media (max-width: 720px) { .term .tabs .tab-cell { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } .term .tabs .tab-cell:has(> .tab[aria-selected="true"]) { min-width: calc(var(--sp-12) * 3); } .term .tabs .tab { flex: 1 1 auto; min-width: 0; } }
 @media (max-width: 480px) { .term .tab .tshell, .term .findbar .findn:empty { display: none; } }
 @media (max-width: 720px) { .term .viewswitch button { padding-inline: var(--sp-2); } }
 /* Small touches: the person's bubble points at them, working text shimmers, and keys in the hint look like keys. */
@@ -589,9 +604,21 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (hover: none) { .term .chatview .chat-copy { opacity: 1; } }
 .term .chatview { position: absolute; }
 .term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
+/* The way down to the newest, in the chat and over a terminal that is scrolled back (latest.ts): a soft rise in, a fade where it stood. */
+.term .latest-pill { position: absolute; left: 50%; bottom: var(--sp-25); transform: translateX(-50%); z-index: 9; /* style-ok: with the pill beside a selection, above the co-pilot layer (8) */ display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); font: var(--fw-medium) var(--fs-sm)/var(--lh) var(--sans); white-space: nowrap; cursor: pointer; }
+.term .latest-pill:hover { background: linear-gradient(var(--fill2), var(--fill2)), var(--sheet); }
+.term .latest-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.term :is(.latest-pill, .chat-latest) { animation: latest-in var(--dur-enter) var(--ease); --exit: on; --exit-y: calc(var(--motion-shift) / 2); }
+@keyframes latest-in { from { opacity: 0; transform: translate(-50%, var(--motion-shift)); } }
+:root[data-motion="reduced"] .term :is(.latest-pill, .chat-latest) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term :is(.latest-pill, .chat-latest) { animation-name: mini-fade; } }
+@media (forced-colors: active) { .term .latest-pill { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .term .chatview :is(.chat-tool, .chat-field, .chat-latest) { border: 1px solid CanvasText; } }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
 /* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
 @media (forced-colors: active) {
   .term :is(.tab, .srow):is(.failed, .busy, .bell, .waiting) .dot, .term .tab .tstat:is(.working, .waiting)::before, .term .chatview .chat-dots i, .term .xterm .cmd-fail { background: Highlight; }
   .term :is(.session, .tab, .srow).ended .dot { background: Canvas; border: 1px solid CanvasText; }
 }
+/* The × that takes a command out of the list: on the row the keyboard or the pointer is on. */
+.term .histpick .hrow .hrow-x { flex: none; display: inline-flex; margin-block: -2px; }

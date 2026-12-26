@@ -68,7 +68,7 @@ beforeEach(() => {
   toasts.value = [];
   winW.value = 1600;
   apps.value = [
-    app(BROWSER, "Browser"), app(NOTES_APP, "Notes"), app(CHECKIN_APP, "Check-ins"), app(CANVAS_APP, "Canvas"), app(TEAMBOARD_APP, "Team board"),
+    app(BROWSER, "Browser"), app(NOTES_APP, "Notes"), app(CHECKIN_APP, "Check-ins"), app(CANVAS_APP, "Canvas"), app(TEAMBOARD_APP, "Board"),
     app(AGENT_APP, "Agent", [{ id: "main", title: "Agent", slots: ["pane"] }, { id: "panel", title: "Agent", slots: ["sidebar-panel"] }]),
   ];
   layout.value = before;
@@ -480,9 +480,9 @@ describe("looking ahead", () => {
     expect(cueAhead.value).toBe(1);
     expect(layout.value).toBe(before);
     expect(layoutHistory.value).toBe(history);
-    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Step 2, Vote on plan names: Opens Canvas and Team board, parks Browser. Your desk did not move.");
+    expect(document.querySelector("#cs-ahead-v")?.textContent).toBe("Step 2, Vote on plan names: Opens Canvas and Board, parks Browser. Your desk did not move.");
     const panes = [...document.querySelectorAll<HTMLElement>(".cs-detail[data-ahead] .cs-panes li")].map((li) => [li.dataset.fate, li.querySelector("b")?.textContent]);
-    expect(panes).toEqual([["opens", "Canvas"], ["opens", "Team board"], ["parks", "Browser"]]);
+    expect(panes).toEqual([["opens", "Canvas"], ["opens", "Board"], ["parks", "Browser"]]);
     // Go to it from there: the look ends and the desk is the cue's.
     click(byText("Go to this step"));
     expect(cueSheet.value?.live).toBe(1);

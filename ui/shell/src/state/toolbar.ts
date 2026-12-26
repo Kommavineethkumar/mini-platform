@@ -72,13 +72,13 @@ export const bandView = computed<BandView | null>(() => {
     if (single.layout !== l || !multipane.value) return null;
     const item = shownColumn(columnSlots(l, l.mode), focusedId.value);
     if (!item || item.id !== single.itemId || !states[item.id]) return null;
-    return { itemId: item.id, appId: item.appId, state: states[item.id]!, tier, solo: true, tabChip: needsTabChip(item.appId) };
+    return { itemId: item.id, appId: item.appId, state: states[item.id], tier, solo: true, tabChip: needsTabChip(item.appId) };
   }
   const cols = columns(l).slice(0, Math.min(l.mode, maxPanes.value));
   const id = bandOwner(cols.map((c) => ({ id: c.id, hasState: !!states[c.id] })), focusedId.value, lastOwner.peek(), multipane.value);
   const item = id ? cols.find((c) => c.id === id) : undefined;
   if (!id || !item) return null;
-  return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
+  return { itemId: id, appId: item.appId, state: states[id], tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
 });
 
 /** The page's own colour while a Browser is the hosted view (a string, so progress and title changes do not re-run what reads it). */

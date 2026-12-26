@@ -29,9 +29,9 @@ export async function statusRows(ctx: WorkerCtx, at: Place, now: number): Promis
   return doc.entries.map((e) => parseStatus(e, now)).filter((s): s is TeamStatus => s !== null && !isOver(s, now));
 }
 
-/** What the person says in the workspace they are in: who covers for them stands in it, and the card did not say that it goes. */
-async function mineNow(ctx: WorkerCtx, at: Place, now: number): Promise<TeamStatus | null> {
-  const e = parseCoreDoc(await portal(ctx, "GET", statusPath(at))).entries.find((x) => x.id === statusEntryId(at.me.id)), s = e ? parseStatus(e, now) : null;
+/** What the person says in a workspace: who covers for them there stands in it, and the card did not say that it goes. */
+async function mineNow(ctx: WorkerCtx, at: Place, now: number, workspace = at.workspace): Promise<TeamStatus | null> {
+  const e = parseCoreDoc(await portal(ctx, "GET", statusPath(at, workspace))).entries.find((x) => x.id === statusEntryId(at.me.id)), s = e ? parseStatus(e, now) : null;
   return s && !isOver(s, now) ? s : null;
 }
 
@@ -59,7 +59,7 @@ async function placesOf(ctx: WorkerCtx, at: Place): Promise<Places> {
 }
 
 /** The workspace they are in decides whether it went through. The others follow, and those that did not are named. */
-async function tell(ctx: WorkerCtx, at: Place, op: CoreOp, elsewhere = op): Promise<{ workspaces: string[]; notReached?: string[] }> {
+async function tell(ctx: WorkerCtx, at: Place, op: CoreOp, elsewhere: (was: TeamStatus | null) => CoreOp = () => op): Promise<{ workspaces: string[]; notReached?: string[]; coversThere: string[] }> {
   const session = `platform-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
   const write = async (workspace: string, say: CoreOp): Promise<boolean> => !!(await portal<{ applied?: unknown[] }>(ctx, "POST", `${statusPath(at, workspace)}/ops`, { session, ops: [say] }))?.applied?.length;
   let ok: boolean;
@@ -69,10 +69,22 @@ async function tell(ctx: WorkerCtx, at: Place, op: CoreOp, elsewhere = op): Prom
   }
   if (!ok) throw coded("not_found", "The Portal did not answer properly. Try again.");
   const places = await placesOf(ctx, at).catch(() => null), others = places?.others ?? [];
-  const went = await Promise.all(others.map((p) => write(p.id, elsewhere).catch(() => false)));
+  // Somebody may look after their work in another workspace too: what stands there decides, and it is not changed unread.
+  const coversThere: string[] = [];
+  const went = await Promise.all(others.map(async (p) => {
+    try {
+      const was = await mineNow(ctx, at, Date.now(), p.id), say = elsewhere(was);
+      if (!(await write(p.id, say))) return false;
+      if (was?.cover && !(say.op === "set" && (say.value as { cover?: { id?: unknown } }).cover?.id === was.cover.id)) coversThere.push(`${was.cover.name} in ${p.name}`);
+      return true;
+    } catch { return false; }
+  }));
   const missed = places ? others.filter((_, i) => !went[i]).map((p) => p.name) : ["Their other workspaces"];
-  return { workspaces: [places?.front ?? "This workspace", ...others.filter((_, i) => went[i]).map((p) => p.name)], ...(missed.length ? { notReached: missed } : {}) };
+  return { workspaces: [places?.front ?? "This workspace", ...others.filter((_, i) => went[i]).map((p) => p.name)], coversThere, ...(missed.length ? { notReached: missed } : {}) };
 }
+
+/** Everybody who covered and does not any more, as the person is told it: "Ben, Cy in Design". */
+const endedOf = (here: string | undefined, there: string[]): { coverEnded?: string } => (here || there.length ? { coverEnded: [...(here ? [here] : []), ...there].join(", ") } : {});
 
 export async function setStatus(ctx: WorkerCtx, input: { text?: unknown; until?: unknown; cover?: unknown; note?: unknown }): Promise<StatusSet> {
   const now = Date.now(), text = cleanStatus(input.text);
@@ -82,15 +94,16 @@ export async function setStatus(ctx: WorkerCtx, input: { text?: unknown; until?:
   if (input.cover === undefined && input.note !== undefined) throw coded("invalid_input", "note is for whoever covers. Name them in cover.");
   if (input.cover !== undefined && end.until === undefined) throw coded("invalid_input", "Say until when somebody covers: until must be a day or a time.");
   const at = await placeOf(ctx), via = agentName(ctx.actor), said = { text, at: now, ...end, ...(via ? { via } : {}) };
-  // Other words with the same end leave the cover, as in Mini's own form. It is about this workspace, so the others are not told of it.
-  const [was, asked] = await Promise.all([mineNow(ctx, at, now).catch(() => null), input.cover === undefined ? null : coverOf(ctx, at, input.cover, input.note)]);
+  // Other words with the same end leave the cover, as in Mini's own form, in each workspace the one who covers there.
+  const [was, asked] = await Promise.all([mineNow(ctx, at, now), input.cover === undefined ? null : coverOf(ctx, at, input.cover, input.note)]);
   const cover = asked ?? (was?.cover && was.until === end.until ? was.cover : undefined);
   const op = (s: Parameters<typeof statusValue>[0]): CoreOp => ({ op: "set", id: statusEntryId(at.me.id), value: statusValue(s) });
-  const done = await tell(ctx, at, op({ ...said, ...(cover ? { cover } : {}) }), op(said));
-  return { text, ...(cover ? { cover: cover.name } : {}), ...(was?.cover && was.cover.id !== cover?.id ? { coverEnded: was.cover.name } : {}), ...(end.until !== undefined ? { until: end.day ?? new Date(end.until).toISOString() } : {}), ...done };
+  const { coversThere, ...done } = await tell(ctx, at, op({ ...said, ...(cover ? { cover } : {}) }), (there) => op({ ...said, ...(there?.cover && there.until === end.until ? { cover: there.cover } : {}) }));
+  return { text, ...(cover ? { cover: cover.name } : {}), ...endedOf(was?.cover && was.cover.id !== cover?.id ? was.cover.name : undefined, coversThere), ...(end.until !== undefined ? { until: end.day ?? new Date(end.until).toISOString() } : {}), ...done };
 }
 
 export async function clearStatus(ctx: WorkerCtx): Promise<{ cleared: true; coverEnded?: string; workspaces: string[]; notReached?: string[] }> {
-  const at = await placeOf(ctx), was = await mineNow(ctx, at, Date.now()).catch(() => null);
-  return { cleared: true, ...(was?.cover ? { coverEnded: was.cover.name } : {}), ...(await tell(ctx, at, { op: "del", id: statusEntryId(at.me.id) })) };
+  const at = await placeOf(ctx), was = await mineNow(ctx, at, Date.now());
+  const { coversThere, ...done } = await tell(ctx, at, { op: "del", id: statusEntryId(at.me.id) });
+  return { cleared: true, ...endedOf(was?.cover?.name, coversThere), ...done };
 }

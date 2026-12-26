@@ -5,7 +5,7 @@
 // press on a control stays that control's. Once a result with Undo has closed, a small Undo stays where the prompt was
 // for a short while, and ⌘Z (Ctrl+Z) does the same while the shell's focus is not in a field.
 import { useEffect, useRef } from "preact/hooks";
-import { Button, modPressed, useOverlayHold, formatShortcut } from "@mini/kit";
+import { Button, modPressed, useOverlayHold, formatShortcut, useLeaving } from "@mini/kit";
 import { inkLeavesAlone } from "@mini/types/ink";
 import { closeInk, inkAlt, inkDo, inkNotThat, inkPoints, inkPrompt, inkTrace, inkUndo, inkUndoKept, inkUndoKey } from "../state/circleitStore";
 import { strokePath } from "../state/circleit";
@@ -61,6 +61,7 @@ export function CircleIt() {
   const p = inkPrompt.value;
   const kept = inkUndoKept.value;
   const ref = useRef<HTMLElement>(null);
+  const leaving = useLeaving(ref);
   useShellPen(on);
   useUndoKey(on && !!kept);
   // While Mini asks, native pages step aside so the prompt shows over them.
@@ -78,7 +79,7 @@ export function CircleIt() {
         <svg class="ink-trace" aria-hidden="true" data-testid="ink-trace"><path d={strokePath(trace)} /></svg>
       )}
       {p && (
-        <section ref={ref} class="ink-prompt" role="dialog" aria-modal="false" aria-labelledby="ink-prompt-title" aria-describedby="ink-prompt-detail" data-state={p.state}
+        <section ref={leaving} class="ink-prompt" role="dialog" aria-modal="false" aria-labelledby="ink-prompt-title" aria-describedby="ink-prompt-detail" data-state={p.state}
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(p.state === "ask" ? inkNotThat : closeInk)(); } }}>
           <p class="ink-prompt-kicker">{p.state === "ask" ? "Mini read" : p.state === "info" ? "Mini read nothing to do" : "Circle it"}</p>
           <h2 class="ink-prompt-title" id="ink-prompt-title">{p.title}</h2>

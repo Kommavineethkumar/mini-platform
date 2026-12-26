@@ -38,6 +38,9 @@ export interface ScheduleEvent {
   notes?: string;
   /** An https link to join somewhere outside Mini. */
   link?: string;
+  /** Where it is, in the person's own words: a room or an address (where.ts). How long the way there takes is never here (travel.ts). A
+   *  version from before it leaves it as it is. */
+  where?: string;
   /**
    * Absent means "none". A monthly series falls on the day of the month it starts on, or on the last day of a month
    * that is too short for it (the 31st becomes 30 April, 28 or 29 February). A yearly one keeps its month and day the
@@ -62,6 +65,11 @@ export interface ScheduleEvent {
    * event moves to a shared schedule, and never read from one. A version from before it leaves it as it is.
    */
   about?: EventAbout;
+  /**
+   * The start a day plan gave this time (dayPlan.ts). Only on events this person alone sees, and taken off with `about`. While `start`
+   * is still the same, Mini chose it; another `start` means that the person moved it. A version from before it leaves it as it is.
+   */
+  plan?: number;
   /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
    *  On a shared one it is there only as `sharedOrigin` allows: a shape on this place's own Canvas board, which everyone can open.
    *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
@@ -83,7 +91,7 @@ export interface Entry<T> { id: string; value: T }
 
 export const MINUTE = 60_000;
 export const DAY_MINUTES = 1440;
-export const LIMITS = { title: 120, notes: 2000, link: 2048, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400, every: 99, count: 999 } as const;
+export const LIMITS = { title: 120, notes: 2000, link: 2048, where: 200, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400, every: 99, count: 999 } as const;
 
 // ------------------------------------------------------------------ validation
 
@@ -110,15 +118,15 @@ export function isAbout(x: unknown): x is EventAbout {
 
 /** The event as a shared schedule may hold it: without what the person set the time aside for. */
 export function withoutAbout(e: ScheduleEvent): ScheduleEvent {
-  if (e.about === undefined) return e;
-  const { about: _about, ...rest } = e;
+  if (e.about === undefined && e.plan === undefined) return e;
+  const { about: _about, plan: _plan, ...rest } = e;
   return rest;
 }
 
 /** Why a value cannot be stored as an event, in words for the person; null when it can. */
 export function eventProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An event must be an object.";
-  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live, about } = value;
+  const { title, kind, start, end, host, attendees, notes, link, where, repeat, every, count, until, skipped, live, about } = value;
   if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
   if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
@@ -130,6 +138,7 @@ export function eventProblem(value: unknown): string | null {
   if (attendees.length > LIMITS.attendees) return `Invite at most ${LIMITS.attendees} people.`;
   if (notes !== undefined && (typeof notes !== "string" || notes.length > LIMITS.notes)) return `Keep the notes under ${LIMITS.notes} characters.`;
   if (link !== undefined && !isJoinLink(link)) return "The join link must start with https://.";
+  if (where !== undefined && (typeof where !== "string" || where.length > LIMITS.where)) return `Keep the place under ${LIMITS.where} characters.`;
   if (repeat !== undefined && !(REPEATS as readonly unknown[]).includes(repeat)) return "Choose how the event repeats.";
   if (every !== undefined && !wholeUpTo(every, LIMITS.every)) return `Repeat every 1 to ${LIMITS.every}.`;
   if (count !== undefined && !wholeUpTo(count, LIMITS.count)) return `Stop after 1 to ${LIMITS.count} times.`;
@@ -411,7 +420,17 @@ export function dayNear(e: ScheduleEvent, at: number, within: number): string | 
 export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
   const dayShift = ignoresDayChange(series) ? 0 : daysBetween(from.start, to.start);
-  const day = addDays(startOfDay(series.start), dayShift);
+  let day = addDays(startOfDay(series.start), dayShift);
+  // Months differ in length, so the same number of days on from the first time can miss the day this one went to: moved from the
+  // 29th, where a series on the 31st stands in a short month, to the 28th, it is on the 28th.
+  if (series.repeat === "monthly" || series.repeat === "yearly") {
+    const k = indexOfDay(series, startOfDay(from.start)), went = new Date(startOfDay(to.start)), was = new Date(from.start), first = new Date(series.start);
+    if (k !== null && nthDay({ ...series, start: day }, k) !== went.getTime()) {
+      const months = (went.getFullYear() - was.getFullYear()) * 12 + went.getMonth() - was.getMonth();
+      const there = new Date(first.getFullYear(), first.getMonth() + months, went.getDate());
+      if (there.getDate() === went.getDate()) day = there.getTime();
+    }
+  }
   const start = atMinute(day, minuteOfDay(series.start) + minuteOfDay(to.start) - minuteOfDay(from.start));
   const end = atMinute(addDays(day, daysBetween(to.start, to.end)), minuteOfDay(to.end));
   const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? startOfDay(series.start), dayShift));

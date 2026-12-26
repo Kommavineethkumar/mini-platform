@@ -10,8 +10,8 @@
 import { copyOf, type BoardCopy } from "./copies";
 import type { ExportScope } from "./exportScope";
 import { scopeIds } from "./exportScope";
-import { slidesIn } from "./exportSlides";
-import { attached, descendants, isConnector, isOpaque, type Doc, type ShapeId } from "./model";
+import { slidesIn } from "./slides";
+import { attached, descendants, isConnector, isOpaque, type BoxShape, type Connector, type Doc, type ShapeId } from "./model";
 import { cut } from "./handoff";
 import type { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
@@ -34,6 +34,9 @@ export const recordFrame = (scope: ExportScope): ShapeId | null | undefined => (
 /** The fields of a shape that a picture or a slide shows. The rest (where it came from, the app it became) is not drawn into one. */
 const BOX_FIELDS = ["kind", "x", "y", "w", "h", "rot", "fill", "stroke", "text", "mind", "clip", "notInApp", "card"] as const;
 const LINE_FIELDS = ["route", "fromHead", "toHead", "stroke", "line", "text", "cable"] as const;
+/** How a shape is drawn when it is not plain (drawStyle.ts). Counted only then, so a file kept from before there were styles is not taken for an old one. */
+const STYLE_FIELDS = ["weight", "dash", "corners", "sheer", "shadow", "curve", "fromMark", "toMark"] as const;
+const styled = (s: BoxShape | Connector): string => { const of = s as unknown as Record<string, unknown>, own = STYLE_FIELDS.flatMap((k) => (of[k] === undefined ? [] : [[k, of[k]]])); return own.length ? plain(own) : ""; };
 
 /** JSON with its keys in one order: a shape read back from a room may hold them in another. Nothing-values are left out, as absent ones are. */
 function plain(v: unknown): string {
@@ -74,10 +77,10 @@ export function drawnOf(layout: Layout, scope: ExportScope, kind: FileKind): str
         // A line that leaves for a shape outside is not in a picture; a slide shows the part of it that lies over the frame.
         else if (kind === "slides" && from) way = layout.path(id)?.points.map((p) => [near(p.x - from[4]), near(p.y - from[5])]);
         if (!way) continue;
-        sum.add(plain(["line", under, way, LINE_FIELDS.map((k) => s[k] ?? null)]));
+        sum.add(plain(["line", under, way, LINE_FIELDS.map((k) => s[k] ?? null)]) + styled(s));
       } else {
         const still = id === top;
-        sum.add(plain([under, BOX_FIELDS.map((k) => (still && (k === "x" || k === "y") ? null : s[k] || null))]));
+        sum.add(plain([under, BOX_FIELDS.map((k) => (still && (k === "x" || k === "y") ? null : s[k] || null))]) + styled(s));
         // How the frames above it turn it or cut it shows, and where they stand does not.
         if (still && from && under !== "root") {
           const cut = layout.clipOf(id).length ? layout.visible(id) : null;
@@ -179,7 +182,7 @@ export function filesProblem(e: unknown, notHere = OLD_FILES): { why: string; ch
   const { code, message = "", detail } = (e ?? {}) as { code?: string; message?: unknown; detail?: { reason?: string; detail?: { reason?: string } } }, said = typeof message === "string" ? message : "";
   // Two things are "not found": the action (a Files from before it had it) and the file.
   if (code === "not_found" && /^No installed app provides|is not an action of/.test(said)) return { why: notHere };
-  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return { why: "This workspace has no folder on this computer to save in. Choose one in Settings, under Workspaces." };
+  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return { why: "This workspace has no folder on this computer to save in. Choose one in Settings › Accounts › Workspaces." };
   if (code === "not_found" || code === "conflict") return { why: said || "The file changed. Try again.", changed: true };
   if (code === "denied_by_rule") return { why: "One of your rules blocks this. You can change it in Settings, under Trust." };
   if (code === "request_denied") return { why: "You said no, so nothing was saved." };

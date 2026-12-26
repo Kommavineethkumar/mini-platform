@@ -301,6 +301,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
       ["com.acme.pipeline.leads.import.v1", "local"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
+      ["com.acme.pipeline.launcher.undo.v1", "local"],
     ]);
     expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
     expect(m.actions[6]?.input.required).toEqual(["company"]);
@@ -426,6 +427,26 @@ describe("an edit form that saves every field", () => {
     // Without it, everything given is what the person means; and going back on purpose works.
     expect(edit("A", { stage: "New" })).toMatchObject({ stage: "New" });
     expect(edit("A", { stage: "Talking", value: 2 }, leads.get("A") as Rec)).toMatchObject({ stage: "Talking" });
+  });
+
+  it("says once what is there now when both changed the same field, and saving again uses the person's own", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const { leads, flush } = await app(mini);
+    const edit = leads.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    const opened = leads.get("A") as Rec;
+    await worker(mini)("leads.update", { id: "A", company: "Acme Ltd", stage: "Won" });
+    await settle();
+    // The same new value is no clash, and neither is a field that only the other one changed.
+    const form = { company: "Acme Group", stage: "Won", value: "2" };
+    expect(() => edit("A", form, opened)).toThrow("Changed since you opened this: company (now “Acme Ltd”). Save again to use yours instead.");
+    expect(leads.get("A")).toMatchObject({ company: "Acme Ltd", stage: "Won", value: 1 });
+    // Changed once more before the person saves again: that one is new to them too.
+    await worker(mini)("leads.update", { id: "A", company: "Acme Inc" });
+    await settle();
+    expect(() => edit("A", form, opened)).toThrow("(now “Acme Inc”)");
+    expect(edit("A", form, opened)).toMatchObject({ company: "Acme Group", stage: "Won", value: 2 });
+    await flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ company: "Acme Group", value: 2 });
   });
 });
 
@@ -560,7 +581,7 @@ describe("files kept with a record (core/app/files.ts)", () => {
     const mini = fakeMini({ "tb:claims:c1": { id: "c1", createdAt: 1, updatedAt: 1, what: "Taxi", receipt: kept } });
     const d = draft(FILES);
     const run = worker(mini, d);
-    expect(await run("claims.list", { find: "taxi.pdf" })).toEqual({ items: [{ id: "c1", what: "Taxi", receipt: { name: "taxi.pdf", type: "application/pdf", size: 9 } }], total: 1 });
+    expect(await run("claims.list", { find: "taxi.pdf" })).toEqual({ items: [{ id: "c1", createdAt: expect.any(Number), updatedAt: expect.any(Number), what: "Taxi", receipt: { name: "taxi.pdf", type: "application/pdf", size: 9 } }], total: 1 });
     await expect(run("claims.add", { what: "Bus", receipt: kept })).rejects.toThrow('There is no "receipt"');
     await run("claims.update", { id: "c1", what: "Taxi home" });
     expect(mini.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi home", receipt: kept });
@@ -593,6 +614,59 @@ async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
   await mb.start((_l, _s, m) => { api = m; });
   return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
 }
+
+describe("fields a person changed by hand", () => {
+  const CHANGED = page({
+    contacts: TABLES.contacts,
+    leads: { ...TABLES.leads, labels: { value: "Worth", followUp: "Call on" }, hidden: ["notes", "stage", "value"], was: { stage: { Lost: "Won" } } },
+  }, SCRIPT);
+  const RENAMED = page({ contacts: TABLES.contacts, leads: { ...TABLES.leads, fields: { ...TABLES.leads.fields, stage: "choice: New | In talks | Won" }, was: { stage: { Talking: "In talks" } } } }, SCRIPT);
+  const old = { id: "L", company: "Acme", stage: "Talking", value: 12, notes: "Ring twice", followUp: null, hot: false, contact: null, tags: [], createdAt: 1, updatedAt: 1 };
+  const seed = () => fakeMini({ "tb:leads:L": old });
+  const kept = (mini: ReturnType<typeof fakeMini>) => mini.kv.get("tb:leads:L");
+
+  it("a hidden field reads as empty, is written by nobody, and stays in the record", async () => {
+    const mini = seed(), a = await app(mini, CHANGED);
+    expect(a.leads.get("L")).toMatchObject({ company: "Acme", stage: "", value: null, notes: "" });
+    a.leads.update("L", { company: "Acorn", notes: "gone", value: 3 });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ company: "Acorn", stage: "Talking", value: 12, notes: "Ring twice" });
+    // Undo of an edit gives back the whole record as the app saw it.
+    a.leads.update("L", { ...(a.leads.get("L") as Rec), company: "Acme" });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ company: "Acme", value: 12, notes: "Ring twice" });
+  });
+  it("comes back with a record that was removed, when Undo puts it back", async () => {
+    const mini = seed(), a = await app(mini, CHANGED);
+    const gone = a.leads.remove("L");
+    await a.flush();
+    expect(kept(mini)).toBeUndefined();
+    expect(a.leads.restore(gone as Rec)).toMatchObject({ notes: "", stage: "" });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ stage: "Talking", value: 12, notes: "Ring twice" });
+  });
+  it("is not there for the Agent, whose words follow the person's", async () => {
+    const mini = seed(), run = worker(mini, draft(CHANGED));
+    const item = (await run("leads.list")).items[0];
+    expect(item).toMatchObject({ company: "Acme" });
+    for (const k of ["stage", "value", "notes"]) expect(item).not.toHaveProperty(k);
+    await expect(run("leads.update", { id: "L", notes: "x" })).rejects.toThrow('There is no "notes" on the leads');
+    await run("leads.update", { id: "L", hot: true });
+    expect(kept(mini)).toMatchObject({ hot: true, notes: "Ring twice" });
+    await expect(run("leads.update", { id: "L", followUp: "soon" })).rejects.toThrow("The Call on must be a date");
+  });
+  it("a word that was typed over is read as the new one, in the page and by the Agent, and saved as it when the record changes", async () => {
+    const mini = seed(), a = await app(mini, RENAMED), run = worker(mini, draft(RENAMED));
+    expect(a.leads.get("L")?.stage).toBe("In talks");
+    expect((await run("leads.list", { stage: "In talks" })).total).toBe(1);
+    expect((await run("leads.list", { stage: "Talking" })).total).toBe(1);
+    expect(() => a.leads.update("L", { stage: "constructor" })).toThrow('"constructor" is not a stage');
+    expect(kept(mini)).toMatchObject({ stage: "Talking" });
+    a.leads.update("L", { hot: true });
+    await a.flush();
+    expect(kept(mini)).toMatchObject({ stage: "In talks", hot: true });
+  });
+});
 
 describe("a choice whose word is no longer in the list", () => {
   const old = { id: "P", name: "Site", client: "C", phase: "Sketch", createdAt: 1, updatedAt: 1 };

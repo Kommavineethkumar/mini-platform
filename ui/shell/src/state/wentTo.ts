@@ -95,7 +95,8 @@ export function recordWent(s: Sent, at = Date.now()): boolean {
 export function wentFrom(from: string, ws: string | undefined, ids: readonly string[], own: boolean): Went[] {
   if (off() || !ids.length || !ws) return [];
   const want = ids.map(idHash);
-  return read().filter((w) => w.from === from && w.ws === ws && (own || !w.own) && want.every((i) => w.ids.includes(i))).sort((a, b) => b.at - a.at).slice(0, MOST_FOR_ONE);
+  // What was kept last comes first, also among those of the same moment.
+  return read().reverse().filter((w) => w.from === from && w.ws === ws && (own || !w.own) && want.every((i) => w.ids.includes(i))).sort((a, b) => b.at - a.at).slice(0, MOST_FOR_ONE);
 }
 
 /** Forget what app `id` sent and what went to it. */

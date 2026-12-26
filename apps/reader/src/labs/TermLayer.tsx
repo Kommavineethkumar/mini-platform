@@ -2,7 +2,7 @@
 // pointer rests on a term, when a marked one takes focus, and when one is pressed; nothing on the page is marked until then but
 // the first use on each page of the reading view. It also holds the way back after going to a definition. What a reference points
 // to (references.ts) comes in the same card.
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, placeCard } from "@mini/kit";
 import { lazyPanel } from "../lazyPanel";
@@ -99,7 +99,9 @@ function openArea(root: HTMLElement, b: DOMRect): { x: number; y: number; w: num
   return { x: left, y: top, w: right - left, h: b.top + b.height - top };
 }
 
-export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: TermIndex; stage: { current: HTMLElement | null }; root: { current: HTMLElement | null } }) {
+export function TermLayer({ api, index, stage, root, next }: { api: LabsApi; index: TermIndex; stage: { current: HTMLElement | null }; root: { current: HTMLElement | null };
+  /** What else can be done with what a card is about: the paper "[12]" stands for (refs/). `close` puts the card away. */
+  next?(t: Term, close: () => void): ComponentChildren }) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [card, setCard] = useState<{ spot: Spot; how: How } | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -227,6 +229,7 @@ export function TermLayer({ api, index, stage, root }: { api: LabsApi; index: Te
           onFocusOut={(e) => { const to = e.relatedTarget; if (to instanceof Node && !cardRef.current?.contains(to) && to !== card.spot.el) close(); }}>
           <TermCard term={card.spot.term} onGo={(d) => go(card.spot.term, d)} />
           {api.learn?.card(card.spot.term)}
+          {next?.(card.spot.term, () => close(true))}
         </div>
       )}
       {api.on.learn && api.terms && typeof api.terms === "object" && (

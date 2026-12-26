@@ -14,37 +14,40 @@
 // pane lets go of it once the frame has it, and nothing found in something saved is ever sent (what was sent is held by
 // state/toPhoneStore.ts, not by the pane).
 
-const AGENT = "dev.mini.agent";
-/** What `parseLaunch` reads, and `skills` (opens the Skills sheet). Everything else says where the view is, and stays. */
-const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", "attachments", "send", "source", "mode", "recipe", "crossing", "from", "fresh", "intent", "data", "skills"]);
+import * as MINI from "@mini/types/appIds";
+
+const AGENT = MINI.agent;
+/** What `parseLaunch` reads, `skills` (opens the Skills sheet), and `ideas` and `idea` (what the Agent can do, or one thing of it). Everything else says where the view is, and stays. */
+const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", "attachments", "send", "source", "mode", "recipe", "crossing", "from", "fresh", "intent", "data", "skills", "ideas", "idea", "startWith"]);
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
  * open another (the Terminal keeps its own tabs), and nor may a table handed to Tables, which keeps it itself. The changes, the places and the search the Editor was asked to show are the same: a list from yesterday must
- * not open over the person's files again, and a commit message used once must not go in the box again. So is a link to put on a task: whichever app takes it asks which task, once. One found in
+ * not open over the person's files again, and a commit message used once must not go in the box again. Links another app had the Browser open together are the same: the Browser keeps its tabs. So is a link to put on a task: whichever app takes it asks which task, once. One found in
  * something saved is dropped: nobody is asking for it now, and a link may name a file or a chat that has no place in a saved layout.
- * Nor does Builder ask again what should change in an app after the suggestion was sent.
+ * Nor does Builder ask again what should change in an app after the suggestion was sent, nor offer again a thing to make an app from:
+ * a table comes with its rows, which have no place in a saved layout. Nor does Bills open its form again with what a page said once, nor Trips.
  */
-const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "commit.message", "open.table", "task.link", "builder.suggest"]);
+const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.changes", "open.places", "find.text", "commit.message", "open.table", "task.link", "open.links", "builder.suggest", "make.app", "create.bill", "pick.booking"]);
 /**
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
  */
-const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
-const REMOTE = "dev.mini.remote", REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
+const PEOPLE = MINI.people, PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
+const REMOTE = MINI.remote, REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 /**
  * The project a new app is for, sent to Builder with what the project is for (state/builderHook.ts `startInBuilder`). Builder holds it from
  * there. The projects stay on this device, so none of it is kept with the pane, and a start later opens the last app and not a new one.
  */
-const BUILDER = "dev.mini.builder";
+const BUILDER = MINI.builder;
 const withoutProject = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { forProject: _project, start: _start, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
 /** A picture sent to a board or a session is on it, or offered, from the first delivery; kept with the pane it would weigh down the saved layout. */
-const PICTURE_ONCE: ReadonlySet<string> = new Set(["dev.mini.canvas", "dev.mini.creative"]);
+const PICTURE_ONCE: ReadonlySet<string> = new Set([MINI.canvas, MINI.creative]);
 /** A session to begin, put in Creative's form from the launcher's "New" rows: once it is there, another start must not fill the form again. */
-const CREATIVE = "dev.mini.creative";
+const CREATIVE = MINI.creative;
 const withoutBegin = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { begin: _begin, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
@@ -57,8 +60,20 @@ const usedOnce = (appId: string, params: Record<string, unknown>): boolean => ty
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * "Start something" (`startWith`, docs/CONTRACT.md) is asked for once, of any app. Kept with the pane, every start of Mini would
+ * begin over what the person has done since: a blank note, the first step again. One with a `title` stays: it means the thing of that
+ * name, which is there after a restart too ("Notes from my reading").
+ */
+const starts = (params: Record<string, unknown>): boolean => typeof params.startWith === "string" && typeof params.title !== "string";
+const withoutStart = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
+  const { startWith: _startWith, ...rest } = params;
+  return Object.keys(rest).length ? rest : undefined;
+};
+
 /** A view's params once its frame has them. The same object when there was no hand-off in it. */
 export function withoutHandoff(appId: string, params: unknown): unknown {
+  if (isRecord(params) && starts(params)) return withoutStart(params);
   if (appId === BUILDER && isRecord(params) && "forProject" in params) return withoutProject(params);
   if (isRecord(params) && usedOnce(appId, params)) return withoutIntent(params);
   if (appId === CREATIVE && isRecord(params) && "begin" in params) return withoutBegin(params);
@@ -72,6 +87,7 @@ export function restingParams(appId: string, params: unknown): unknown {
   if (!isRecord(params)) return params;
   // A pane showing an app of another workspace (D103) keeps that app's params inside its own.
   if (appId === "core") return typeof params.app === "string" && isRecord(params.params) ? { ...params, params: restingParams(params.app, params.params) } : params;
+  if (starts(params)) return withoutStart(params);
   if (usedOnce(appId, params)) return withoutIntent(params);
   if (appId === BUILDER && "forProject" in params) return withoutProject(params);
   if (appId === CREATIVE && "begin" in params) return withoutBegin(params);

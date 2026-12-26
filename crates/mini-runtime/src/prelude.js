@@ -326,7 +326,7 @@
     static canParse(url, base) { return !!bridge.url(String(url), base === undefined ? undefined : String(base)); }
     static parse(url, base) { return URL.canParse(url, base) ? new URL(url, base) : null; }
     static {
-      PARTS.forEach((name, at) => defineProperty(this.prototype, name, {
+      PARTS.forEach((name, at) => defineProperty(URL.prototype, name, {
         get() { return this.#parts[at]; },
         set: name === "origin" ? undefined : function (value) {
           const parts = bridge.urlSet(this.#parts[0], name, String(value));
@@ -381,6 +381,8 @@
       e.code = "not_found";
       throw e;
     }
+    // Where the person is, for the order of a date (`monthFirst` of @mini/sdk/days); a page has it as `miniHome`.
+    if (meta.country) Object.defineProperty(g, "miniCountry", { value: meta.country, writable: false, configurable: false, enumerable: false });
     const ctx = Object.freeze({
       actor: meta.actor,
       context: meta.context,

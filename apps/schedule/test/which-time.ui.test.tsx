@@ -99,6 +99,9 @@ it("says what is wrong with an offered time, adds up to five, and keeps the ques
   expect(dialog()?.textContent).toContain("This time has passed.");
   await press("Ask");
   expect(lab.which.rows).toEqual([]);
+  // The keyboard is on the field that is wrong, and the field says why.
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Time 1, date");
+  expect(document.getElementById(document.activeElement?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("This time has passed.");
   await input("Time 1, date", "2024-02-20");
   await press("Add a time");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Time 4, date");

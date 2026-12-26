@@ -5,16 +5,19 @@
 // frame's sandbox allows downloads and clipboard writes. Nothing here changes the document.
 import { paintBoard } from "./boardPicture";
 import { exportScene, pngSize, type ExportScope } from "./exportScope";
-import { PPTX_TYPE, pptx } from "@mini/deck";
-import { lookOfTeam } from "@mini/deck/look";
 import type { TeamLook } from "@mini/types";
-import { slideDeck, slidesIn } from "./exportSlides";
-import { exportSvg } from "./exportSvg";
+import { late } from "./late";
 import { openPictures, pictureOf } from "./pictures";
 import { buildTree, type Doc } from "./model";
 import type { Palette } from "./render";
+import { slidesIn } from "./slides";
 import type { TextMeasure } from "./textLayout";
+import { familyOf, fontCss } from "./wordLayout";
 import type { ThingsNow } from "./thingDraw";
+
+// The writers of the two kinds of file come when one is first asked for.
+const slidesPart = late(() => import("./slidesFile"));
+const svgPart = late(() => import("./exportSvg"));
 
 /** How long a download's blob URL lives: the browser reads it when the download starts, well within this. */
 const REVOKE_AFTER_MS = 60_000;
@@ -33,13 +36,14 @@ export function canvasTextMeasure(font: string): TextMeasure {
     const g = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
     if (!g) return estimate;
     const px = 100;
-    const rise = (baseline: CanvasTextBaseline): number => { g.font = `${px}px ${font}`; g.textBaseline = baseline; return g.measureText("H").actualBoundingBoxAscent; };
+    const rise = (baseline: CanvasTextBaseline, face = font): number => { g.font = `${px}px ${face}`; g.textBaseline = baseline; return g.measureText("H").actualBoundingBoxAscent; };
     const cap = rise("alphabetic"), ascent = (cap - rise("top")) / px, descent = (rise("bottom") - cap) / px;
     const ok = (v: number) => Number.isFinite(v) && v > 0 && v < 2;
     return {
-      width: (t, size) => { g.font = `${size}px ${font}`; return g.measureText(t).width; },
+      width: (t, size, face) => { g.font = face ? fontCss(size, face, font) : `${size}px ${font}`; return g.measureText(t).width; },
       ascent: ok(ascent) ? ascent : estimate.ascent,
       descent: ok(descent) ? descent : estimate.descent,
+      ascentIn: (f) => { const face = familyOf(f, font), a = (rise("alphabetic", face) - rise("top", face)) / px; return ok(a) ? a : ok(ascent) ? ascent : estimate.ascent; },
     };
   } catch {
     return estimate;
@@ -124,10 +128,10 @@ export function download(blob: Blob, name: string): boolean {
  * this is. The board is read before anything is waited for, so the slides are the board as it was pressed. Null: no frame to show.
  */
 export async function slidesFile(doc: Doc, scope: ExportScope, palette: Palette, title: string, team?: TeamLook | null): Promise<Blob | null> {
-  const pal = plainPalette(palette), deck = slideDeck(doc, slidesIn(doc, buildTree(doc), scope), title, { palette: pal, text: canvasTextMeasure(pal.font) });
-  if (!deck) return null;
-  const look = await lookOfTeam(team);
-  return new Blob([pptx(look ? { ...deck, look } : deck)], { type: PPTX_TYPE });
+  const pal = plainPalette(palette), was = new Map(doc), ids = slidesIn(was, buildTree(was), scope);
+  const { deckFile, slideDeck } = await slidesPart.load();
+  const deck = slideDeck(was, ids, title, { palette: pal, text: canvasTextMeasure(pal.font) });
+  return deck && deckFile(deck, team);
 }
 
 /** Downloads the frames in scope as slides (`slidesFile`). */
@@ -195,18 +199,24 @@ export function plainPalette(pal: Palette): Palette {
   };
   const fills = {} as Palette["fills"];
   for (const k of Object.keys(pal.fills) as (keyof Palette["fills"])[]) fills[k] = { fill: plain(pal.fills[k].fill), stroke: plain(pal.fills[k].stroke) };
-  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}), ...(pal.hair ? { hair: plain(pal.hair) } : {}) };
+  const inks = pal.inks && Object.fromEntries(Object.entries(pal.inks).map(([k, c]) => [k, c && plain(c)])) as NonNullable<Palette["inks"]>;
+  return { ...pal, ...(inks ? { inks } : {}), ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}), ...(pal.hair ? { hair: plain(pal.hair) } : {}), ...(pal.shadow ? { shadow: plain(pal.shadow) } : {}) };
 }
 
-/** Downloads the shapes in scope as an SVG file. */
-export function downloadSvg(doc: Doc, scope: ExportScope, opts: PngOptions, name: string): ExportResult {
-  try {
-    const svg = exportSvg(doc, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background, things: opts.things ?? null });
-    if (svg === null) return "empty";
-    return download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), name) ? "ok" : "failed";
-  } catch {
-    return "failed";
-  }
+/** Downloads the shapes in scope as an SVG file: at once, but for the first one, whose writer has to come first. */
+export function downloadSvg(doc: Doc, scope: ExportScope, opts: PngOptions, name: string, canDownload = () => true): ExportResult | Promise<ExportResult> {
+  const write = (from: Doc, { exportSvg }: typeof import("./exportSvg")): ExportResult => {
+    try {
+      const svg = exportSvg(from, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background, things: opts.things ?? null });
+      if (svg === null) return "empty";
+      return canDownload() && download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), name) ? "ok" : "failed";
+    } catch {
+      return "failed";
+    }
+  };
+  if (svgPart.now) return write(doc, svgPart.now);
+  const was = new Map(doc);
+  return svgPart.load().then((part) => write(was, part), () => "failed" as const);
 }
 
 /**

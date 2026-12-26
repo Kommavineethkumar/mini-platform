@@ -77,7 +77,8 @@ const unmark = (text: string) => text.replace(/\u200b/g, "").replace(/\\([\\`*_[
 export function savedNote(text: string, name: string): { url: string; title: string; at: number; said: string } | null {
   if (!/^Saved from \[/m.test(text)) return null;
   let page: { url: string; title: string; at: number } | null = null, day = 0;
-  const dayOf = (words: string | undefined) => { const m = /^(\d{1,2}) ([a-z]+) (\d{4})$/i.exec(words ?? ""), month = MONTHS.indexOf(m?.[2]?.toLowerCase() ?? ""); return m && month >= 0 ? new Date(Number(m[3]), month, Number(m[1]), 12).getTime() : 0; };
+  // In the order used where it was saved: "24 December 2026" or "December 24, 2026".
+  const dayOf = (words: string | undefined) => { const m = /^(?:(\d{1,2}) ([a-z]+)|([a-z]+) (\d{1,2}),) (\d{4})$/i.exec(words ?? ""), month = MONTHS.indexOf((m?.[2] ?? m?.[3] ?? "").toLowerCase()); return m && month >= 0 ? new Date(Number(m[5]), month, Number(m[1] ?? m[4]), 12).getTime() : 0; };
   for (const line of text.split("\n").slice(0, 5000)) {
     const added = /^## Added on (.{6,40})$/.exec(line);
     if (added) { day = dayOf(added[1]); page = null; continue; }

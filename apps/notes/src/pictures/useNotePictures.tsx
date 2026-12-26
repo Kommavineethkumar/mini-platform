@@ -1,19 +1,23 @@
 // "Pictures in notes" (labs, `labsPictures`): what the editor needs of it. A picture pasted or dropped into the note is kept by
 // Files, then its line is written where it was put, as typing does (insert/textEdit.ts), so saving, History and Undo see nothing
-// unusual. Off, it listens to nothing and draws nothing.
+// unusual. Off, it listens to nothing and draws nothing but the drawings made in Notes (draw/), which are there for everybody.
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { titleOf } from "../core";
 import { reveal } from "../insert/QuickInsert";
-import { applyEdit } from "../insert/textEdit";
+import { applyEdit, applyEditInPlace } from "../insert/textEdit";
 import type { PictureDraw } from "../markdown";
 import { caretTop, lineStart } from "../placeView";
 import type { Mode, Ref } from "../ui/types";
 import { PictureProblem, keepPicture } from "./host";
-import { dropPlace, follow, newPictureName, pastedPictures, pictureLink, pictureRow, picturePath, picturesOf, placePictures, type NotePicture } from "./model";
+import { useDrawings } from "./draw/useDrawings";
+import { dropPlace, follow, isDrawing, newPictureName, pastedPictures, pictureLink, picturePath, picturesOf, placePictures, shownRow, type NotePicture } from "./model";
 import { LargePicture, PictureBlock, PictureInLine, PictureStrip, type OpenPicture, type PictureJob } from "./PictureViews";
 import { seedPicture } from "./shown";
+import { recordingPath, recordingRow } from "../recordings/model";
+import { RecordingInLine } from "../recordings/RecordingCard";
+import { useRecordings } from "../recordings/useRecordings";
 
 /** A picture is usually kept sooner than this: only a longer wait is shown. */
 const SLOW_MS = 300;
@@ -24,19 +28,27 @@ interface Job {
   visit: number; at: number;
   state: "keeping" | "slow" | "failed" | "kept";
   words: string; retry: boolean;
+  /** Said once it is in the note, when that is not "Picture added." */
+  said?: string;
   /** The lines of the pictures that are kept already. */
   links: string[];
 }
 
 export interface NotePictures {
-  /** For `Markdown`. Undefined while the switch is off. */
-  draw: PictureDraw | undefined;
+  /** For `Markdown`. While the switch is off it shows drawings alone. */
+  draw: PictureDraw;
   /** Over the text, while a file is dragged there. */
   drop: ComponentChildren;
   /** Under the text. */
   strip: ComponentChildren;
   /** The large view. */
   large: ComponentChildren;
+  /** Begin a drawing at the caret. Absent where the note cannot be changed. */
+  startDrawing: (() => void) | undefined;
+  /** Record the voice at the caret (recordings/). Absent where the note cannot be changed. */
+  startRecording: (() => void) | undefined;
+  /** Over the text, while a recording is made. */
+  recording: ComponentChildren;
 }
 
 export interface NotePicturesOptions {
@@ -53,6 +65,9 @@ export interface NotePicturesOptions {
   fixed: boolean;
   /** Others read this note on their own computers. */
   shared: boolean;
+  /** The note, once it was saved. */
+  noteId: string | null;
+  flush: () => Promise<boolean>;
   onInput: (text: string) => void;
   announce: (text: string) => void;
 }
@@ -112,15 +127,16 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
     // Mid-word in another script, the text box is not to be touched.
     if (job.visit === now && !shut && composition.current) { setTimeout(() => settle(job), 200); return; }
     if (job.visit !== now || shut) {
-      const names = job.links.length === 1 ? "The picture is" : "The pictures are";
-      change(job.id, { state: "kept", links: job.links, words: `${names} in your Pictures folder, but ${shut && job.visit === now ? "this note could not be changed" : "the note was closed"} before it was added.` });
+      const names = recordingRow(job.links[0] ?? "") ? "The recording is in your Recordings folder" : `${job.links.length === 1 ? "The picture is" : "The pictures are"} in your Pictures folder`;
+      const kept: Job = { ...job, state: "kept", words: `${names}, but ${shut && job.visit === now ? "this note could not be changed" : "the note was closed"} before it was added.` };
+      setJobs((all) => (all.some((j) => j.id === job.id) ? all.map((j) => (j.id === job.id ? kept : j)) : [...all, kept]));
       return;
     }
     if (taRef.current) keepUp(taRef.current.value);
     write(job.links, spots.current.get(job.id) ?? job.at);
     spots.current.delete(job.id);
     change(job.id, null);
-    announce(many(job.links.length, "Picture added.", `${job.links.length} pictures added.`));
+    announce(job.said ?? many(job.links.length, "Picture added.", `${job.links.length} pictures added.`));
   };
 
   const run = async (job: Job) => {
@@ -208,10 +224,28 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
     return () => { clearTimeout(timer); setOver(false); root.removeEventListener("paste", onPaste, true); root.removeEventListener("dragover", onOver); root.removeEventListener("drop", onDrop); };
   }, [on]);
 
-  const pictures = useMemo(() => (on ? picturesOf(text) : []), [on, text]);
+  /** Make the text `next`: only the stretch that differs is replaced, so Undo takes back just that. */
+  const retext = (next: string) => {
+    const ta = taRef.current, was = ta?.value ?? live.current.draft;
+    if (!ta) { live.current.onInput(next); return; }
+    let head = 0, tail = 0;
+    const most = Math.min(was.length, next.length);
+    while (head < most && was[head] === next[head]) head++;
+    while (tail < most - head && was[was.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+    applyEditInPlace(ta, { from: head, to: was.length - tail, insert: next.slice(head, next.length - tail), selFrom: head, selTo: head });
+  };
+  const ways = {
+    noteId: o.noteId, visit, draft, fixed, shared, taRef, flush: o.flush, announce: o.announce, mark, retext,
+    hold: (pos: number) => { const id = ++ids.current; spots.current.set(id, pos); return id; },
+    put: (link: string, spot: number, was: number, said: string) => settle({ id: spot, files: [], visit: was, at: live.current.draft.length, state: "keeping", words: "", retry: false, links: [link], said }),
+  };
+  const drawings = useDrawings(ways);
+  const recordings = useRecordings({ ...ways, text, writing: mode === "write" });
+
+  const pictures = useMemo(() => picturesOf(text).filter((p) => on || isDrawing(p.path)), [on, text]);
   // While writing, the picture whose line the caret is on is the one marked in the row.
   useEffect(() => {
-    if (!on || mode !== "write" || !pictures.length) { setAt(null); return; }
+    if (mode !== "write" || !pictures.length) { setAt(null); return; }
     const look = () => {
       const ta = taRef.current;
       if (!ta || document.activeElement !== ta) return;
@@ -225,17 +259,16 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
   useEffect(() => { setLarge(null); }, [visit, on]);
 
   const open = useRef<OpenPicture>(() => {});
-  open.current = setLarge;
-  const draw = useMemo((): PictureDraw => {
+  open.current = (p) => { if (!drawings.open(p)) setLarge(p); };
+  const card = recordings.card, draw = useMemo((): PictureDraw => {
     const show: OpenPicture = (p) => open.current(p);
     return {
-      row: pictureRow,
-      block: (all, line) => <PictureBlock pictures={all} line={line} open={show} />,
-      inline: (label, url) => { const path = picturePath(url); return path ? <PictureInLine picture={{ label: label.trim(), path }} open={show} /> : null; },
+      row: (line) => recordingRow(line) ?? shownRow(line, on),
+      block: (all, line) => (recordingPath(all[0]?.path) ? <div class="recs" data-block-line={line}>{all.map((r) => card(r))}</div> : <PictureBlock pictures={all} line={line} open={show} />),
+      inline: (label, url) => { const sound = recordingPath(url); if (sound) return <RecordingInLine recording={{ label: label.trim(), path: sound }} />; const path = picturePath(url); return path && (on || isDrawing(path)) ? <PictureInLine picture={{ label: label.trim(), path }} open={show} /> : null; },
     };
-  }, []);
+  }, [on, card]);
 
-  if (!on) return { draw: undefined, drop: null, strip: null, large: null };
   const shown: PictureJob[] = jobs.filter((j) => j.state !== "keeping").map((j) => {
     if (j.state === "slow") return { id: j.id, failed: false, words: j.files.length > 1 ? "Keeping the pictures…" : "Keeping the picture…" };
     const close = () => { spots.current.delete(j.id); change(j.id, null); };
@@ -245,13 +278,16 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
   return {
     draw,
     drop: over ? <div class="pic-drop" aria-hidden="true"><span>Drop to add the picture</span></div> : null,
-    strip: <PictureStrip pictures={mode === "write" ? pictures : []} at={at} jobs={shown} shared={shared} open={setLarge} />,
-    large: large ? <LargePicture picture={large} among={pictures.some((p) => p.path === large.path) ? pictures : [large]} onMove={setLarge} onClose={() => setLarge(null)} /> : null,
+    strip: <>{recordings.strip}<PictureStrip pictures={mode === "write" ? pictures : []} at={at} jobs={drawings.waiting ? [...shown, drawings.waiting] : shown} shared={shared} open={(p) => open.current(p)} /></>,
+    large: large ? <LargePicture picture={large} among={pictures.some((p) => p.path === large.path) ? pictures : [large]} onMove={setLarge} onClose={() => setLarge(null)} onChange={fixed ? undefined : (p) => { setLarge(null); drawings.open(p); }} /> : drawings.page,
+    startDrawing: drawings.start,
+    startRecording: recordings.start,
+    recording: recordings.bar,
   };
 }
 
 /** The place between two lines of the text box nearest to `y` in the window. */
-function placeAt(ta: HTMLTextAreaElement, y: number): number {
+export function placeAt(ta: HTMLTextAreaElement, y: number): number {
   const text = ta.value, lines = text.split("\n").length, down = y - ta.getBoundingClientRect().top + ta.scrollTop;
   let line = 0, past = lines;
   while (past - line > 1) { const mid = (line + past) >> 1; if (caretTop(ta, lineStart(text, mid)) <= down) line = mid; else past = mid; }
@@ -260,7 +296,7 @@ function placeAt(ta: HTMLTextAreaElement, y: number): number {
 }
 
 /** The start of the first block of the preview whose middle is under `y`, or the end of the text. */
-function blockAt(preview: HTMLElement | null, text: string, y: number): number {
+export function blockAt(preview: HTMLElement | null, text: string, y: number): number {
   for (const b of preview?.querySelectorAll<HTMLElement>(".md > [data-block-line], .md > .md-list > li:first-child") ?? []) {
     const r = b.getBoundingClientRect();
     if ((r.top + r.bottom) / 2 > y) return lineStart(text, Number(b.dataset.blockLine));

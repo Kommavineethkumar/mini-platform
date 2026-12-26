@@ -38,6 +38,7 @@ const press = async (a, input) => {
   assert.equal(r.status, "ok", `${a.id}: ${r.status} ${JSON.stringify(r.error ?? r)}`.slice(0, 400));
   return r.output;
 };
+const invoke = (id, input) => press({ id, input });
 const type = (d, words) => press(d.add, { [d.add.field]: words });
 const titled = (d, words) => d.items?.find((i) => i.title.includes(words));
 const button = (d, label) => { const a = d.actions?.find((x) => x.label.startsWith(label)); assert.ok(a, `no "${label}" among ${JSON.stringify(d.actions?.map((x) => x.label))}`); return a; };
@@ -117,6 +118,61 @@ try {
   await check("Builder: describe an app, and it waits as a draft", async () => {
     await type(await read("dev.mini.builder", "drafts"), "A list of books I lent out");
     assert.ok((await read("dev.mini.builder", "drafts")).items?.length);
+  });
+  await check("Reminders: a line with its time, put off, ticked, and a repeating one that goes on to its next time", async () => {
+    const mine = () => read("dev.mini.platform", "reminders"), all = () => invoke("platform.reminder.list.v1", {});
+    const d = await mine(), HOUR = 3_600_000, takeBack = (out) => press({ id: out.undo.action, input: out.undo.input });
+    assert.deepEqual([d.kind, d.add.field, d.add.when], ["empty", "text", "when"]);
+    // The box reads the time and sends it beside the words (ui/kit/src/widgetWhen.ts).
+    const at = Date.now() + 3 * HOUR;
+    await press(d.add, { text: "Call mum", when: { at: new Date(at).toISOString() } });
+    const week = await press(d.add, { text: "Water plants", when: { at: new Date(at).toISOString(), daily: "19:00", days: [4] } });
+    assert.equal(new Date(week.nextAt).getHours(), 19);
+    const row = async (words) => titled(await mine(), words), entry = (r, label) => r.more.find((a) => a.label === label);
+    const mum = await row("Call mum");
+    assert.deepEqual([mum.endsAt, mum.private, mum.action.icon, entry(mum, "Skip this one")], [at, true, "check", undefined]);
+    const moved = await press(entry(mum, "In an hour"));
+    assert.ok(Math.abs(moved.next.at - Date.now() - HOUR) < 5_000);
+    assert.equal((await row("Call mum")).endsAt, moved.next.at);
+    await takeBack(moved);
+    assert.equal((await row("Call mum")).endsAt, at);
+    const done = await press((await row("Call mum")).action);
+    assert.equal(await row("Call mum"), undefined);
+    await takeBack(done);
+    assert.equal((await row("Call mum")).endsAt, at);
+    const plants = await row("Water plants"), next = await press(plants.action);
+    assert.deepEqual([new Date(next.next.at).getHours(), Math.round((next.next.at - week.nextAt) / 86_400_000), (await row("Water plants")).endsAt], [19, 7, next.next.at]);
+    await takeBack(next);
+    assert.equal((await row("Water plants")).endsAt, week.nextAt);
+    const skipped = await press(entry(await row("Water plants"), "Skip this one"));
+    assert.equal(skipped.next.at, next.next.at);
+    for (const r of (await all()).reminders) await invoke("platform.reminder.remove.v1", { id: r.id });
+  });
+  await check("Timers: two by name, one paused, a minute more, the stopwatch, and what rang waits in both widgets until it is done", async () => {
+    const mine = () => read("dev.mini.platform", "timers"), entry = (r, label) => r.more.find((a) => a.label === label);
+    const idle = await mine();
+    assert.deepEqual([idle.kind, idle.actions.map((a) => a.label)], ["empty", ["5 min", "10 min", "25 min"]]);
+    await press(idle.add, { name: "Pasta", minutes: 9 });
+    const one = await mine();
+    assert.deepEqual([one.kind, one.caption, one.progress.max, one.actions.map((a) => a.label)], ["progress", "Pasta", 9, ["Pause", "Add a minute", "Stop"]]);
+    await press(one.add, { name: "Tea", minutes: 3 });
+    await press(titled(await mine(), "Tea").action);
+    await press(entry(titled(await mine(), "Pasta"), "Add a minute"));
+    const two = await mine();
+    assert.deepEqual([titled(two, "Tea").badge, titled(two, "Tea").action.label, titled(two, "Pasta").badge], ["3 min left", "Resume", "10 min"]);
+    await invoke("platform.stopwatch.set.v1", { do: "start" });
+    assert.equal(typeof titled(await mine(), "Stopwatch").since, "number");
+    await press(entry(titled(await mine(), "Stopwatch"), "Stop"));
+    // Its time comes: set for a moment from now, then shown as an open window does.
+    const { id } = await invoke("platform.reminder.set.v1", { text: "Eggs", timer: 5, at: new Date(Date.now() + 700).toISOString() });
+    await new Promise((r) => setTimeout(r, 800));
+    assert.deepEqual(await invoke("platform.reminder.fire.v1", { id, due: true }), { shown: true });
+    assert.deepEqual(await invoke("platform.reminder.fire.v1", { id, due: true }), { shown: false });
+    const rang = titled(await mine(), "Eggs");
+    assert.deepEqual([rang.subtitle, titled(await read("dev.mini.platform", "reminders"), "Eggs").subtitle], ["Time is up", "Time is up"]);
+    await press(rang.action);
+    assert.deepEqual([titled(await mine(), "Eggs"), titled(await read("dev.mini.platform", "reminders"), "Eggs"), (await invoke("platform.reminder.list.v1", {})).came], [undefined, undefined, undefined]);
+    for (const r of (await invoke("platform.reminder.list.v1", {})).reminders) await invoke("platform.reminder.remove.v1", { id: r.id });
   });
   await check("Habits: add one, tick it, put it back", async () => {
     const today = () => read("dev.mini.habits", "today");
@@ -207,7 +263,6 @@ try {
     assert.ok(c, `no "${label}" among ${JSON.stringify(choices.map((x) => x.label))}`);
     return { [option]: c.value };
   };
-  const invoke = (id, input) => press({ id, input });
   await check("Recipes: choose a recipe, run it from its card, stop one, and see how it went", async () => {
     const asks = (await read("dev.mini.recipes", "run"));
     assert.deepEqual([asks.kind, asks.chosen], ["empty", { ask: "recipe" }]);

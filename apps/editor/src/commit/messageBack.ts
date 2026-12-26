@@ -40,7 +40,7 @@ export async function takeMessage(view: CommitView, data: unknown, clearWay: () 
   const given = messageGiven(data), { host } = view, workspace = mini.context?.workspace ?? "";
   if (!given) { mini.ui.toast("There was no commit message in that."); return; }
   if (given.ref && given.ref !== workspace) { mini.ui.toast("That message is for changes in another workspace. Go there first, then use it."); return; }
-  if (!view.on) { mini.ui.toast("Turn on Review and commit in Settings > Labs to use a commit message here."); return; }
+  if (!view.on) { mini.ui.toast("Turn on Review and commit in Settings › Advanced › Labs to use a commit message here."); return; }
   clearWay();
   if (!view.open) view.write();
   await host.ready(); // what was typed here last time may still be on its way from this device

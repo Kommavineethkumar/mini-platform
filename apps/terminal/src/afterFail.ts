@@ -67,8 +67,9 @@ export function nextProblem(f: Found, at: number): (Place & { at: number; of: nu
 
 // ------------------------------------------------------------------ words
 
-/** "Failed after 12s". */
-export function endedWords(ms: number): string {
+/** "Failed after 12s", or without a time where that is not known. */
+export function endedWords(ms: number | null): string {
+  if (ms === null) return "Failed";
   const t = took(ms);
   return t.startsWith("under") ? `Failed in ${t}` : `Failed after ${t}`;
 }

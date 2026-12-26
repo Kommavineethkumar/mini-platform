@@ -214,7 +214,7 @@ export function sessionCommands(w: CommandWorld, d: CommandDo): Command[] {
     out.push({ id: "session.board", title: "Put on a board", group: "Session", icon: "note", words: "canvas send hand off", run: () => d.board() });
     out.push({ id: "session.app", title: "Make an app from this", group: "Session", icon: "puzzle", words: "builder send hand off", run: () => d.app() });
   }
-  if (w.writable) out.push({ id: "session.bring", title: BRING_LABEL, group: "Session", icon: "download", keys: "B", words: "add import task board note page tab bookmark browser other apps", run: () => d.bring() });
+  if (w.writable) out.push({ id: "session.bring", title: BRING_LABEL, group: "Session", icon: "upload", keys: "B", words: "add import task board note page tab bookmark browser other apps", run: () => d.bring() });
   if (w.writable) out.push({ id: "session.addfield", title: "Go to the add field", group: "Session", icon: "plus", keys: "/", words: "new card write", run: () => d.addHere(w.addLane) });
   out.push({ id: "session.keys", title: "Keyboard shortcuts", group: "Session", icon: "keyboard", keys: "?", words: "keys help", run: () => d.keys() });
   return out;

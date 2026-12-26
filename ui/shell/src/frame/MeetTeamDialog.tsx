@@ -2,8 +2,9 @@
 // how things are with them, their usual hours in the reader's own time, and a message to them. The person writes their own words here
 // too. Nothing is kept until "Save", and the notice takes it back.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Skeleton, TextArea, markWords } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Skeleton, TextArea, Waiting, markWords, useMakesRoom } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import { LINE_MAX, NOTE_MAX, fieldOf, findMates, hoursSaid, minuteOf, myZone, nowSaid, sameSaid, saysNothing, teammates, zoneName, type About, type Hours, type Said, type Teammate } from "../state/aboutPeople";
 import { aboutFailed, aboutOf, abouts, closeTeam, crew, keepAbout, lastSaid, lookAbout, teamSheet, undoAbout } from "../state/aboutStore";
 import { peopleHere } from "../state/peopleHere";
@@ -42,13 +43,13 @@ function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: 
         {(may || mine) && (
           <section class="meet-team-me" aria-label="What you say about yourself">
             <Avatar name={scope.self?.name ?? "You"} size={28} />
-            <div class="meet-team-text"><strong>You</strong><span>{mine ? mine.does ?? "Your teammates can read how to reach you." : "Your teammates see only your name. A few words help whoever is new."}</span></div>
+            <div class="meet-team-text"><strong>You</strong><span>{mine ? mine.does ?? (mine.reach || mine.note ? "Your teammates can read how to reach you." : "Your teammates can see your usual hours.") : "Your teammates see only your name. A few words help whoever is new."}</span></div>
             {may && <Button size="sm" kind={mine ? undefined : "primary"} label={mine ? "Change what you say about yourself" : undefined} onClick={() => setWriting(true)}>{mine ? "Change" : "Introduce yourself"}</Button>}
           </section>
         )}
         <Mates scope={scope} people={people} all={all} me={me} who={back} onMeet={may && starterAppHere(STARTER_APPS.event.id) ? setMeets : undefined} />
       </> : aboutFailed.value || connection.value !== "online" ? <Empty icon="warn" title="Mini could not read your team" sub="Check your connection, then try again." action={<Button onClick={() => { aboutFailed.value = false; void lookAbout(true); }}>Try again</Button>} />
-        : <div class="meet-team-wait" role="status" aria-label={`Reading who is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>}
+        : <Waiting class="meet-team-wait" role="status" aria-label={`Reading who is in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>}
     </Dialog>
   );
 }
@@ -69,13 +70,16 @@ function Mates({ scope, people, all, me, who, onMeet }: { scope: CollabScope; pe
     <ul class="meet-team-list" ref={list} aria-label="Your teammates">
       {shown.map((m) => <Mate key={m.id} m={m} scope={scope} now={now} open={open === m.id} asks={aboutWords(topicsOf(topics, m.id))} onOpen={() => setOpen(open === m.id ? null : m.id)} onMeet={onMeet} />)}
     </ul>
-    {!found.length && <p class="meet-team-none" role="status">Nobody here goes by “{cut(q.trim(), 40)}”.</p>}
+    <SaidWhenSettled text={!q.trim() ? "" : found.length ? `${found.length} found` : `Nobody here goes by “${cut(q.trim(), 40)}”.`} />
+    {!found.length && <p class="meet-team-none">Nobody here goes by “{cut(q.trim(), 40)}”.</p>}
     {found.length > shown.length && <p class="meet-team-none">And {found.length - shown.length} more. Type a name to find them.</p>}
   </>;
 }
 
 function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammate; scope: CollabScope; now: number; open: boolean; asks: string; onOpen: () => void; onMeet?: (m: Teammate) => void }) {
   const a = m.about, says = statusOf(m.id), here = peopleHere.value.some((p) => p.id === m.id), hours = a?.hours && hoursSaid(a.hours, now);
+  const row = useRef<HTMLLIElement>(null);
+  useMakesRoom(row, open ? "open" : "", ":scope > dl");
   const mark = (text: string) => markWords(text, wordsIn(scope), (w) => { closeTeam(); openWord(w); });
   const how = [says ? statusWords(says, now) : here ? "Here now" : "", nowSaid(a?.hours, now)].filter(Boolean);
   const rows: [string, preact.ComponentChildren][] = [
@@ -85,7 +89,7 @@ function Mate({ m, scope, now, open, asks: about, onOpen, onMeet }: { m: Teammat
     ...(a?.note ? [["Good to know", mark(a.note)] as [string, preact.ComponentChildren]] : []),
   ];
   return (
-    <li data-mate={m.id}>
+    <li ref={row} data-mate={m.id}>
       <Avatar name={m.name} size={28} />
       <div class="meet-team-text">
         <strong>{m.name}</strong>

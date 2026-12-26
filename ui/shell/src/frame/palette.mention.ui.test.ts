@@ -11,7 +11,7 @@ import { handlePaletteDispatch } from "./commands";
 import { must } from "../testSupport";
 
 const A = (id: string, appId: string, appName: string) => ({ id, appId, appName, title: id, sideEffect: "none", input: { type: "object", properties: {} } });
-const ACTIONS = [A("notes.search.v1", "dev.mini.notes", "Notes"), A("notes.get.v1", "dev.mini.notes", "Notes"), A("teamboard.tasks.list.v1", "dev.mini.teamboard", "Board"), A("schedule.events.list.v1", "dev.mini.schedule", "Schedule")];
+const ACTIONS = [A("notes.search.v1", "dev.mini.notes", "Notes"), A("notes.get.v1", "dev.mini.notes", "Notes"), A("teamboard.tasks.list.v1", "dev.mini.teamboard", "Board"), A("schedule.events.list.v1", "dev.mini.schedule", "Schedule"), A("browser.bookmarks.list.v1", "dev.mini.browser", "Browser"), A("browser.kept.about.v1", "dev.mini.browser", "Browser")];
 const NOTES = [{ id: "n1", title: "Budget", text: "Rent 900" }, { id: "n2", title: "Budget plan", text: "Save more" }];
 type Call = { action: string; input: Record<string, unknown> };
 const calls: Call[] = [];
@@ -23,6 +23,8 @@ vi.mock("../api/client", async (orig) => {
     if (action === "notes.search.v1") return { notes: NOTES.filter((n) => n.title.toLowerCase().includes(String(input.query).toLowerCase())).map(({ id, title }) => ({ id, title })) };
     if (action === "notes.get.v1") return { note: noteGone ? null : NOTES.find((n) => n.id === input.id) };
     if (action === "teamboard.tasks.list.v1") return { tasks: String(input.query).toLowerCase().startsWith("ren") || input.query === "Renew passport" ? [{ id: "t1", title: "Renew passport", notes: "Form A", due: "2026-12-30", column: "todo" }] : [] };
+    if (action === "browser.bookmarks.list.v1") return { bookmarks: [{ id: "b1", title: "Rail prices", url: "https://rail.test/" }] };
+    if (action === "browser.kept.about.v1") return { sections: [{ id: "bookmark", items: [{ id: "b1" }] }] };
     return { events: [] };
   };
   return { ...m, api: { ...m.api, actions: async () => ACTIONS, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, proactive: true, windowDays: 30, apps: [] }), usageRecord: async () => ({}),
@@ -57,6 +59,33 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); paletteOpen.value = false; apps.value = []; contexts.value = null as never; protection.value = null; localStorage.clear(); Object.assign(window, { ipc: undefined, __MINI__: undefined }); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+describe("a thing named without @", () => {
+  it("is offered under the first way to ask, and goes along only when it is added", async () => {
+    await open();
+    await type("summarise budget plan");
+    const at = rows().indexOf("Add “Budget plan” to your question");
+    expect(rows()[at - 1]).toMatch(/^Ask the agent/);
+    expect(rows()[at + 1]).toBe("Answer here");
+    expect(root.querySelector('.pal-root [role="option"][aria-selected="true"] .a')?.textContent).not.toContain("Add");
+    const row = must([...root.querySelectorAll<HTMLElement>('.pal-root [role="option"]')][at], "row");
+    await act(async () => { row.click(); }); await flush(20);
+    expect(field().value).toBe("summarise @Budget plan ");
+    expect(chips()).toEqual(["Budget plan"]);
+    expect(openView).not.toHaveBeenCalled();
+  });
+  it("is not offered for a name that nothing has", async () => {
+    await open();
+    await type("summarise budget pla");
+    expect(rows().filter((r) => r?.startsWith("Add “"))).toEqual([]);
+  });
+});
+
+it("a bookmark goes with a question as its address", async () => {
+  await open();
+  await type("Is it cheaper than @rail"); await key("Enter"); await key("Enter");
+  await vi.waitFor(() => expect(openView).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ attachments: [{ kind: "page", label: "Rail prices", url: "https://rail.test/" }] }) })));
+});
 
 describe("the list behind @", () => {
   it("offers things of that name in the launcher's listbox, and Return adds one to the question", async () => {

@@ -76,7 +76,7 @@ const inNote = (all: readonly Bring[], put: readonly Bring[], noteId: string, he
 
 export async function startMeeting(input: MeetingStartInput, ctx: WorkerCtx, store: MeetingStore): Promise<MeetingStartOutput> {
   const workspace = ctx.context.workspace;
-  if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== workspace) throw new Error("Workspace changed; return to the original workspace to take notes.");
+  if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to take notes."), { code: "conflict" });
   const m = meetingOf(input, input?.start), asked = meetingFacts(input, m);
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const { raw, meetings, rawBring, bring } = await book(ctx);
@@ -93,8 +93,8 @@ export async function startMeeting(input: MeetingStartInput, ctx: WorkerCtx, sto
     const now = Date.now(), id = newId(now), key = KEY_PREFIX + id;
     const made: Note = { id, text: begun.text, pinned: false, createdAt: now, updatedAt: now };
     const checks: Record<string, unknown> = { [MEETING_KEY]: asRead(raw), [BRING_KEY]: asRead(rawBring), [key]: { present: false } };
-    const entries: Record<string, unknown> = { [MEETING_KEY]: stored(remember(meetings, { ...m, noteId: id, at: now })), [key]: made };
-    if (waiting.length) entries[BRING_KEY] = storedBring(keptLines(inNote(bring, waiting, id, !asked.agenda.length), now));
+    const entries: Record<string, unknown> = { [MEETING_KEY]: stored(remember(meetings, { ...m, noteId: id, at: now }), raw), [key]: made };
+    if (waiting.length) entries[BRING_KEY] = storedBring(keptLines(inNote(bring, waiting, id, !asked.agenda.length), now), rawBring, now);
     if (from && begun.last !== undefined) {
       checks[KEY_PREFIX + from.id] = { present: true, value: from };
       entries[KEY_PREFIX + from.id] = stampWriter(from, { ...from, text: begun.last, updatedAt: now }, byAgent(ctx.actor));
@@ -104,12 +104,12 @@ export async function startMeeting(input: MeetingStartInput, ctx: WorkerCtx, sto
     await store.publish();
     return { noteId: id, created: true, moved: begun.moved.length, ...(waiting.length ? { brought: waiting.length } : {}) };
   }
-  throw new Error("Your notes kept changing while this one was being made, so nothing was changed. Try again.");
+  throw Object.assign(new Error("Your notes kept changing while this one was being made, so nothing was changed. Try again."), { code: "conflict" });
 }
 
 const changing = () => new Error("Your notes kept changing meanwhile, so nothing was changed. Try again.");
 const moved = (input: { expectedWorkspace?: string } | undefined, ctx: WorkerCtx) => {
-  if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace and try again.");
+  if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace and try again."), { code: "conflict" });
 };
 
 /** Puts one line on a meeting's list: into its note when there is one, else it waits for the note. The same line twice is one. */
@@ -123,20 +123,20 @@ export async function addToMeeting(input: MeetingAddInput, ctx: WorkerCtx, store
     // On the list already: still waiting for a note, or still in this one as it was put there.
     if (was && (note ? was.noteId === note.id && hasLine(note.text, was.line) : !was.noteId)) return { id: mine.id, added: false, waiting: !note, ...(note ? { noteId: note.id } : {}) };
     const others = bring.filter((b) => b.id !== mine.id), waiting = forMeeting(others, mine).filter((b) => !b.noteId);
-    if ((note ? bringCount(note.text) : 0) + waiting.length >= PER_MEETING) throw new Error(STAYS.full);
+    if ((note ? bringCount(note.text) : 0) + waiting.length >= PER_MEETING) throw Object.assign(new Error(STAYS.full), { code: "conflict" });
     const checks: Record<string, unknown> = { [MEETING_KEY]: asRead(raw), [BRING_KEY]: asRead(rawBring) }, entries: Record<string, unknown> = {};
     let lines = [...others, mine];
     if (note) {
-      if (stays(note, ctx)) throw new Error(STAYS.readOnly);
+      if (stays(note, ctx)) throw Object.assign(new Error(STAYS.readOnly), { code: "conflict" });
       // Anything that waited while this note was in Trash goes in with it.
       const put = [...waiting, mine], next = putLines(note.text, put.map((b) => b.line));
-      if (next.text.length > MAX_TEXT) throw new Error("The notes of this meeting have no room for another line.");
+      if (next.text.length > MAX_TEXT) throw Object.assign(new Error("The notes of this meeting have no room for another line."), { code: "conflict" });
       lines = inNote(lines, put, note.id, next.head);
       await store.keep(note, next.text).catch(() => { /* a line more is easy to take out again */ });
       checks[KEY_PREFIX + note.id] = { present: true, value: note };
       entries[KEY_PREFIX + note.id] = stampWriter(note, { ...note, text: next.text, updatedAt: now }, byAgent(actor));
     }
-    entries[BRING_KEY] = storedBring(keptLines(lines, now));
+    entries[BRING_KEY] = storedBring(keptLines(lines, now), rawBring, now);
     if (!await writeAsRead(ctx, checks, entries, "Update Mini to bring something up in a meeting.")) continue;
     ctx.log("to bring up", mine.id, note ? "in the note" : "waiting");
     if (note) await store.publish();
@@ -148,7 +148,7 @@ export async function addToMeeting(input: MeetingAddInput, ctx: WorkerCtx, store
 /** Takes a line that was added back, only while it still reads as it was put there, and only for the app that added it or the person. */
 export async function undoAdd(input: MeetingUndoInput, ctx: WorkerCtx, store: MeetingStore): Promise<MeetingUndoOutput> {
   moved(input, ctx);
-  if (typeof input?.id !== "string") throw new Error('"id" must be the one the line was added with');
+  if (typeof input?.id !== "string") throw Object.assign(new Error('"id" must be the one the line was added with'), { code: "invalid_input" });
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const { rawBring, bring } = await book(ctx);
     const was = bring.find((b) => b.id === input.id && (ctx.actor.kind !== "app" || fromPerson(ctx.actor) || b.by === ctx.actor.appId));
@@ -168,7 +168,7 @@ export async function undoAdd(input: MeetingUndoInput, ctx: WorkerCtx, store: Me
       checks[KEY_PREFIX + found.id] = { present: true, value: found };
       entries[KEY_PREFIX + found.id] = stampWriter(found, { ...found, text, updatedAt: now }, byAgent(ctx.actor));
     }
-    entries[BRING_KEY] = storedBring(left);
+    entries[BRING_KEY] = storedBring(left, rawBring, now);
     if (!await writeAsRead(ctx, checks, entries, "Update Mini to undo this.")) continue;
     if (was.noteId) await store.publish();
     return { removed: true };

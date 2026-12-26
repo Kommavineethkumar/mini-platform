@@ -36,7 +36,7 @@ describe("approvalsWidget", () => {
     expect(w.items!.map((i) => i.id)).toEqual(["c", "b", "d", "a"]);
     expect(w.items!.every((i) => i.private === true && i.icon === "hand")).toBe(true);
     expect(w.items![0]).toMatchObject({ tint: "danger", subtitle: "High risk · waiting 19675 days · Priya", open: { params: { section: "approvals", request: "c" } } });
-    expect(w.items![3]!.tint).toBeUndefined();
+    expect(w.items![3].tint).toBeUndefined();
     expect(w.glance).toEqual({ text: "4 waiting", icon: "hand", tint: "danger" });
     expect(w.footer!.text).toBe("Open approvals · Acme");
     expect([w.value, w.subtitle]).toEqual([4, "waiting"]);
@@ -53,7 +53,7 @@ describe("approvalsWidget", () => {
   it("copes with one item, missing fields and hostile text", () => {
     const w = approvalsWidget([{ status: "pending", summary: "<img src=x onerror=alert(1)>\n" + "y".repeat(500), user: null, risk: 7, createdAt: "soon", id: 12 } as never], "O\u0000rg", NOW);
     expect(w.items).toHaveLength(1);
-    const it = w.items![0]!;
+    const it = w.items![0];
     expect([...it.title].length).toBeLessThanOrEqual(90);
     expect(it.title).not.toContain("\n");
     expect(it.subtitle).toBeUndefined();
@@ -94,7 +94,7 @@ describe("organisationWidget", () => {
   it("shows the counts an administrator can read and the teams", () => {
     const w = organisationWidget({ name: "Acme", role: "admin", overview, teams: [{ name: "Design" }, { name: "Build" }] }, NOW);
     expect(w.items!.map((i) => [i.id, i.badge])).toEqual([["members", "24"], ["invited", "2"], ["devices", "1"], ["approvals", "3"], ["teams", "2"]]);
-    expect(w.subtitle).toBe("Acme · Admin");
+    expect([w.value, w.subtitle, w.footer?.text]).toEqual([6, "to review", "Open the Portal · Acme"]);
     expect(w.glance).toEqual({ text: "6 to review", icon: "org", tint: "warn" });
     valid(w);
   });
@@ -102,13 +102,15 @@ describe("organisationWidget", () => {
     const w = organisationWidget({ name: "Acme", role: "member", overview: null, teams: [{}] }, NOW);
     expect(w.items!.map((i) => i.id)).toEqual(["teams"]);
     expect(w.glance).toEqual({ text: "Acme", icon: "org" });
+    // A card leads with a figure: it has to say of what, not how many rows there are.
+    expect([w.value, w.subtitle]).toEqual([1, "team"]);
     valid(w);
   });
   it("reads a numeric overview, no teams at all and an unknown role", () => {
     const w = organisationWidget({ name: "Acme", role: "wizard", overview: { members: 5, pendingApprovals: 0 }, teams: null }, NOW);
     expect(w.items!.map((i) => [i.id, i.badge])).toEqual([["members", "5"], ["approvals", "0"]]);
     expect(w.items!.find((i) => i.id === "approvals")!.tint).toBeUndefined();
-    expect(w.subtitle).toBe("Acme");
+    expect([w.value, w.subtitle]).toEqual([5, "members"]);
     valid(w);
   });
   it("is empty without a name, truncates a long one and ignores nonsense counts", () => {
@@ -149,7 +151,7 @@ describe("worker: portal.widget.approvals.v1", () => {
     for (const context of [{ workspace: "local:one" }, { account: "a", workspace: "local:x", org: "a/o" }]) {
       const f = fake({}, context);
       const w = await run({}, f.ctx);
-      expect(w.empty?.text).toBe("Connect an account in Mini to see this.");
+      expect(w.empty?.text).toBe("Open a team workspace to see this, or connect an account.");
       expect(f.calls).toEqual([]);
     }
   });
@@ -189,7 +191,7 @@ describe("worker: portal.widget.organisation.v1", () => {
     expect((await run({}, a.ctx)).kind).toBe("list");
   });
   it("is the connect message with no account and an error when the org itself cannot be read", async () => {
-    expect((await run({}, fake({}, { workspace: "local:x" }).ctx)).empty?.text).toBe("Connect an account in Mini to see this.");
+    expect((await run({}, fake({}, { workspace: "local:x" }).ctx)).empty?.text).toBe("Open a team workspace to see this, or connect an account.");
     await expect(run({}, fake({ "orgs/org_9": { status: 500 } }).ctx)).rejects.toThrow();
   });
 });

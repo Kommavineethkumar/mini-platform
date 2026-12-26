@@ -6,14 +6,16 @@ import { Button, Icon, LinkButton, ListRow, Skeleton, Waiting } from "@mini/kit"
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { KEY, type Recipe, formatWhen } from "../core";
-import { fillFor } from "../events";
+import { PAGE_EVENT, fillFor } from "../events";
+import { tickedIn } from "../pageWords";
 import { eventOf, waitWords } from "../when";
 import { type Answering, eventAnswers } from "../whenFire";
 import { NO_SCHEDULE } from "../whenHost";
-import { TRY_FIRST, type TryDay, type TryLook, type TryStart, askAhead, lookAhead, lookAtFiles, madeUp, oneOf } from "../whenTry";
+import { TRY_FIRST, type TryDay, type TryLook, type TryStart, askAhead, lookAhead, lookAtFiles, lookAtPages, madeUp, oneOf } from "../whenTry";
 import { explain } from "./api";
 import { PracticePanel, usePractice } from "./Practice";
 import { ReadableValue } from "./Readable";
+import { watchedPages } from "./pageWatches";
 import { folderProblem } from "./When";
 
 /** The routine as it is in the form right now. */
@@ -50,8 +52,15 @@ async function look(g: TryGiven): Promise<TryLook> {
     if (!found) throw new Error("Schedule could not read your events just now.");
     return found;
   }
+  if (g.routine.triggerOnEvent === PAGE_EVENT) {
+    const found = lookAtPages(g.routine, await watchedPages(Object.keys(tickedIn(PAGE_EVENT, g.routine.eventInputs ?? {})).length > 0), now);
+    if (found) return found;
+  }
   return madeUp(g.routine, g.recipe, now);
 }
+
+/** The one page there is to try it on: seen through at once, with nothing to choose from. */
+const only = (l: TryLook | null): TryStart | undefined => (l?.pages && l.starts.length === 1 ? l.starts[0] : undefined);
 
 export function useWhenTry() {
   const [given, setGiven] = useState<TryGiven | null>(null);
@@ -62,7 +71,7 @@ export function useWhenTry() {
   const read = (g: TryGiven) => {
     const mine = ++asked.current;
     setGiven(g); setFound(null); setError(null); setPicked(null);
-    look(g).then((l) => { if (mine === asked.current) setFound(l); }, (e: unknown) => { if (mine === asked.current) setError((e as Error).message); });
+    look(g).then((l) => { if (mine === asked.current) { setFound(l); setPicked(only(l) ?? null); } }, (e: unknown) => { if (mine === asked.current) setError((e as Error).message); });
   };
   useEffect(() => () => { asked.current++; }, []);
 
@@ -81,8 +90,9 @@ export function useWhenTry() {
   /** Back from one start to the list it was picked from, or to the form. */
   const last = useRef<string | null>(null);
   const back = () => {
-    if (picked) { last.current = picked.key; setPicked(null); return; }
+    if (picked && !only(found)) { last.current = picked.key; setPicked(null); return; }
     asked.current++;
+    setPicked(null);
     setGiven(null);
   };
   // The sheet keeps the first Escape handler it was given, so what Escape does now is asked here.
@@ -139,8 +149,8 @@ function Look({ g, found, error, from, onPick, onAgain }: { g: TryGiven; found: 
   useLayoutEffect(() => { if (from) (box.current?.querySelector<HTMLElement>(`[data-start="${CSS.escape(from)}"]`) ?? box.current)?.focus(); }, []);
   const row = (s: TryStart) => (
     <ListRow key={s.key} data-start={s.key} wrap onClick={() => onPick(s)} trail={<Icon name="right" size={12} />}
-      title={found?.madeUp ? s.name : <><span class="wt-at">{formatWhen(s.at, g.tz, Date.now())},</span> for {madeFor(s)}</>}
-      sub={found?.madeUp ? "Made up. See what it would do" : s.runs > 1 ? `${s.runs} runs, one for each file` : undefined} />
+      title={found?.madeUp || found?.pages ? s.name : <><span class="wt-at">{formatWhen(s.at, g.tz, Date.now())},</span> for {madeFor(s)}</>}
+      sub={found?.madeUp ? "Made up. See what it would do" : found?.pages ? "See what it would do" : s.runs > 1 ? `${s.runs} runs, one for each file` : undefined} />
   );
   return (
     <section ref={box} tabIndex={-1} class="wt" aria-label="What would start it">
@@ -192,6 +202,7 @@ function Through({ g, s, madeUp }: { g: TryGiven; s: TryStart; madeUp: boolean }
     <section ref={box} tabIndex={-1} class="wt" aria-label="What it would do">
       {madeUp && <div class="rc-sub">This example is made up, so a step that looks for it finds nothing.</div>}
       {which && <div class="rc-sub">{which}</div>}
+      {s.said && <div class="rc-sub">{s.said}</div>}
       {Object.keys(filled).length > 0 && <div class="rc-group"><div class="cap">It would be given</div><ReadableValue value={filled} options={{ exact: true }} /></div>}
       <PracticePanel p={p} stays />
       {p.practice?.result?.agent?.reached && <div class="rc-sub">Mini’s agent asks you before it changes anything in a run like this.</div>}

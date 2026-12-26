@@ -1,14 +1,15 @@
-// What people left on the cards of the shared deck on screen, what they ask about them, and the cards that wait for an answer (ways.ts, checks.ts, wanted.ts), followed while it is.
+// What people left on the cards of the shared deck on screen, what they ask about them, the web page they are from, and the cards that wait for an answer (ways.ts, checks.ts, page.ts, wanted.ts), followed while it is.
 import { type Check, checkEntry, checkOf, leftProblem } from "./checks";
 import { dayOf } from "./days";
 import { type Pair, tidy } from "./decks";
+import { type CardPage, pageEntry, pageOf, type PageValue, type WebPage } from "./page";
 import { saying } from "./team";
 import { newTag, useTeamRoom } from "./teamRoom";
 import type { TeamDecks } from "./useTeamDecks";
 import { sameFront, type Wanted, WANTED_MAX, wantedEntry, wantedOf, type WantedValue } from "./wanted";
 import { tidyWay, type Way, wayEntry, waysOf, waysRoom, type WayValue } from "./ways";
 
-type Left = WayValue | Check | WantedValue;
+type Left = WayValue | Check | WantedValue | PageValue;
 /** A card with its id in the shared deck. */
 export type SharedCard = Pair & { id: string };
 export interface Ways {
@@ -18,6 +19,10 @@ export interface Ways {
   of: (card: string) => Way[];
   /** Leaves the person's own, or with "" takes it back. */
   leave: (card: string, text: string) => Promise<void>;
+  /** The web page a card is from. */
+  pageOf: (card: string) => CardPage | undefined;
+  /** Keeps it for everyone, or with null takes it away. Answers with the way back. */
+  setPage: (card: string, page: WebPage | null) => Promise<() => Promise<void>>;
   /** The question about a card, or who said that it is right. */
   check: (card: SharedCard) => Check | undefined;
   /** Asks about it, says that it is right, or with null takes that back. Answers with the way back. */
@@ -52,6 +57,15 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
         else if (room.get(id)) await room.remove(id);
       } catch { throw away(); }
       if (way) team.did(link.id, "left a way to remember a card");
+    },
+    pageOf: (card) => pageOf(rs.entries, card),
+    setPage: async (card, page) => {
+      const id = pageEntry(card), was = room.get(id)?.value, now = await put(id, page ? { ...page, who } : undefined);
+      if (page) team.did(link.id, "added the page a card is from");
+      return async () => {
+        if ((room.get(id)?.seq ?? 0) !== now) throw new Error("Somebody else changed the page since. Theirs stands.");
+        await put(id, was);
+      };
     },
     check: (card) => checkOf(rs.entries, card.id, card),
     setCheck: async (card, to) => {

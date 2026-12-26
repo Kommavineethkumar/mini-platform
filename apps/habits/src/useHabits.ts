@@ -1,15 +1,18 @@
 // The view's copy of the habits: read through the actions, patched the moment something is pressed, and read again when the data
 // changed elsewhere, when the day turns, and when the view comes back on screen.
 import { mini } from "@mini/sdk";
+import { homeWeek } from "@mini/types/region";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, localDay } from "./days";
-import type { Actions } from "./worker";
+import type { DaysOffView } from "./daysOff";
+import { LET_GO, letGoIn, WEEK, weekIn } from "./store";
+import type { Actions, Mend } from "./worker";
 
 const actions = mini.typed<Actions>();
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
 
-export interface Lists { date: string; habits: HabitView[]; stopped: HabitView[]; /** How many can still be brought back. */ deleted: number }
+export interface Lists { date: string; habits: HabitView[]; stopped: HabitView[]; /** How many can still be brought back. */ deleted: number; /** Runs that ended lately and can be put right, the longest first. */ mends: Mend[]; /** Days off that are on or to come. */ daysOff: DaysOffView[] }
 type Input<K extends keyof Actions> = Actions[K]["input"];
 /** The actions that change one habit and answer it as it is now. */
 type Change = "habits.tick.v1" | "habits.skip.v1" | "habits.update.v1";
@@ -17,6 +20,18 @@ type Change = "habits.tick.v1" | "habits.skip.v1" | "habits.update.v1";
 /** How long after a change elsewhere the lists are read again, so several at once are one read. */
 const SETTLE_MS = 120;
 const DAY_CHECK_MS = 20_000;
+
+/** Keeps the day this person's weeks begin on where the worker finds it, so a week starts there as it does in Schedule. */
+async function keepWeek(): Promise<void> {
+  const { first } = homeWeek(), { value } = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: WEEK });
+  if (weekIn({ first }) !== weekIn(value)) await mini.cap("storage.kv", "set", { key: WEEK, value: { v: 1, first } });
+}
+
+/** Remembers that the person let this run go, or, for the way back, that they did not. It is not asked about again. */
+export async function letGo({ id, date }: Pick<Mend, "id" | "date">, gone: boolean): Promise<void> {
+  const { [id]: _was, ...days } = letGoIn((await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LET_GO })).value);
+  await mini.cap("storage.kv", "set", { key: LET_GO, value: { v: 1, days: gone ? { ...days, [id]: date } : days } });
+}
 
 export function useHabits() {
   const [lists, setLists] = useState<Lists | null>(null);
@@ -29,6 +44,8 @@ export function useHabits() {
   const load = useCallback(async (): Promise<void> => {
     const at = started.current;
     try {
+      // The list matters more than the day its weeks begin on.
+      await keepWeek().catch(() => {});
       const out = await actions.call("habits.list.v1", {});
       // Something was pressed while this was read: what is on screen is newer, so read once more after it.
       if (running.current) { again.current = true; return; }

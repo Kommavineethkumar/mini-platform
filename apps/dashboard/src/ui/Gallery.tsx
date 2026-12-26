@@ -4,7 +4,6 @@ import { NotYet } from "../core/firstAnswer";
 import { builtinSpec, builtinsFor } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
-import { normalizeWidgetData } from "../core/data";
 import type { Instance, JsonSchema, Size, WidgetDecl, WidgetRef } from "../core/types";
 import { asDashError } from "../client";
 import type { Store, WState } from "../store";
@@ -66,12 +65,12 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
 /** A card drawn at its real cell size with the kit's widget card (as on the grid), scaled down to fit the preview pane. */
 export function PreviewCard({ inst, st, title, width = 340, act }: { inst: Instance; st: WState; title: string; width?: number; act: Actions }) {
   const store = useStore();
-  const { w: cw, h: ch } = cellsFor(inst.size, 4);
+  const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
+  const { w: cw, h: ch } = cellsFor(inst.size, 4, bare);
   const cell = 170; // a cell in the real grid is about this wide
   const W = cw * cell + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
   const k = Math.min(1, width / W);
   const v = tileView(store, inst, st, act, () => void 0);
-  const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
   return (
     <div class="pv-wrap" style={{ width: W * k, height: H * k }}>
       <section class={`w pv${bare ? " bare" : ""}`} data-size={inst.size} style={{ width: W, height: H, transform: `scale(${k})`, transformOrigin: "0 0" }}>
@@ -95,6 +94,10 @@ function ChosenPreview({ entry, size, input, liveInput, nonce }: {
 /** Past this many apps, the gallery's app list shows the busiest ones and folds the rest under "More apps". */
 const GALLERY_APPS = 10;
 
+/** How long the typing rests before the first widget found is previewed. */
+const REST_MS = 250;
+const matches = (e: Entry, q: string, app: string): boolean => (app === "*" || e.appId === app) && (!q.trim() || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(q.trim().toLowerCase()));
+
 export function Gallery() {
   const store = useStore();
   useEffect(() => { void store.loadPinnable(); }, []);
@@ -107,6 +110,9 @@ export function Gallery() {
   useLayoutEffect(() => {
     if (picked && !sel) setPicked(undefined);
   }, [picked, sel]);
+  // What a search or another app leaves out of the list is not the one to add: the first that is left takes its place, once the typing rests.
+  const narrowed = useRef(false);
+  const narrow = (words: string, from: string) => { narrowed.current = true; setQ(words); setApp(from); if (sel && !matches(sel, words, from)) setPicked(undefined); };
   const [size, setSize] = useState<Size>("m");
   const [raw, setRaw] = useState<Raw>({});
   const [nonce, setNonce] = useState(0);
@@ -116,7 +122,7 @@ export function Gallery() {
   const ranked = useMemo(() => apps.length > GALLERY_APPS ? [...apps].sort((a, b) => b[1].n - a[1].n || a[1].name.localeCompare(b[1].name)) : apps, [apps]);
   const folded = ranked.length > GALLERY_APPS ? ranked.slice(GALLERY_APPS - 1) : [];
   const listed = !folded.length || allApps || folded.some(([id]) => id === app) ? ranked : ranked.slice(0, GALLERY_APPS - 1);
-  const shown = all.filter((e) => (app === "*" || e.appId === app) && (!q.trim() || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const shown = all.filter((e) => matches(e, q, app));
   const fields = useMemo(() => fieldsOf(sel?.schema), [sel?.key]);
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
   const input = fields.length && !Object.keys(built.errors).length ? built.value : undefined;
@@ -134,23 +140,31 @@ export function Gallery() {
     modal.value = null;
   };
   useEffect(() => { if (!sel && shown.length) choose(shown[0]); }, []);
+  useEffect(() => {
+    if (sel || !shown[0] || !narrowed.current) return;
+    const t = setTimeout(() => choose(shown[0]), REST_MS);
+    return () => clearTimeout(t);
+  }, [q, app]);
+
+  // In a filled search box, Escape empties it first, as in the catalog.
+  const onEscape = () => { if (q && document.activeElement?.matches(".gal-apps input")) narrow("", app); else modal.value = null; };
 
   return (
-    <Modal title="Add a widget" sub="Widgets show what your apps know. Pick one to preview it with your own data." width={980} onClose={() => (modal.value = null)}
+    <Modal title="Add a widget" sub="Widgets show what your apps know. Pick one to preview it with your own data." width={980} onClose={() => (modal.value = null)} onEscape={onEscape}
       footer={<>
         <Button kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own…</Button>
-        <span style={{ flex: 1 }} />
+        <span class="m-gap" />
         {sel && <Segmented<Size> label="Size" items={sel.sizes.map((s) => ({ value: s, label: s.toUpperCase() }))} value={size} onChange={setSize} />}
         <Button onClick={() => (modal.value = null)}>Cancel</Button>
         <Button kind="primary" icon="plus" disabled={!sel || Object.keys(built.errors).length > 0} onClick={add}>Add to dashboard</Button>
       </>}>
       <div class="gal">
         <nav class="gal-apps" aria-label="Apps" data-mini-region="gallery/apps" data-mini-region-label="Gallery apps">
-          <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
+          <Field value={q} onInput={(v) => narrow(v, app)} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
           <ul>
-            <li><button type="button" class="ga" aria-current={app === "*"} onClick={() => setApp("*")}><span>All widgets</span><span class="num">{all.length}</span></button></li>
+            <li><button type="button" class="ga" aria-current={app === "*"} onClick={() => narrow(q, "*")}><span>All widgets</span><span class="num">{all.length}</span></button></li>
             {listed.map(([id, a]) => (
-              <li><button type="button" class="ga" aria-current={app === id} onClick={() => setApp(id)}>
+              <li><button type="button" class="ga" aria-current={app === id} onClick={() => narrow(q, id)}>
                 {id === DASH_APP ? <Icon name="grid" size={14} /> : <AppIcon src={store.host.appIconUrl(id)} size={14} />}<span class="ga-n">{a.name}</span><span class="num">{a.n}</span>
               </button></li>
             ))}
@@ -163,11 +177,11 @@ export function Gallery() {
           {store.declsNote.value && <p class="muted gal-note">{store.declsNote.value}</p>}
         </nav>
         <div class="gal-list" role="listbox" aria-label="Widgets" data-mini-region="gallery/list" data-mini-region-label="Gallery widgets">
-          {shown.length === 0 && <EmptyPanel size="compact" fill icon="search" title={<>No widgets match “{q}”.</>} action={{ label: "Clear search", onClick: () => { setQ(""); setApp("*"); } }} />}
+          {shown.length === 0 && <EmptyPanel size="compact" fill icon="search" title={<>No widgets match “{q}”.</>} action={{ label: "Clear search", onClick: () => narrow("", "*") }} />}
           {shown.map((e) => (
             <button type="button" role="option" aria-selected={sel?.key === e.key} class="gc" onClick={() => choose(e)} onDblClick={() => { choose(e); }}>
               <span class="gc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={16} /> : <AppIcon src={e.iconUrl!} size={16} />}</span>
-              <span class="gc-tx"><span class="gc-t">{e.title}</span><span class="gc-d">{e.description || e.appName}</span></span>
+              <span class="gc-tx"><span class="gc-t">{e.title}</span><span class="gc-d" title={e.description || e.appName}>{e.description || e.appName}</span></span>
               <span class="gc-s">{e.pinned ? "Action" : e.sizes.map((s) => s.toUpperCase()).join(" ")}</span>
             </button>
           ))}

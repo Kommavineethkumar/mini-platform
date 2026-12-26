@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlatformKind } from "@mini/kit";
-import { ariaKeys, BINDINGS, findBindings, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
+import { ariaKeys, BINDINGS, COMMENT_KEYS, findBindings, matchCommentKey, matchKey, shownKeys, spokenKeys, type CommandId, type KeyBinding, type KeyLike } from "../src/keys";
 
 const ctx = { ready: true, typing: false, view: "page", presenting: false } as const;
 const k = (key: string, m: Partial<KeyLike> = {}): KeyLike => ({ key, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...m });
@@ -47,6 +47,37 @@ describe("key table", () => {
     expect(matchKey(k("f"), ctx)).toBeNull();
   });
   it("lets Shift through on plain keys", () => expect(matchKey(k("+", { shiftKey: true }), ctx)).toBe("sizeUp"));
+  it("with words selected, Shift with an arrow, Home or End is left to take more of them", () => {
+    for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) {
+      expect(matchKey(k(key, { shiftKey: true }), { ...ctx, selecting: true })).toBeNull();
+      expect(matchKey(k(key), { ...ctx, selecting: true })).not.toBeNull();
+      expect(matchKey(k(key, { shiftKey: true }), ctx)).not.toBeNull();
+    }
+  });
+  it("M selects a paragraph in both views", () => {
+    expect(matchKey(k("m"), { ...ctx, view: "reflow" })).toBe("selectText");
+    expect(matchKey(k("m"), ctx)).toBe("selectText");
+  });
+  it("Ctrl or ⌘ with plus, minus and 0 zooms, however the keyboard types plus, and also from a field", () => {
+    for (const m of [{ ctrlKey: true }, { metaKey: true }]) for (const c of [ctx, { ...ctx, typing: true }]) {
+      expect(matchKey(k("=", m), c)).toBe("sizeUp");
+      expect(matchKey(k("+", { ...m, shiftKey: true }), c)).toBe("sizeUp");
+      expect(matchKey(k("+", m), c)).toBe("sizeUp");
+      expect(matchKey(k("-", m), c)).toBe("sizeDown");
+      expect(matchKey(k("0", m), c)).toBe("zoomReset");
+    }
+    expect(matchKey(k("=", { ctrlKey: true, altKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("0", { ctrlKey: true }), { ...ctx, view: "reflow" })).toBeNull();
+  });
+  it("F3 and Ctrl+G go to the next match, Shift+F3 to the one before, also from the find field", () => {
+    for (const c of [ctx, { ...ctx, typing: true }]) {
+      expect(matchKey(k("F3"), c)).toBe("findNext");
+      expect(matchKey(k("F3", { shiftKey: true }), c)).toBe("findPrev");
+      expect(matchKey(k("g", { ctrlKey: true }), c)).toBe("findNext");
+    }
+    // Ctrl+Shift+G is Mini's own.
+    expect(matchKey(k("G", { ctrlKey: true, shiftKey: true }), ctx)).toBeNull();
+  });
   it("only Escape works while presenting", () => {
     const p = { ...ctx, presenting: true };
     expect(matchKey(k("r"), p)).toBeNull(); expect(matchKey(k("s"), p)).toBeNull(); expect(matchKey(k("Escape"), p)).toBe("escape");
@@ -76,7 +107,7 @@ describe("key table", () => {
   it("ariaKeys expands Mod", () => {
     expect(ariaKeys("find")).toBe("Control+F Meta+F /");
     expect(ariaKeys("toggleSidebar")).toBe("S");
-    expect(ariaKeys("sizeUp")).toBe("+ =");
+    expect(ariaKeys("sizeUp")).toBe("+ = Control++ Meta++");
   });
 });
 
@@ -84,7 +115,7 @@ describe("key table", () => {
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, goBack: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, bookmark: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
-  toggleSidebar: true, find: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
+  toggleSidebar: true, find: true, findNext: true, findPrev: true, selectText: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true, draw: true,
 };
 
 describe("presenting key (Task 18)", () => {
@@ -186,9 +217,9 @@ describe("spokenKeys (17c-k)", () => {
       expect(spokenKeys("prev", p)).toEqual(["P", "left bracket", "Left arrow"]);
       expect(spokenKeys("first", p)).toEqual(["Home"]);
       expect(spokenKeys("last", p)).toEqual(["End"]);
-      expect(spokenKeys("sizeUp", p)).toEqual(["plus", "equals"]);
-      expect(spokenKeys("sizeDown", p)).toEqual(["minus", "underscore"]);
-      expect(spokenKeys("zoomReset", p)).toEqual(["0"]);
+      expect(spokenKeys("sizeUp", p)).toEqual(["plus", "equals", p === "mac" ? "Command plus" : "Control plus"]);
+      expect(spokenKeys("sizeDown", p)).toEqual(["minus", "underscore", p === "mac" ? "Command minus" : "Control minus"]);
+      expect(spokenKeys("zoomReset", p)).toEqual(["0", p === "mac" ? "Command 0" : "Control 0"]);
       expect(spokenKeys("rotateRight", p)).toEqual(["Shift R"]);
       expect(spokenKeys("shortcuts", p)).toEqual(["question mark"]);
       expect(spokenKeys("escape", p)).toEqual(["Escape"]);
@@ -289,6 +320,19 @@ describe("findBindings: the sheet's Find a shortcut field (APP-READER-12)", () =
     expect(ids("0")).toEqual(["zoomReset"]);
     expect(ids("+")).toEqual(["sizeUp"]);
     expect(ids("f", "windows")).toEqual(["find"]);
-    expect(ids("pr")).toEqual(["prev", "present", "properties", "print"]);
+    expect(ids("pr")).toEqual(["prev", "present", "findPrev", "properties", "print"]);
+  });
+});
+
+describe("from one open comment to the next (Labs)", () => {
+  it("takes keys that nothing else has, plain, and not while typing or presenting", () => {
+    expect(COMMENT_KEYS.flatMap((b) => b.keys).map((key) => matchKey(k(key), ctx))).toEqual([null, null]);
+    expect([matchCommentKey(k("."), ctx), matchCommentKey(k(","), { ...ctx, view: "reflow" })]).toEqual(["nextComment", "prevComment"]);
+    for (const [key, at] of [[k("."), { typing: true }], [k("."), { presenting: true }], [k("."), { ready: false }], [k(".", { metaKey: true }), {}], [k(",", { ctrlKey: true }), {}], [k(",", { altKey: true }), {}], [k("x"), {}]] as const) expect(matchCommentKey(key, { ...ctx, ...at })).toBeNull();
+  });
+  it("is on the sheet only with a review, in words too", () => {
+    expect(findBindings("open comment", "mac").map((b) => b.id)).toEqual([]);
+    expect(findBindings("open comment", "mac", COMMENT_KEYS).map((b) => b.id)).toEqual(["nextComment", "prevComment"]);
+    expect([spokenKeys("nextComment"), spokenKeys("prevComment")]).toEqual([["full stop"], ["comma"]]);
   });
 });

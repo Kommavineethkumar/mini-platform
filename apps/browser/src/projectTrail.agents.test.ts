@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { forgetSites } from "./siteData/bring";
 import worker from "./worker";
 import { KV } from "./core/types";
 
@@ -15,6 +16,7 @@ const notes = { [`${KV.projectTrailPrefix}pj_a`]: { v: 1, used: 5, rows: [[MARK,
 const input = { q: "", query: "", urls: ["https://a.example/"], subject: { kind: "page", url: "https://a.example/" }, url: "https://a.example/", html: "<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF='https://a.example/'>A</A></DL>", dryRun: true, batch: "none" };
 
 async function run(id: string, stored: Record<string, unknown>, actor: string) {
+  forgetSites(); // or the wait between two requests to one site counts here
   const kv = new Map(Object.entries(structuredClone(stored))), read: string[] = [];
   const ctx = {
     actor: { kind: actor },

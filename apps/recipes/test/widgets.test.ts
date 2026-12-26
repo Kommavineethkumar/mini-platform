@@ -47,7 +47,7 @@ describe("Recipes: Next routines widget", () => {
 
   it("runs or pauses the next one from its buttons, and only the pause can be undone", () => {
     const w = nextRoutinesWidget([routine("r1", { schedule: { kind: "daily", at: "10:00" } }), routine("r2")], () => undefined, undefined, NOW);
-    expect(w.actions?.map((a) => [a.id, a.input, a.undo?.id])).toEqual([["recipes.routine.run.v1", { id: "r2" }, undefined], ["recipes.routine.pause.v1", { id: "r2" }, "recipes.routine.resume.v1"]]);
+    expect(w.actions?.map((a) => [a.id, a.input, a.undo?.id])).toEqual([["recipes.routine.run.v1", { id: "r2", since: NOW }, undefined], ["recipes.routine.pause.v1", { id: "r2" }, "recipes.routine.resume.v1"]]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([2, "routines on", "Next: Today 09:00"]);
     const ids = new Set(manifest.actions.map((a) => a.id));
     for (const a of [...(w.actions ?? []), ...(w.items ?? []).flatMap((i) => i.action ?? [])]) { expect(ids.has(a.id)).toBe(true); expect(JSON.stringify([a.label, a.done])).not.toContain("Routine r"); }
@@ -75,6 +75,6 @@ describe("Recipes: Next routines widget", () => {
     store.set(KEY.routine + "r1", routine("r1", { label: "" }));
     const w = await worker["recipes.widget.next.v1"]({ limit: 3 }, ctx);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items![0]!.title).not.toBe(""); // falls back to the recipe's title or id
+    expect(w.items![0].title).not.toBe(""); // falls back to the recipe's title or id
   });
 });

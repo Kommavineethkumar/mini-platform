@@ -1,4 +1,5 @@
 import type { CollabScope, Context, Slot } from "@mini/types";
+import type { AppKeyMove } from "@mini/types/appKeyMoves";
 import { parseCollabScope } from "@mini/types";
 import { LOOK_PROPS } from "./themeLook";
 
@@ -66,6 +67,8 @@ export interface InitInfo {
   theme: Theme;
   /** `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. */
   material?: Material;
+  /** The keys of this app the person moved in Settings; absent with none, and from older shells. */
+  appKeys?: AppKeyMove[];
   settings: Record<string, unknown>;
   /** True inside a native Mini desktop window; false when the shell runs in an external browser. */
   desktop?: boolean;
@@ -85,7 +88,7 @@ export function parseAccentColor(v: unknown): string | null {
   const s = v.trim().toLowerCase();
   if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(s)) return s;
   const m = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(s);
-  return m && m.slice(1).every((c) => Number(c) <= 255) ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : null;
+  return m?.slice(1).every((c) => Number(c) <= 255) ? `rgb(${m[1]}, ${m[2]}, ${m[3]})` : null;
 }
 
 /**
@@ -293,6 +296,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       ...(m.desktop !== undefined ? { desktop: m.desktop } : {}),
       ...(collab ? { collab } : {}),
       ...(m.eventMux === true ? { eventMux: true } : {}),
+      ...(Array.isArray(m.appKeys) ? { appKeys: m.appKeys as AppKeyMove[] } : {}), // each is checked where it is used (mini.ts)
     },
   };
 }

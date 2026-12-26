@@ -83,6 +83,22 @@ export function sharedOrigin(v: unknown, place: OriginPlace): Origin | null {
   return { app: CANVAS, title: "Canvas", back: { view: "main", params: { go, ws: place.workspace, ...(project ? { prj: project } : {}) } }, everyone: true };
 }
 
+/** Where a shared event says that it came from: on itself, or on its host when an older Schedule saved it since (`keptShared`). */
+export const originHere = (e: { from?: unknown; host: object }, place: OriginPlace): Origin | null =>
+  sharedOrigin(e.from, place) ?? sharedOrigin((e.host as { from?: unknown }).from, place);
+
+const bare = <P extends object>(p: P): P => { if (!("from" in p)) return p; const { from: _from, ...rest } = p as P & { from: unknown }; return rest as unknown as P; };
+/**
+ * The event as a shared schedule holds it, saying where it came from only as `sharedOrigin` allows. The form of an older Schedule
+ * (before 24 December 2026) writes only the fields it knows, so a teammate's new title there took `from` off for everyone. It does
+ * keep the host as it was stored, so the same link stands there too. Taking the link out in this version takes both.
+ */
+export function keptShared<E extends { from?: Origin; host: object; attendees: object[] }>(e: E, place: OriginPlace): E {
+  const { from, ...rest } = e, shown = sharedOrigin(from, { ...place, workspace: bareId(place.workspace) });
+  const people = { ...rest, host: bare(e.host), attendees: e.attendees.some((p) => "from" in p) ? e.attendees.map(bare) : e.attendees };
+  return (shown ? { ...people, host: { ...people.host, from: shown }, from: shown } : people) as unknown as E;
+}
+
 /** Where the events others see came from, by the event's id: on this device only, the last 200. */
 export const ORIGINS_KEY = "schedule.origins.v1", ORIGINS_MAX = 200;
 export type Origins = [id: string, from: Origin][];

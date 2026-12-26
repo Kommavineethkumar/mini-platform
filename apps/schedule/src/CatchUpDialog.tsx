@@ -1,7 +1,7 @@
 // "Catch up on meetings" (catchUp.ts, Labs): the last two weeks as one list to read, the latest meeting first.
 import { useId, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Icon, Pill, Segmented, Spinner } from "@mini/kit";
-import { dueSaid } from "./cameOfIt";
+import { stepDone, stepSaid } from "./cameOfIt";
 import { showCaught, type CatchView, type Caught } from "./catchUp";
 import type { Occurrence, Person } from "./model";
 
@@ -20,7 +20,7 @@ export function CatchUpDialog({ list, state, me, onRetry, onOpenEvent, onClose }
       <div class="catch-up">
         {state === "failed" ? <><p class="who-say" role="status">What came of your meetings could not be loaded.</p><Button size="sm" onClick={onRetry}>Try again</Button></>
           : state === "opening" ? <p class="who-say" role="status"><Spinner /> Reading what came of your meetings…</p>
-          : list.length === 0 ? <EmptyPanel size="compact" icon={null} title="Nothing was written down lately." body="Decisions and next steps from your meetings come here." />
+          : list.length === 0 ? <EmptyPanel size="compact" icon={null} title="Nothing was written down lately" body="Decisions and next steps from your meetings come here." />
           : <>
             {views.length > 1 && <Segmented kind="choice" label="Which meetings" value={view} items={views} onChange={setPicked} />}
             <ol class="cu-list">
@@ -34,7 +34,7 @@ export function CatchUpDialog({ list, state, me, onRetry, onOpenEvent, onClose }
                   </div>
                   <ul class="ear-lines">
                     {decided.map((d) => <li key={d.id} class="ear-line"><span class="ear-mark"><Icon name="check" size={12} /></span><span class="ear-words"><span class="sr-only">Decided: </span><bdi>{d.text}</bdi>{d.about && <span class="ear-of">On “<bdi>{d.about}</bdi>”</span>}</span></li>)}
-                    {steps.map((s) => <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={s.done ? "check" : "right"} size={12} /></span><span class="ear-words"><span class="sr-only">Next step: </span><bdi>{s.text}</bdi><span class="ear-of"><bdi>{s.who.id === me.id ? "You" : s.who.name}</bdi>{s.done ? ", done" : s.due ? `, by ${dueSaid(s.due)}` : ""}</span></span></li>)}
+                    {steps.map((s) => <li key={s.id} class="ear-line"><span class="ear-mark"><Icon name={stepDone(s) ? "check" : "right"} size={12} /></span><span class="ear-words"><span class="sr-only">Next step: </span><bdi>{s.text}</bdi><span class="ear-of"><bdi>{stepSaid(s, me.id)}</bdi></span></span></li>)}
                   </ul>
                 </li>
               ))}

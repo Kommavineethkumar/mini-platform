@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import "./freshAsks";
 import type { Ctx, Task } from "../src/core";
 import { privateKey, readPrivate } from "../src/privateWork";
 import { device, teamNet, teamScope } from "./team";

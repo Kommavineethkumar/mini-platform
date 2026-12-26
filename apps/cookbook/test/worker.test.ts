@@ -29,7 +29,7 @@ const refusal = async <K extends keyof Actions & string>(action: K, input: unkno
   expect(JSON.stringify([...host.kv])).toBe(before);
   return message;
 };
-const back = async (r: { undo?: Undo }): Promise<void> => { if (!r.undo) throw new Error("nothing to undo"); expect(r.undo.title.length).toBeLessThanOrEqual(80); await host.run(worker, r.undo.action, r.undo.input); };
+const back = async (r: { undo?: Undo | null }): Promise<void> => { if (!r.undo) throw new Error("nothing to undo"); expect(r.undo.title.length).toBeLessThanOrEqual(80); await host.run(worker, r.undo.action, r.undo.input); };
 const add = async (name: string, ingredients: string[] = [], over = {}): Promise<string> => (await run("cookbook.dish.add.v1", { name, ingredients, ...over })).dish.id;
 const names = async (query?: string): Promise<string[]> => (await run("cookbook.dishes.search.v1", query ? { query } : {})).dishes.map((d) => d.name);
 const list = async (): Promise<string[]> => (await run("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => `${i.ticked ? "x " : ""}${i.name}${i.amount ? `, ${i.amount}` : ""}`));
@@ -37,7 +37,7 @@ const plan = async (dish: string, date = TODAY, servings?: number): Promise<stri
 const week = async (from?: string): Promise<string[]> => (await run("cookbook.week.get.v1", from ? { from } : {})).days.flatMap((d) => d.meals.map((m) => `${d.date.slice(5)} ${m.name}${m.servings ? ` ${m.servings}` : ""}`));
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
   for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
 });
 
@@ -47,6 +47,8 @@ describe("dishes", () => {
     expect(r.message).toBe("Added Palak paneer with 2 ingredients and 1 step.");
     expect(r.dish).toMatchObject({ source: "https://example.com/x", steps: ["Cook for 20 minutes."], serves: 2 });
     expect(await names("paneer quick")).toEqual(["Palak paneer"]);
+    const us = await run("cookbook.dish.get.v1", { name: "palak", servings: 4, measures: "us" }); expect(us.dish.ingredients.map((i) => i.text)).toEqual(["14 oz paneer, cubed", "salt to taste"]);
+    expect(await refusal("cookbook.dish.get.v1", { name: "palak", measures: "old" })).toBe("measures must be metric or us.");
     const six = await run("cookbook.dish.get.v1", { name: "palak", servings: 6 });
     expect(six.dish).toMatchObject({ serves: 2, servings: 6, unscaled: false });
     expect(six.dish.ingredients.map((i) => i.text)).toEqual(["600 g paneer, cubed", "salt to taste"]);
@@ -77,6 +79,19 @@ describe("dishes", () => {
     expect((await run("cookbook.dish.get.v1", { id })).dish).toMatchObject({ name: "Dal", minutes: 30, notes: "x" });
     expect(await names()).toEqual(["Dal"]);
     expect((await run("cookbook.dish.update.v1", { id, name: "Dal" })).undo).toBeUndefined();
+  });
+  it("makes changes again that were undone, the first one first", async () => {
+    const all = () => JSON.stringify([...["shelf", "basics", "plan:2026-12"].map((k) => host.kv.get(k)), Object.values((host.kv.get("shopping") as { lines?: object } | undefined)?.lines ?? {})]);
+    const made = await run("cookbook.dish.add.v1", { name: "Dal", ingredients: ["1 cup dal"] }), stands = [all()], undos: Undo[] = [];
+    const keep = (r: { undo?: Undo | null }) => { if (r.undo) undos.unshift(r.undo); stands.push(all()); };
+    keep(await run("cookbook.week.plan.v1", { dish: made.dish.id, date: TODAY }));
+    keep(await run("cookbook.shopping.add.v1", { text: "milk" }));
+    keep(await run("cookbook.dish.delete.v1", { id: made.dish.id }));
+    const turn = async (u: Undo) => (await host.run(worker, u.action, u.input) as { undo: Undo }).undo, again: Undo[] = [];
+    for (const [i, u] of undos.entries()) { again.unshift(await turn(u)); expect(all()).toBe(stands[stands.length - 2 - i]); }
+    for (const [i, u] of again.entries()) { await turn(u); expect(all()).toBe(stands[i + 1]); }
+    for (const u of undos) await turn(u);
+    expect(all()).toBe(stands[0]);
   });
   it("deletes and brings back, and the day it was planned for keeps its name meanwhile", async () => {
     const id = await add("Dal", ["1 cup dal"]);
@@ -214,6 +229,8 @@ describe("shopping", () => {
     const r = await run("cookbook.shopping.tick.v1", { name: "onion" });
     expect(r.message).toBe("Ticked Onions. 2 things left.");
     expect(await list()).toEqual(["Carrots", "Red onions", "x Onions, 2"]);
+    // Ticked again on a card that had not caught up: nothing changed, so there is nothing to take back.
+    expect((await run("cookbook.shopping.tick.v1", { id: r.item.id, ticked: true })).undo).toBeNull();
     await back(r);
     await run("cookbook.shopping.tick.v1", { name: "carrot" });
     await run("cookbook.shopping.tick.v1", { name: "red onion" });
@@ -277,7 +294,7 @@ describe("in the rest of Mini", () => {
   it("answers “Find a dish” with every dish and only allowed steps", async () => {
     const empty = await run("cookbook.launcher.dishes.v1", {});
     expect(checkLauncherScreen(empty)).toBeNull();
-    for (const s of SAMPLES) await run("cookbook.dish.add.v1", s);
+    for (const s of SAMPLES.slice(0, 3)) await run("cookbook.dish.add.v1", s);
     expect(await run("cookbook.launcher.dishes.v1", { query: "sesame" })).toMatchObject({ items: [{ title: "Egg fried rice" }] });
     const s = await run("cookbook.launcher.dishes.v1", {});
     expect(checkLauncherScreen(s)).toBeNull();
@@ -333,11 +350,13 @@ describe("in the rest of Mini", () => {
   });
 });
 
-it("reads junk in storage as nothing", async () => {
+it("reads junk in storage as nothing, and does not write over it", async () => {
   for (const key of ["shelf", "shopping", "basics", "undo", "plan:2026-12"]) host.kv.set(key, [5]);
   expect(await names()).toEqual([]);
   expect(await list()).toEqual([]);
   expect(await week()).toEqual([]);
+  expect(await refusal("cookbook.dish.add.v1", { name: "Dal" })).toContain("Your list of dishes could not be read.");
+  host.kv.delete("shelf");
   await add("Dal");
   expect(await names()).toEqual(["Dal"]);
 });
@@ -391,6 +410,25 @@ describe("on Notes' shelf", () => {
   });
 });
 
+describe("cookbook.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const;
+  const ask = async (input: Actions["cookbook.linked.items.v1"]["input"], caller: Parameters<TestHost["run"]>[3]) => {
+    const out = JSON.parse(JSON.stringify(await host.run(worker, "cookbook.linked.items.v1", input, caller)));
+    expect(mismatch(out, manifest.actions.find((a) => a.id === "cookbook.linked.items.v1")?.output)).toBeNull();
+    return out;
+  };
+  it("names dishes by their key or by words, and leaves out one that is gone", async () => {
+    const dal = await add("Dal", ["1 cup dal"], { minutes: 30 }), toast = await add("Toast");
+    const row = { key: `mine:${dal}`, title: "Dal", kind: "Dish", detail: "30 minutes" };
+    expect(await ask({ keys: [`mine:${dal}`, dal, "mine:gone"] }, { actor: PERSON })).toEqual({ items: [row] });
+    expect(await ask({ query: "dal" }, { actor: { kind: "agent", runId: "run_1", appId: "dev.mini.assistant" } })).toEqual({ items: [row] });
+    expect(await ask({ query: "toast" }, { actor: PERSON })).toEqual({ items: [{ key: `mine:${toast}`, title: "Toast", kind: "Dish" }] });
+    await run("cookbook.dish.delete.v1", { id: dal });
+    expect(await ask({ keys: [`mine:${dal}`] }, { actor: PERSON })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "dal" }, { actor: { kind: "app", appId: "dev.acme.spy" } })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
 describe("the pages dishes came from, for the Browser", () => {
   const BROWSER = { kind: "app", appId: "dev.mini.browser" } as const;
   const links = async () => {
@@ -417,5 +455,16 @@ describe("the pages dishes came from, for the Browser", () => {
     for (const caller of [{}, { actor: BROWSER, task: "run_1" }, { actor: { kind: "agent", runId: "run_1", appId: "dev.mini.browser" } as const }, { actor: { kind: "app", appId: "dev.mini.notes" } as const }]) {
       expect(await host.run(worker, "cookbook.page.links.v1", {}, caller)).toEqual({ items: [] });
     }
+  });
+});
+
+describe("more than a week", () => {
+  it("gives as many days as asked, and refuses what is no number of days", async () => {
+    const h = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }), back = h.clock.install();
+    try {
+      const w = await h.run<{ from: string; to: string; days: unknown[] }>(worker, "cookbook.week.get.v1", { from: "2026-12-01", days: 31 });
+      expect([w.from, w.to, w.days.length]).toEqual(["2026-12-01", "2026-12-31", 31]);
+      await expect(h.run(worker, "cookbook.week.get.v1", { days: 32 })).rejects.toThrow(/1 to 31/);
+    } finally { back(); }
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs): kept page text goes with its history. When the Browser's history list no longer has a visit to a kept page
+// Look again: kept page text goes with its history. When the Browser's history list no longer has a visit to a kept page
 // (deleted in Settings, aged out by the host's retention), the text and the chips built on it go at start-up, when the switch goes
 // on and when the Browser comes back to the front; a page read in the last minute is asked about again a minute later.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

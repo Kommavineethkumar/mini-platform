@@ -23,7 +23,7 @@ export function navigationKey(): string {
 let installed = false;
 
 /**
- * Wire menus to the shell. Idempotent; call once at startup. Adds `nativeClick()` and `windowBlur()` to
+ * Wire menus to the shell. Idempotent; call once at startup. Adds `nativeClick()`, `windowBlur()` and `windowFocus()` to
  * `window.__MINI_SHELL__` for the desktop (docs/CONTRACT.md § 5, "Pop-ups over native pages").
  */
 export function installMenus(close: CloseAll = closeAllPopups): void {

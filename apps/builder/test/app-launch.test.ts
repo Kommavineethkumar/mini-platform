@@ -23,7 +23,7 @@ const page = (tables: unknown, script = 'const customers = mini.table("customers
   `<!doctype html><html><head><title>Shop</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(tables)}</script><script>${script}</script></body></html>`;
 const draft = (html = page(TABLES), more: Partial<Draft> = {}): Draft =>
   ({ ...draftOf("live"), id: "com.acme.shop", name: "Shop", teamKey: "k3y9k3y9", app: { html, header: { name: "Shop", description: "Customers", icon: "users", permissions: [] }, turns: [], head: 0 }, ...more }) as unknown as Draft;
-type Manifest = { launcher?: { commands: Array<Record<string, any>>; search?: string }; actions: Array<Record<string, any>> };
+type Manifest = { launcher?: { commands: Array<Record<string, unknown>>; search?: string }; actions: Array<Record<string, unknown>> };
 const manifest = (d = draft()) => draftToManifest(d) as unknown as Manifest;
 
 /** The worker as the host reads it, over one pretend storage. */
@@ -41,10 +41,10 @@ function worker(kv: Map<string, unknown>, d = draft()) {
     if (op === "delete") kv.delete(args.key);
     return { ok: true };
   };
-  const run = (id: string, input: unknown = {}) => {
+  const run = (id: string, input: unknown = {}, kind?: string) => {
     const fn = table[`com.acme.shop.${id}.v1`];
     if (!fn) throw new Error(`no action ${id}`);
-    return fn(input, { cap });
+    return fn(input, { cap, ...(kind ? { actor: { kind } } : {}) });
   };
   /** A screen as the launcher reads it: every row it was sent has to be one Mini draws. */
   const screen = async (input: unknown = {}) => {
@@ -152,7 +152,7 @@ describe("the screen of one table", () => {
   it("what the actions are given is what the table's own actions take", async () => {
     const kv = seed(), { run, screen } = worker(kv);
     const bo = byTitle((await screen({ table: "customers" })).items, "Bo Lind");
-    const input = (title: string) => (bo?.actions?.find((a) => a.title === title) as { input: object }).input;
+    const input = (title: string) => (bo?.actions?.find((a) => a.title === title) as { input: object } | undefined)?.input;
     await run("customers.update", input("Mark as Away"));
     expect(kv.get("tb:customers:c1")).toMatchObject({ stage: "Away", vip: true });
     await run("customers.update", input("Edit customer"));
@@ -254,5 +254,119 @@ describe("records shared with the workspace", () => {
   it("the form to add one says in plain words where to go instead", async () => {
     const { run } = worker(shared());
     await expect(run("customers.add", { name: "X" })).rejects.toThrow(/^These customers are shared with the workspace\. Open Shop to add or change them\./);
+  });
+});
+
+describe("adding from the words that were typed (core/app/quickWords.ts)", () => {
+  const lately = (more: object = {}) => {
+    const kv = seed();
+    kv.set("tb:customers:c3", { ...rec("c3", { name: "Kim Oduya", stage: "New", ...more }), createdAt: Date.now() - 86_400_000 });
+    return kv;
+  };
+  const row = async (query: string, kv = lately(), d = draft(), table?: string) => (await worker(kv, d).screen({ query, ...(table ? { table } : {}) })).items.find((i) => i.id.startsWith("quick:"));
+
+  it("one row says all that was understood; the press runs the table's own add action, which says so and how to undo it", async () => {
+    const kv = lately(), before = kv.size, w = worker(kv);
+    const it = (await w.screen({ query: "Ana Ruiz, ana@cedar.example, Regular, vip, likes tea" })).items;
+    expect(it.map((i) => i.title)).toEqual(["Add to Shop: Ana Ruiz"]);
+    expect(it[0]?.subtitle).toBe("Email ana@cedar.example \u00b7 Stage Regular \u00b7 Vip Yes \u00b7 Notes likes tea");
+    expect(it[0]?.actions?.map((a) => [a.do, a.title])).toEqual([["run", "Add a customer"], ["form", "Add with changes"]]);
+    // Looking adds nothing.
+    expect(kv.size).toBe(before);
+    const go = it[0]?.actions?.[0] as { action: string; input: object };
+    expect(go.action).toBe("com.acme.shop.customers.add.v1");
+    const done = await w.run("customers.add", go.input, "user");
+    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.launcher.undo.v1", input: { table: "customers", id: done.item.id } } });
+    expect(manifest().actions.find((a) => a.id === done.undo.action)).toMatchObject({ sideEffect: "local", handler: "worker" });
+    expect(await w.run("launcher.undo", done.undo.input, "user")).toEqual({ message: "Took Ana Ruiz out of Shop again." });
+    expect(kv.size).toBe(before);
+    await expect(w.run("launcher.undo", done.undo.input, "user")).rejects.toThrow("no longer in Shop");
+  });
+
+  it("the undo is the person's only, for a while, and never takes what was changed or is used since", async () => {
+    const kv = lately(), w = worker(kv);
+    const add = async () => (await w.run("customers.add", { name: "Ana" }, "user")).item.id as string;
+    // The Agent and other apps hear of no undo, and cannot call it to get around the question before removing.
+    expect(await w.run("customers.add", { name: "Bea" }, "agent")).toEqual({ item: expect.anything() });
+    expect(await w.run("customers.add", { name: "Bea" })).toEqual({ item: expect.anything() });
+    const id = await add(), input = { table: "customers", id };
+    for (const kind of ["agent", "app", "external", undefined]) await expect(w.run("launcher.undo", input, kind)).rejects.toThrow("Only the person");
+    await w.run("orders.add", { what: "Roses", customer: id });
+    await expect(w.run("launcher.undo", input, "user")).rejects.toThrow("Some orders belong to this customer now");
+    const other = await add(), key = `tb:customers:${other}`;
+    kv.set(key, { ...(kv.get(key) as object), updatedAt: Date.now() + 5 });
+    await expect(w.run("launcher.undo", { table: "customers", id: other }, "user")).rejects.toThrow("was changed since");
+    await expect(w.run("launcher.undo", { table: "customers", id: "c1" }, "user")).rejects.toThrow(/changed since|a while ago/);
+    await expect(w.run("launcher.undo", { table: "customers", id: "../ls:x" }, "user")).rejects.toThrow("no longer in Shop");
+    await expect(w.run("launcher.undo", { table: "nothing", id: "c1" }, "user")).rejects.toThrow("no longer in Shop");
+    expect(kv.has(key) && kv.has(`tb:customers:${id}`)).toBe(true);
+  });
+
+  it("stands aside unless the line names the app or its records, or the app is in use and the pieces fit", async () => {
+    expect(await row("Ana Ruiz, Regular")).toBeTruthy();
+    expect(await row("Ana Ruiz, Regular", seed())).toBeUndefined();
+    expect(await row("Ana Ruiz, Regular", new Map())).toBeUndefined();
+    for (const q of ["Ana Ruiz", "roses", "dinner with Sam, bring wine", "customers in Berlin", "shop"]) expect(await row(q), q).toBeUndefined();
+    for (const q of ["customer Ana Ruiz", "add to shop Ana Ruiz", "add Ana Ruiz to customers", "shop: Ana Ruiz"]) expect((await row(q, new Map()))?.title, q).toBe("Add to Shop: Ana Ruiz");
+    // One row for an app, in the table the line is for, after what was found.
+    const { items } = await worker(lately()).screen({ query: "order White lilies, for Bo Lind, $340" });
+    expect(items.map((i) => i.id)).toEqual(["quick:orders"]);
+    expect(items[0]?.subtitle).toBe("Customer Bo Lind \u00b7 Price 340");
+    const found = (await worker(lately()).screen({ query: "customer kim" })).items;
+    expect(found.map((i) => i.title)).toEqual(["Kim Oduya", "Add to Shop: kim"]);
+  });
+
+  it("not sure enough, it is a button where nothing else was found, never a row", async () => {
+    const got = await worker(seed()).screen({ query: "Ana Ruiz, Regular" });
+    expect(got.items).toEqual([]);
+    expect(got.empty).toMatchObject({ title: "Nothing matches", text: "Add to Shop: Ana Ruiz \u00b7 Stage Regular", action: { do: "run", action: "com.acme.shop.customers.add.v1", input: { name: "Ana Ruiz", stage: "Regular" } } });
+    expect((await worker(seed()).screen({ query: "Ana Ruiz" })).empty?.action).toBeUndefined();
+  });
+
+  it("in the list of one table the line is read too, and a plain name still gives the form", async () => {
+    expect((await row("Ana Ruiz, Regular", new Map(), draft(), "customers"))?.actions?.[0]).toMatchObject({ do: "run", input: { name: "Ana Ruiz", stage: "Regular" } });
+    const { items } = await worker(new Map()).screen({ query: "Ana Ruiz", table: "customers" });
+    expect(items.map((i) => [i.id, i.actions?.[0]?.do])).toEqual([["add:customers", "form"]]);
+  });
+
+  it("something that must be given is missing: the form opens with the rest, and nothing is added", async () => {
+    const need = page({ visits: { one: "visit", title: "what", fields: { what: "text!", customer: "link!: customers", at: "date" } }, customers: { one: "customer", title: "name", fields: { name: "text!" } } }, 'mini.table("visits");');
+    const it = await row("visit Measure windows, 2027-01-08", new Map(), draft(need));
+    expect(it?.subtitle).toBe("At Fri 8 January 2027 \u00b7 Still needs: customer");
+    expect(it?.actions).toEqual([{ do: "form", title: "Add a visit", icon: "edit", action: "com.acme.shop.visits.add.v1", input: { what: "Measure windows", at: "2027-01-08" } }]);
+  });
+
+  it("a record that goes by a choice is called what it is", async () => {
+    const need = page({ checks: { one: "check", title: "result", fields: { on: "date!", result: "choice: Fine | Not safe" } } }, 'mini.table("checks");');
+    const w = worker(new Map(), draft(need)), it = (await w.screen({ query: "check Friday, not safe" })).items[0];
+    expect(it?.title).toBe("Add a check to Shop");
+    expect(it?.subtitle).toMatch(/^On Fri .+ \u00b7 Result Not safe$/);
+    expect((await w.run("checks.add", (it?.actions?.[0] as { input: object } | undefined)?.input, "user")).message).toBe("Added the check to Shop.");
+  });
+
+  it("the same name again is said, and what no two may share opens the one there is", async () => {
+    expect((await row("customer Bo Lind, New"))?.subtitle).toBe("Stage New \u00b7 There is already a customer with this name");
+    const one = page({ parts: { one: "part", title: "name", fields: { name: "text!", sku: "text unique" } } }, 'mini.table("parts");');
+    const it = await row("part Bolt, sku a-1", new Map([["tb:parts:p1", rec("p1", { name: "Screw", sku: "A-1" })]]), draft(one));
+    expect(it).toMatchObject({ title: "Already in Shop: Screw", subtitle: "No two parts can have the same sku", actions: [{ do: "open", params: { table: "parts", record: "p1" } }] });
+  });
+
+  it("shared records ask first, through the action that asks, or are not offered", async () => {
+    const team = (d = draft()) => {
+      const kv = lately();
+      kv.set("team/v1/in-use", { at: "team/x/" });
+      kv.set("team/x/customers/e/s1", { value: { name: "Sam", stage: "New", createdAt: Date.now() }, at: 5 });
+      return row("customer Ana Ruiz, Regular", kv, d);
+    };
+    expect((await team())?.actions?.[0]).toMatchObject({ action: "com.acme.shop.customers.change-shared.v1" });
+    expect(manifest().actions.find((a) => a.id === "com.acme.shop.customers.change-shared.v1")).toMatchObject({ sideEffect: "external" });
+    expect(await team(draft(page(TABLES), { teamKey: undefined }))).toBeUndefined();
+  });
+
+  it("text meant for something else is only ever text, in a row Mini draws", async () => {
+    const it = await row(`customer <b>Ana</b>\u202e\u200b, notes ${"\u202e"}<script>x</script>`);
+    expect(it?.title).toBe("Add to Shop: <b>Ana</b>");
+    expect(await row(`customer ${"x".repeat(480)}, Regular`)).toBeTruthy();
+    expect(await row("customer \u200b\u2060")).toBeUndefined();
   });
 });

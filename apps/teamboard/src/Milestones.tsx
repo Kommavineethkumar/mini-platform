@@ -3,6 +3,7 @@ import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } f
 import { dayString, daysUntil, explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi, MilestonePatch } from "./portal";
+import { newerValues } from "@mini/types/newerValues";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import { focusOnMount, ProgressMark } from "./parts";
 
@@ -17,6 +18,9 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
+  // Back put the keyboard on the first milestone, whichever one was looked at.
+  const last = useRef(focus ?? null);
+  if (editing) last.current = editing;
   // Going between the list and a milestone is a step inside one sheet: the sheet stays where it is and what it holds
   // settles (styles.css, .mini-sheet[data-step]). The marker sits just before the sheet, to find it by.
   const at = useRef<HTMLSpanElement>(null);
@@ -47,20 +51,21 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   const list = orderMilestones(milestones);
   return (
     <>{marker}<Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
-      footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
+      footer={<>{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<span class="grow" /><Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
         {readError && <div>
           <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />
           {onRetry && <Button size="sm" disabled={retrying} onClick={onRetry}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}
         </div>}
-        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
+        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet" body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
             const late = m.status !== "closed" && (p.total === 0 || p.done < p.total) ? -(daysUntil(m.dueDate ?? null, dayString(new Date())) ?? 0) : 0;
             return (
               <li key={m.id}>
-                <button type="button" class="ms-row" onClick={() => go(m.id)}>
+                {/* biome-ignore lint/a11y/noAutofocus: Back goes to the milestone that was left, not to the first. */}
+                <button type="button" class="ms-row" autoFocus={m.id === last.current} onClick={() => go(m.id)}>
                   <span class="ms-main">
                     <span class="ms-name">{m.title}</span>
                     <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>
@@ -215,17 +220,27 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
       ...(status !== initial.status ? { status } : {}),
     };
   };
-  const conflicts = (patch: MilestonePatch) => {
+  // What the portal said a teammate had saved, until the board itself shows it.
+  const [newer, setNewer] = useState<Partial<Milestone>>({});
+  useLayoutEffect(() => setNewer({}), [milestone]);
+  const conflicts = (patch: MilestonePatch, now: Partial<Milestone> = newer) => {
     if (!milestone) return [];
-    const initial = initialDraft.current;
+    const initial = initialDraft.current, latest = { ...milestone, ...now };
     const changed = (field: string, submitted: string | null | undefined, original: string | null, latest: string | null) =>
       submitted !== undefined && original !== latest && submitted !== latest ? { field, submitted, original, latest } : null;
     return [
-      changed("title", patch.title, initial.title.trim(), milestone.title),
-      changed("description", patch.description, initial.description, milestone.description ?? ""),
-      changed("target date", patch.dueDate, initial.due || null, milestone.dueDate ?? null),
-      changed("status", patch.status, initial.status, milestone.status),
+      changed("title", patch.title, initial.title.trim(), latest.title),
+      changed("description", patch.description, initial.description, latest.description ?? ""),
+      changed("target date", patch.dueDate, initial.due || null, latest.dueDate ?? null),
+      changed("status", patch.status, initial.status, latest.status),
     ].filter(row => row !== null);
+  };
+  // Saving again after the comparison uses the draft, over the values that were shown and no newer ones.
+  const compared = useRef("");
+  const compare = (rows: ReturnType<typeof conflicts>) => {
+    compared.current = JSON.stringify(rows.map(row => [row.field, row.latest]));
+    setError(null);
+    setComparing(true);
   };
   const comparison = comparing && canWrite ? conflicts(changes(draft)) : [];
   const fieldValue = (value: string | null, field: string) => value || (field === "target date" ? "No target date" : "Empty");
@@ -237,16 +252,24 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     const submitted = currentDraft.current;
     if (!active.current || !canWrite || targetMissing.current || composing.current || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
-    if (conflicts(patch).length) {
-      setError(null);
-      setComparing(true);
+    const met = conflicts(patch);
+    if (met.length && compared.current !== JSON.stringify(met.map(row => [row.field, row.latest]))) {
+      compare(met);
       return;
     }
+    const shown = (field: string, first: string | null) => { const row = met.find(r => r.field === field); return row ? row.latest : first; };
+    const initial = initialDraft.current;
+    const base = {
+      ...(patch.title !== undefined ? { title: shown("title", initial.title) } : {}),
+      ...(patch.description !== undefined ? { description: shown("description", initial.description) } : {}),
+      ...(patch.dueDate !== undefined ? { dueDate: shown("target date", initial.due || null) } : {}),
+      ...(patch.status !== undefined ? { status: shown("status", initial.status) } : {}),
+    } as MilestonePatch;
     const { title, description, due } = submitted;
     begin();
     try {
       if (milestone) {
-        const saved = await api.updateMilestone(milestone.id, patch);
+        const saved = await api.updateMilestone(milestone.id, patch, base);
         // Confirm only submitted fields. Personal boards keep description whitespace; Portal trims it.
         const savedDescription = patch.description === undefined || saved?.description === patch.description ||
           saved?.description === patch.description.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -268,7 +291,11 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         }
       }
       if (!targetMissing.current && operation.current === "write") finish();
-    } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
+    } catch (e) {
+      const now = newerValues(e) as Partial<Milestone> | null, rows = now ? conflicts(patch, { ...newer, ...now }) : [];
+      if (active.current && now && rows.length) { setNewer(was => ({ ...was, ...now })); compare(rows); }
+      else if (active.current) setError(explain(e));
+    } finally { end(); }
   };
   const remove = async () => {
     if (!active.current || !canWrite || !milestone || targetMissing.current || !confirmDelete || operation.current !== confirmDelete.token) return;
@@ -306,6 +333,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone || missing ? undefined : focusOnMount}
               onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={() => startComposition("title")}
+              onKeyDown={(e) => { if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return; e.preventDefault(); if (!e.repeat && ready) void save(); }}
               onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
@@ -329,7 +357,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
               onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
           <ErrorNote error={error ?? (comparison.length
-            ? `Milestone changed since you opened it: ${comparison.map(row => row.field).join(", ")}. Your draft is still here.` : null)} />
+            ? `Milestone changed since you opened it: ${comparison.map(row => row.field).join(", ")}. Your draft is still here. Save again to use it instead.` : null)} />
           {comparison.length > 0 && <section aria-label="Conflicting milestone fields">
             {comparison.map(row => <div key={row.field}>
               <div class="cap">{row.field}</div>
@@ -346,7 +374,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
           {milestone && (
             <div class="blockers">
               <div class="cap">Tasks on this board · {mine.length}</div>
-              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
+              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet" body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
                   disabled={saving || !!confirmDelete || !!discard} onClick={() => openLinked(t)}>{t.title}</button></li>

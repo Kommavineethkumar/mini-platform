@@ -17,4 +17,3 @@ describe("Light up switch", () => {
     expect(lightUpLab({ labsLightUp: true })).toBe(true);
   });
 });
-

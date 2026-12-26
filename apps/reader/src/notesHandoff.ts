@@ -24,13 +24,14 @@ export const textWithWeb = (text: string, web: string | undefined): string => (w
 /**
  * The `share.text` intent for "Save selection to Notes" (the selection) or "Save page to Notes" (the page's text). `citation`
  * is the Reader's own `[Title, p. N] “quote”`: it is the text only when there is nothing else to send (a page with no text
- * layer), and it leads a PDF picked from the computer, which has no path for Notes to cite.
+ * layer), and it leads a PDF picked from the computer, which has no path for Notes to cite. The button names Notes, so no other
+ * app is asked about.
  */
-export function shareText(d: OpenDoc, selection: string, pageText: string, citation: string): { intent: "share.text"; data: { text: string; title: string } & Record<string, unknown> } {
+export function shareText(d: OpenDoc, selection: string, pageText: string, citation: string): { intent: "share.text"; to: string; data: { text: string; title: string } & Record<string, unknown> } {
   const chosen = (selection.trim() || pageText.trim()).slice(0, MAX_SHARED_TEXT);
   const text = d.path ? chosen || citation : selection.trim() ? citation : [citation, chosen].filter(Boolean).join("\n\n");
   const title = d.title.slice(0, MAX_TITLE);
-  return { intent: "share.text", data: { text, title, sourceTitle: title, app: "Reader", ...where(d) } };
+  return { intent: "share.text", to: NOTES_APP, data: { text, title, sourceTitle: title, app: "Reader", ...where(d) } };
 }
 
 /** Notes' capture view params for "Save PDF to Notes": the document itself, as a bookmark at the page on screen. Null without a path. */

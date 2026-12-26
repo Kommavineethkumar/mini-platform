@@ -331,3 +331,60 @@ it("a long name and long words stay apart from the text, and a bad entry is left
   expect(lines()).toEqual([`Tomorrow at ${T}, every weekday, 45 min | ${"x".repeat(60)} | ${long} is in`]);
   expect([...root.querySelectorAll(".coming li bdi")].map((b) => b.textContent)).toEqual(["x".repeat(60), long]);
 });
+
+const EVENTS = "schedule.events.list.v1";
+type Away = { person: string; from: string; to: string; yours?: boolean };
+const schedule = (away: () => Away[]) => host.state.actions.set(EVENTS, () => ({ events: [], truncated: true, away: away() }));
+const looks = () => host.callsTo(EVENTS).filter((c) => c.input.limit === 1);
+const see = () => act(async () => { host.emit("visibility", true); }).then(flush);
+
+it("says who of those in it is away that day, by what Schedule says, and nothing of anybody else", async () => {
+  let away: Away[] = [{ person: "Bo", from: "2026-06-04", to: "2026-06-04" }, { person: "Zoe", from: "2026-06-04", to: "2026-06-04" }];
+  schedule(() => away);
+  await plan(); await says("a", "Asha"); await says("b", "Bo"); await says("c", "Cara");
+  await mount();
+  expect(lines()).toEqual([`Tomorrow at ${T}, every weekday, 45 min | Asha, Bo and Cara are in | Bo is away tomorrow`]);
+  expect(looks().map((c) => c.input)).toEqual([{ from: "2026-06-03", to: "2026-06-04", limit: 1 }]);
+  // Somebody else plans it, so there is nothing here to press for everyone.
+  expect(inside("Skip tomorrow")).toBeUndefined();
+  // The person themselves, once they are in. Being in asks Schedule nothing more.
+  away = [...away, { person: "Ben", from: "2026-06-03", to: "2026-06-10", yours: true }];
+  await see();
+  expect(lines()[0]).toContain("| Bo is away tomorrow");
+  await press(chip());
+  expect(lines()[0]).toContain("| You and Bo are away tomorrow");
+  expect(looks()).toHaveLength(2);
+  // Back earlier than they said: seen when Focus is looked at again.
+  away = [];
+  await see();
+  expect(lines()[0]).not.toContain("away");
+});
+
+it("when half of them are away, its planner skips the day for everyone from the same line", async () => {
+  schedule(() => [{ person: "Asha", from: "2026-06-04", to: "2026-06-04" }]);
+  await plan({}, "me1"); await says("me1", "Ben", undefined, "me1"); await says("a", "Asha", undefined, "me1"); await says("c", "Cara", undefined, "me1");
+  await mount();
+  expect(lines()[0]).toContain("Asha is away tomorrow");
+  // One of three is no reason to.
+  expect(inside("Skip tomorrow")).toBeUndefined();
+  await drop("in.p1:c"); await flush();
+  await press(inside("Skip tomorrow for everyone"));
+  expect(entries().find((e) => e.id === "every.p1:me1")).toMatchObject({ skip: ["2026-06-04"] });
+  expect(lines()[0]).toContain(FRIDAY);
+  expect(lines()[0]).not.toContain("away");
+  expect(said()).toBe("Skipped for everyone: tomorrow.");
+});
+
+it("while one that repeats is planned, says who is away on its first day", async () => {
+  schedule(() => [{ person: "Asha", from: "2026-06-04", to: "2026-06-04" }]);
+  await mount();
+  expect(looks()).toEqual([]);
+  await press(inside("Propose a time"));
+  await put(label("Time"), "09:30"); await put(label("How often"), "weekdays");
+  expect(root.querySelector(".propose-clash")?.textContent).toBe("Asha is away tomorrow.");
+  // Another time on the same day is not asked about again.
+  const asked = looks().length;
+  await put(label("Time"), "10:30");
+  expect(looks()).toHaveLength(asked);
+  expect(root.querySelector(".propose-clash")?.textContent).toBe("Asha is away tomorrow.");
+});

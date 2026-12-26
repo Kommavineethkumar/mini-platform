@@ -1152,3 +1152,64 @@ async fn stop_disable_and_uninstall_expire_the_apps_pending_cards() {
     assert_card_expired(&base, &shell, waiting, &card, "uninstall").await;
     host.stop().await.unwrap();
 }
+
+async fn take_back(base: &str, shell: &str, id: &str, capability: &str) -> Value {
+    let (_, app) = call("GET", format!("{base}/api/v1/apps/{id}"), shell.into(), json!({})).await;
+    let grant = app["grants"].as_array().unwrap().iter().find(|g| g["capability"] == capability).unwrap_or_else(|| panic!("no grant: {app}"))["id"].as_str().unwrap().to_string();
+    let (st, r) = call("DELETE", format!("{base}/api/v1/grants/{grant}"), shell.into(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    r
+}
+
+async fn gone_soon(what: &str, gone: impl Fn() -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !gone() {
+        assert!(tokio::time::Instant::now() < deadline, "{what} went on after its access was taken back");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+const TAKEN_PTY: &str = "dev.test.taken-pty";
+const TAKEN_PROC: &str = "dev.test.taken-proc";
+
+/// Taking the terminal access back closes the terminals it opened, a shell that ignores the hang-up included, and no other app's.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn taking_the_terminal_access_back_closes_the_terminals() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let other = "dev.test.taken-other";
+    install(&base, &shell, &pkgs, TAKEN_PTY, json!({"kind": "user"})).await;
+    install(&base, &shell, &pkgs, other, json!({"kind": "user"})).await;
+    let (_, a) = spawn_with_pid(&base, &shell, TAKEN_PTY, &dir.path().join("pid-a"), "").await;
+    let (_, b) = spawn_with_pid(&base, &shell, TAKEN_PTY, &dir.path().join("pid-b"), "trap '' HUP; ").await;
+    let (_, kept) = spawn_with_pid(&base, &shell, other, &dir.path().join("pid-c"), "").await;
+    assert_eq!(take_back(&base, &shell, TAKEN_PTY, "host.pty").await["ended"], 2);
+    gone_soon("a terminal", || !alive(&a) && !alive(&b)).await;
+    assert!(alive(&kept), "another app's terminal was closed");
+    host.stop().await.unwrap();
+}
+
+/// Taking the access to run programs back ends the ones in the background and the one a call is waiting for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn taking_the_program_access_back_stops_the_programs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let tk = install_bg(&base, &shell, dir.path(), TAKEN_PROC).await;
+    start_sleep(&base, &tk).await;
+    let waiting = tokio::spawn(call("POST", format!("{base}/api/v1/cap/host.process/run"), tk.clone(), json!({ "command": "sleep", "args": ["25"], "timeoutMs": 28_000 })));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!waiting.is_finished());
+    // Another access of the same app is none of theirs.
+    take_back(&base, &shell, TAKEN_PROC, "schedule").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(mini_host::caps_crate::running_owned_processes(TAKEN_PROC), 1);
+    assert!(!waiting.is_finished());
+    assert_eq!(take_back(&base, &shell, TAKEN_PROC, "host.process").await["ended"], 1);
+    gone_soon("a background program", || mini_host::caps_crate::running_owned_processes(TAKEN_PROC) == 0).await;
+    let (st, r) = tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("the waited-for program ran on").unwrap();
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_granted")), "{r}");
+    host.stop().await.unwrap();
+}

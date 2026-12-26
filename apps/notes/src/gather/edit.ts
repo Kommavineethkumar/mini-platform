@@ -24,7 +24,7 @@ export const saidWords = (g: Pick<Gathered, "words" | "cut">): string => (g.cut 
 export function captureOf(g: Gathered, shared: boolean): Capture {
   const words = saidWords(g), p = g.place, base = { selection: words, pageText: "", ...(g.via ? { app: g.via } : {}) };
   if (p?.kind === "page") return { ...base, title: g.title, url: p.url };
-  if (p?.kind !== "document") return { ...base, title: g.title };
+  if (p?.kind !== "document") return { ...base, title: [g.title, g.book?.at].filter(Boolean).join(" · ") };
   const file = p.path.split(/[\\/]/).pop() ?? p.path;
   if (shared) return { ...base, title: `${(g.title || file).replace(/\.pdf$/i, "")}${p.page ? `, page ${p.page}` : ""}` };
   return { ...base, title: g.title === file ? "" : g.title, doc: { path: p.path, ...(p.page ? { page: p.page } : {}) } };
@@ -35,7 +35,7 @@ export const blockOf = (g: Gathered, shared: boolean): string => appendBlock(cap
 
 /** The row as a note of its own: a title, the quote and where it came from, and a line to write on. */
 export function noteOf(g: Gathered, shared: boolean): string {
-  const title = g.place && g.title ? g.title : titleOf(saidWords(g));
+  const title = (g.place || g.book) && g.title ? g.title : titleOf(saidWords(g));
   return `${title.replace(/^[>#\s]+/, "").slice(0, 200)}\n\n${blockOf(g, shared)}\n\n`;
 }
 

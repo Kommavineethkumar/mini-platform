@@ -1,24 +1,17 @@
 // An audit that runs with the tests: every pop-up of the shell takes part in occlusion (CONTRACT § 5, "Pop-ups over native
 // pages") and every menu goes through the kit's one primitive. It reads the source, so a new fixed-position overlay or a
 // hand-made menu fails here with a sentence that says what to do.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { walkFiles } from "../testCss";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const KIT = join(SRC, "..", "..", "kit", "src");
 
-function walk(dir: string, out: string[] = []): string[] {
-  for (const n of readdirSync(dir)) {
-    const p = join(dir, n);
-    if (n === "node_modules") continue;
-    if (statSync(p).isDirectory()) walk(p, out); else out.push(p);
-  }
-  return out;
-}
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf8");
-const files = walk(SRC).filter((f) => /\.(tsx|css)$/.test(f) && !/\.test\./.test(f));
+const files = walkFiles(SRC, (n) => /\.(tsx|css)$/.test(n) && !/\.test\./.test(n));
 const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
 
 /**
@@ -30,7 +23,9 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/browserBand.css": { holder: "frame/BrowserBand.tsx", matches: /occlude\("address-backdrop"\)/ }, // the address dropdown now holds the backdrop kind (its click shield keeps the page live)
   "frame/layoutEdit/layoutEdit.css": { holder: "state/layoutEdit.ts", matches: /occlude\("layout-edit"\)/ }, // the layout editor holds it for the whole session
   "styles.css": { holder: "frame/Palette.tsx", matches: /occlude\("palette"\)/ }, // .palette and .pal-scrim; .isl-scrim is checked below
+  "frame/sidebar/spaces.css": { why: "What is carried shows only while the pointer is over the sidebar, takes no press, and is gone over a page" },
   "frame/launcher.css": { holder: "frame/Launcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
+  "frame/switcher/switcher.css": { holder: "frame/switcher/Switcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
   "frame/LockScreen.tsx": { holder: "frame/LockScreen.tsx", matches: /useOverlayHold\("lock"\)/ },
   "frame/magnet.css": { holder: "frame/Panes.tsx", matches: /occlude\("pane-drag"\)/ }, // .sb-drag-ghost and the slots under it
   "frame/shareLayout.css": { holder: "frame/ShareLayoutDialog.tsx", matches: /useOverlayHold\("share-layout"\)/ }, // Share… and Make team layout…

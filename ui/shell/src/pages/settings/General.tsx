@@ -3,6 +3,8 @@
 import { useState } from "preact/hooks";
 import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { contexts, apps as installedApps, launchable } from "../../state";
+import { arrangeHome } from "../../frame/homeArrangeCommands";
+import { homeArranged } from "../../state/homeArrangeStore";
 import { lockedStartLine, startLabel as labelOfStart, startOptions } from "../../state/startPage";
 import { layoutMode, LAYOUT_MODES, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
 import { surfaceAppFor } from "../../state/layoutModeModel";
@@ -16,13 +18,19 @@ import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
 import { ChangedSettings } from "./ChangedSettings";
+import { ProfileRows } from "./ProfileRows";
+import { SettingsFileRows } from "./SettingsFileRows";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
+import { WhereYouAre } from "./WhereYouAre";
 import { TipsSoFar } from "./TipsSoFar";
+import { openBringIn } from "../../frame/bringIn/store";
 import { DEFAULTS_KEY, linkChoices } from "../../state/intents";
-import { labBar, labMoving, labSeasons } from "../../state/labSignals";
+import { labBar, labMoving, labSeasons, SPOKEN_COMMANDS_KEY } from "../../state/labSignals";
+import { voiceAvailable } from "../../frame/voice/start";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
 import { foundWords } from "../../state/foundWords";
+import { keptSearches } from "../../state/keptSearches";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -54,12 +62,22 @@ export function General(props: PageProps) {
   const loading = cs.loading && !cs.data;
   const stripOn = cs.get<unknown>(START_IN_STRIP_KEY, false) === true;
   const linksAsked = useWanted("link-apps");
-  const moreSet = stripOn || layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length) !== "";
+  const moreSet = stripOn || layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length, keptSearches.value.length) !== "";
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
       {loading ? <Loading rows={3} /> : (
         <SettingGroup>
+          {/* What a person wants on the first day comes first: their own things, and a look round. */}
+          <Setting id="bring-in" title="Bring your things from other apps" sub="Notes, tasks, calendars, contacts, passwords and more, from files those apps exported. Mini finds the app here for each."
+            control={<Button onClick={() => openBringIn()}>Choose files</Button>} />
+          {labMoving.value && (
+            <Setting id="move-in" title="Move in from another browser" sub="Bring in the bookmarks your old browser exported."
+              control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
+          )}
+          {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, the command bar and the agent. Nothing is changed."
+            control={<Button onClick={() => startTour()}>Replay tour</Button>} />
           <Setting id="start-page" title="Start page"
             sub={startLocked
               ? <><span style={{ display: "block" }}>Set by your organisation</span><span style={{ display: "block" }}>Your admin chose this. You can still open a new tab any time.</span></>
@@ -70,10 +88,6 @@ export function General(props: PageProps) {
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
-          {labMoving.value && (
-            <Setting id="move-in" title="Move in from another browser" sub="Bring in the bookmarks your old browser exported."
-              control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
-          )}
           {labSeasons.value && (
             <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}.`} help="Name a few seasons of your week, like Work and Weekend. Each has its own room, start page, quiet and schedule."
               control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
@@ -81,22 +95,29 @@ export function General(props: PageProps) {
           {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. There is
               nothing to change here until something was chosen there, so until then only a search or a link shows the row. */}
           {(linksAsked || linkChoices(cs.get<unknown>(DEFAULTS_KEY, {})).length > 0) && <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />}
+          {/* It came out of Labs: whoever had it off keeps it off. Only where the Voice app can hear. */}
+          {voiceAvailable() && (
+            <Setting id="spoken-commands" title="Spoken commands" sub="Say what to open or do. Mini shows what it heard first."
+              help={`Press ${formatShortcut("Mod+Alt+Y")}, or the microphone in the command bar. Opening things happens right away. Anything that deletes, sends or shares waits for you to press a button.`}
+              control={<Toggle label="Spoken commands" on={cs.get(SPOKEN_COMMANDS_KEY, true)} disabled={act.busy}
+                onChange={(on) => void act.run(() => cs.save(SPOKEN_COMMANDS_KEY, on))} />} />
+          )}
           {/* Worded positively so on means tips show; the stored value stays `tipsOff` (and the id "tips"), so it is inverted here. */}
           <Setting id="tips" title="Show tips" sub="A key or a next step, the first time it is useful."
             help="A tip can show a key, or do something for you in one press, when it can help: one a day at most. In your first week the command bar also suggests a step or two."
             control={<Toggle label="Show tips" on={!tipsOff.value} onChange={(v) => setTipsOff(!v)} />} />
           <TipsSoFar />
-          {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
-          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent. Nothing is changed."
-            control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}
+      {!loading && <WhereYouAre busy={act.busy} save={(k, v) => act.run(async () => { await cs.save(k, v); return true; })} />}
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
+      {!loading && <ProfileRows onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
+      {!loading && <SettingsFileRows toast={props.toast} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
-          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
+          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the command bar); search and links open it too (focusSetting). */}
       {!loading && (
-        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks and your launcher" open={moreSet}>
+        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks, command bar" open={moreSet}>
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
@@ -110,6 +131,9 @@ export function General(props: PageProps) {
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
+            <Setting id="arrange-home" title="Arrange Home" sub={homeArranged.value ? "Home is arranged your way here." : "Choose what Home shows, in which order, and its cover."}
+              help="Each workspace has a Home of its own. You can put it back as it was at any time."
+              control={<Button onClick={() => arrangeHome()}>Arrange Home…</Button>} />
             {/* Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so. */}
             <Setting id="start-in-strip" title="Start with the sidebar only" sub="From the next start, when there is nothing to reopen."
               help="Mini opens as a narrow window with only the sidebar. Pick an app and it opens to the right. When there are tabs to reopen, the full window opens."

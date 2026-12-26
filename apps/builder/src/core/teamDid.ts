@@ -4,8 +4,9 @@ import type { TeamApps } from "./teamApps";
 
 export type TellDid = (key: string, words: string) => void;
 
-/** The same team, telling what this person does. Looking, taking something back and tidying up are nobody's news. */
-export function tellingTeam(team: TeamApps, tell: TellDid): TeamApps {
+/** The same team, telling what this person does. Looking, taking something back and tidying up are nobody's news. `gone`: an app
+ *  is no longer shown to the team. */
+export function tellingTeam(team: TeamApps, tell: TellDid, gone?: (key: string) => void): TeamApps {
   /** `words` are worked out before the change is made, and told after it. */
   const after = async (key: string, words: string | undefined, work: Promise<void>) => { await work; if (words) tell(key, words); };
   return {
@@ -18,6 +19,7 @@ export function tellingTeam(team: TeamApps, tell: TellDid): TeamApps {
         : had.version !== card()?.version ? `showed version ${app.number}` : app.question && app.question !== had.question ? "asked the team about it" : undefined;
       if (words) tell(key, words);
     },
+    async takeBack(key) { await team.takeBack(key); gone?.(key); },
     say: (app, text, part) => after(app.key, "commented", team.say(app, text, part)),
     sayWords: (app, w, part) => after(app.key, "suggested other words", team.sayWords(app, w, part)),
     reply: (app, to, text) => after(app.key, "answered a comment", team.reply(app, to, text)),

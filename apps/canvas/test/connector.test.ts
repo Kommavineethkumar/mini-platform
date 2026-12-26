@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrowhead, distanceTo, elbow, labelSpot, pointAlong, routeBetween, sideAnchor, type Anchor, labelNudged, nudgesLabel } from "../src/connector";
+import { distanceTo, elbow, labelSpot, pointAlong, routeBetween, sideAnchor, type Anchor, labelNudged, nudgesLabel } from "../src/connector";
+import { markParts } from "../src/marks";
 import { connector } from "./fixtures/boards";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, QUICK_GAP } from "../src/connectorOps";
 import {
@@ -200,12 +201,12 @@ describe("connector geometry", () => {
     expect([0, 0.2, 1].map((t) => pointAlong([{ x: 0, y: 0 }, { x: 10, y: 0 }], t).x)).toEqual([0, 2, 10]);
     expect(distanceTo(bent, { x: 50, y: 7 })).toBeCloseTo(7);
     expect(distanceTo(bent, { x: 110, y: 120 })).toBeCloseTo(Math.hypot(10, 20));
-    const barbs = need(arrowhead(bent, "to", 10));
+    const [head] = markParts(bent, "to", "arrow", 10), barbs = head && "points" in head ? head.points.slice(1) : [];
     expect(barbs).toHaveLength(2);
     // Both barbs sit behind the tip (above it here), one each side of the line.
     expect(barbs.every((b) => b.y < 100)).toBe(true);
-    expect(barbs[0].x - 100).toBeCloseTo(-(barbs[1].x - 100));
-    expect(arrowhead([{ x: 1, y: 1 }], "to")).toBeNull();
+    expect(need(barbs[0]).x - 100).toBeCloseTo(-(need(barbs[1]).x - 100));
+    expect(markParts([{ x: 1, y: 1 }], "to", "arrow", 10)).toEqual([]);
   });
 });
 
@@ -289,6 +290,14 @@ describe("connector operations", () => {
     expect(reattachOps(w, id("a:1"), "to", { at: { x: 1, y: 1 } })).toEqual([]);
     const loose = world(pair({ to: { x: 400, y: 10 } }));
     expect(reattachOps(loose, id("a:3"), "to", { shape: id("a:2") })).toEqual([{ op: "update", id: "a:3", patch: { to: { shape: "a:2", side: "auto" } } }]);
+  });
+
+  it("quick-adds a shape that can be moved from one that is locked", () => {
+    const doc = docOf([["a:1", box({ locked: true, textSize: "large", text: "Start" })]]);
+    const next = transact(doc, need(quickAddOps(world(doc), id("a:1"), "right", { shape: id("n:1"), line: id("n:2") }))).doc;
+    expect("locked" in need(next.get(id("n:1")))).toBe(false);
+    expect(next.get(id("n:1"))).toMatchObject({ textSize: "large" });
+    expect(next.get(id("a:1"))).toEqual(doc.get(id("a:1")));
   });
 
   it("quick-adds a connected copy beside a shape, and a second one beside the first rather than on top of it", () => {

@@ -20,7 +20,10 @@ import {
   HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, visibleMomentDoc,
   type HistoryLimits, type Moment, type MomentId, type MomentInfo, type MomentNote, type Timeline,
 } from "./history";
-import { HistoryMode } from "./HistoryMode";
+import type { HistoryModeProps } from "./HistoryMode";
+import { differs, putBackOps } from "./putBack";
+import { MAX_SAVED, SAVED_LIMITS, cleanName, savedCost, savedEntries, savedRoomName, withSaved } from "./savedVersions";
+import { lateView } from "./late";
 import type { Doc, DocOp, ShapeId } from "./model";
 import { besideBoard, isTeamBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
@@ -49,6 +52,14 @@ export function historyRoomName(board: string | null): string | null {
   return board.startsWith(COPY_PREFIX) && board.length > COPY_PREFIX.length ? `${HISTORY_COPY_PREFIX}${board.slice(COPY_PREFIX.length)}` : null;
 }
 
+/** Takes what this device keeps of an own board's past, named versions too, once the board is deleted for good. A team's board is not ours to forget. */
+export async function forgetPast(kv: { list(prefix?: string): Promise<string[]>; delete(key: string): Promise<unknown> } | undefined, board: string): Promise<void> {
+  if (!kv || !board.startsWith(COPY_PREFIX)) return;
+  for (const room of [historyRoomName(board), savedRoomName(board)]) if (room) for (const key of await kv.list(`collab/v1/p/${room}/`)) await kv.delete(key);
+}
+
+const HistoryMode = lateView("Earlier versions of the board", () => import("./HistoryMode").then((m) => m.HistoryMode), (p: HistoryModeProps) => p.onExit());
+
 export interface BoardHistoryHost {
   collab: MiniCollab | undefined;
   /** The board's room, once open. */
@@ -70,6 +81,8 @@ export interface BoardHistoryHost {
   zoom: { min: number; max: number };
   toast: (text: string) => void;
   say: (text: string) => void;
+  /** Said where it is seen, with Undo, once a restore is on the board. Without it the words are only read out. */
+  done?: (text: string, sub: string) => void;
   /** Under the moments, while its history is up. */
   foot?: (moment: MomentInfo) => ComponentChildren;
   /** For tests: the limits, the watch and the playback beat. */
@@ -84,6 +97,8 @@ export interface BoardHistory {
   /** Whether the current board is reviewing history, including before a show/close repaints. */
   isOpen(): boolean;
   show: () => void;
+  /** Open it to give the board as it is now a name. */
+  showNaming: () => void;
   /** Leave the history view (nothing in it is unsaved: it only looks). */
   close: () => void;
   /** The board can show its history now (it has a room and a name). */
@@ -95,6 +110,7 @@ export interface BoardHistory {
   reading: boolean;
 }
 
+const when = (at: number): string => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Ops as requests: in order, each within the request's op count and a modest size. */
@@ -153,7 +169,7 @@ export async function recordNow(
 }
 
 export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
-  const [view, setView] = useState<{ board: CanvasRoom } | null>(null);
+  const [view, setView] = useState<{ board: CanvasRoom; naming?: true } | null>(null);
   const activeView = useRef<typeof view>(null);
   const open = view !== null && view.board === host.room;
   type CopyAttempt = { view: NonNullable<typeof view>; generation: number; pending: boolean };
@@ -205,6 +221,33 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   const hs = useCollabRoom<Moment, never>(room);
   const timeline = useMemo(() => readTimeline(hs.entries), [hs.entries]);
   const loaded = !!room && hs.status !== "loading";
+
+  // The named versions (savedVersions.ts): a room of their own, open only while somebody looks. Without it the timeline is
+  // there all the same, and only the names are missing.
+  const savedName = savedRoomName(host.board), wantSaved = open && !!host.collab && savedName !== null;
+  const [savedRoom, setSavedRoom] = useState<HistoryRoom | null>(null);
+  const [savedProblem, setSavedProblem] = useState<string | null>(null);
+  const [savedAttempt, setSavedAttempt] = useState(0);
+  useEffect(() => {
+    setSavedRoom(null); setSavedProblem(null);
+    const collab = live.current.collab;
+    if (!wantSaved || !collab || savedName === null) return;
+    let here = true, opened: HistoryRoom | null = null;
+    collab.room<Moment, never>(savedName, { validate: storedMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board && !isTeamBoard(live.current.board) ? { scope: "personal" as const } : {}) }).then(
+      (r) => { if (here) { opened = r; setSavedRoom(r); } else r.close(); },
+      (e) => { if (here) setSavedProblem(explain(e)); },
+    );
+    return () => { here = false; opened?.close(); };
+  }, [wantSaved, host.collab, host.room, savedName, savedAttempt]);
+  const ss = useCollabRoom<Moment, never>(savedRoom);
+  const saved = useMemo(() => readTimeline(ss.entries), [ss.entries]);
+  const savedLoaded = !!savedRoom && ss.status !== "loading";
+  const shown = useMemo(() => withSaved(timeline, saved), [timeline, saved]);
+  /** The timeline as the rooms hold it at this very moment: every write reads it afresh. */
+  const shownNow = (r: HistoryRoom, settled = false): Timeline => {
+    const entries = (x: HistoryRoom) => (settled ? x.entries().filter((e) => !e.pending && e.seq > 0) : x.entries());
+    return withSaved(readTimeline(entries(r)), savedRoom ? readTimeline(entries(savedRoom)) : readTimeline([]));
+  };
 
   // What has happened on the board since the newest moment: when it began, when it last moved, and who was seen at it.
   const pending = useRef<{ dirtySince: number | null; lastChange: number; names: Set<string> }>({ dirtySince: null, lastChange: 0, names: new Set() });
@@ -310,10 +353,10 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     return () => { watching = false; clearInterval(timer); };
   }, [loaded, room, board, limits]);
 
-  const show = () => {
+  const show = (naming?: true) => {
     const current = live.current.room;
     if (!current || activeView.current?.board === current) return;
-    const next = { board: current };
+    const next = { board: current, ...(naming ? { naming } : {}) };
     activeView.current = next;
     setView(next);
   };
@@ -323,15 +366,78 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     id: "history.open", label: "Board history", keywords: ["versions", "playback", "restore", "time", "past", "rewind"],
     enabled: (ctx) => !ctx.presenting, run: () => showRef.current(),
   }), []);
+  useEffect(() => commands.register({
+    id: "history.name", label: "Save this version of the board…", keywords: ["name", "version", "snapshot", "keep", "milestone", "history", "backup"],
+    enabled: (ctx) => !ctx.presenting && !ctx.readOnly, run: () => showRef.current(true),
+  }), []);
 
-  const restore = async (id: MomentId) => {
+  /** Another writer moved what this was written on: read it again, once. */
+  const twice = async <R,>(job: () => Promise<R>): Promise<R> => { try { return await job(); } catch { return await job(); } };
+  const canName = !!savedRoom && savedLoaded && !ss.readOnly && !host.readOnly;
+  const savedId = (n: number): MomentId => { void n; return momentId(Date.now(), `${live.current.client.replace(/[^0-9a-z]/gi, "").slice(-16)}x`, written++); };
+  const tidySaved = (r: HistoryRoom) => { void thin(r, SAVED_LIMITS, savedId).catch(() => { /* tidied the next time */ }); };
+  /** Names a version, or the board as it is now (`id` null). Resolves to the version that carries the name, or null with the reason said. */
+  const nameVersion = (id: MomentId | null, text: string): Promise<MomentId | null> => inTurn(async () => {
+    const h = live.current, name = cleanName(text), target = savedRoom;
+    if (!name || !target || !room || h.readOnly || target.readOnly) return null;
+    try {
+      const all = shownNow(room), known = id === null ? undefined : all.moments.find((m) => m.id === id);
+      if (id !== null && !known) { h.toast("That version is no longer in the history."); return null; }
+      if (known?.saved) {
+        const at = known.saved;
+        if (known.name !== name) await twice(async () => { const e = target.get(at); if (e) await target.update(at, { ...e.value, name }, { ifSeq: e.seq }); });
+        return known.id;
+      }
+      let of = known, doc = known ? all.docAt(known.id) : h.doc();
+      if (id === null) {
+        // The board as it is now goes on the timeline first, so its name sits on a moment of the history like any other.
+        const p = pending.current, names = [...p.names];
+        const done = room.readOnly ? "full" : await recordNow(room, h.doc(), { by: names, client: h.client, limits }).catch(() => "full" as const);
+        doc = h.doc();
+        const head = readTimeline(room.entries()).moments.at(-1), then = head && readTimeline(room.entries()).docAt(head.id);
+        if (done !== "full" && head && then && restoreOps(then, doc).length === 0) {
+          of = head;
+          if (done === "recorded") { p.dirtySince = null; p.names = new Set(); }
+          const taken = shownNow(room).moments.find((m) => m.id === head.id);
+          if (taken?.saved) { h.toast(`This version already has a name: “${taken.name}”.`); return taken.id; }
+        }
+      }
+      if (!doc) { h.toast("That version is no longer in the history."); return null; }
+      const kept = readTimeline(target.entries());
+      if (kept.moments.length >= MAX_SAVED) { h.toast(`This board keeps ${MAX_SAVED} named versions. Take the name off one first.`); return null; }
+      const me = h.room?.scope.self?.name ?? "", now = Date.now();
+      const entries = savedEntries(kept, doc, { name, at: of?.at ?? now, by: of?.by ?? (me ? [me] : []), ...(of ? { of: of.id } : {}), saved: { by: me, at: now }, id: savedId });
+      if (!hasRoom(kept, savedCost(entries), entries.length, ROOM_CAPS)) { h.toast("There is no room for another named version. Take the name off one first."); return null; }
+      await send(target, entries.map((e) => ({ op: "set", id: e.id, value: e.value, ifSeq: 0 })));
+      tidySaved(target);
+      h.say(`Version saved as ${name}.`);
+      return of?.id ?? entries[entries.length - 1]?.id ?? null;
+    } catch (e) { h.toast(`The version could not be named: ${explain(e)}`); return null; }
+  });
+  /** Takes a name off, or puts it back while its version is still kept. */
+  const setNamed = (entry: MomentId, on: boolean): Promise<boolean> => inTurn(async () => {
+    const target = savedRoom;
+    if (!target || target.readOnly || live.current.readOnly) return false;
+    try {
+      return await twice(async () => {
+        const e = target.get(entry);
+        if (!e) { live.current.toast("That version is no longer kept."); return false; }
+        const { hidden: _hidden, ...value } = e.value;
+        await target.update(entry, on ? value : { ...value, hidden: Date.now() }, { ifSeq: e.seq });
+        return true;
+      });
+    } catch (e) { live.current.toast(`The name could not be changed: ${explain(e)}`); return false; }
+  });
+
+  /** The whole version, or with `ids` only those items of it, each where it was. */
+  const restore = async (id: MomentId, ids?: readonly ShapeId[]) => {
     const sameView = () => !!view && activeView.current === view && !!board && live.current.room === board && !live.current.readOnly &&
       !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
     const current = () => sameView() && connectionAllowsRestore() && restoreReviewGeneration.current === restoreEpoch;
     if (!board || !room || !current() || copyForView(activeCopy.current) || restoreForBoard()) return;
     const h = live.current;
-    const target = readTimeline(room.entries()).docAt(id);
-    if (!target) { h.toast("That moment is no longer in the history."); return; }
+    const target = shownNow(room).docAt(id);
+    if (!target) { h.toast("That version is no longer in the history."); return; }
     // The board as it is now goes into history first. Don't restore over edits that arrive while saving that moment.
     const before = h.doc();
     try { await record(room, "before-restore", current); }
@@ -345,8 +451,8 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       h.toast("Nothing was restored: the board changed while saving its current state. Review it before restoring again.");
       return;
     }
-    const ops = restoreOps(now, target);
-    if (!ops.length) { close(); return; }
+    const some = ids && differs(now, target, ids), ops = some ? putBackOps(now, target, some) : restoreOps(now, target);
+    if (!ops.length) { if (ids) h.toast("Those items are already as they were."); else close(); return; }
     // The SDK can return from a queued write before Portal has accepted it. Confirm the entire recoverable snapshot,
     // including any parts it depends on, before replacing the live board.
     const confirmed = readTimeline(room.entries().filter(entry => !entry.pending && entry.seq > 0));
@@ -358,9 +464,9 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     }
     // Retention can retire a reviewed moment while the backup is in flight, without replacing the room.
     // A hidden chain base may still reconstruct: require the actual moment and the exact reviewed board it represented.
-    const reviewed = confirmed.moments.some(moment => moment.id === id) ? confirmed.docAt(id) : null;
+    const settled = shownNow(room, true), reviewed = settled.moments.some(moment => moment.id === id) ? settled.docAt(id) : null;
     if (!reviewed || restoreOps(target, reviewed).length) {
-      h.toast("Nothing was restored: the reviewed moment changed or is no longer available.");
+      h.toast("Nothing was restored: the reviewed version changed or is no longer available.");
       return;
     }
     // Only a dispatched restore survives closing this History view. A backup in flight still cancels on Close.
@@ -374,22 +480,26 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     else restoreAttempts.current.delete(board);
     repaintRestore(n => n + 1);
     if (!sameView()) return;
-    if (restored === "not-started") { h.toast("The board could not be restored."); return; }
+    if (restored === "not-started") { h.toast(some ? "Those items could not be put back." : "The board could not be restored."); return; }
     if (restored === "unconfirmed") {
       h.toast("Mini could not confirm the whole restore. Changes may still sync. Check the board before trying again.");
       return;
     }
-    h.setSelection([]);
+    const after = h.doc();
+    h.setSelection(some ? some.filter((x) => after.has(x)) : []);
     close();
-    h.say("Board restored. Undo takes it back.");
+    const what = some ? `Put back ${some.length === 1 ? "1 item" : `${some.length} items`}` : "Board restored";
+    const from = settled.moments.find((m) => m.id === id);
+    h.done?.(what, from ? `As in ${from.name ? `“${from.name}”` : `the version of ${when(from.at)}`}` : "");
+    h.say(`${what}. Undo takes it back.`);
   };
   const copy = async (id: MomentId, ids: readonly ShapeId[]) => {
     const h = live.current;
     if (!room || !view || activeView.current !== view || h.room !== view.board ||
         h.readOnly || view.board.readOnly || room.readOnly || boardGeneration.current !== reviewedGeneration || historyGeneration.current !== copyEpoch ||
         copyForView(activeCopy.current) || restoreForBoard()) return;
-    const past = visibleMomentDoc(readTimeline(room.entries()), id);
-    if (!past) { h.toast("That moment is no longer in the history."); return; }
+    const past = visibleMomentDoc(shownNow(room), id);
+    if (!past) { h.toast("That version is no longer in the history."); return; }
     const now = h.doc(), made = copyOps(now, past, ids, h.newId);
     if (!made.ops.length) return;
     if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This board holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
@@ -410,10 +520,12 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
 
   const copyStatus = copyForView(copyAttempt);
   const overlay = open && (
-    <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
+    <HistoryMode timeline={shown} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
-      restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} {...(host.foot ? { foot: host.foot } : {})} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
+      restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch}
+      names={{ state: savedProblem ? "problem" : savedLoaded ? "ready" : "loading", can: canName, ...(savedProblem ? { problem: savedProblem, retry: () => setSavedAttempt((n) => n + 1) } : {}) }} naming={!!view?.naming} onName={nameVersion} onNamed={setNamed}
+      {...(host.foot ? { foot: host.foot } : {})} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
   return { open, isOpen: () => activeView.current !== null && activeView.current.board === live.current.room,
-    show, close, available: !!host.room && name !== null, overlay, timeline: loaded ? timeline : null, reading: wanted && !loaded && !problem };
+    show: () => show(), showNaming: () => show(true), close, available: !!host.room && name !== null, overlay, timeline: loaded ? timeline : null, reading: wanted && !loaded && !problem };
 }

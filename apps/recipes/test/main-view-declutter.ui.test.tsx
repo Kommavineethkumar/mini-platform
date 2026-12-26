@@ -93,6 +93,18 @@ describe("search", () => {
       expect(v.root.textContent).not.toContain("No matches");
     } finally { await v.close(); }
   });
+  it("Escape empties the search and typing goes on in it; in an empty one the key is left alone", async () => {
+    const v = await open("recipes");
+    const pressEscape = async (at: Element) => { const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }); await act(async () => { at.dispatchEvent(e); }); return e.defaultPrevented; };
+    try {
+      const input = must(v.root.querySelector<HTMLInputElement>(".rc-bar input"));
+      await act(async () => { input.focus(); input.value = "zzzz no such recipe"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(v.root.textContent).toContain("No matches");
+      expect(await pressEscape(input)).toBe(true);
+      expect(input.value).toBe(""); expect(document.activeElement).toBe(input); expect(v.root.textContent).not.toContain("No matches");
+      expect(await pressEscape(input)).toBe(false);
+    } finally { await v.close(); }
+  });
 });
 
 describe("routines tab", () => {

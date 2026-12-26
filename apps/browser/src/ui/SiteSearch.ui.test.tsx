@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "../test-support/moreMenu";
 
 const evalIn = vi.hoisted(() => vi.fn());
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: () => {} }));
@@ -17,8 +18,7 @@ import { startingList, type SiteSearchList } from "../core/siteSearch";
 import { KV } from "../core/types";
 import { toasts } from "../live";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 const wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -221,6 +221,7 @@ describe("adding the page's own site", () => {
   const menuRow = async () => {
     await press("More");
     await act(async () => { need(row("More…"), "More…").click(); await wait(); });
+    if (menuGroupNames().includes("More for this page")) await openMenuGroup("More for this page");
     const found = ["Add this site’s search…", "Change this site’s search…"].find((l) => row(l));
     await act(async () => { need(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await wait(); });
     return found;

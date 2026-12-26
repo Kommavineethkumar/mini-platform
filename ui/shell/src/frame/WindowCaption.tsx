@@ -67,7 +67,7 @@ function CaptionRoom({ cover }: { cover?: boolean }) {
   useLayoutEffect(() => {
     const height = signal(CAPTION_H);
     const me: Holder = { height };
-    const measure = () => { const h = Math.round(room.current?.offsetHeight ?? 0); height.value = h >= CAPTION_H ? h : CAPTION_H; };
+    const measure = () => { const h = Math.round(room.current?.offsetHeight ?? 0); height.value = Math.max(h, CAPTION_H); };
     measure();
     document.body.appendChild(host);
     holders.value = [...holders.peek(), me];

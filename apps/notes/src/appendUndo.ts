@@ -9,6 +9,7 @@
 // Pure: bundled into worker.js, which reads the note, checks that it may be changed and saves it with `notes.update.v1`.
 import type { AppendPut } from "./append";
 import { titleOf, type UndoHint } from "./core";
+import { markOf } from "./mark";
 
 export const APPEND_UNDO = "notes.append.undo.v1";
 export const LINES_CHANGED = "The lines it added were edited or taken out since, so the note was left as it is.";
@@ -37,13 +38,6 @@ export interface AppendUndoInput extends AddedLines { id: string; /** When the a
 
 const bare = (l: string): string => (l.endsWith("\r") ? l.slice(0, -1) : l);
 const blank = (l: string | undefined): boolean => !l?.trim();
-
-/** A short mark of a text (two 32-bit FNV-1a sums): the same words give the same one, and the words can't be read from it. */
-export function markOf(text: string): string {
-  let a = 0x811c9dc5, b = 0x9e3779b9;
-  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c ^ (a >>> 13), 0x01000193); }
-  return `m${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
-}
 
 /** Where the lines stand in `lines`, first to last. */
 function places(lines: readonly string[], a: Pick<AddedLines, "lines" | "chars" | "mark">): number[] {

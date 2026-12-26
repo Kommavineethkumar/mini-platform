@@ -67,6 +67,17 @@ it("a note is written in place, says who could read it, and waits where its writ
   expect(said()).toBe("Your note for Asha is taken back.");
 });
 
+it("a note written without a connection is said to wait for one, not to be left", async () => {
+  await mount();
+  await someone("a", "Asha", 30);
+  await press(labelled("Leave a note for Asha"));
+  await write("Tea at four?");
+  await act(async () => { team.setStatus("offline"); });
+  await key("Enter");
+  expect(said()).toContain("Your note for Asha goes out when Mini can reach Studio again.");
+  expect(said()).not.toContain("is left");
+});
+
 it("Escape and Cancel close the box, an empty one is not sent, and one press sends one note", async () => {
   await mount();
   await someone("a", "Asha", 30);
@@ -433,19 +444,20 @@ it("one of several notes is cleared by itself, and the keyboard goes to the next
   expect(document.activeElement).toBe(labelled("Do it next, the note from Asha"));
 });
 
-it("words that change just before they are cleared are not taken for read", async () => {
-  team.note("a", "me1", "Tea at four?", { id: "a:1", name: "Asha" });
+it("words that change just before they are cleared are not taken for read, and what was answered to them stays", async () => {
+  team.note("a", "me1", "Tea at four?", { id: "a:1", name: "Asha", now: true });
+  team.answer("me1", "a", "a:1", "after", "Ben");
   await mount();
   let go = () => {};
   team.state.gate = new Promise((r) => { go = r; });
   await press(named("Done"));
-  await act(async () => { team.note("a", "me1", "Tea at five?", { id: "a:1", name: "Asha" }); });
+  await act(async () => { team.note("a", "me1", "Tea at five?", { id: "a:1", name: "Asha", now: true }); });
   team.state.gate = undefined;
   go();
   await flush();
   expect(texts()).toEqual(["Tea at five?"]);
   expect(mine()?.querySelector("[role=alert]")?.textContent).toBe("Asha changed this note just now. Read it again before you clear it.");
-  expect(notes().map((n) => n.id)).toEqual(["a:1"]);
+  expect(notes().map((n) => n.id).sort()).toEqual(["a:1", "now:a:1"]);
   await press(named("Done"));
   expect(notes().map((n) => n.id)).toEqual(["read:a:1"]);
 });

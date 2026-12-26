@@ -13,7 +13,7 @@ export function menuAt(e: MouseEvent, row: ChoreRow, only?: "not-now"): MenuAt {
   return { x: only ? r.left : r.right - WIDTH, y: r.bottom + 4, row, ...(only ? { only } : {}) };
 }
 
-/** `doneToday`: this person marked it done today. `shareWith`: the team this chore can be shared with. `shared`: it is on their list already, where nothing is paused or deleted. `hand`: this person can ask for a hand with it, or give one. `onIt`: this person can say that they are doing it now, or take that back. */
+/** `doneToday`: this person marked it done today. `shareWith`: the team this chore can be shared with. `shared`: it is on their list already, where nothing is deleted for good. `hand`: this person can ask for a hand with it, or give one. `onIt`: this person can say that they are doing it now, or take that back. */
 export function ChoreMenu({ at, today, doneToday, shareWith, shared, hand, onIt, onAsk, onClose }: { at: MenuAt; today: string; doneToday: boolean; shareWith?: string; shared?: boolean; hand?: "ask-hand" | "help"; onIt?: "on-it" | "not-on-it"; onAsk: (what: MenuAsk, row: ChoreRow) => void; onClose: () => void }) {
   const { row, only } = at;
   const ask = (what: MenuAsk) => () => { onClose(); onAsk(what, row); };
@@ -35,7 +35,7 @@ export function ChoreMenu({ at, today, doneToday, shareWith, shared, hand, onIt,
         <MenuSep />
         <MenuItem icon="edit" onClick={ask("edit")}>Edit…</MenuItem>
         {shareWith && <MenuItem icon="share" onClick={ask("share")}>{`Share with ${shareWith}…`}</MenuItem>}
-        {!shared && <MenuItem icon={row.status === "paused" ? "play" : "pause"} onClick={ask("pause")}>{row.status === "paused" ? "Turn on again" : "Pause"}</MenuItem>}
+        <MenuItem icon={row.status === "paused" ? "play" : "pause"} onClick={ask("pause")}>{row.status === "paused" ? "Turn on again" : shared ? "Pause for everyone" : "Pause"}</MenuItem>
         <MenuItem icon="trash" danger onClick={ask("delete")}>{shared ? "Take off the shared list" : "Delete"}</MenuItem>
       </>}
     </Popover>

@@ -61,6 +61,7 @@ describe("the launch card sheet", () => {
     expect(card?.textContent).toContain("Launch plan");
     expect(card?.textContent).toContain("Top pick: Ask support first");
     expect(root.textContent).toContain("Everyone in Design sees it on Creative's Home.");
+    expect(root.querySelector<HTMLElement>('ul[aria-label="Credits"]')?.tabIndex).toBe(0);
     const violet = root.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Violet"]');
     if (!violet) throw new Error("No Violet swatch");
     await act(() => { violet.click(); });

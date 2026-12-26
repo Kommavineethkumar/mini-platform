@@ -48,9 +48,10 @@ export interface LastActions {
 export function lastActions(d: LastActionsDeps): LastActions {
   const ask = (id: string | null, fresh: boolean): boolean => {
     const s = id ? d.session(id) : undefined, entry = s?.last.entry;
-    if (!id || !s || !entry || entry.running) return false;
-    const output = s.last.lines(entry), title = d.view(id)?.title ?? "Terminal", tell = fresh ? null : d.same.tell(id);
-    const about = { entry, output, title, session: id };
+    const live = entry?.running ? s?.errorsNow?.said : undefined; // a server that printed an error can be asked about while it runs
+    if (!id || !s || !entry || (entry.running && !live)) return false;
+    const output = s.last.lines(entry), title = d.view(id)?.title ?? "Terminal", tell = fresh || live ? null : d.same.tell(id);
+    const about = { entry, output, title, session: id, ...(live ? { live } : {}) };
     void Promise.all([import("./askLast"), tell && import("./stillFails")]).then(([m, still]) => {
       if (tell && still) {
         const { intent, data, errors } = still.stillIntent(about, tell);
@@ -60,7 +61,7 @@ export function lastActions(d: LastActionsDeps): LastActions {
       }
       const { intent, data } = m.askLastIntent(about);
       // Whether another chat waited for it is over: this goes on in the new one.
-      d.same.asked(id, entry, output && m.errorKeys(entry, output.lines));
+      if (!live) d.same.asked(id, entry, output && m.errorKeys(entry, output.lines));
       d.send({ intent, data: fresh ? { ...data, chat: NEW_CHAT } : data });
     }, () => d.toastError("Could not read the last command. Try again."));
     return true;

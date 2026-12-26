@@ -25,6 +25,9 @@ describe("the plans of a price page", () => {
   it("a year billed once, with what it comes to a month beside the real monthly price", () => {
     expect(plans("Pro\nGive your daily routines structure\nUS $5 per month\n$60 billed yearly $7 per month\nbilled monthly\nEverything in Beginner, plus:", { url: "https://todo.example/pricing", lang: "en-US" })).toEqual(["Pro | 6000 USD | 1 year", "Pro | 700 USD | 1 month"]);
   });
+  it("a name that says how it is paid is that plan's, not the one before it", () => {
+    expect(plans("Family\n₹179 / month\nSolo, yearly\n₹1,189 / year\nDuo (monthly)\n₹149 / month\nPlus - billed yearly\n₹999 / year")).toEqual(["Family | 17900 INR | 1 month", "Solo | 118900 INR | 1 year", "Duo | 14900 INR | 1 month", "Plus | 99900 INR | 1 year"]);
+  });
   it("months sold in one go", () => { expect(plans("Mobile\n₹499 for 3 months\n₹1,499 per year")).toEqual(["Mobile | 49900 INR | 3 month", "Mobile | 149900 INR | 1 year"]); });
   it("by the month and by the year", () => {
     expect(plans("Cloud 200 GB\nMonthly\n€2.99\nYearly\n€29.99", { url: "https://cloud.example" })).toEqual(["Cloud 200 GB | 299 EUR | 1 month", "Cloud 200 GB | 2999 EUR | 1 year"]);
@@ -33,6 +36,21 @@ describe("the plans of a price page", () => {
   it("a month's price that is billed by the year is left out, and the year's is kept", () => {
     expect(plans("Pro\n€8.25 / month, billed annually\n€99 / year", { url: "https://tool.example" })).toEqual(["Pro | 9900 EUR | 1 year"]);
     expect(plans("Pro\n€8.25 / month\nbilled annually", { url: "https://tool.example" })).toEqual([]);
+  });
+  it("a page that shows months and bills years: the year is the price", () => {
+    const vault = "Pricing shown in USD and based on an annual subscription\nPremium\n$1.65\nper month\nBilled annually at US$19.80\nFamilies\n$3.99\nper month\nUp to 6 users\nBilled annually at US$47.88\nCompare\nPremium\nUS$1.65/month – 1 account";
+    expect(plans(vault, { url: "https://vault.example/pricing" })).toEqual(["Premium | 1980 USD | 1 year", "Families | 4788 USD | 1 year"]);
+    // Without that sentence too, and a plan that is sold by the month stays.
+    expect(plans("Families\n$3.99\nper month\nUp to 6 users\nBilled annually at $47.88\nBasic\n$2\nper month", { url: "https://vault.example/pricing", lang: "en-US" })).toEqual(["Families | 4788 USD | 1 year", "Basic | 200 USD | 1 month"]);
+    expect(plans("Prices are for an annual plan\nPro\n$5 / month\n$7 / month, billed monthly", { url: "https://vault.example/", lang: "en-US" })).toEqual(["Pro | 700 USD | 1 month"]);
+  });
+  it("one plan paid by the month or for twelve of them", () => {
+    expect(plans("Individual\n$6\nper month\nPay yearly and save $12\n$5\nper month\n$60 for 12 months", { url: "https://mail.example/pricing", lang: "en-US" })).toEqual(["Individual | 600 USD | 1 month", "Individual | 6000 USD | 1 year"]);
+  });
+  it("a name of plain words before a colon, and whose dollar it is when the page says so", () => {
+    expect(plans("Pricing (US Dollar)\nStandard with ads: $8.99 / month\nStandard: $17.99 / month\nExtra member with ads: $6.99 / month", { url: "https://help.video.example/de/node/24926", lang: "de" })).toEqual(["Standard with ads | 899 USD | 1 month", "Standard | 1799 USD | 1 month", "Extra member with ads | 699 USD | 1 month"]);
+    expect(plans("Prices in Canadian dollars\nPro\n$9 / month", { url: "https://x.example/" })).toEqual(["Pro | 900 CAD | 1 month"]);
+    expect(plans("Prices in USD\nPrices in AUD\nPro\n$9 / month", { url: "https://x.example/" })).toEqual(["Pro | 900 USD? | 1 month"]);
   });
   it("says what the page says about tax", () => {
     expect(plans("Pro\n₹499 / month + GST")).toEqual(["Pro | 49900 INR | 1 month without"]);

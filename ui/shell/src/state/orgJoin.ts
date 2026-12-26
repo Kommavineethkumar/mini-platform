@@ -7,6 +7,7 @@
 // Nothing is fetched for the card; a suggested app is added only through the existing install flow on the person's press.
 // The organisation's name, the role and the inviter are not in an invite link: The door (Labs, state/door.ts) reads them
 // from the portal before Accept; by default they are shown once Mini has joined.
+import * as MINI from "@mini/types/appIds";
 import type { CatalogEntry } from "@mini/types";
 import { ROLE_LABEL, isOrgRole } from "../../../../apps/portal/src/perms";
 
@@ -81,7 +82,7 @@ export function resultFor(results: Record<string, TemplateResult>, workspace: st
 
 /** A readable name for an app whose real one has not been read yet: "dev.mini.teamboard" is Board, "dev.acme.time-sheet" is Time sheet. */
 export function appIdName(id: string): string {
-  if (id === "dev.mini.teamboard") return "Board";
+  if (id === MINI.teamboard) return "Board";
   const last = (id.split(".").pop() || id).replace(/[-_]/g, " ");
   return last.charAt(0).toUpperCase() + last.slice(1);
 }

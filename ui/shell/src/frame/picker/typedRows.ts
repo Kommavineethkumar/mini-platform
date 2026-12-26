@@ -4,7 +4,7 @@
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem, UsageCounts } from "../../state/rank";
 import { CROSS_MIN_CHARS } from "../../state/crossSearch";
-import { shortSelection } from "../palette/barRows";
+import { shortSelection, unquoted } from "../palette/barRows";
 import type { AppSearch } from "./appThings";
 import { aliasMatch, launchOf, ownHasInput, type LaunchData } from "./rows";
 
@@ -24,14 +24,14 @@ export function typedRows({ query, rows, listed, aliases, searches, actions, usa
   const text = query.trim();
   if (!text) return [];
   const there = new Set(listed.map((i) => i.id)), alias = aliasMatch(rows, aliases, text)?.item.id;
-  const short = shortSelection(text, 40), out: { row: PaletteItem; used: number }[] = [];
+  const short = shortSelection(unquoted(text), 40), out: { row: PaletteItem; used: number }[] = [];
   const used = (action: string | undefined, row = "") => Math.max(action ? usage?.get(`action:${action}`) ?? 0 : 0, usage?.get(row) ?? 0);
   for (const it of rows) {
     const launch = launchOf(it);
     if (!launch || !takesTyped(launch) || there.has(it.id) || it.id === alias) continue;
     const c = launch.from === "app" ? launch.command : null;
     const action = c?.mode === "run" && launch.from === "app" ? actions.find((a) => a.appId === launch.appId && a.id === c.action) : undefined;
-    out.push({ used: used(c?.action, it.id), row: { ...it, id: `typed:${it.id}`, kind: "typed", title: `${it.title}: “${short}”`, keywords: undefined, data: { text, launch, ...(action ? { action, input: { ...c?.input, [c!.arguments![0]!.name]: text } } : {}) } satisfies TypedData } });
+    out.push({ used: used(c?.action, it.id), row: { ...it, id: `typed:${it.id}`, kind: "typed", title: `${it.title}: “${short}”`, keywords: undefined, data: { text, launch, ...(action ? { action, input: { ...c?.input, [c!.arguments![0].name]: text } } : {}) } satisfies TypedData } });
   }
   if (text.length >= CROSS_MIN_CHARS) for (const s of searches) {
     if (!s.asked) out.push({ used: used(s.action), row: { id: `typed:look:${s.appId}`, kind: "typed", title: `Look in ${s.label} for “${short}”`, sub: `Sends what you typed to ${s.appName}`, icon: "search", data: { text, look: s } satisfies TypedData } });

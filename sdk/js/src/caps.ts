@@ -92,8 +92,28 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     bumpKey(key);
     const suffix = `\0${key}`;
     cache.delete(suffix);
-    for (const k of inflight.keys()) {
-      if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+    if (inflight.size > 0) {
+      for (const k of inflight.keys()) {
+        if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+      }
+    }
+  };
+  const invalidateMany = (keys: readonly string[]) => {
+    if (keys.length === 0) return;
+    if (keys.length === 1) { invalidate(keys[0]); return; }
+    const suffixes = new Set<string>();
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      bumpKey(key);
+      const suffix = `\0${key}`;
+      cache.delete(suffix);
+      suffixes.add(suffix);
+    }
+    if (inflight.size > 0) {
+      for (const k of inflight.keys()) {
+        const sep = k.indexOf("\0");
+        if (sep >= 0 && suffixes.has(k.slice(sep))) inflight.delete(k);
+      }
     }
   };
 
@@ -190,29 +210,36 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     async getMany<T>(keys: string[], expectedWorkspace?: string) {
       if (!keys.length) return {};
       const out: Record<string, T> = {};
-      let missing: string[] = keys;
-      if (expectedWorkspace === undefined && ttlMs > 0) {
-        missing = [];
-        for (const k of keys) {
+      const seen = new Set<string>();
+      const missing: string[] = [];
+      const checkCache = expectedWorkspace === undefined && ttlMs > 0;
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]!;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (checkCache) {
           const hit = getCached(k, undefined);
           if (hit.hit) {
             if (hit.value !== undefined) out[k] = hit.value as T;
-          } else {
-            missing.push(k);
+            continue;
           }
         }
-        if (!missing.length) return out;
+        missing.push(k);
       }
+      if (!missing.length) return out;
       const start = revision;
       const starts = missing.map(k => keyRev(k));
-      const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: missing, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-      const values = r?.values ?? {};
-      for (let i = 0; i < missing.length; i++) {
-        const k = missing[i];
-        const present = Object.hasOwn(values, k) && values[k] !== undefined;
-        if (present) out[k] = values[k];
-        if (start === revision && starts[i] === keyRev(k)) {
-          setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+      for (let offset = 0; offset < missing.length; offset += 500) {
+        const chunk = offset === 0 && missing.length <= 500 ? missing : missing.slice(offset, offset + 500);
+        const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: chunk, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+        const values = r?.values ?? {};
+        for (let i = 0; i < chunk.length; i++) {
+          const k = chunk[i]!;
+          const present = Object.hasOwn(values, k) && values[k] !== undefined;
+          if (present) out[k] = values[k]!;
+          if (start === revision && starts[offset + i] === keyRev(k)) {
+            setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+          }
         }
       }
       return out;
@@ -233,7 +260,7 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       const keys = Object.keys(entries);
       if (!keys.length) return;
       await c.cap("storage.kv", "setMany", { entries, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-      for (const k of keys) invalidate(k);
+      invalidateMany(keys);
     },
     async delete(key, expectedWorkspace) {
       await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
@@ -242,7 +269,7 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     async deleteMany(keys) {
       if (!keys.length) return;
       await c.cap("storage.kv", "deleteMany", { keys });
-      for (const k of keys) invalidate(k);
+      invalidateMany(keys);
     },
     async list(prefix = "", expectedWorkspace) {
       const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace });
@@ -314,6 +341,7 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
       id = r.watchId;
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
+    early.length = 0;
     let ended = false;
     return () => {
       if (ended) return;
@@ -429,10 +457,21 @@ export const makeModel = (c: CapCaller) => ({
 });
 
 // ------------------------------------------------------------------ vault
+/** One of `totpCodes`. `error` in place of a code when the saved key cannot be read. */
+export interface VaultTotpCode { id: string; code?: string; next?: string; digits?: number; period?: number; secondsRemaining?: number; error?: "unreadable" }
 export interface VaultItemMeta {
   id: string; kind?: string; title?: string; name?: string; site?: string; username?: string;
-  hasTotp?: boolean; createdAt?: number; updatedAt?: number; [k: string]: unknown;
+  hasTotp?: boolean; createdAt?: number; updatedAt?: number;
+  /** A login's password is at least this old. */
+  passwordChangedAt?: number;
+  /** How many earlier passwords are kept with a login. */
+  earlierPasswords?: number;
+  hasNotes?: boolean;
+  favourite?: boolean;
+  tags?: string[]; [k: string]: unknown;
 }
+/** `goesAt`: when it goes for good. */
+export type DeletedVaultItem = VaultItemMeta & { deletedAt: number; goesAt: number };
 export type NewVaultItemInput =
   | { name?: string; kind: "login"; site: string; username?: string; password: string; totpSecret?: string; notes?: string }
   | { name?: string; kind: "api_key"; provider: string; key: string }
@@ -440,14 +479,48 @@ export type NewVaultItemInput =
 export interface TotpCodeResult { code: string; digits: number; period: number; secondsRemaining: number }
 export interface GeneratePasswordOptions { passphrase?: boolean; words?: number; length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean }
 export interface PasswordStrengthResult { entropyBits: number; score: number; label: string; suggestions: string[] }
+/** How good each saved login's password is (0 to 4, as `checkPassword` scores it), a word for why a weak one is weak, and which logins share one. */
+export interface PasswordHealthResult {
+  locked: boolean;
+  logins: { id: string; score: number; why?: "common" | "own" | "pattern" | "digits" | "few_words" | "short" }[];
+  reused: string[][];
+}
 export const makeVault = (c: CapCaller) => ({
   /** Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). */
   status: () => c.cap<{ locked: boolean; count: number }>("vault", "status", {}),
   /** Metadata only — secrets never reach apps. */
   list: (opts: { site?: string; kind?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
   listStatus: (opts?: { site?: string; kind?: string }) => c.cap<{ items: VaultItemMeta[]; locked: boolean }>("vault", "list", opts ?? {}),
+  /** How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). */
+  health: () => c.cap<PasswordHealthResult>("vault", "health", {}),
   create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
-  delete: (id: string) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id }),
+  /** To Recently deleted, where the person can bring it back; `forever` takes it away for good. */
+  delete: (id: string, opts?: { forever?: boolean }) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id, ...opts }),
+  /** Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text).
+   *  Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). */
+  update: (id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string }, opts: { ifUpdatedAt?: number } = {}) => c.cap<VaultItemMeta>("vault", "update", { id, ...change, ...opts }),
+  /** The current 2FA code of every login that has one, with the one after it: one question covers them all (host 2026-12-26 or later). */
+  totpCodes: () => c.cap<{ codes: VaultTotpCode[] }>("vault", "totpCodes", {}),
+  /** Put a 2FA setup key or `otpauth://totp` link on a login that is there. A login that has one needs `replace`. The key is never read back. */
+  setTotp: (id: string, secret: string, opts: { replace?: boolean } = {}) => c.cap<VaultItemMeta>("vault", "setTotp", { id, secret, ...opts }),
+  /** Several at once to Recently deleted: all of them or none. */
+  deleteMany: (ids: string[]) => c.cap<{ ok: boolean }>("vault", "delete", { ids }),
+  /** Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). */
+  organise: (ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[] }) => c.cap<{ items: VaultItemMeta[] }>("vault", "organise", { ids, ...change }),
+  /** Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. */
+  renameTag: (from: string, to: string | null) => c.cap<{ changed: number }>("vault", "renameTag", { from, to }),
+  /** What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). */
+  deleted: () => c.cap<{ locked: boolean; keepDays: number; items: DeletedVaultItem[] }>("vault", "deleted", {}),
+  /** Bring a deleted item back as it was. */
+  restore: (id: string) => c.cap<VaultItemMeta>("vault", "restore", { id }),
+  /** Take one deleted item away for good, or all of them. */
+  purge: (what: { id: string } | { all: true }) => c.cap<{ ok: boolean; removed: number }>("vault", "purge", what),
+  /** When a login's earlier passwords were used, the last one first. Never the passwords. */
+  earlier: (id: string) => c.cap<{ earlier: { since?: number; until: number }[] }>("vault", "earlier", { id }),
+  /** Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. */
+  putBack: (id: string, until: number) => c.cap<VaultItemMeta>("vault", "putBack", { id, until }),
+  /** Forget one earlier password, or all of them. */
+  forgetEarlier: (id: string, which: { until: number } | { all: true }) => c.cap<VaultItemMeta>("vault", "forgetEarlier", { id, ...which }),
   totpCode: (id: string) => c.cap<TotpCodeResult>("vault", "totpCode", { id }),
   generatePassword: (opts?: GeneratePasswordOptions) => c.cap<{ password: string }>("vault", "generatePassword", opts ?? {}),
   checkPassword: (password: string) => c.cap<PasswordStrengthResult>("vault", "checkPassword", { password }),
@@ -476,14 +549,17 @@ export interface Notify {
   island(state: string, text: string, progress?: number): Promise<void>;
   /** The badge on the app's icon; `0` clears it. */
   badge(count: number): Promise<void>;
-  /** Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later). */
-  dnd(): Promise<{ on: boolean; until: number | null }>;
+  /**
+   * Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later).
+   * `outside`: whether this app's notices show outside Mini's window; null without a desktop, absent on an older host.
+   */
+  dnd(): Promise<{ on: boolean; until: number | null; outside?: boolean | null }>;
 }
 export const makeNotify = (c: CapCaller): Notify => ({
   async toast(t) { await c.cap("notify", "toast", typeof t === "string" ? { text: t } : t); },
   async island(state, text, progress) { await c.cap("notify", "island", { state, text, ...(progress !== undefined ? { progress } : {}) }); },
   async badge(count) { await c.cap("notify", "badge", { count }); },
-  dnd: () => c.cap<{ on: boolean; until: number | null }>("notify", "dnd", {}),
+  dnd: () => c.cap<{ on: boolean; until: number | null; outside?: boolean | null }>("notify", "dnd", {}),
 });
 
 // ------------------------------------------------------------------ portal + activity + actions

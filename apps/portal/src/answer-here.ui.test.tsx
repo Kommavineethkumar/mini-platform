@@ -4,7 +4,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { handoverBody, takeBody } from "@mini/briefs/handover";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { askHowBody, handoverBody, looksGoodBody, movedBody, readyBody, remindBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
@@ -41,6 +42,12 @@ const portal = async (_account: string, method: string, path: string, body: Reco
   if (path.startsWith("/orgs/one/people")) return { people: [{ userId: "ana", name: "Ana Ruiz" }, { userId: "ben", name: "Ben Oduya" }] };
   const read = /notifications\/([^/]+)\/read$/.exec(path)?.[1];
   if (read) { const n = notices.find(x => x.id === read); if (n) n.readAt = ++clock; return { ok: true }; }
+  if (path === "/tasks/t1" && method === "PATCH") {
+    const base = body.base as { due: string | null };
+    if (base.due !== (task.due ?? null) && body.due !== task.due) throw { code: "conflict", status: 409, message: "A teammate changed due." };
+    task = { ...task, due: body.due, updatedAt: ++clock };
+    return { task };
+  }
   if (path === "/tasks/t1" && method === "GET") return structuredClone({ task, comments });
   if (path === "/tasks/t1/comments") return method === "GET" ? structuredClone({ comments }) : { comment: say({ id: "ben", name: "Ben Oduya" }, String(body.body), (body.parentId as string) ?? null) };
   const verdict = /^\/tasks\/t1\/(approve|reject)$/.exec(path)?.[1];
@@ -50,6 +57,7 @@ const portal = async (_account: string, method: string, path: string, body: Reco
     notices = notices.filter(n => n.kind !== "review_requested");
     return { task };
   }
+  if (/\/board\?assignee=me$/.test(path)) return { board: { columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }] } };
   if (path.endsWith("/portfolios")) return { portfolios: [] };
   if (path.includes("/snapshots")) return { snapshots: [] };
   throw new Error(`Unexpected ${method} ${path}`);
@@ -80,7 +88,7 @@ const notice = (o: Partial<OrgNotification> & { kind: string }): OrgNotification
   ({ id: "n1", title: "Launch page", body: "Launch page", sender: "Ana Ruiz", workspaceId: "w", projectId: "p", createdAt: 100, readAt: null, taskId: "t1", ...o }) as OrgNotification;
 beforeEach(() => {
   clock = 200; comments = []; calls = []; on = () => undefined; world.messages = undefined;
-  task = { id: "t1", title: "Launch page", notes: "Ship it with the new prices", workspaceId: "w", projectId: "p", assignee: "user:ben", assigneeLabel: "Ben Oduya", assignedBy: "user:ana", createdBy: ANA, updatedAt: 150, approvalStatus: "none", labels: [] };
+  task = { id: "t1", title: "Launch page", notes: "Ship it with the new prices", workspaceId: "w", projectId: "p", column: "doing", assignee: "user:ben", assigneeLabel: "Ben Oduya", assignedBy: "user:ana", createdBy: ANA, updatedAt: 150, approvalStatus: "none", labels: [] };
   world.request.mockReset().mockImplementation(portal);
   openBoard.mockReset(); clearPortalGetCache(); forgetAnswers();
   root = document.body.appendChild(document.createElement("div"));
@@ -108,6 +116,18 @@ it("replies to a mention where it is listed: under that comment, telling its aut
   expect(calls).toContain("POST /orgs/one/notifications/n1/read");
   await vi.waitFor(() => expect(text()).not.toContain("Replied"), { timeout: 4000 });
   expect(names()).toEqual(["Open thread"]);
+});
+
+it("words an offer of help as one, and replies to it", async () => {
+  const c = mentioned("I can help. @{ben}");
+  await mount();
+  expect(text()).toContain("Ana Ruiz can help with Launch page");
+  expect(text()).not.toContain("mentioned you");
+  await press("Reply");
+  await type("Yes please");
+  await press("Send reply", 2);
+  expect(comments.at(-1)).toMatchObject({ body: "@{ana} Yes please", thread: { parentId: c.id } });
+  expect(posts()).toHaveLength(1);
 });
 
 it("offers no reply to a viewer or a guest", async () => {
@@ -418,5 +438,237 @@ it("decides in a project's reviews too, for a manager and not for a member", asy
   // The list has already dropped it: the row stays long enough to say what happened.
   await draw(manager, []);
   expect(text()).toContain("Approved");
-  await vi.waitFor(() => expect(text()).toContain("Nothing is waiting for review"), { timeout: 4000 });
+  await vi.waitFor(() => expect(text()).not.toContain("Waiting for review"), { timeout: 4000 });
+});
+
+// ---------------------------------------------------------------- how it is going
+
+const howIsIt = () => mentioned(askHowBody("ben"));
+const day = async (value: string) => { const i = root.querySelector<HTMLInputElement>('.pt-answer input[type="date"]'); if (!i) throw new Error("no date"); await act(async () => { i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
+
+it("answers how a task is going with one press, as a reply that tells whoever asked, once, then read", async () => {
+  const q = howIsIt();
+  await mount();
+  expect(names()).toEqual(["Open thread", "On track", "Stuck…", "Need more time…"]);
+  expect(text()).toContain("Ana Ruiz is told. Everyone on the board can read it.");
+  await press("On track", 2);
+  expect(comments.slice(1)).toMatchObject([{ body: trackBody("ana", "Doing"), thread: { parentId: q.id } }]);
+  expect(posts()).toHaveLength(1);
+  expect(text()).toContain("Told Ana Ruiz");
+  expect(calls).toContain("POST /orgs/one/notifications/n1/read");
+});
+
+it("says what is in the way, and keeps the words when that was refused", async () => {
+  howIsIt();
+  on = (method, path) => { if (method === "POST" && path.endsWith("/comments")) throw { code: "forbidden", status: 403, message: "You can no longer comment here." }; return undefined; };
+  await mount();
+  await press("Stuck…");
+  expect(document.activeElement).toBe(field());
+  expect(button("Tell Ana Ruiz").disabled).toBe(true);
+  await type("waiting for the printer"); await press("Tell Ana Ruiz");
+  expect(text()).toContain("Not sent. You can no longer comment here.");
+  expect(field().value).toBe("waiting for the printer");
+  on = () => undefined;
+  await press("Tell Ana Ruiz");
+  expect(comments.at(-1)?.body).toBe(stuckBody("ana", "waiting for the printer", "Doing"));
+});
+
+it("moves the due date and tells both days, but not over a date somebody changed meanwhile", async () => {
+  task.due = "2099-01-05";
+  howIsIt();
+  await mount();
+  await press("Need more time…");
+  expect(text()).toContain("It is Monday 5 January now.");
+  await day("2000-01-01");
+  expect(text()).toContain("Choose today or a later day.");
+  await day("2099-01-09");
+  task = { ...task, due: "2099-01-07" };
+  await press("Move it and tell Ana Ruiz");
+  expect(text()).toContain("Somebody changed the due date while you were choosing. It is Wednesday 7 January now, and Ana Ruiz was not told. Choose again.");
+  expect([task.due, posts().length]).toEqual(["2099-01-07", 0]);
+  await press("Move it and tell Ana Ruiz");
+  expect(task.due).toBe("2099-01-09");
+  expect(comments.at(-1)?.body).toBe(movedBody("ana", "2099-01-07", "2099-01-09", "Doing"));
+});
+
+it("says that the date moved and nobody was told yet, and then only tells", async () => {
+  task.due = "2099-01-05";
+  howIsIt();
+  on = (method, path) => { if (method === "POST" && path.endsWith("/comments")) throw { code: "forbidden", status: 403, message: "Not now." }; return undefined; };
+  await mount();
+  await press("Need more time…"); await day("2099-01-09"); await press("Move it and tell Ana Ruiz");
+  expect(text()).toContain("The due date is changed, but Ana Ruiz was not told yet.");
+  on = () => undefined;
+  await press("Tell Ana Ruiz");
+  expect(calls.filter(c => c.startsWith("PATCH"))).toHaveLength(1);
+  expect(comments.at(-1)?.body).toContain("moved to Friday 9 January, was Monday 5");
+  expect(text()).toContain("Told Ana Ruiz");
+});
+
+it("offers no answer once it was answered elsewhere, the task moved on, or to a viewer", async () => {
+  howIsIt();
+  say({ id: "ben", name: "Ben Oduya" }, trackBody("ana"));
+  await mount();
+  expect(text()).toContain("You already answered: On track");
+  expect(names()).toEqual(["Mark as read", "Open thread"]);
+  await act(() => render(null, root)); clearPortalGetCache();
+  comments = comments.slice(0, 1); task = { ...task, assignee: "user:cy", assigneeLabel: "Cy" };
+  await mount();
+  expect(text()).toContain("Cy has this task now.");
+  await act(() => render(null, root)); clearPortalGetCache();
+  task = { ...task, assignee: "user:ben" };
+  await mount(session("member", "viewer", "member"));
+  expect(names()).toEqual(["Open thread"]);
+});
+
+// ---------------------------------------------------------------- an ask with a reminder
+
+it("lists an ask and its reminder once, and one answer reads both", async () => {
+  const ask = mentioned(readyBody("ben", "The new prices")), again = say(ANA, remindBody("ben", "look"), ask.id);
+  notices.push(notice({ id: "n2", kind: "task", commentId: again.id, body: again.body, createdAt: again.createdAt }));
+  await mount();
+  expect(root.querySelectorAll("[data-need]")).toHaveLength(1);
+  expect(text()).toContain("The new prices");
+  expect(text()).toContain("Reminded ");
+  expect(text()).not.toContain("Still waiting");
+  await press("Reply");
+  await type("The second one is wrong");
+  await press("Send reply");
+  expect(comments.at(-1)).toMatchObject({ body: "@{ana} The second one is wrong", thread: { parentId: ask.id } });
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
+});
+
+it("says that a teammate asks for a look and at what, and “Looks good” tells them once for two presses, then read", async () => {
+  const ask = mentioned(readyBody("ben", "Only the prices on the second page"));
+  await mount();
+  expect(text()).toContain("Ana Ruiz asks you to look at Launch page");
+  expect(text()).toContain("Only the prices on the second page");
+  expect(text()).not.toContain("Ready for review");
+  expect(text()).toContain("Your answer tells Ana Ruiz.");
+  expect(names()).toEqual(["Looks good, tell Ana Ruiz about Launch page", "Reply to Ana Ruiz in Launch page", "Open thread"]);
+  await press("Looks good", 2);
+  expect(comments.slice(1)).toMatchObject([{ body: looksGoodBody("ana"), thread: { parentId: ask.id } }]);
+  expect(posts()).toHaveLength(1);
+  expect(text()).toContain("Told Ana Ruiz");
+  expect(document.activeElement?.textContent).toBe("Told Ana Ruiz");
+  expect(calls).toContain("POST /orgs/one/notifications/n1/read");
+  await vi.waitFor(() => expect(text()).not.toContain("Told Ana Ruiz"), { timeout: 4000 });
+  expect(names()).toEqual(["Open thread"]);
+});
+
+it("asks what should change when a look is answered with a reply, and steps back while it is written", async () => {
+  mentioned(readyBody("ben"));
+  await mount();
+  await press("Reply");
+  expect(root.querySelector(".pt-answer")?.textContent).toContain("What should change?");
+  expect(has("Looks good")).toBe(false);
+  await press("Close");
+  expect(has("Looks good")).toBe(true);
+  await press("Reply"); await type("The date"); await press("Send reply");
+  expect(comments.at(-1)?.body).toBe("@{ana} The date");
+  expect(text()).toContain("Replied");
+  expect(has("Looks good")).toBe(false);
+});
+
+it("does not say “Looks good” again when it was said before the row was drawn, or between the look and the press", async () => {
+  const ask = mentioned(readyBody("ben", "The prices"));
+  await mount();
+  say({ id: "ben", name: "Ben Oduya" }, looksGoodBody("ana"), ask.id);
+  await press("Looks good");
+  expect(posts()).toEqual([]);
+  expect(text()).toContain("You already said that it looks good.");
+  await act(() => render(null, root));
+  forgetAnswers();
+  await mount();
+  expect(text()).toContain("You already said that it looks good.");
+  expect(has("Looks good")).toBe(false);
+  await press("Mark as read");
+  expect(notices[0]?.readAt).toBeTruthy();
+});
+
+it("says that a newer request took the place of this one instead of answering it", async () => {
+  mentioned(readyBody("ben", "The prices"));
+  await mount();
+  say(ANA, readyBody("cleo", "The whole page"));
+  await press("Looks good");
+  expect(posts()).toEqual([]);
+  expect(text()).toContain("There is a newer request for a look at this task.");
+  expect(has("Looks good")).toBe(false);
+});
+
+it("keeps the row and says why when “Looks good” is refused, and checks a lost one before it may go again", async () => {
+  mentioned(readyBody("ben", "The prices"));
+  let fault: unknown = { code: "forbidden", status: 403, message: "You can only read this project now." }, cut = false;
+  on = (method, path) => { if (path.endsWith("/comments") && ((fault && method === "POST") || cut)) { cut = fault === down; throw fault; } return undefined; };
+  await mount();
+  await press("Looks good");
+  expect(root.querySelector("[role=alert]")?.textContent).toBe("Not sent. You can only read this project now.");
+  expect(notices[0]?.readAt).toBeNull();
+  fault = down;
+  await press("Looks good");
+  expect(text()).toContain("could not confirm that this arrived");
+  expect(has("Looks good")).toBe(false);
+  cut = false; fault = undefined;
+  await press("Check again");
+  expect(text()).toContain("did not arrive. You can send it again.");
+  await press("Looks good");
+  expect(comments.filter(c => c.author.id === "ben")).toHaveLength(1);
+  expect(text()).toContain("Told Ana Ruiz");
+});
+
+it("tells a viewer what they are asked and offers only to open it", async () => {
+  mentioned(readyBody("ben", "The prices"));
+  await mount(session("member", "member", "viewer"));
+  expect(text()).toContain("Ana Ruiz asks you to look at Launch page");
+  expect(names()).toEqual(["Open thread"]);
+});
+
+it("keeps the reminder on a request for a look, and “Looks good” reads both", async () => {
+  const ask = mentioned(readyBody("ben", "The prices")), again = say(ANA, remindBody("ben", "look"), ask.id);
+  notices.push(notice({ id: "n2", kind: "task", commentId: again.id, body: again.body, createdAt: again.createdAt }));
+  await mount();
+  expect(root.querySelectorAll("[data-need]")).toHaveLength(1);
+  expect(text()).toContain("Reminded ");
+  await press("Looks good");
+  expect(comments.at(-1)).toMatchObject({ body: looksGoodBody("ana"), thread: { parentId: ask.id } });
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
+});
+
+it("says what was answered when a reminder comes after “Looks good”, and lets it be read", async () => {
+  const ask = mentioned(readyBody("ben", "The prices"));
+  await mount();
+  await press("Looks good");
+  const again = say(ANA, remindBody("ben", "look"), ask.id);
+  notices.push(notice({ id: "n2", kind: "task", commentId: again.id, body: again.body, createdAt: again.createdAt }));
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  await settle();
+  expect(text()).toContain("You already said that it looks good.");
+  await press("Mark as read");
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
+  expect(posts()).toHaveLength(1);
+});
+
+it("shows a message from another app without its link, and offers to open what it is about", async () => {
+  notices = [notice({ kind: "message", title: "the session “Launch names”", conversationId: "c1", messageId: "m1", body: "@{user:ben} Please look at a card: Is the blue right?\nmini://open?app=dev.mini.creative&item=boxes&ws=w&prj=p" })];
+  await mount();
+  expect(text()).toContain("Please look at a card: Is the blue right?");
+  expect(text()).not.toContain("mini://");
+  expect(names().some(n => n.startsWith("Open in Creative"))).toBe(true);
+});
+
+it("calls an item's discussion what the item is called, and says it in words until that is known", async () => {
+  chat();
+  const title = "comments:dev.mini.notes:budget", id = discussionEntryId("dev.mini.notes", "budget");
+  notices = [notice({ kind: "message", conversationId: "conv", messageId: "m1", title, body: "Ready?" })];
+  const conversations = async () => [{ id: "conv", kind: "channel", open: true, title, scope: { kind: "workspace", id: "w" }, members: ["user:ana", "user:ben"], mine: [], head: 4 }];
+  world.messages = { at: () => ({ conversations }) };
+  let names: unknown = null;
+  on = (_m, path) => (path === "/orgs/one/collab/workspace/w/core/items" ? { entries: names ? { [id]: { value: names, seq: 1 } } : {} } : undefined);
+  await mount();
+  expect(text()).toContain("Ana Ruiz mentioned you in a discussion in Notes");
+  await act(async () => { render(null, root); });
+  names = { v: 1, app: "dev.mini.notes", key: "budget", title: "Budget for the quarter" };
+  await mount();
+  await vi.waitFor(() => expect(text()).toContain("Ana Ruiz mentioned you in Budget for the quarter"));
+  expect([...root.querySelectorAll("button")].map(b => b.getAttribute("aria-label"))).toContain("Reply to Ana Ruiz in Budget for the quarter");
 });

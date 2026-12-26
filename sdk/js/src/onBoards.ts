@@ -8,6 +8,8 @@
 // The answer is another app's, so it is read strictly: what is malformed is dropped. Canvas answers the app that owns the thing and the
 // person, and nobody else. What a board is called is for the person's eyes: it is never stored or passed on.
 
+import * as MINI from "@mini/types/appIds";
+
 export const ON_BOARDS_ACTION = "canvas.copies.where.v1";
 /** The same icon, and the same words, in every app. */
 export const ON_BOARD_ICON = "lay1";
@@ -16,7 +18,7 @@ export const OPEN_BOARD_LABEL = "Open its board";
 export const ON_BOARDS_MOST = 8;
 /** An app that may not open other apps' views (no `shell.views`) opens Canvas with this intent: the same params, as its data. */
 export const CANVAS_OPEN_INTENT = "canvas.open";
-export const CANVAS_APP = "dev.mini.canvas";
+export const CANVAS_APP = MINI.canvas;
 
 export type BoardThing = "note" | "table" | "file";
 /** View params that open Canvas there: a frame, or a whole board. Canvas checks them again. */

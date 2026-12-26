@@ -8,7 +8,7 @@ import { DAY } from "./config";
 import { dayLabel } from "./digest";
 import type { ScopedPage } from "./onepager";
 import type { MemoryItem, PageScope } from "./types";
-import { pageTask, unconfirmed } from "./upkeep";
+import { pageTask, readFrom, unconfirmed } from "./upkeep";
 
 export interface MemoryFile {
   path: string;
@@ -141,7 +141,7 @@ function entryLines(i: MemoryItem, tz: number, inTree: ReadonlySet<string>): str
   if (i.digest) {
     for (const p of i.digest.parts) lines.push(`  - ${p.text}${inTree.has(p.id) ? ` [[${p.id}]]` : ""}`);
   } else if (i.detail) {
-    lines.push(`  ${pageTask(i) ? "(from a web page, unconfirmed) " : ""}${i.detail}`);
+    lines.push(`  ${pageTask(i) ? `(from ${readFrom(i)}, unconfirmed) ` : ""}${i.detail}`);
   }
   const marks = [
     i.digest ? "" : i.type === "episode" ? "finished task" : i.type,

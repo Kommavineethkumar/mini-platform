@@ -139,7 +139,7 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
   });
 
   it("uses the host's refusal, past 42 days", () => {
-    const s = st(pack({ stale: "refused", staleDays: 44, warning: refusedText, reason: refusedText, available: false }));
+    const s = st(pack({ stale: "refused", staleDays: 44, warning: refusedText, reason: refusedText, available: false, startsUntil: "2027-01-28" }));
     expect(s).toEqual({ level: "refused", days: 44, text: refusedText });
     expect(stalePill(s)).toBe("Refused · 44 days behind");
     expect(staleAdvice(s, "Chromium", true)).toBe("Make Built-in the default, or look for an update to Chromium in Library › Updates.");
@@ -148,6 +148,9 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
 
   it("invents no age: without the host's count the chip has no number", () => {
     expect(stalePill(st(pack({ stale: "warn", warning: warnText })))).toBe("Update soon");
+    // With the host's own last day, the day is said instead of the rule.
+    const day = new Date(2027, 0, 28).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    expect(staleAdvice(st(pack({ stale: "warn", staleDays: 23, warning: warnText, startsUntil: "2027-01-28" })), "Chromium", true, "check")).toBe(`Mini starts this version of Chromium until ${day}, and not after that. Check for updates.`);
     expect(stalePill(st(pack({ stale: "refused", reason: refusedText })))).toBe("Refused: too old");
     expect(st(pack({ stale: "warn", staleDays: -3, warning: warnText })).days).toBeUndefined();
     expect(stalePill({ level: "warn", days: 1, text: "x" })).toBe("1 day behind");

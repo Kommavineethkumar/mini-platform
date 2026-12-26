@@ -25,7 +25,7 @@ import { SETTLE_MS } from "../src/FrameState";
 import { STATES_ROOM, type FrameStateValue } from "../src/frameStands";
 import { validShape, type BoxShape } from "../src/model";
 import { TEAM_LIST_ROOM } from "../src/teamBoards";
-import { menuRows, moreRow, rowLabel } from "./fixtures/boardMenus";
+import { menuRows, moreRow, openMenu, rowLabel } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -108,7 +108,12 @@ it("is said from the frame's menu, and seen beside its name by everyone who has 
   expect(await moreRow("Where frames stand", asha.el)).toBeNull();
   // Not on a shape that is no frame.
   expect(await asha.menu(60, 60)).not.toContain("Where this frame stands…");
-  await asha.say("Ready to look at");
+  // The rows that take the menu's place say what is chosen with them.
+  await asha.menu(250, 190);
+  await row("Selected shapes", "Where this frame stands…");
+  expect(openMenu("Selected shapes")?.querySelector(".sec")?.textContent).toBe("Where this frame stands");
+  expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"][aria-label="Where this frame stands"] [role="menuitem"]') ?? [])].map(rowLabel)).toEqual(["Working on it", "Ready to look at", "Agreed"]);
+  await row("Selected shapes", "Ready to look at");
   await eventually(() => expect(priya.words()).toEqual(["Ready to look at"]));
   expect(asha.words()).toEqual(["Ready to look at"]);
   expect(priya.marks()[0]?.title).toBe("Ready to look at. Asha, just now.");

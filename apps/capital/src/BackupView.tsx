@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, Empty } from "@mini/kit";
+import { CloseOut } from "./CloseOut";
 import { explain, type ActAll, type Row } from "./core";
 import { hoursToCsv } from "./hoursCsv";
 import { HistoryList } from "./HistoryList";
 import { ImportBackup } from "./ImportBackup";
 import { MoreMenu } from "./MoreMenu";
-function download(name: string, data: string, type: string) { const url = URL.createObjectURL(new Blob([data],{type})); const a = document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
-export function BackupView({hours, call, actAll, onTookBack, setError, onToday}: {/** Go to Today, where hours are planned. */ onToday?: () => void; hours: Row[]; call: <T>(action: string, input?: object) => Promise<T>; actAll: ActAll; onTookBack: (words: string) => Promise<void>; setError: (value: string) => void}) {
+export function download(name: string, data: string, type: string) { const url = URL.createObjectURL(new Blob([data],{type})); const a = document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url); }
+export function BackupView({hours, call, actAll, onTookBack, setError, onToday, onMonths}: {/** Open the month and the year. */ onMonths?: () => void; /** Go to Today, where hours are planned. */ onToday?: () => void; hours: Row[]; call: <T>(action: string, input?: object) => Promise<T>; actAll: ActAll; onTookBack: (words: string) => Promise<void>; setError: (value: string) => void}) {
  const active = useRef(false);
  const exportPending = useRef(false);
  const [exporting, setExporting] = useState(false);
@@ -29,5 +30,9 @@ export function BackupView({hours, call, actAll, onTookBack, setError, onToday}:
      if (active.current) setExporting(false);
    }
  }
- return <section><h2>History & backup</h2><div class="actions"><Button size="sm" disabled={exporting} busy={exporting} onClick={()=>void exportJson()}>Save a backup</Button><Button size="sm" haspopup="dialog" onClick={()=>setImporting(true)}>Import backup</Button><MoreMenu label="More" items={[{label:"Export hours as CSV", onSelect:()=>download("capital-hours.csv",hoursToCsv(hours),"text/csv;charset=utf-8")}]}/></div>{hours.length === 0 && <><p class="quiet">No hours yet. Once you plan and close hours, you can find any of them here.</p>{onToday && <button type="button" class="primary" onClick={onToday}>Go to Today</button>}</>}<HistoryList hours={hours} onExport={rows=>download("capital-hours.csv",hoursToCsv(rows),"text/csv;charset=utf-8")} />{importing && <ImportBackup call={call} add={actAll} onDone={onTookBack} onClose={()=>setImporting(false)}/>}</section>;
+ const changeForm = (h: Row, close: () => void) => <CloseOut hour={h} lookedAt={0} energy="Medium" setEnergy={()=>{}} onCancel={close} onSave={(answers, next) => void (async () => {
+   const added = next ? [{ action: "backlog.add", input: { title: next, category: h.category, energy: "Medium", minutes: 60, expectedOutput: "" } }] : [];
+   if (await actAll([{ action: "hour.close", input: { id: h.id, ...answers } }, ...added], `Changed “${String(h.intention)}”${next ? `. Added “${next}” to the backlog` : ""}`)) close();
+ })()}/>;
+ return <section><div class="card-head"><h2>History & backup</h2>{onMonths && hours.length > 0 && <Button size="sm" onClick={onMonths}>Months and year</Button>}</div><div class="actions"><Button size="sm" disabled={exporting} busy={exporting} onClick={()=>void exportJson()}>Save a backup</Button><Button size="sm" haspopup="dialog" onClick={()=>setImporting(true)}>Import backup</Button><MoreMenu label="More" items={[{label:"Export hours as CSV", onSelect:()=>download("capital-hours.csv",hoursToCsv(hours),"text/csv;charset=utf-8")}]}/></div>{hours.length === 0 && <Empty icon="clock" title={<>No hours yet{" "}</>} sub="Once you plan and close hours, you can find any of them here." action={onToday && <button type="button" class="primary" onClick={onToday}>Go to Today</button>} />}<HistoryList hours={hours} change={changeForm} onExport={rows=>download("capital-hours.csv",hoursToCsv(rows),"text/csv;charset=utf-8")} />{importing && <ImportBackup call={call} add={actAll} onDone={onTookBack} onClose={()=>setImporting(false)}/>}</section>;
 }

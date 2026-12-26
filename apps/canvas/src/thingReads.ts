@@ -6,11 +6,14 @@
 // The second half is what "Add from your apps" lists (ThingPicker.tsx), from the same actions. Private and busy events are left out
 // of both: Schedule gives another app only their times, and one it marks private is never offered.
 import { ago } from "@mini/kit";
+import { AGENT_OVERVIEW, OVERVIEW_LIMITS, readOverview, standWords, type AgentOverview } from "@mini/types/agentWork";
 import { mini } from "@mini/sdk";
+import { movesOf, UPDATE_TASK } from "./taskMove";
+import { setupNow, workNow } from "./workCards";
 import { codeOf, LIST_MAX, LIST_TASKS, READ_MS, readBoard, standing, type TaskPlace, type TaskState } from "./boardTasks";
 import {
   cannotRead, fromElsewhere, notOffered, oneTitle, readThing, THING_KINDS, thingKey, THINGS, whereFrom,
-  type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState,
+  type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type SetupThing, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState, type WorkThing,
 } from "./things";
 
 /** How the actions are called; a test plays the apps. */
@@ -23,14 +26,17 @@ export interface ReadAt {
   offered: Offered;
   now: number;
   ask?: Ask;
+  /** The chats whose work is on the board (`readThings` fills it in). */
+  chats?: readonly string[];
 }
 /** Tasks are asked of the shared board's own Board, so a switch of project in between cannot ask another one. */
-const askOf = (kind: ThingKind, at: ReadAt): Ask => at.ask ?? ((action, input) => mini.call<unknown>(action, input, { ...(kind === "task" && at.board ? { context: { ...at.board } } : {}), timeoutMs: READ_MS }));
+export const askFor = (kind: Thing["kind"], board: TaskPlace | undefined): Ask => (action, input) => mini.call<unknown>(action, input, { ...(kind === "task" && board ? { context: { ...board } } : {}), timeoutMs: READ_MS });
+const askOf = (kind: ThingKind, at: ReadAt): Ask => at.ask ?? askFor(kind, at.board);
 
 const NOTE_GET = "notes.get.v1", NOTE_LIST = "notes.list.v1", NOTE_SEARCH = "notes.search.v1", EVENTS = "schedule.events.list.v1";
 const FOLDER = "files.list.v1", FILE_SEARCH = "files.search.v1", FILE_RECENT = "files.widget.recent.v1";
 /** What each kind is read with. An app that does not offer it is not installed here, or is turned off. */
-export const READS: Record<ThingKind, string> = { task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER };
+export const READS: Record<ThingKind, string> = { task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER, work: AGENT_OVERVIEW, setup: AGENT_OVERVIEW };
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -39,7 +45,7 @@ const listOf = (v: unknown): Record<string, unknown>[] | null => (Array.isArray(
 
 /** At most this many calls to one app at once. */
 const AT_ONCE = 4;
-async function pooled<T>(items: readonly T[], run: (item: T) => Promise<void>): Promise<void> {
+export async function pooled<T>(items: readonly T[], run: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, async () => { for (let i = next++; i < items.length; i = next++) await run(items[i] as T); }));
 }
@@ -97,7 +103,8 @@ export function taskNow(t: TaskState, now: number): KnownThing {
 
 /** The marks Markdown puts before words, so a card shows the words. */
 const plain = (l: string): string => l.replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)+/, "").replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1").replace(/\*\*|__|~~|`/g, "").replace(/\s+/g, " ").trim();
-const WORDS_MAX = 160;
+/** The most that is kept of a note's first words, and about how many of them a card of the usual size shows. */
+const WORDS_MAX = 160, CARD_WORDS = 60;
 /** Lines as one: each ends as a sentence or a list would. */
 const joined = (lines: readonly string[]): string => lines.reduce((all, l) => (!all ? l : `${all}${/[.,;:!?…。，、；：！？]$/.test(all) ? " " : ", "}${l}`), "");
 export function noteNow(raw: unknown, now: number): KnownThing | null {
@@ -105,18 +112,27 @@ export function noteNow(raw: unknown, now: number): KnownThing | null {
   if (!n || typeof n.text !== "string") return null;
   const lines = n.text.slice(0, 4000).split("\n").map(plain).filter(Boolean), title = oneTitle(str(n.title) || lines[0] || ""), when = edited(time(n.updatedAt), now);
   // The first line is the title, so what follows it is what the note says.
-  return { is: "known", title, line: joined(lines.slice(1)).slice(0, WORDS_MAX), ...(when ? { when } : {}) };
+  const rest = lines.slice(1), line = joined(rest);
+  return { is: "known", title, line: line.slice(0, WORDS_MAX), ...(when ? { when } : {}), ...version(time(n.updatedAt)), ...(rest.length > 1 || line.length > CARD_WORDS ? { more: true as const } : {}) };
 }
 
-export interface EventRow { id: string; title: string; day: string; start: Date; end: Date }
+export interface EventRow { id: string; title: string; day: string; start: Date; end: Date; /** Who is on it and what its notes say, as one short mark that changes when they do; nothing when there is neither. */ mark?: string }
 /** One look at Schedule: the events it names, and whether it named every one of those days. */
 export interface EventsRead { events: EventRow[]; whole: boolean; /** When each of those it gave only as a busy time, or marked private, is over. */ hidden: number[] }
+/** Schedule does not say when an event changed, so what is inside it is told by a mark of its own; the names and the words are not kept. */
+function markOf(e: Record<string, unknown>): { mark?: string } {
+  const said = JSON.stringify([e.people ?? [], str(e.notes)]);
+  if (said === '[[],""]') return {};
+  let h = 5381;
+  for (let i = 0; i < said.length; i++) h = ((h * 33) ^ said.charCodeAt(i)) >>> 0;
+  return { mark: h.toString(36) };
+}
 export function readEvents(answer: unknown): EventsRead | null {
   const r = rec(answer), rows = listOf(r?.events);
   if (!r || !rows || str(r.problem)) return null;
   const events = rows.flatMap((e): EventRow[] => {
     const id = str(e.id), day = str(e.day), start = new Date(str(e.start)), end = new Date(str(e.end));
-    return !id || e.busy === true || e.private === true || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) ? [] : [{ id, title: oneTitle(str(e.title)), day, start, end }];
+    return !id || e.busy === true || e.private === true || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) ? [] : [{ id, title: oneTitle(str(e.title)), day, start, end, ...markOf(e) }];
   });
   // An event that became private is a busy time with no name, so while there is one, a missing event may be that one.
   const hidden = rows.flatMap((e) => (e.busy === true || e.private === true ? [new Date(str(e.end)).getTime()] : []));
@@ -125,7 +141,7 @@ export function readEvents(answer: unknown): EventsRead | null {
 export function eventNow(e: EventRow, now: number): KnownThing {
   const n = daysTo(e.day, now), start = e.start.getTime();
   const state = now >= e.end.getTime() ? "Over" : now >= start ? "On now" : n === 0 ? `Today ${clock(e.start)}` : n === 1 ? `Tomorrow ${clock(e.start)}` : `In ${n} days`;
-  return { is: "known", title: e.title, line: `${dayWords(e.day)} · ${clockRange(e.start, e.end)}`, state, day: e.day };
+  return { is: "known", title: e.title, line: `${dayWords(e.day)} · ${clockRange(e.start, e.end)}`, state, day: e.day, ...(e.mark ? { mark: `${e.mark}:${start}`, more: true as const } : {}) };
 }
 
 const folderOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -135,7 +151,8 @@ const folderWords = (path: string): string => (folderOf(path) ? nameOf(folderOf(
 const fileWords = (path: string, size: unknown): string => [folderWords(path), typeof size === "number" && size >= 0 ? sizeWords(size) : ""].filter(Boolean).join(" · ");
 export function fileNow(path: string, entry: Record<string, unknown>, now: number): KnownThing {
   const when = edited(time(entry.mtime), now);
-  return { is: "known", title: oneTitle(nameOf(path)), line: fileWords(path, entry.size), ...(when ? { when } : {}) };
+  const size = typeof entry.size === "number" && entry.size >= 0 ? entry.size : undefined;
+  return { is: "known", title: oneTitle(nameOf(path)), line: fileWords(path, entry.size), ...(when ? { when } : {}), ...version(time(entry.mtime), size), ...(size ? { size, more: true as const } : {}) };
 }
 
 // ------------------------------------------------------------------ a reader per kind
@@ -144,12 +161,17 @@ type States = Map<string, ThingState>;
 type Reader<T extends Thing> = (things: readonly T[], at: ReadAt, ask: Ask, out: States) => Promise<void>;
 
 const tasks: Reader<TaskThing> = async (things, at, ask, out) => {
-  const read = readBoard(await ask(LIST_TASKS, { limit: LIST_MAX }), things.map((t) => t.id));
+  const answer = await ask(LIST_TASKS, { limit: LIST_MAX }), read = readBoard(answer, things.map((t) => t.id)), rows = listOf(rec(answer)?.tasks) ?? [];
   for (const t of things) {
     const s = standing(read, t.id);
-    if (s.is !== "unknown") out.set(thingKey(t), s.is === "gone" ? { is: "gone" } : taskNow(s.state, at.now));
+    if (s.is === "gone") out.set(thingKey(t), { is: "gone" });
+    if (s.is !== "known") continue;
+    const row = rows.find((r) => r.id === t.id), more = !!str(row?.notes) || (Array.isArray(row?.labels) && row.labels.length > 0), moves = at.offered?.has(UPDATE_TASK) ? movesOf(answer, t.id) : null;
+    out.set(thingKey(t), { ...taskNow(s.state, at.now), ...version(time(row?.updatedAt)), ...(more ? { more: true as const } : {}), ...(moves ? { moves } : {}) });
   }
 };
+/** What tells one version of a thing's inside from the next: when it changed. */
+const version = (...of: unknown[]): { mark?: string } => (of.some((v) => v !== null && v !== undefined) ? { mark: of.join(":") } : {});
 
 /**
  * Notes says only in words that a note is not there: a plain sentence with the id, or that it is in Trash (apps/notes/src/worker.ts
@@ -216,14 +238,32 @@ const files: Reader<FileThing> = (things, at, ask, out) => {
   });
 };
 
-const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = { task: tasks, note: notes, event: events, file: files };
+/** The Agent is asked once for all its cards of one look, setups and chats together. */
+const looks = new WeakMap<ReadAt, Promise<AgentOverview | null>>();
+const overview = (at: ReadAt, ask: Ask): Promise<AgentOverview | null> => {
+  let look = looks.get(at);
+  if (!look) { look = ask(AGENT_OVERVIEW, at.chats?.length ? { chats: at.chats } : {}).then(readOverview); looks.set(at, look); }
+  return look;
+};
+const works: Reader<WorkThing> = async (things, at, ask, out) => {
+  const o = await overview(at, ask);
+  if (!o) return;
+  for (const t of things) { const w = o.work.find((x) => x.chat === t.id); if (w) out.set(thingKey(t), workNow(t, w)); else if (o.gone.includes(t.id)) out.set(thingKey(t), { is: "gone" }); }
+};
+const setups: Reader<SetupThing> = async (things, at, ask, out) => {
+  const o = await overview(at, ask);
+  if (!o) return;
+  for (const t of things) { const s = o.setups.find((x) => x.id === t.id); out.set(thingKey(t), s ? setupNow(t, s) : { is: "gone" }); }
+};
+
+const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = { task: tasks, note: notes, event: events, file: files, work: works, setup: setups };
 
 /**
  * How each of these things is now, by `thingKey`: every one gets a state. A thing of another workspace is not asked about, since the
  * same id there may be something else; one of another project is, but only what is found is believed.
  */
-export async function readThings(things: readonly Thing[], at: ReadAt): Promise<ReadonlyMap<string, ThingState>> {
-  const out: States = new Map();
+export async function readThings(things: readonly Thing[], from: ReadAt): Promise<ReadonlyMap<string, ThingState>> {
+  const out: States = new Map(), at: ReadAt = { ...from, chats: [...new Set(things.flatMap((t) => (t.kind === "work" && whereFrom(t, from.here) !== "workspace" ? [t.id] : [])))].slice(0, OVERVIEW_LIMITS.asked) };
   await Promise.all(THING_KINDS.map(async (kind) => {
     const all = things.filter((t) => t.kind === kind), here = all.filter((t) => whereFrom(t, at.here) !== "workspace"), can = at.offered?.has(READS[kind]) === true, read: States = new Map();
     if (here.length && can) try { await (READERS[kind] as Reader<Thing>)(here, at, askOf(kind, at), read); } catch { /* not read: each says so below */ }
@@ -293,6 +333,16 @@ const FINDERS: Record<ThingKind, Finder> = {
     const found = [...top];
     await pooled(newest(top).filter((e) => e.kind === "dir" && e.path !== "node_modules").slice(0, FOLDERS), async (d) => { found.push(...((await list(String(d.path)).catch(() => null)) ?? [])); });
     return newest(found).filter((e) => e.kind === "file").slice(0, RECENT).flatMap((e) => row(e.path, fileWords(String(e.path), e.size)));
+  },
+  async work(query, at, ask) {
+    const o = await overview(at, ask);
+    if (!o) throw new Error("The Agent gave no list.");
+    return o.work.filter((w) => !query || matches(w.title, query)).map((w) => ({ raw: { kind: "work", id: w.chat, title: oneTitle(w.title) }, sub: [standWords(w), w.setup?.name].filter(Boolean).join(" · ") }));
+  },
+  async setup(query, at, ask) {
+    const o = await overview(at, ask);
+    if (!o) throw new Error("The Agent gave no list.");
+    return o.setups.filter((s) => !query || matches(s.name, query)).map((s) => ({ raw: { kind: "setup", id: s.id, title: oneTitle(s.name) }, sub: s.used ? `Used ${s.used} ${s.used === 1 ? "time" : "times"}` : "Setup" }));
   },
 };
 

@@ -1,6 +1,6 @@
 // "Give a to-do to a teammate" (labs), what is drawn and listened to: a small face by the name in Preview, the line over the
 // note that says which to-dos are the reader's own, and the ear on the text box that hears a to-do being given.
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Avatar, Button, Icon } from "@mini/kit";
 import type { Ref } from "../ui/types";
@@ -22,10 +22,31 @@ export function facesIn(text: string, named: (text: string) => Named[]): Compone
   return out;
 }
 
-/** "2 to-dos here are yours", and a way to each of them in turn. */
-export function YourTodos({ mine, show }: { mine: readonly Line[]; show: (line: Line) => void }) {
-  const next = useRef(0);
-  if (!mine.length) return null;
+/** A press that takes the keyboard out of the note lands before anything above the text moves. */
+const AWAY_MS = 600;
+
+/**
+ * "2 to-dos here are yours", and a way to each of them in turn. It stands over the text, so it does not come while the note is
+ * being written: the line under the caret would jump down. It comes once the keyboard has left the text.
+ */
+export function YourTodos({ mine, show, taRef }: { mine: readonly Line[]; show: (line: Line) => void; taRef: Ref<HTMLTextAreaElement | null> }) {
+  const next = useRef(0), typed = useRef(false), some = mine.length > 0;
+  const [up, setUp] = useState(some);
+  useLayoutEffect(() => { if (up !== some && !(some && typed.current && taRef.current?.isConnected)) setUp(some); });
+  useEffect(() => {
+    const onInput = (e: Event) => { if (e.target === taRef.current) typed.current = true; };
+    document.addEventListener("input", onInput);
+    return () => document.removeEventListener("input", onInput);
+  }, []);
+  useEffect(() => {
+    if (!some || up) return;
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => { clearTimeout(wait); wait = setTimeout(() => { if (document.activeElement !== taRef.current) setUp(true); }, AWAY_MS); };
+    soon();
+    document.addEventListener("focusout", soon);
+    return () => { clearTimeout(wait); document.removeEventListener("focusout", soon); };
+  }, [some, up]);
+  if (!some || !up) return null;
   const go = () => { const line = mine[next.current % mine.length]; next.current = (next.current % mine.length) + 1; if (line) show(line); };
   return (
     <section class="who-line" aria-label="Your to-dos in this note">

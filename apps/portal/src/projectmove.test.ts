@@ -62,12 +62,12 @@ describe("receiptSummary", () => {
     exportId: "pex_1", payloadSha256: "ab", source: manifest.source,
     project: { id: "dp", name: "Launch" },
     moved: { tasks: 3, milestones: 1, artifacts: 1 }, expected: { tasks: 3, milestones: 1, artifacts: 1 },
-    artifacts: [], identities: [{ ...ids[0]!, mappedTo: "d_lena" }, { ...ids[1]!, mappedTo: null }],
+    artifacts: [], identities: [{ ...ids[0], mappedTo: "d_lena" }, { ...ids[1], mappedTo: null }],
     lead: { sourceUserId: "u_lena", mappedTo: "d_lena", applied: false, rule: "A mapped lead is given the lead role only if they can already see the destination workspace." },
     notApplied: [], assigneesDropped: 2, unavailableLinks: 1,
     excluded: [{ what: "Task comments", count: 4, reason: "Discussion history stays." }, { what: "Credentials", reason: "Never part of an export." }],
     grantsCarried: false, alreadyImported: false,
-    access: { projectMembers: [{ userId: "d_owner", name: "Bea", role: "manager" }], inherited: "Destination workspace and organization admins, by their own roles." },
+    access: { projectMembers: [{ userId: "d_owner", name: "Bea", role: "manager" }], inherited: "Destination workspace and organisation admins, by their own roles." },
   };
   it("answers what moved, what stayed behind and who has access", () => {
     const s = receiptSummary(receipt);

@@ -5,6 +5,8 @@ import { surfaceManifest } from "./app/surfaces";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
+import { callsCapability } from "./app/siteCalls";
+import { webCapability } from "./app/webData";
 import { effectiveUses, usesCapabilities } from "./app/uses";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
@@ -124,7 +126,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   const caps = out.capabilities as Record<string, unknown>[];
   // What the person lets it read is kept in its own storage (core/app/sources.ts), also for an app that saves nothing itself.
   if (invoke.length > 0 && !caps.some((c) => c.id === "storage.kv")) caps.unshift({ id: "storage.kv", reason: "Keep your choice of what it reads from your other apps." });
-  caps.push(...invoke);
+  caps.push(...invoke, ...(d.app ? [...webCapability(d.app.html), ...callsCapability(d.app.html)] : []));
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.
@@ -205,7 +207,7 @@ export function scaffoldFiles(d: Draft): Record<string, string> {
       name: `@mini-app/${slug}`, version: d.version, private: true, type: "module",
       scripts: { dev: "vite", build: "vite build", typecheck: "tsc -p tsconfig.json --noEmit", test: "vitest run --passWithNoTests" },
       dependencies: { "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", "@mini/types": "workspace:*", preact: "10.29.8" },
-      devDependencies: { "@preact/preset-vite": "2.10.6", typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
+      devDependencies: { typescript: "5.9.3", vite: "7.3.7", vitest: "3.2.7" },
     }, null, 2)}\n`,
     "tsconfig.json": `${JSON.stringify({ extends: "../../tsconfig.base.json", compilerOptions: { noImplicitAny: false }, include: ["src", "test", "*.ts"] }, null, 2)}\n`,
     "vite.config.ts": `import { defineMiniApp } from "@mini/sdk/vite";\n\nexport default defineMiniApp({ root: import.meta.dirname${hasView ? "" : ", headless: true"} });\n`,

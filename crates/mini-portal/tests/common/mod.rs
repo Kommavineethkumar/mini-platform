@@ -74,6 +74,8 @@ pub fn start_closed(
 /// A fresh portal with federation on (`--federation`, and `--federation-insecure-local` when `insecure`), optionally
 /// with a public URL.
 pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal {
+    #[cfg(debug_assertions)]
+    mini_portal::http::enable_fast_kdf_for_tests();
     let dir = tempfile::tempdir().unwrap();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -256,6 +258,11 @@ impl TestPortal {
         ));
         (v["token"].as_str().unwrap().to_string(), v)
     }
+    /// Signs in someone who registered with [`Self::register`] again; returns the new token.
+    pub fn login(&self, email: &str) -> String {
+        let v = self.ok(self.call("POST", "/auth/login", None, Some(json!({"email": email, "password": "correct horse"}))));
+        v["token"].as_str().unwrap().to_string()
+    }
     /// Invites `email` with `role` and workspaces, registers them; returns (token, userId).
     pub fn join(
         &self,
@@ -330,6 +337,7 @@ pub fn world(p: &TestPortal) -> World {
 pub struct Crew {
     pub w: World,
     pub priya: String, // workspace admin of Engineering (org member)
+    pub priya_id: String,
     pub rahul: String, // member of Engineering
     pub rahul_id: String,
     pub lena: String,     // guest in Engineering
@@ -350,6 +358,7 @@ pub fn crew(p: &TestPortal) -> Crew {
     Crew {
         w,
         priya,
+        priya_id,
         rahul,
         rahul_id,
         lena,

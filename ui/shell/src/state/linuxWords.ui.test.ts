@@ -17,7 +17,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const MAC_ONLY = /[⌘⌥⇧⌃⌫⌦]|\bOption\b|\bReturn\b|\bDock\b|o(n|ff) a Mac\b|elsewhere\)/;
 
-const LABS_WITH_KEYS = ["bar", "copycall", "glide", "reel", "zoomout", "xray", "findnote", "pickseveral", "materials", "sayit", "chromeond", "circleit", "desktab", "commons", "cuesheet", "fledge", "unfold", "widgetglance"];
+const LABS_WITH_KEYS = ["bar", "copycall", "glide", "reel", "zoomout", "xray", "findnote", "pickseveral", "materials", "chromeond", "circleit", "desktab", "commons", "cuesheet", "fledge", "unfold", "widgetglance"];
 
 describe("on a Linux desktop", () => {
   beforeEach(() => as("linux"));
@@ -56,7 +56,8 @@ describe("on a Linux desktop", () => {
     const list = [{ value: "appearance", label: "Look", icon: "eye" }, { value: "privacy", label: "Privacy and data", icon: "lock" }];
     expect(searchSettings(list, "liquid glass")).toEqual([]);
     expect(searchSettings(list, "touch id")).toEqual([]);
-    const { allPartSettings, rowResolves } = await import("../frame/layoutEdit/partRegistry");
+    const { allPartSettings } = await import("../frame/layoutEdit/partRegistry");
+    const { rowResolves } = await import("../frame/layoutEdit/partRows");
     for (const { region, setting } of allPartSettings()) expect(rowResolves(setting.section, setting.row), `${region} ${setting.row}`).toBe(true);
   });
 });

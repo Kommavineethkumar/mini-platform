@@ -1,9 +1,9 @@
 // The entry line: "12.50 lunch", "₹120 auto yesterday", "coffee 3.40", "1.234,50 rent 3 dec". One amount, at the start or the
 // end, then what it was for, then perhaps a day. The rule for all of it: a reading that could be wrong is not made. The words
 // then stay in the text, or the person is told what to type. Pure.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency, isSmallUnit } from "@mini/types/currencies";
 import { addDays, dayOf, isDay, makeDay, monthFromWord } from "./days";
-import { amountHelp, type AmountProblem, type Cash, example, isSmallUnit, readDigits } from "./money";
+import { amountHelp, type AmountProblem, type Cash, example, readDigits } from "./money";
 
 export const WHAT_MAX = 120;
 
@@ -21,7 +21,10 @@ const DOUBT = new Set("for of until till since before after by from to not no li
 /** A date without a year may be from the end of last year ("28 dec" typed in January), but not from long ago. */
 const LAST_YEAR_DAYS = 60;
 
-/** Takes a day off the end of `text`: today, yesterday, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const FEW = ["", "", "two", "three", "four", "five", "six"];
+
+/** Takes a day off the end of `text`: today, yesterday, last night, on Monday, 3 days ago, on the 12th, 3 dec, dec 3, 3 dec 2025 or 2026-12-03. Null when none is certain. */
 export function takeDay(text: string, today: string): { rest: string; date: string } | null {
   const found = (at: number, date: string | null): { rest: string; date: string } | null => {
     if (!date) return null;
@@ -29,10 +32,26 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
     const before = /(\S+)$/.exec(rest)?.[1]?.toLowerCase().replace(/[^\p{L}]/gu, "") ?? "";
     return DOUBT.has(before) ? null : { rest, date };
   };
-  const word = /(?:^|\s)((?:the )?day before yesterday|yesterday|today)$/i.exec(text);
+  const word = /(?:^|\s)((?:the )?day before yesterday|yesterday|last night|today)$/i.exec(text);
   if (word) {
     const said = (word[1] ?? "").toLowerCase();
-    return found(word.index, addDays(today, said === "today" ? 0 : said === "yesterday" ? -1 : -2));
+    return found(word.index, addDays(today, said === "today" ? 0 : /^(?:yesterday|last night)$/.test(said) ? -1 : -2));
+  }
+  const ago = /(?:^|\s)(\d{1,2}|two|three|four|five|six|a|one) (day|week)s? ago$/i.exec(text);
+  if (ago) {
+    const said = (ago[1] ?? "").toLowerCase(), n = /^(?:a|one)$/.test(said) ? 1 : FEW.indexOf(said) > 0 ? FEW.indexOf(said) : Number(said);
+    return found(ago.index, addDays(today, -n * (ago[2]?.toLowerCase() === "week" ? 7 : 1)));
+  }
+  // The last one there was: "drinks friday" may be the plan for the next one, and on a Monday "on Monday" could be today or a week ago.
+  const weekday = new RegExp(`(?:^|\\s)on (${WEEKDAYS.join("|")}|sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)$`, "i").exec(text);
+  if (weekday) {
+    const back = (new Date(`${today}T00:00:00Z`).getUTCDay() - WEEKDAYS.findIndex((d) => d.startsWith((weekday[1] ?? "").toLowerCase().slice(0, 3))) + 7) % 7;
+    return back === 0 ? null : found(weekday.index, addDays(today, -back));
+  }
+  const ofMonth = /(?:^|\s)on (?:the )?(\d{1,2})(?:st|nd|rd|th)$/i.exec(text);
+  if (ofMonth) {
+    const date = makeDay(Number(today.slice(0, 4)), Number(today.slice(5, 7)), Number(ofMonth[1]));
+    return found(ofMonth.index, date && date <= today ? date : null);
   }
   const iso = /(?:^|\s)(\d{4}-\d\d-\d\d)$/.exec(text);
   if (iso) return found(iso.index, isDay(iso[1]) ? iso[1] : null);
@@ -55,6 +74,26 @@ export function takeDay(text: string, today: string): { rest: string; date: stri
   const lastYear = makeDay(year - 1, month, day);
   return lastYear && lastYear >= addDays(today, -LAST_YEAR_DAYS) ? found(m.index, lastYear) : null;
 }
+
+const ORD = "(?:st|nd|rd|th)?";
+/** Ways a day or a month ends a text: "3 dec 25", "30 feb", "dec 30 2026", "jan 2025". Its day and its month are caught. */
+const DAY_ENDS: readonly RegExp[] = [
+  `(?<d>\\d{1,2})${ORD}\\s+(?<m>\\p{L}+)\\.?,?\\s+(?:\\d\\d|20\\d\\d)`, `(?<d>\\d{1,2})${ORD}\\s+(?<m>\\p{L}+)\\.?`, `(?<m>\\p{L}+)\\.?\\s+(?<d>\\d{1,2})${ORD}(?:,?\\s+20\\d\\d)?`, "(?<m>\\p{L}+)\\.?\\s+20\\d\\d",
+].map((day) => new RegExp(`(?:^|\\s)${day}$`, "iu"));
+/** Where a day that is not used stands at the end of `text`. Its numbers are no amount while there is another one. */
+function dayFrom(text: string): number {
+  for (const re of DAY_ENDS) {
+    const m = re.exec(text), day = Number(m?.groups?.d ?? 1);
+    if (!m || !monthFromWord(m.groups?.m ?? "") || day < 1 || day > 31) continue;
+    const words = text.slice(0, m.index).trimEnd().split(" ");
+    while (DOUBT.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
+    const rest = words.join(" ");
+    if (/\d/.test(rest)) return rest.length;
+  }
+  return text.length;
+}
+/** "3 dec coffee 4": the 3 is a day, or the amount for something of December. Either way a number at the end is another. */
+const dayFirst = (text: string): boolean => { const m = new RegExp(`^(\\d{1,2})${ORD}\\s+(\\p{L}+)\\.?\\s.*\\s\\d[\\d.,'’]*$`, "iu").exec(text); return !!m && !!monthFromWord(m[2] ?? "") && Number(m[1]) >= 1 && Number(m[1]) <= 31; };
 
 // ------------------------------------------------------------------ the amount
 
@@ -113,15 +152,18 @@ function foreignMark(before: string, after: string): string | null {
 
 interface Found { start: number; end: number; marked: boolean; digits: string; foreign: string | null; signed: boolean }
 
-/** Every number that stands on its own at the start or the end of the text, or anywhere with a currency beside it. */
-function candidates(text: string, cash: Cash): Found[] {
+/** Every number that stands on its own at the start or the end of the text, or anywhere with a currency beside it. A day from `until` on is passed over. */
+function candidates(text: string, cash: Cash, until: number): Found[] {
   const out: Found[] = [];
   for (const m of text.matchAll(/\d[\d.,'’]*|(?<![\p{L}\d])[.,]\d+/gu)) {
+    if (m.index >= until) break;
     const digits = m[0].replace(/[.,'’]+$/, "");
     let start = m.index, end = m.index + digits.length;
     const before = markBefore(text.slice(0, start), cash), after = markAfter(text.slice(end), cash);
     if (before) start = before.from;
     if (after) end += after.to;
+    // "3 pm lunch 40": a time.
+    if (!before && !after && /^ ?[ap]\.?m(?![\p{L}\d])/iu.test(text.slice(end))) continue;
     const signed = /(^|\s)[+\-−]$/.test(text.slice(0, start));
     if (signed) start -= 1;
     const left = text.slice(0, start), right = text.slice(end);
@@ -134,7 +176,7 @@ function candidates(text: string, cash: Cash): Found[] {
     }
     const marked = !!before || !!after;
     const foreign = marked ? null : foreignMark(left, right);
-    if (marked || foreign || !left.trim() || !right.replace(/[\s.,;:)]/g, "")) out.push({ start, end, marked, digits, foreign, signed });
+    if (marked || foreign || !left.trim() || !text.slice(end, until).replace(/[\s.,;:)]/g, "")) out.push({ start, end, marked, digits, foreign, signed });
   }
   return out;
 }
@@ -167,15 +209,16 @@ const tidy = (text: string): string => oneLine(text.replace(/(\d)[\u00a0\u202f](
 
 /** "2 lakh" is not 2, and "1.500 lakh" or a "4k screen" would be read wrong: the whole amount is asked for. */
 const LARGE = "(?:lakhs?|lacs?|crores?|cr|thousand|million)(?![\\p{L}\\d])";
-const IN_WORDS = new RegExp(`^\\s?${LARGE}`, "iu"), SHORT = new RegExp(`\\d(?:k(?![\\p{L}\\d])|\\s?${LARGE})`, "iu");
+const IN_WORDS = new RegExp(`^\\s?(?:${LARGE}|k(?=\\s|$))`, "iu"), SHORT = new RegExp(`\\d(?:k(?![\\p{L}\\d])|\\s?${LARGE})`, "iu");
 const IN_FULL = "Write the whole amount in figures, like 150000.";
 const CAME_BACK = /\b(?:refund(?:s|ed)?|cash ?back|money back)\b/i;
 
 function amountIn(text: string, cash: Cash): { minor: number; what: string } | { help: string; missing?: true } {
   const { name, symbol } = currencyOf(cash.code);
-  if (/(^|\s)\d{1,3}( \d{3})+[.,]\d{1,2}(\s|$)/.test(text)) return { help: "Write the amount without spaces, like 1234.50." };
-  const f = pick(candidates(text, cash), cash);
+  if (/(^|\s|\p{Sc})\d{1,3}( \d{3})+[.,]\d{1,2}(\s|$)|(^|\p{Sc} ?)\d{1,3}( \d{3})+(\s|$)/u.test(text)) return { help: "Write the amount without spaces, like 1234.50." };
+  const f = pick(candidates(text, cash, dayFrom(text)), cash);
   if ((!f || f.foreign) && SHORT.test(text)) return { help: IN_FULL };
+  if (f && !f.marked && !f.foreign && f.start === 0 && dayFirst(text)) return { help: `Put the day at the end, like ${example(cash)} lunch 3 dec.` };
   if (!f) return { missing: true, help: `Start with the amount, like ${example(cash)} lunch.` };
   if (f.foreign) return { help: `Amounts here are in ${name}. Type it in ${symbol}, without ${f.foreign}.` };
   if (f.signed) return { help: `Leave out the plus or minus. For money back, write refund, like ${f.digits} refund shoes.` };

@@ -20,7 +20,7 @@ describe("portal client: milestones, dependencies, forced moves and approvals", 
   };
   const projectApi = boardApi(client, { account: "a", org: "a/org_1", workspace: "a/ws_1", project: "a/prj_1" });
   const workspaceApi = boardApi(client, { account: "a", org: "a/org_1", workspace: "a/ws_1" });
-  const last = () => calls[calls.length - 1]!;
+  const last = () => calls[calls.length - 1];
 
   it("reads and writes milestones under the project, or under the workspace when there is no project", async () => {
     answer["GET /projects/prj_1/milestones"] = { milestones: [{ id: "m1", title: "Beta", dueDate: null, status: "open" }] };

@@ -273,7 +273,7 @@ function AlongPanel({ along, places, shows, mine, me, canRun, canFollow, session
           )}
 
           {catching && behind > 0 && (
-            <div class="along-catch" role="region" aria-label="Catch up">
+            <section class="along-catch" aria-label="Catch up">
               <p class="along-catch-head"><strong>{behindText(behind)}.</strong> <span class="muted">Here is what you missed, with what others showed.</span></p>
               <ol class="along-catch-list">
                 {along.steps.slice(working, along.step).map((s, k) => {
@@ -295,7 +295,7 @@ function AlongPanel({ along, places, shows, mine, me, canRun, canFollow, session
                 <Button kind="primary" onClick={catchUp}>{`Join ${along.by.name} at step ${along.step + 1}`}</Button>
                 <Button kind="ghost" onClick={() => setCatching(false)}>Keep my pace</Button>
               </div>
-            </div>
+            </section>
           )}
 
           {trying && canFollow && !isHost && (

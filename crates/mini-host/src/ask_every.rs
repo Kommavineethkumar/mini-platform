@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The one app whose agent may ask.
-const AGENT_APP: &str = "dev.mini.agent";
+const AGENT_APP: &str = mini_contract::app_ids::AGENT;
 const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The most lists, and lines in one, a card shows; the rest are counted.
 const MAX_LISTS: usize = 6;
@@ -130,7 +130,7 @@ pub async fn gate(state: &S, actor: &Actor, app: &InstalledApp, def: &ActionDef,
         return Ok((verdict, None));
     }
     if routed {
-        return Ok((Verdict::Deny(refused(format!("Your organization answers for the agent here, and only you can allow this. Do it in {}.", app.manifest.name), "every_time_routed")), None));
+        return Ok((Verdict::Deny(refused(format!("Your organisation answers for the agent here, and only you can allow this. Do it in {}.", app.manifest.name), "every_time_routed")), None));
     }
     Ok(match describe(state, app, def, &req.input, ctx).await {
         Ok(asked) => (Verdict::Ask, Some(asked)),
@@ -145,8 +145,9 @@ async fn describe(state: &S, app: &InstalledApp, def: &ActionDef, input: &Value,
     let Some(worker) = state.worker.clone().filter(|_| def.handler == Handler::Worker) else { return Err(cannot("no worker")) };
     apps::migrate::check_open(state, app)?;
     let mut target = app.clone();
-    target.manifest.actions.retain(|a| a.id != DESCRIBE_CALL);
-    target.manifest.actions.push(ActionDef { id: DESCRIBE_CALL.into(), asks: None, reads: None, card: None, preview: None, timeout_ms: Some(DESCRIBE_TIMEOUT.as_millis() as u64), ..def.clone() });
+    let actions = &mut Arc::make_mut(&mut target.manifest).actions;
+    actions.retain(|a| a.id != DESCRIBE_CALL);
+    actions.push(ActionDef { id: DESCRIBE_CALL.into(), asks: None, reads: None, card: None, preview: None, timeout_ms: Some(DESCRIBE_TIMEOUT.as_millis() as u64), ..def.clone() });
     let ask = json!({ "action": def.id, "input": input });
     let call = worker.run(target, DESCRIBE_CALL.into(), ask, Actor::App { app_id: app.id.clone() }, ctx.clone(), None, crate::env::host_env(state));
     let said = tokio::time::timeout(DESCRIBE_TIMEOUT, call).await.map_err(|_| cannot("too slow"))??;

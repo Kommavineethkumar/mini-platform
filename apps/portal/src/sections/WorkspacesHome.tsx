@@ -295,7 +295,7 @@ function MemberWorkspaces() {
     };
   };
   const rows = (items: WorkspaceRow[], label: string, labels?: Map<string, string>) => (
-    <Rows keys={items.map((r) => r.ws.id)} class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((r) => r.ws.id)} class="portal-list gap pt-asks" role="list" aria-label={label}>
       {items.map((r) => {
         const facts = workspaceFacts(r, leadOf(r.ws));
         if (r.ws.role) {
@@ -327,7 +327,7 @@ function MemberWorkspaces() {
     </Rows>
   );
   const askRows = (items: AccessOption[], label: string) => (
-    <Rows keys={items.map((o) => o.workspaceId)} class="portal-list gap" role="list" aria-label={label}>
+    <Rows keys={items.map((o) => o.workspaceId)} class="portal-list gap pt-asks" role="list" aria-label={label}>
       {items.map((o) => {
         const parts = askParts(o, "");
         return (

@@ -1,6 +1,7 @@
 // Terminal settings: defaults per platform, validation of what the host stored, and the font stack.
-// Pure (no DOM), so it is unit-tested; `mini.settings` feeds `readSettings`.
-import { SCHEME_IDS, type SchemeId } from "./theme";
+// Pure but for the page's text size, so it is unit-tested; `mini.settings` feeds `readSettings`.
+import { textScaleNow } from "@mini/kit/src/textScale";
+import { KNOWN_IDS, SAME, YOURS } from "./themes/registry";
 
 export type OsKind = "mac" | "win" | "linux";
 export type CursorStyle = "block" | "bar" | "underline";
@@ -22,12 +23,16 @@ export interface TermSettings {
   /** WCAG contrast ratio xterm enforces for text colours (1 = off). */
   minContrast: number;
   renderer: RendererPref;
-  /** Colour scheme of terminals whose profile does not pick one. */
-  scheme: SchemeId;
+  /** Theme of terminals whose profile does not pick one (themes/registry.ts): one Mini has, or "yours" for one the person made. */
+  scheme: string;
+  /** The same while Mini is in dark mode; "same" goes along with `scheme`. */
+  schemeDark: string;
   /** Keep command history across restarts (in this app's own storage; secret-looking lines are never kept). */
   persistHistory: boolean;
   /** Make `path:line` references in output clickable (opens the file). */
   fileLinks: boolean;
+  /** Show the pictures that programs print (pictures/). */
+  pictures: boolean;
   /** Mark each command's prompt (OSC 133) so you can jump between commands, and flag the ones that failed. */
   commandMarks: boolean;
   /** Labs: Co-pilot terminal. Ghost suggestions from your own history and a built-in list, a plain line of what a command does, and a warning on destructive ones. */
@@ -42,6 +47,8 @@ export interface TermSettings {
   labsOpenErrors: boolean;
   /** Labs: What to do after a command fails. A line at the foot of the pane: the errors it named, Ask the Agent, Run again. */
   labsAfterFail: boolean;
+  /** Labs: What came in after a pull. The same line after a pull, a merge or a change of branch: what came in, and what is left to do. */
+  labsAfterPull: boolean;
   /** Labs: Open what just started. A running command that prints a web address on this computer gets a button that opens it. */
   labsLocalSite: boolean;
   /** Labs: Only the lines that match. A command's output is read through a filter, without running it again. */
@@ -52,8 +59,16 @@ export interface TermSettings {
   labsSetups: boolean;
   /** Labs: Run a project's scripts (scriptsLab.tsx). */
   labsScripts: boolean;
+  /** Labs: Work through a note's commands (steps/). */
+  labsNoteSteps: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs, Sessions by what they are doing (atwork/). */
+  labsAtWork: boolean;
+  /** Labs: Time left, and a time to run it later (runtime/). */
+  labsRunTime: boolean;
+  /** Labs: A card for the last command (runcard/). The status pill opens what the run left behind and what to do with it. */
+  labsRunCard: boolean;
   /** Labs: Run again when you save (repeatLab.tsx). */
   labsRepeat: boolean;
   /** Labs: Save a session as a note (sessionNote.ts, sessionNoteLab.tsx). The commands and output the person keeps go to Notes, which saves on a press there. */
@@ -90,8 +105,10 @@ export const DEFAULTS: TermSettings = {
   minContrast: 4.5,
   renderer: "auto",
   scheme: "mini",
+  schemeDark: SAME,
   persistHistory: false,
   fileLinks: true,
+  pictures: true,
   commandMarks: true,
   labsCopilot: false,
   labsTermDrop: false,
@@ -99,12 +116,17 @@ export const DEFAULTS: TermSettings = {
   labsStickyCommand: false,
   labsOpenErrors: false,
   labsAfterFail: false,
+  labsAfterPull: false,
   labsLocalSite: false,
   labsOutputFilter: false,
   labsCoverSecrets: false,
   labsSetups: false,
   labsScripts: false,
+  labsNoteSteps: false,
   labsSayIt: false,
+  labsAtWork: false,
+  labsRunTime: false,
+  labsRunCard: false,
   labsRepeat: false,
   labsSessionNote: false,
   shellIntegration: true,
@@ -195,9 +217,11 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     pasteGuard: typeof r.pasteGuard === "boolean" ? r.pasteGuard : DEFAULTS.pasteGuard,
     minContrast: isNum(r.minContrast) ? clamp(r.minContrast, 1, 21) : DEFAULTS.minContrast,
     renderer: pick(r.renderer, ["auto", "webgl", "dom"] as const, DEFAULTS.renderer),
-    scheme: pick(r.scheme, SCHEME_IDS, DEFAULTS.scheme),
+    scheme: pick(r.scheme, [...KNOWN_IDS, YOURS], DEFAULTS.scheme),
+    schemeDark: pick(r.schemeDark, [SAME, ...KNOWN_IDS, YOURS], DEFAULTS.schemeDark),
     persistHistory: typeof r.persistHistory === "boolean" ? r.persistHistory : DEFAULTS.persistHistory,
     fileLinks: typeof r.fileLinks === "boolean" ? r.fileLinks : DEFAULTS.fileLinks,
+    pictures: typeof r.pictures === "boolean" ? r.pictures : DEFAULTS.pictures,
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,
@@ -208,9 +232,14 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsCoverSecrets: typeof r.labsCoverSecrets === "boolean" ? r.labsCoverSecrets : DEFAULTS.labsCoverSecrets,
     labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
     labsAfterFail: typeof r.labsAfterFail === "boolean" ? r.labsAfterFail : DEFAULTS.labsAfterFail,
+    labsAfterPull: typeof r.labsAfterPull === "boolean" ? r.labsAfterPull : DEFAULTS.labsAfterPull,
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
+    labsNoteSteps: typeof r.labsNoteSteps === "boolean" ? r.labsNoteSteps : DEFAULTS.labsNoteSteps,
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsAtWork: typeof r.labsAtWork === "boolean" ? r.labsAtWork : DEFAULTS.labsAtWork,
+    labsRunTime: typeof r.labsRunTime === "boolean" ? r.labsRunTime : DEFAULTS.labsRunTime,
+    labsRunCard: typeof r.labsRunCard === "boolean" ? r.labsRunCard : DEFAULTS.labsRunCard,
     labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
     labsSessionNote: typeof r.labsSessionNote === "boolean" ? r.labsSessionNote : DEFAULTS.labsSessionNote,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
@@ -226,7 +255,8 @@ export function xtermOptions(s: TermSettings, os: OsKind) {
   return {
     screenReaderMode: s.screenReader,
     fontFamily: fontStack(s.fontFamily, os),
-    fontSize: s.fontSize,
+    // The size the person set, larger or smaller with Mini's own text.
+    fontSize: clampFont(s.fontSize * textScaleNow()),
     lineHeight: LINE_HEIGHT,
     letterSpacing: 0,
     fontWeight: "400" as const,

@@ -104,14 +104,26 @@ function placeNow(p: Place): HTMLElement | null {
   return null;
 }
 
-/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. */
-export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
+/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. A caller can stop the wait with `mayFocus`. */
+export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS, mayFocus = () => true): void {
+  if (!mayFocus()) return;
   const waiting = Date.now() < until;
-  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until)); return; }
+  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until, mayFocus)); return; }
   const to = frontView(!waiting || !focused.peek());
   if (to) giveFocus(to);
-  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until));
+  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until, mayFocus));
   else giveFocus(noViewStop());
+}
+
+/**
+ * An app's frame went out of sight, as when one app opened another ("Run a recipe on this…"). It is kept running, and an engine may
+ * leave the keyboard in it, where typing goes into a note nobody sees. If it had the keyboard, the view in front gets it. Left alone
+ * when the frame did not have it, or when the person has gone to another control meanwhile.
+ */
+export function frameHidden(frame: HTMLElement): void {
+  if (document.activeElement !== frame) return;
+  const there = () => { const a = document.activeElement; return !a || a === document.body || a === frame; };
+  requestAnimationFrame(() => focusFront(undefined, there));
 }
 
 /** Watch `root` (the shell). Returns the function that stops. */
@@ -122,10 +134,13 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
   /** The control that has focus shows the ring, so the one that follows it does too (after a click neither does). */
   let ring = false;
   let queued = false;
+  /** The sheet or panel beside the app (Discussions, What changed, the team shelf) it was in: that keeps the keyboard itself (`useFocusScope`). */
+  let layer: Element | null = null;
   const onFocusIn = (e: FocusEvent) => {
     const t = e.target;
     if (!(t instanceof HTMLElement) || t === document.body) return;
     last = t;
+    layer = t.closest('.mini-sheet[role="dialog"]');
     noteFocus(t);
     ring = t.matches(":focus-visible");
     // A row's menu opened from the sidebar still belongs to that row: "Close" in it takes the row away, and the menu with it.
@@ -151,6 +166,7 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     if (!last || !free()) return;
     // Still there and showing: the person clicked on empty ground, which is theirs to do.
     if (last.isConnected && shown(last)) return;
+    if (layer?.isConnected && shown(layer)) return;
     last = null;
     // It was in the sidebar and the sidebar still shows (a row was closed or moved, it folded to a rail): stay there.
     const row = fromSidebar && place ? placeNow(place) : null;

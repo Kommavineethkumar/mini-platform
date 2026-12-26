@@ -211,8 +211,10 @@ async function session(url, size, name, go) {
 const withList = async ({ button }, wanted) => {
   if (!(await wanted.isVisible()) && (await button("Show chats").isVisible())) await button("Show chats").click({ timeout: 8000 });
 };
-/** The Bots page is a row of the chat header's More menu. */
+/** The Bots page is a row of the chat list, and of the chat header's More menu while the list is closed. */
 const openBots = async (t) => {
+  const row = t.button("Bots");
+  if (await row.isVisible()) return row.click({ timeout: 8000 });
   await t.button("More").click({ timeout: 8000 });
   await t.f.getByRole("menuitem", { name: "Bots", exact: true }).click({ timeout: 8000 });
 };
@@ -331,13 +333,16 @@ async function keysToChat(t) {
   const { page, f, size, reach } = t;
   const { at, tabTo } = keys(t);
   await reach("the Bots page by keyboard", async () => {
-    // Bots is a row of the header's More menu.
-    await tabTo(/^More$/);
-    await page.keyboard.press("Enter");
-    await f.getByRole("menuitem", { name: "Bots", exact: true }).waitFor({ timeout: 8000 });
-    for (let i = 0; i < 40 && (await at()).name === "More"; i++) await sleep(50);
-    for (let i = 0; i < 12 && (await at()).name !== "Bots"; i++) await page.keyboard.press("ArrowDown");
-    if ((await at()).name !== "Bots") throw Error(`the arrow keys never reached Bots; the keyboard is on "${(await at()).name}"`);
+    // Bots is a row of the open chat list, and of the header's More menu while the list is closed.
+    if (await t.button("Bots").isVisible()) await tabTo(/^Bots$/);
+    else {
+      await tabTo(/^More$/);
+      await page.keyboard.press("Enter");
+      await f.getByRole("menuitem", { name: "Bots", exact: true }).waitFor({ timeout: 8000 });
+      for (let i = 0; i < 40 && (await at()).name === "More"; i++) await sleep(50);
+      for (let i = 0; i < 12 && (await at()).name !== "Bots"; i++) await page.keyboard.press("ArrowDown");
+      if ((await at()).name !== "Bots") throw Error(`the arrow keys never reached Bots; the keyboard is on "${(await at()).name}"`);
+    }
     await page.keyboard.press("Enter");
     await f.getByRole("list", { name: "Your bots" }).waitFor({ timeout: 8000 });
   });

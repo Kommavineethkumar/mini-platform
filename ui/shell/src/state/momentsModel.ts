@@ -7,7 +7,10 @@
 // over all of them, and never for something the person has already done themselves. Detection uses only what the shell already
 // knows (which app is in front, which panes are up, how many alerts came): app ids, counts and days, never a title or an address.
 
-export const MOMENT_IDS = ["quiet", "beside", "pin", "lastApp", "arrangement", "closeUnused"] as const;
+import { NEXT, NEXT_IDS, isNext, nextWords, type NextId, type NextReady } from "./nextStepsModel";
+
+/** A next step comes first: it is about what the person did a moment ago. */
+export const MOMENT_IDS = [...NEXT_IDS, "quiet", "beside", "pin", "lastApp", "arrangement", "widget", "closeUnused"] as const;
 export type MomentId = (typeof MOMENT_IDS)[number];
 const pick = (v: unknown): MomentId[] => (Array.isArray(v) ? MOMENT_IDS.filter((id) => v.includes(id)) : []);
 
@@ -121,7 +124,7 @@ export const RETURNS = 5;
 export const RETURNS_WITHIN_MS = 30 * MIN;
 export const ALERTS = 4;
 export const ALERTS_WITHIN_MS = 10 * MIN;
-/** Sessions an app is opened from the list in before it is worth pinning. */
+/** Sessions an app is opened from the list in before it is worth pinning, and times it is opened before its widget is worth having. */
 export const OPENS = 3;
 /** Days the same panes are put together on before they are worth saving. */
 export const SET_DAYS = 3;
@@ -170,14 +173,23 @@ export interface Scene {
   lastHasKey: boolean;
   /** Open apps, with when each was last in front. `held`: on screen, at work, or waiting for the person. */
   open: readonly { appId: string; at: number; held: boolean }[];
+  /** A sidebar widget of the app in front that ticks things off, that the person does not have and has room for; and how often the
+   *  host counted that app as opened (state/usage.ts keeps no more than that). */
+  widget?: { id: string; title: string; opens: number } | null;
+  /** The person's first real thing in an app, and what it can lead to (frame/nextSteps.ts). */
+  next?: NextReady | null;
 }
 /** A moment that could show now, with the apps it speaks of. */
-export interface Moment { id: MomentId; apps: string[]; open?: number }
+export interface Moment { id: MomentId; apps: string[]; open?: number; widget?: { id: string; title: string }; next?: NextReady }
 
 /** The open apps nobody has looked at for a day and that nothing holds. */
 export const unusedApps = (s: Pick<Scene, "open" | "now">): string[] => s.open.filter((o) => !o.held && o.at > 0 && s.now - o.at >= UNUSED_MS).map((o) => o.appId);
 
+/** It stands beside the thing it is about: only while the app it was made in is in front. */
+const nextReady = (id: NextId, s: Scene): Moment | null => (s.next?.id === id && s.front === NEXT[id].from ? { id, apps: [s.front], next: s.next } : null);
+
 function ready(id: MomentId, m: MomentMemory, t: Track, s: Scene): Moment | null {
+  if (isNext(id)) return nextReady(id, s);
   switch (id) {
     case "quiet": return !s.dnd && within(t.alerts, ALERTS, ALERTS_WITHIN_MS, s.now) ? { id, apps: [] } : null;
     case "beside": {
@@ -190,6 +202,7 @@ function ready(id: MomentId, m: MomentMemory, t: Track, s: Scene): Moment | null
       const key = setKey(s.panes);
       return key && !s.savedLayouts && (m.sets[key]?.length ?? 0) >= SET_DAYS ? { id, apps: [...s.panes] } : null;
     }
+    case "widget": return s.front && s.widget && s.widget.opens >= OPENS ? { id, apps: [s.front], widget: { id: s.widget.id, title: s.widget.title } } : null;
     case "closeUnused": {
       if (s.open.length < MANY_OPEN) return null;
       const apps = unusedApps(s);
@@ -245,6 +258,7 @@ export function gateVerdict(m: Pick<MomentMemory, "lastDay">, g: Gate, today: st
 export interface MomentWords { text: string; action: string }
 /** The line and its button. `name` gives an app's name. */
 export function momentWords(m: Moment, name: (appId: string) => string): MomentWords {
+  if (isNext(m.id)) return nextWords(m.id, m.next);
   const [a = "", b = ""] = m.apps.map(name);
   switch (m.id) {
     case "quiet": return { text: "Alerts keep coming in. Quiet them for an hour?", action: "Quiet for an hour" };
@@ -252,6 +266,7 @@ export function momentWords(m: Moment, name: (appId: string) => string): MomentW
     case "pin": return { text: `Keep ${a} in the sidebar?`, action: "Pin it" };
     case "lastApp": return { text: "Go back to the app you were in with", action: `Go back to ${a}` };
     case "arrangement": return { text: "Save these panes to bring them back in one press.", action: "Save them" };
+    case "widget": return { text: `Tick things off in the sidebar, without opening ${a}.`, action: `Add ${m.widget?.title ?? "the widget"}` };
     case "closeUnused": return { text: `${m.apps.length} of ${m.open ?? m.apps.length} open apps have not been used for a day.`, action: `Close those ${m.apps.length}` };
   }
 }

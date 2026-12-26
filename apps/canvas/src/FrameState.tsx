@@ -96,6 +96,8 @@ export interface FrameStatesHost {
 }
 
 export interface FrameStates {
+  /** Every frame with a mark, for the list of what came of the board (useOutcomes.tsx). */
+  shown: readonly ShownState[];
   /** The row of a frame's menu; null when it does not apply. */
   row: ContextRow | null;
   marks: ComponentChildren;
@@ -206,6 +208,7 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
   const menuFor = asking && canEdit && !o.hidden && marks.some((m) => m.frame === asking.frame) ? asking : null;
   const pick = (run: () => void) => () => { setAsking(null); run(); };
   return {
+    shown,
     row: frame === undefined ? null : { label: STANDS_ROW, icon: "flag", run: () => {}, choices: choices(frame) },
     marks: <StateMarks marks={ready ? marks : null} canEdit={canEdit} open={menuFor?.frame} naming={o.naming} layer={o.layer} stage={o.stage} vp={vp} place={o.place} layout={o.layout} width={o.width} after={o.after} focus={o.focus}
       press={(m, el) => {
@@ -226,7 +229,7 @@ export function useFrameStates(o: FrameStatesHost): FrameStates {
 }
 
 /** "Just now" in the middle of a sentence. */
-const when = (at: number): string => { const t = ago(at); return /^(Just|Yesterday)/.test(t) ? `${t.charAt(0).toLowerCase()}${t.slice(1)}` : t; };
+export const when = (at: number): string => { const t = ago(at); return /^(Just|Yesterday)/.test(t) ? `${t.charAt(0).toLowerCase()}${t.slice(1)}` : t; };
 /** The icon, the gap after it and the pill's own sides, beside its words. */
 const PILL = 32;
 
@@ -294,14 +297,14 @@ function StatesList({ shown, open, wanted, toggle, go }: { shown: readonly Shown
   });
   return (
     <section ref={box} class="chat-note fb-queue state-list" aria-label={STANDS_LIST} data-mini-region="frame-states" data-mini-region-label={STANDS_LIST}>
-      <Button size="sm" kind="ghost" class="flush" expanded={open} onClick={toggle}>{STANDS_LIST}</Button>
+      <Button size="sm" kind="ghost" class="flush" icon={open ? "down" : "right"} expanded={open} onClick={toggle}>{STANDS_LIST}</Button>
       {open && groupStates(shown).map(({ state, frames }) => (
         <div key={state} class="state-group">
           <h3 id={`state-${state}`}><Icon name={STATE_ICON[state]} size={12} /><span>{STATE_WORDS[state]}</span></h3>
           <ul aria-labelledby={`state-${state}`}>
             {frames.map((s) => (
               <li key={s.frame} data-state-frame={s.frame}>
-                <Button size="sm" kind="ghost" class="flush" label={`Go to ${s.name}. ${s.who}, ${when(s.at)}.${s.changed ? " Changed since then." : ""}`} onClick={() => go(s.frame)}><span class="state-name">{s.name}</span></Button>
+                <Button size="sm" kind="ghost" class="flush" label={`Go to ${s.name}. ${s.who}, ${when(s.at)}.${s.changed ? " Changed since then." : ""}`} onClick={() => go(s.frame)}><span class="state-name" title={s.name}>{s.name}</span></Button>
                 <span class="state-by" aria-hidden="true">{s.changed ? "Changed since" : `${s.who}, ${when(s.at)}`}</span>
               </li>
             ))}

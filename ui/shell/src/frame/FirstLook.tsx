@@ -15,7 +15,7 @@
 import { computed, effect, signal } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { IconButton, Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { IconButton, Portal, useOverlayHold, useOverlayReady, useExit } from "@mini/kit";
 import { BUILDER_LAB_APP, labById, labOn, readLab } from "../state/labs";
 import { appById, dragging, eventTaps, focused, isRuntimeWindow, layout, paletteOpen } from "../state/store";
 import { packFrame } from "../state/themePack";
@@ -48,9 +48,16 @@ export function wireFirstLook(): void {
     } catch { /* the host is away: the switch stays as it was (off at start) */ }
   };
   // Read once Builder is in the app list (at start, or when it is installed later); nothing is asked of a host without it.
-  stopInstalled = effect(() => { if (builderHere.value) void pull(); });
+  stopInstalled = effect(() => {
+    if (builderHere.value) void pull();
+    else {
+      // Removal retires any request made for the previous installation.
+      ++settingsRevision;
+      firstLookOn.value = false;
+    }
+  });
   tap = (ev) => {
-    if (ev.appId !== BUILDER_LAB_APP) return;
+    if (ev.appId !== BUILDER_LAB_APP || !builderHere.peek()) return;
     if (ev.type === "app.settings" && ev.settings && typeof ev.settings === "object") {
       ++settingsRevision;
       firstLookOn.value = labOn((ev.settings as Record<string, unknown>).labsFirstLook);
@@ -102,13 +109,14 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
   // Counts the pane turning up on the page after this card did, so the card is placed then.
   const [arrived, setArrived] = useState(0);
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   const primary = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
   const lay = layout.value; // placed again when panes move or resize
   const frame = packFrame.value; // and when the pack's frame changes, which redraws every pane's head
   const steps = show.steps;
   const i = Math.min(at, steps.length - 1);
-  const step = steps[i]!;
+  const step = steps[i];
   const last = i >= steps.length - 1;
   const ids = `flk-${paneId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 

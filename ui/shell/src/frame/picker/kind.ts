@@ -12,11 +12,13 @@ const WORD: Record<PaletteKind, string> = {
   shared: "Shared item", thing: "Item", live: "Creative", typed: "Command",
 };
 /** Rows of the wide "view" kind that are something plainer, by how their id starts. */
-const BY_ID: readonly (readonly [string, string])[] = [["get:", "App"], ["snippet:", "Snippet"], ["text:", "Text tool"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"], ["glance:reminder:", "Reminder"], ["reminder:", "Reminder"]];
+const BY_ID: readonly (readonly [string, string])[] = [["get:", "App"], ["snippet:", "Snippet"], ["text:", "Text tool"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"], ["glance:reminder:", "Reminder"], ["reminder:", "Reminder"], ["kept:", "Search"], ["past:", "Answer"]];
 
 /** The word for `it`, or null where it would say nothing new: a row that is not one of a kind (an answer, an undo), one whose
  *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */
 export function kindWord(it: PaletteItem, heading?: string, typed = true): string | null {
+  if (it.id.startsWith("line:")) return null; // One line of a file or note, under its name.
+  if (it.id.startsWith("calc:")) return null; // What more an answer says, under the answer.
   if (it.id.startsWith("quick:new-")) return null; // Under "New" (palette/make.ts), where the others have no word either.
   if (it.kind === "shared" && it.id.startsWith("team-decision:")) return "Decision";
   const word = it.id.startsWith("typed:look:") ? "App" : it.kind === "view" ? BY_ID.find(([start]) => it.id.startsWith(start))?.[1] : WORD[it.kind];

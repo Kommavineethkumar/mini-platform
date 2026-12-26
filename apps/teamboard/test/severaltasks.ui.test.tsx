@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Ctx, Task } from "../src/core";
 import { personalKey } from "../src/personal";
 
@@ -38,7 +39,7 @@ const root = document.createElement("div");
 document.body.append(root);
 
 beforeEach(() => {
-  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; lose = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); });
+  h.settings = { labsSeveralTasks: true }; h.kv.clear(); write = true; review = false; readable = true; hold = null; refuse = null; lose = null; saves.length = 0; boardReads = 0; h.set.mockImplementation(async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); });
   tasks = [task("a"), task("b", { order: 1 }), task("c", { order: 2 }), task("d", { column: "doing" }), task("e", { column: "review" })];
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Body) => {
     if (method === "GET" && path.endsWith("/board")) {
@@ -143,6 +144,8 @@ it("skips and names what waits, what needs a review and what someone changed, an
   expect(saves).toMatchObject([["c", { column: "doing", workflowRevision: "r1" }]]);
   expect(words()[0]).toBe("Nothing was changed. 1 already was. 3 were not.");
   expect(notes()).toEqual(["“Task a” waits for “Sign”.", "“Task b” was changed a moment ago, so it was left as it is.", "“Task c” waits for “Pay”."]);
+  // A long list of these scrolls in its box: the keyboard can reach it.
+  expect(bar()?.querySelector<HTMLElement>('.sel-notes[aria-label="Not changed"]')?.tabIndex).toBe(0);
   expect([document.querySelector('[role="dialog"]'), h.toastError.mock.calls.length]).toEqual([null, 0]);
   await key("Escape", document.body);
   expect([picked(), words().length]).toEqual(["", 1]);
@@ -335,7 +338,7 @@ it("on the personal board, never moves back what an agent or another window move
 it("hands the selected tasks to Recipes by id and title, while Recipes is here", async () => {
   await mount(); await press(box("a"));
   expect(byText("Run a recipe…")).toBeUndefined();
-  await act(() => render(null, root)); h.actions = [{ id: "recipes.run.v1" }];
+  await act(() => render(null, root)); h.actions = [{ id: "recipes.run.v1" }]; moment();
   try {
     await mount(); await press(box("a")); await press(box("c"));
     await vi.waitFor(() => expect(byText("Run a recipe…")).toBeTruthy());

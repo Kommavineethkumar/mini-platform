@@ -2,13 +2,13 @@
 :root {
   font-family: var(--sans);
   color: var(--ink);
-  background: var(--ground);
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
+/* What the keyboard goes to stops short of the window's edge, so its ring is whole. */
+html { scroll-padding-block: var(--sp-4); }
 body {
   margin: 0;
-  background: var(--ground);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
@@ -65,8 +65,10 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The button cuts a long name itself, and this would cut the ring around it. */
+.intent:has(> .intent-name) { overflow: visible; }
 /* The name is a button that turns into a field in the same place (BlockTitle.tsx). */
-.intent-name { display: inline-flex; align-items: center; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.intent-name { display: inline-flex; align-items: center; max-width: min(320px, 100%); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .intent-name:hover { background: var(--hover); color: var(--ink); }
 /* The pencil follows the last word: beside a name on two lines it stood away from the words, at the edge of the box. */
 .intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--muted); }
@@ -93,6 +95,8 @@ body {
   aspect-ratio: 1;
   container-type: inline-size;
 }
+/* The box round the dial takes the card's width: the dial asks it how wide to be, so without one the ring stood over the fields, with no time in it. */
+.dial-place { display: flex; justify-content: center; width: 100%; }
 .dial svg {
   display: block;
   width: 100%;
@@ -106,13 +110,13 @@ body {
 }
 .dial .track {
   fill: none;
-  stroke: var(--hair2);
-  stroke-width: 1.5;
+  stroke: color-mix(in oklab, var(--home-tone) 15%, var(--fill2));
+  stroke-width: 7;
 }
 .dial .arc {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 2.5;
+  stroke: color-mix(in oklab, var(--home-tone) 88%, var(--ink));
+  stroke-width: 7;
   stroke-linecap: round;
   transition: stroke-dashoffset 800ms linear;
 }
@@ -133,10 +137,9 @@ body {
 }
 .time {
   margin: 0;
-  font-family: var(--mono);
   font-size: min(calc(48px * var(--text-scale)), 23.6cqi);
-  font-weight: var(--fw-regular);
-  letter-spacing: -0.03em;
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-head);
   line-height: var(--lh-flat);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -155,6 +158,7 @@ body {
 
 /* What is next on the schedule, under Start or under a running timer (NextEventView.tsx), and the task of a finished block (TaskAfterBlock.tsx). */
 .event-line, .task-after { display: grid; justify-items: center; gap: var(--sp-15); width: 100%; max-width: 320px; }
+.event-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 .event-line p, .task-after p, .handed { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .event-line .sec-btn { min-height: var(--hit-sm); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .task-after p[role="alert"] { color: var(--danger-ink); }
@@ -205,7 +209,7 @@ body {
   border-radius: var(--c-thumb-r, var(--r-sm));
   background: transparent;
   color: var(--muted);
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
@@ -386,8 +390,7 @@ body {
   color: var(--muted);
 }
 .stat b {
-  margin-inline-end: var(--sp-05); /* a word space in the small text is too thin after a mono figure */
-  font-family: var(--mono);
+  margin-inline-end: var(--sp-05); /* a word space in the small text is too thin after a figure */
   font-weight: var(--fw-medium);
   color: var(--ink2);
   font-variant-numeric: tabular-nums;
@@ -492,17 +495,21 @@ body {
 .coming > ul > li { padding-block: var(--sp-15); } /* A plan is two or three lines: with less room, one ran into the next. */
 .coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
 .coming-words, .coming-news { color: var(--ink2); }
-.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-1); } /* A plan being changed: the form takes the place of its buttons. */
+.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-25); } /* A plan being changed: the form takes the place of its buttons. */
 .coming-who { font-size: var(--fs-meta); }
 .coming-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--hit-sm); font-variant-numeric: tabular-nums; }
 .coming > .mini-linkbtn { justify-self: start; }
 .propose-open { margin: 0; }
 .propose-open .mini-linkbtn { max-width: 100%; white-space: normal; text-align: start; }
-.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
+/* A label stands nearer its own field than the one above it. */
+.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-25) var(--sp-2); }
+.note-box:has(> .propose-row) { gap: var(--sp-25); }
 .propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
 .propose-fit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); font-variant-numeric: tabular-nums; }
-.propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
+.propose-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.propose-kept .note-line { flex: 1 1 160px; min-width: 0; }
+.propose-clash:empty { margin-top: calc(-1 * var(--sp-25)); } /* Stays there for a screen reader, and takes no room. */
 
 /* One line for the note a block came from. */
 .line-note { width: 100%; max-width: 420px; display: grid; gap: var(--sp-15); }
@@ -535,6 +542,20 @@ body {
 .recent-m { font-variant-numeric: tabular-nums; }
 .recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
 .recent li .again.mini-chip { flex: none; gap: var(--sp-1); }
+/* When a block really ended: asked under the timer, and changed in a line of its own under a recent block. */
+.went-on, .fixed-end { margin: 0; display: grid; justify-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); text-align: center; overflow-wrap: anywhere; }
+.went-on p { margin: 0; text-wrap: balance; }
+.went-on p > strong { font-weight: var(--fw-medium); color: var(--ink); }
+.went-on-b, .fixed-end { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-2); }
+.recent .fixed-end { justify-content: space-between; text-align: start; }
+.recent li:has(.fix-end) { flex-wrap: wrap; }
+.recent .mini-ib { flex: none; margin-inline-end: calc(-1 * var(--sp-2)); color: var(--muted); }
+.fix-end { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-block-end: var(--sp-2); }
+.fix-end label { display: flex; align-items: center; gap: var(--sp-2); }
+.fix-end input { font: inherit; color: var(--ink); min-height: var(--field-h); padding-inline: var(--sp-2); border: 0; border-radius: min(var(--c-field-r, var(--r-sm)), 16px); /* style-ok: clamp for a tall box */ background: var(--raised); box-shadow: var(--c-field-sh, var(--field-ring)); }
+.fix-end input[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-strong) var(--danger); }
+.fix-end input:focus-visible { outline: none; box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
+.fix-end p { margin: 0; flex: 1 0 100%; }
 
 .error {
   margin: 0;
@@ -641,6 +662,18 @@ body {
 .parked-note { margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .park-said { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
+/* What pulled you away: one row of small buttons under a paused timer, and the week in words (PulledAway.tsx, TimeByTask.tsx). */
+.away { display: grid; justify-items: center; gap: var(--sp-2); width: 100%; max-width: 340px; }
+.away-ask { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.away-chips { justify-content: center; }
+.away-chips .mini-chip { max-width: 100%; }
+.done-row .done-paused { flex-basis: 100%; max-width: none; }
+.away-week { display: grid; gap: var(--sp-05); }
+.away-counts { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .away { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
 /* When you focus best: thin columns by hour and by day, the ones the sentence names in full ink (BestHoursView.tsx). */
@@ -843,5 +876,6 @@ body {
   .goal-chart i { background: CanvasText; forced-color-adjust: none; }
   .goal-chart [data-when="today"] i { background: Highlight; }
 }
+
 /* The two ways out of the list, and what came of a press. */
 .spent-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }

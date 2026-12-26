@@ -41,6 +41,17 @@ describe("platform.team.status", () => {
     expect(await clear(p)).toMatchObject({ cleared: true, coverEnded: "Ben" });
   });
 
+  it("leaves who covers in another workspace, and names them when that is over too", async () => {
+    const until = new Date(2026, 11, 28).getTime(), there = { id: "u_cy", name: "Cy" }, p = fakePortal({ workspaces: others });
+    const away = () => p.rooms["status/w2"].set("status:u_asha", { value: { v: 1, text: "Away", at: 1, until, day: "2026-12-28", cover: there }, seq: 200, by: "u_asha", at: 1 });
+    p.rooms["status/w2"] = new Map(); away();
+    expect(await set(p, { text: "Skiing", until: "2026-12-28", cover: "Ben" })).toMatchObject({ cover: "Ben" });
+    expect([mine(p), mine(p, "status/w2")]).toEqual([expect.objectContaining({ cover: expect.objectContaining({ name: "Ben" }) }), expect.objectContaining({ text: "Skiing", cover: there })]);
+    expect(await set(p, { text: "Back early", until: "2026-12-26" })).toMatchObject({ coverEnded: "Ben, Cy in Design" });
+    away();
+    expect(await clear(p)).toMatchObject({ coverEnded: "Cy in Design" });
+  });
+
   it("names who covers and what they should know, in this workspace only", async () => {
     const p = fakePortal({ workspaces: others }), until = "2026-12-28";
     expect(await set(p, { text: "Away", until, cover: "Ben", note: " The demo is on Friday\r\nAsk Vic for the room " })).toMatchObject({ until, cover: "Ben" });
@@ -56,6 +67,10 @@ describe("platform.team.status", () => {
     const p = fakePortal({}), until = "2026-12-28";
     for (const [input, says] of [[{ cover: "Vic" }, /not change things in it/], [{ cover: "Asha" }, /who is away/], [{ note: "Hello" }, /Name them in cover/], [{ cover: "Ben", until: "cleared" }, /until when/], [{ cover: "Ben", note: "x".repeat(601) }, /600/], [{ cover: "Ben", note: 7 }, /600/]] as const)
       await expect(set(p, { text: "Away", until, ...input }), JSON.stringify(input)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(says) });
+    // The workspace's status would name somebody who can never see it.
+    const alone = fakePortal({ projectOnly: "u_ben" });
+    await expect(set(alone, { text: "Away", until, cover: "Ben" })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(/Ben is not in this workspace/) });
+    expect(alone.sent).toEqual([]);
     await expect(set(p, { text: "Away", until, cover: "Nobody" })).rejects.toMatchObject({ code: "not_found" });
     expect(p.sent).toEqual([]);
   });

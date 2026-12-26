@@ -94,7 +94,7 @@ describe("workspace guard", () => {
 describe("presets", () => {
   it.each([
     [{ presets: "nope" }],
-    [{ presets: [{ title: "x", minutes: 14 }] }],
+    [{ presets: [{ title: "x", minutes: 9 }] }],
     [{ presets: [{ title: "x", minutes: 181 }] }],
     [{ presets: [{ title: "x", minutes: 20.5 }] }],
     [{ presets: [{ title: 5, minutes: 30 }] }],
@@ -228,7 +228,7 @@ describe("widget", () => {
 
   it("can be placed in the menu bar, with a preview that says so", () => {
     const [w] = manifest.widgets;
-    expect(w).toMatchObject({ id: "active", privacy: "private", placements: ["sidebar", "menubar", "dashboard"], preview: { glance: { text: "12 min left" } } });
+    expect(w).toMatchObject({ id: "active", privacy: "private", placements: ["sidebar", "menubar", "dashboard"], preview: { glance: { text: "50 min today" }, days: { text: "4 h 40 min in 7 days, usually about 3 h 30 min" } } });
     expect(checkWidgetData(w?.preview)).toBeNull();
   });
 });

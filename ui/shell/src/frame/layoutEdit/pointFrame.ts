@@ -72,6 +72,8 @@ export function partBox(frame: Rect, rect: PointPart["rect"]): Rect | null {
 let asked: { itemId: string; seq: number } | null = null;
 let seq = 0;
 let taken = 0;
+/** Last sequence from a retired pointing visit; a later visit must not take one of its replies. */
+let retiredThrough = 0;
 /** Frames told `point.at` since pointing started: each hears `point.end`. */
 const told = new Set<string>();
 
@@ -97,10 +99,10 @@ export function probeFrame(target: HTMLElement | null, x: number, y: number): vo
 
 /**
  * An answer from a frame. Taken only from the frame asked last, only while `active` (pointing, no panel open), and only when it is
- * newer than the last one taken; its rect is placed over the frame and clipped to it.
+ * newer than the last one taken and from this visit; its rect is placed over the frame and clipped to it.
  */
 export function takeFramePart(ctx: FrameCtx, msg: PointPartMessage, active: boolean): void {
-  if (!active || !asked || ctx.itemId !== asked.itemId || msg.seq > asked.seq || msg.seq <= taken) return;
+  if (!active || !asked || ctx.itemId !== asked.itemId || msg.seq > asked.seq || msg.seq <= taken || msg.seq <= retiredThrough) return;
   taken = msg.seq;
   const iframe = frameEl(ctx.itemId);
   const box = msg.part && iframe ? partBox(rectOf(iframe), msg.part.rect) : null;
@@ -146,11 +148,11 @@ export function askFrameLists(targets: readonly HTMLElement[]): void {
 
 /**
  * A frame's list of parts. Taken only from a frame asked, only for a question it was asked (never a `seq` beyond its last), only
- * when newer than the list it replaces, and only while `active` (pointing is on).
+ * when from this visit and newer than the list it replaces, and only while `active` (pointing is on).
  */
 export function takeFrameList(ctx: FrameCtx, msg: PointPartsMessage, active: boolean): void {
   const l = lists.get(ctx.itemId);
-  if (!active || !l || msg.seq > l.asked || msg.seq <= l.taken) return;
+  if (!active || !l || msg.seq > l.asked || msg.seq <= l.taken || msg.seq <= retiredThrough) return;
   lists.set(ctx.itemId, { asked: l.asked, taken: msg.seq, parts: msg.parts });
   frameListsSeen.value++;
 }
@@ -211,6 +213,7 @@ export function showFramePart(fp: FramePart): void { asked = null; framePart.val
 
 /** Pointing stopped: tell every frame that was asked, and forget everything. */
 export function endFrameProbe(): void {
+  retiredThrough = seq;
   for (const id of told) { const ctx = frameById(id); if (ctx?.ready) post(ctx, { type: "point.end" }); }
   told.clear();
   if (lists.size) { lists.clear(); frameListsSeen.value++; }
@@ -261,4 +264,4 @@ export const APP_SECTION_LABELS: Record<PointPart["section"], string> = {
 };
 
 /** Test hook. */
-export function resetPointFrameForTests(): void { settingsCache.clear(); lists.clear(); asked = null; seq = 0; taken = 0; told.clear(); framePart.value = null; heldFramePart.value = null; }
+export function resetPointFrameForTests(): void { settingsCache.clear(); lists.clear(); asked = null; seq = 0; taken = 0; retiredThrough = 0; told.clear(); framePart.value = null; heldFramePart.value = null; }

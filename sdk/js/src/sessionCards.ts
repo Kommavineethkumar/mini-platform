@@ -11,19 +11,20 @@
 //
 // The builder and the reader are both here, so the two sides cannot drift. The reader is the boundary: it never throws, keeps only
 // the fields below, cuts them to size, and refuses in plain words what it cannot use.
+import * as MINI from "@mini/types/appIds";
 import { parseIntentBack } from "./intents";
 import { parseSource, type SourceRef } from "./source";
 import type { IntentBack } from "@mini/types";
 
 /** The apps Creative takes cards from this way, by the short name each goes by in a hand-off. */
 export const SESSION_SENDERS = {
-  browser: { app: "dev.mini.browser", name: "Browser" },
-  reader: { app: "dev.mini.reader", name: "Reader" },
-  articles: { app: "dev.mini.articles", name: "Articles" },
-  notes: { app: "dev.mini.notes", name: "Notes" },
-  agent: { app: "dev.mini.agent", name: "Agent" },
-  board: { app: "dev.mini.teamboard", name: "Board" },
-  files: { app: "dev.mini.files", name: "Files" },
+  browser: { app: MINI.browser, name: "Browser" },
+  reader: { app: MINI.reader, name: "Reader" },
+  articles: { app: MINI.articles, name: "Articles" },
+  notes: { app: MINI.notes, name: "Notes" },
+  agent: { app: MINI.agent, name: "Agent" },
+  board: { app: MINI.teamboard, name: "Board" },
+  files: { app: MINI.files, name: "Files" },
 } as const;
 export type SessionSender = keyof typeof SESSION_SENDERS;
 export const isSessionSender = (v: unknown): v is SessionSender => typeof v === "string" && Object.hasOwn(SESSION_SENDERS, v);
@@ -106,7 +107,7 @@ export function readSessionCards(params: unknown, now: number): { ok: true; valu
   return { ok: true, value: { id: h.id, at: h.at, from, title, cards, ...(kind ? { kind } : {}), ...(back ? { back } : {}) } };
 }
 
-const CREATIVE = "dev.mini.creative";
+const CREATIVE = MINI.creative;
 /** What `sendToSession` needs of `mini`. */
 export interface SessionCardsHost {
   request(method: string, path: string): Promise<unknown>;

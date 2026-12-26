@@ -6,6 +6,9 @@
 .md .who-chip { color: var(--ink2); font-weight: var(--fw-medium); }
 .md .who-chip.me { color: var(--accent-text); }
 /* The letters of a face are not words of the note: they are not chosen or copied with them. */
-.md .who-face { display: inline-flex; vertical-align: -0.15em; margin-inline-end: var(--sp-1); user-select: none; -webkit-user-select: none; }
+.md .who-face { display: inline-flex; vertical-align: middle; margin-inline-end: var(--sp-1); user-select: none; -webkit-user-select: none; }
+/* The to-do that "Show" leads to in Preview, for a moment. */
+.notes .md .md-task { transition: background-color var(--dur-layout) var(--ease); }
+.notes .md .md-task[data-who-shown] { border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .insert-menu .who-told { margin: 0; padding: var(--sp-1) var(--sp-25); border-top: 1px solid var(--hair); font-size: var(--fs-meta); line-height: 1.4; color: var(--muted); }
 @media (forced-colors: active) { .md .who-chip.me { color: CanvasText; text-decoration: underline; } }

@@ -40,3 +40,4 @@
 .bd-origin { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .bd-origin > .bd-origin-words { flex: 1; min-width: 0; }
 .bd-thread .bd-origin { padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); }
+@media (forced-colors: active) { .bd-seed { border: 1px solid CanvasText; } }

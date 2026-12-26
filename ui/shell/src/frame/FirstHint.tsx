@@ -8,7 +8,7 @@
 // that does the thing it speaks of; it stands above the sidebar's footer, where it covers no page, or in the top bar. The close button is a real button with a name. The pointer
 // or focus on it holds it past its time. Reduced motion: it appears without the slide (firstHint.css).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd } from "@mini/kit";
+import { Button, Icon, Kbd, useExit } from "@mini/kit";
 import { dismissHint, hintLost, hintPlaced, holdHint, pressMoment, shownHint, type ShownHint } from "../state/firstHints";
 import { isDesktop } from "../state/popWindows";
 import { overlapArea, placeHint, type Placement, type Rect } from "../state/firstHintsModel";
@@ -33,6 +33,7 @@ export function FirstHintMount() {
 
 function FirstHint({ hint }: { hint: ShownHint }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const [at, setAt] = useState<Placement | null>(null);
   // Placed off every page when there is room; when there was none, it covers part of one, and a native page must step
   // aside for it (CONTRACT § 5, "Pop-ups over native pages") for as long as it does.

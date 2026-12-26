@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, button, click, field, lab, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
+import { asha, button, click, field, lab, me, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -125,4 +125,28 @@ it("closes with Escape back to More, and at once when switched off", async () =>
   expect(panel()).toBeNull();
   await setLabs({ labsShareFree: true });
   expect(panel()).toBeNull();
+});
+
+it("leaves out what the team keeps free of meetings, and says so", async () => {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  lab.kept.rows = [{ id: "team", by: asha.id, seq: 5, value: { name: "Asha", times: [{ id: "t1", days: [5], from: 480, to: 720, zone }] } }];
+  await start();
+  await openPanel();
+  expect(text()).toContain("Fri 9 Feb, 12 PM to 6 PM");
+  expect(text()).not.toContain("Fri 9 Feb, 8 AM");
+  expect(panel()?.textContent).toContain("Time kept free of meetings here is left out.");
+});
+
+it("leaves out this person's own days away, and says so only when one is among the days shown", async () => {
+  const gone = (from: string, to: string) => ({ id: `a1~${me.id}`, by: me.id, seq: 1, value: { from, to, name: me.name } });
+  lab.away.rows = [gone("2024-02-09", "2024-02-09")];
+  await start();
+  await openPanel();
+  expect(text()).toContain("Wed 7 Feb");
+  expect(text()).not.toContain("Fri 9 Feb");
+  expect(panel()?.textContent).toContain("The days you are away are left out.");
+  // Weeks from now: nothing was left out of these days, so nothing is said.
+  await act(async () => { lab.away.rows = [gone("2024-04-01", "2024-04-02")]; lab.away.tell(); });
+  expect(text()).toContain("Fri 9 Feb");
+  expect(panel()?.textContent).not.toContain("days you are away");
 });

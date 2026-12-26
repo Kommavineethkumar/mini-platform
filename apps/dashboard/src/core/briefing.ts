@@ -58,7 +58,7 @@ export const BRIEFING_SOURCES: Record<"bots" | "focus" | "due" | "recipes" | "me
   bots: { app: AGENT_APP, widget: "bots", input: { limit: 20 } },
   focus: { app: FOCUS_APP, widget: "active" },
   due: { app: TEAMBOARD_APP, widget: "due-soon", input: { days: 7, limit: 20 } },
-  recipes: { app: RECIPES_APP, widget: "next-routines", input: { limit: 5 } },
+  recipes: { app: RECIPES_APP, widget: "next-routines", input: { limit: 20 } },
   meetings: { app: SCHEDULE_APP, widget: "next" },
 };
 
@@ -66,6 +66,9 @@ const MAX_ITEMS = 3;
 const LIBRARY: OpenTarget = { app: "core", view: "library" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const listOf = (d: WidgetData | undefined): WidgetItem[] => (d && Array.isArray(d.items) ? d.items.filter((i) => i && typeof i.title === "string") : []);
+/** How many there are and the word for it, as the app's own card says them: the rows are only the first of them. */
+const saidBy = (d: WidgetData | undefined): { n: number; words: string } | null => (typeof d?.value === "number" && d.subtitle ? { n: d.value, words: d.subtitle } : null);
+const needLook = (words: string | undefined): boolean => /^needs? a look$/.test(words ?? "");
 const alerting = (i: WidgetItem) => i.tint === "danger" || i.tint === "warn";
 const brief = (items: WidgetItem[]): BriefItem[] =>
   items.slice(0, MAX_ITEMS).map((i, n) => ({ id: i.id ?? String(n), title: i.title, ...(i.badge ? { badge: i.badge } : {}), ...(i.tint ? { tint: i.tint } : {}), ...(i.open ? { open: i.open } : {}) }));
@@ -90,7 +93,7 @@ function requestsLine(r: RequestsResult | null): BriefSection {
   const high = r.requests.filter((q) => q.risk === "high").length;
   // A request is only ever opened here, never decided: the decision is made in Requests (or Needs you, when the policy allows).
   const items = [...r.requests].sort((a, b) => rank(b.risk) - rank(a.risk) || b.createdAt - a.createdAt).slice(0, MAX_ITEMS)
-    .map((q): BriefItem => ({ id: q.id, title: q.summary, ...(q.risk !== "low" ? { badge: `${q.risk} risk`, tint: q.risk === "high" ? "danger" : "warn" } : {}), open: { app: "core", view: "requests", params: { request: q.id } } }));
+    .map((q): BriefItem => ({ id: q.id, title: q.summary, ...(q.risk !== "low" ? { badge: `${q.risk.charAt(0).toUpperCase()}${q.risk.slice(1)} risk`, tint: q.risk === "high" ? "danger" : "warn" } : {}), open: { app: "core", view: "requests", params: { request: q.id } } }));
   return line(base, "attention", `${plural(n, "request")} waiting for your decision${high ? ` · ${high} high risk` : ""}`, `${n} waiting`, n, items);
 }
 const rank = (risk: string) => (risk === "high" ? 2 : risk === "medium" ? 1 : 0);
@@ -111,13 +114,13 @@ function runsLine(runs: BriefingRun[] | null, error?: string): BriefSection {
 }
 
 function botsLine(s: AppSource): BriefSection {
-  const base: Base = { id: "bots", label: "Bot fleet", icon: "cpu", open: { app: AGENT_APP, view: "main" } };
+  const base: Base = { id: "bots", label: "Bots", icon: "cpu", open: { app: AGENT_APP, view: "main" } };
   const off = unavailable(base, "Agent", s); if (off) return off;
   const all = listOf(s.data);
   if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "No bots yet", "No bots");
-  const alerts = all.filter(alerting);
-  const headline = s.data?.footer?.text ?? plural(all.length, "bot");
-  return alerts.length ? line(base, "attention", headline, plural(alerts.length, "alert"), alerts.length, brief(alerts)) : line(base, "ok", headline, plural(all.length, "bot"), 0, []);
+  const alerts = all.filter(alerting), said = saidBy(s.data), n = said && needLook(said.words) ? said.n : alerts.length;
+  const words = said && `${said.n} ${said.words}`, headline = words ?? s.data?.footer?.text ?? plural(all.length, "bot");
+  return n ? line(base, "attention", headline, plural(n, "alert"), n, brief(alerts)) : line(base, "ok", headline, words ?? plural(all.length, "bot"), 0, []);
 }
 
 function focusLine(s: AppSource): BriefSection {
@@ -133,8 +136,8 @@ function dueLine(s: AppSource): BriefSection {
   const off = unavailable(base, "Board", s); if (off) return off;
   const all = listOf(s.data);
   if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "Nothing is due soon", "Clear");
-  const overdue = all.filter((i) => i.tint === "danger").length;
-  return line(base, overdue ? "attention" : "ok", s.data?.footer?.text ?? `${plural(all.length, "task")} due soon`, overdue ? `${overdue} overdue` : `${all.length} due`, overdue, brief(all));
+  const said = saidBy(s.data), n = said?.n ?? all.length, overdue = said ? Number(/(\d+) overdue$/.exec(said.words)?.[1] ?? 0) : all.filter((i) => i.tint === "danger").length;
+  return line(base, overdue ? "attention" : "ok", s.data?.footer?.text ?? `${plural(n, "task")} due soon`, overdue ? `${overdue} overdue` : `${n} due`, overdue, brief(all));
 }
 
 function recipesLine(s: AppSource): BriefSection {
@@ -142,12 +145,14 @@ function recipesLine(s: AppSource): BriefSection {
   const off = unavailable(base, "Recipes", s); if (off) return off;
   const all = listOf(s.data);
   if (!all.length) return line(base, "idle", s.data?.empty?.text ?? "No routines are scheduled", "None");
-  const failed = all.filter((i) => i.tint === "danger").length;
-  const next = all[0];
-  const headline = `Next: ${next.title}${next.badge ? ` · ${next.badge}` : ""}`;
+  const failed = all.filter((i) => i.tint === "danger").length, said = saidBy(s.data);
+  // What needs a look stands before what runs next, and what is paused after it.
+  const next = all.find((i) => typeof i.time === "number") ?? all.find((i) => !alerting(i) && !/^Paused\b/.test(i.subtitle ?? ""));
+  if (said?.n === 0) return line(base, "idle", "All routines are paused", "Paused");
+  const headline = next ? `Next: ${next.title}${next.badge ? ` · ${next.badge}` : ""}` : "", on = !said ? `${all.length} scheduled` : needLook(said.words) ? `${said.n} ${said.words}` : `${said.n} scheduled`;
   // On a day when some ran by themselves the widget's foot says how many (Recipes' away.ts); otherwise it only opens Recipes.
   const foot = s.data?.footer?.text ?? "", ran = / today$/.test(foot) ? ` · ${foot}` : "";
-  return line(base, failed ? "attention" : "ok", failed ? `${headline} · ${plural(failed, "routine")} failed last time` : `${headline}${ran}`, failed ? `${failed} failed` : `${all.length} scheduled`, failed, brief(all));
+  return line(base, failed ? "attention" : "ok", failed ? [headline, `${plural(failed, "routine")} failed last time`].filter(Boolean).join(" · ") : `${headline || on}${ran}`, failed ? `${failed} failed` : on, failed, brief(all));
 }
 
 /** Schedule's widget refreshes about every minute; data older than this (a stale or paused host) is no longer safe to read as Now or Next. */

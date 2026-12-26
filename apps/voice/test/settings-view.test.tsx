@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Voice settings: five rows a person meets first, the rest one click away under "More voice options", opened by itself when
+// Voice settings: six rows a person meets first, the rest one click away under "More voice options", opened by itself when
 // something in there was changed, and no speaking rows while Mini does not speak. "Keep my last 5 transcripts" is one of the five:
 // it decides whether Voice keeps what was said, so it is never folded away, and turning it off deletes what was kept (WG-VOICE1).
 import { render } from "preact";
@@ -66,9 +66,9 @@ afterEach(async () => {
 });
 
 describe("Voice settings", () => {
-  it("shows five rows at rest and keeps the rest folded", async () => {
+  it("shows six rows at rest and keeps the rest folded", async () => {
     const el = await openSettings();
-    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Speak replies", "Keep my last 5 transcripts"]);
+    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Words and snippets", "Speak replies", "Keep my last 5 transcripts"]);
     expect(fold(el).getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -120,7 +120,7 @@ describe("Voice settings", () => {
       await act(() => fold(el).click());
       expect(rows(el, false)).not.toContain("Speaking rate");
       expect(rows(el, true)).toContain("When a session starts");
-      expect(el.textContent).toContain("Add one in Settings › Models");
+      expect(el.textContent).toContain("Add one in Settings › Agent › Models");
     } finally { host.browserVoice = true; }
   });
 
@@ -135,6 +135,43 @@ describe("Voice settings", () => {
     await flush();
     expect(forgot).toBe(1);
     expect(must(el.querySelector('[aria-label="Keep my last 5 transcripts"]')).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("asks before a speech model is removed, since getting it back is a long download", async () => {
+    const was = { packs: host.packs, pack: host.pack }, pack = vi.fn(async () => ({ supported: true, items: [] }));
+    host.packs = async () => ({ supported: true, items: [{ id: "small", role: "transcribe", name: "Whisper small", detail: "", bytes: 1, licence: "", state: "installed" }] });
+    host.pack = pack;
+    try {
+      const el = await openSettings();
+      const button = (name: string, from: ParentNode) => must([...from.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name));
+      const dialog = () => document.querySelector('[role="alertdialog"], [role="dialog"]');
+      await act(() => button("Remove", must(el.querySelector(".packlist"))).click());
+      expect(dialog()?.textContent).toContain("Remove Whisper small?");
+      expect(pack).not.toHaveBeenCalled();
+      await act(() => button("Cancel", must(dialog())).click());
+      expect(pack).not.toHaveBeenCalled();
+      await act(() => button("Remove", must(el.querySelector(".packlist"))).click());
+      await act(() => button("Remove", must([...document.querySelectorAll('[role="alertdialog"], [role="dialog"]')].at(-1))).click());
+      await flush();
+      expect(pack).toHaveBeenCalledExactlyOnceWith("remove", "small");
+    } finally { Object.assign(host, was); }
+  });
+
+  it("says a download began once, not every megabyte of it", async () => {
+    const was = { packs: host.packs, pack: host.pack };
+    const at = (over: Record<string, unknown>) => ({ supported: true, items: [{ id: "small", role: "transcribe", name: "Whisper small", detail: "", bytes: 5e6, licence: "", ...over }] }) as never;
+    host.packs = async () => at({ state: "available" });
+    host.pack = async () => at({ state: "installing", received: 1e6, total: 5e6 });
+    try {
+      const el = await openSettings();
+      const list = () => must(el.querySelector(".packlist"));
+      const said = () => [...list().querySelectorAll('[role="status"]')].map((x) => x.textContent);
+      expect(said()).toEqual([""]);
+      await act(() => must(list().querySelector("button")).click());
+      await flush();
+      expect(list().textContent).toContain("(20%)");
+      expect(said()).toEqual(["Downloading Whisper small."]);
+    } finally { Object.assign(host, was); }
   });
 
   it("turning it on deletes nothing", async () => {

@@ -2,7 +2,7 @@
 // What differs between a commit and the file on disk, and what the file said in that commit, worked out from the first.
 import { fsx } from "../files";
 import { gitHere } from "../repos/here";
-import { specOf } from "./model";
+import { specOf } from "./files";
 import { type PathPatch, patchOf, readPatch, textBefore } from "./patch";
 
 /** What turned `path` as it is in `base` into the file on disk. `from`: its name in the last commit, when it was renamed since. */

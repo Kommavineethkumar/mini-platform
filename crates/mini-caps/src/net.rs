@@ -32,50 +32,56 @@ pub struct NetCap;
 
 // ------------------------------------------------------------------ host matching
 
-struct Pattern {
+#[inline]
+fn ends_with_ascii_ci(s: &str, suffix: &str) -> bool {
+    s.len() >= suffix.len()
+        && s.as_bytes()[s.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+}
+
+struct PatternRef<'a> {
     wildcard_sub: bool,
     any: bool,
-    host: String,
+    host: &'a str,
     port: Option<u16>,
 }
 
-fn parse_pattern(p: &str) -> Option<Pattern> {
-    let p = p.trim().to_ascii_lowercase();
+fn parse_pattern_ref(p: &str) -> Option<PatternRef<'_>> {
+    let p = p.trim();
     if p.is_empty() {
         return None;
     }
     if p == "*" {
-        return Some(Pattern {
+        return Some(PatternRef {
             wildcard_sub: false,
             any: true,
-            host: String::new(),
+            host: "",
             port: None,
         });
     }
     let (host_part, port) = match p.rsplit_once(':') {
         // not an IPv6 literal
         Some((h, port))
-            if !h.contains(':') && port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() =>
+            if !h.contains(':') && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) =>
         {
-            (h.to_string(), port.parse::<u16>().ok())
+            (h, port.parse::<u16>().ok())
         }
-        _ => (p.trim_matches(|c| c == '[' || c == ']').to_string(), None),
+        _ => (p.trim_matches(|c| c == '[' || c == ']'), None),
     };
     if let Some(rest) = host_part.strip_prefix("*.") {
         if rest.is_empty() || rest.contains('*') {
             return None;
         }
-        return Some(Pattern {
+        return Some(PatternRef {
             wildcard_sub: true,
             any: false,
-            host: rest.to_string(),
+            host: rest,
             port,
         });
     }
     if host_part.contains('*') {
         return None;
     }
-    Some(Pattern {
+    Some(PatternRef {
         wildcard_sub: false,
         any: false,
         host: host_part,
@@ -149,11 +155,11 @@ pub fn is_own_network_ip(ip: &IpAddr) -> bool {
 
 /// `localhost`, `*.localhost`, `*.local`, `*.internal` or an IP literal in a non-public range.
 pub fn is_local_host(host: &str) -> bool {
-    let h = host.trim_end_matches('.').to_ascii_lowercase();
-    if h == "localhost"
-        || h.ends_with(".localhost")
-        || h.ends_with(".local")
-        || h.ends_with(".internal")
+    let h = host.trim_end_matches('.');
+    if h.eq_ignore_ascii_case("localhost")
+        || ends_with_ascii_ci(h, ".localhost")
+        || ends_with_ascii_ci(h, ".local")
+        || ends_with_ascii_ci(h, ".internal")
     {
         return true;
     }
@@ -177,32 +183,38 @@ pub enum Verdict {
 pub fn check_host(hosts: &[String], host: &str, port: Option<u16>) -> Verdict {
     let host = host
         .trim_matches(|c| c == '[' || c == ']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
+        .trim_end_matches('.');
     if host.is_empty() {
         return Verdict::Denied;
     }
-    let local = is_local_host(&host);
-    let pats: Vec<Pattern> = hosts.iter().filter_map(|h| parse_pattern(h)).collect();
-    let port_ok = |p: &Pattern| p.port.is_none() || p.port == port;
-    if pats
-        .iter()
-        .any(|p| !p.any && !p.wildcard_sub && p.host == host && port_ok(p))
-    {
-        return Verdict::Explicit { local };
+    let local = is_local_host(host);
+    let mut wildcard_hit = false;
+    for raw in hosts {
+        let Some(p) = parse_pattern_ref(raw) else {
+            continue;
+        };
+        if p.port.is_some() && p.port != port {
+            continue;
+        }
+        if !p.any && !p.wildcard_sub {
+            if p.host.eq_ignore_ascii_case(host) {
+                return Verdict::Explicit { local };
+            }
+        } else if !local
+            && !wildcard_hit
+            && (p.any
+                || (p.wildcard_sub
+                    && host.len() > p.host.len() + 1
+                    && ends_with_ascii_ci(host, p.host)
+                    && host.as_bytes()[host.len() - p.host.len() - 1] == b'.'))
+        {
+            wildcard_hit = true;
+        }
     }
     if local {
         return Verdict::Denied;
     }
-    let ok = pats.iter().any(|p| {
-        port_ok(p)
-            && (p.any
-                || (p.wildcard_sub
-                    && host.len() > p.host.len() + 1
-                    && host.ends_with(&p.host)
-                    && host[..host.len() - p.host.len()].ends_with('.')))
-    });
-    if ok {
+    if wildcard_hit {
         Verdict::Public
     } else {
         Verdict::Denied
@@ -323,6 +335,19 @@ fn agent_approved() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
     A.get_or_init(|| ureq::Agent::with_parts(base_config(false).build(), DefaultConnector::default(), ReachResolver::default()))
 }
+/// For addresses another server hands over while the person signs in to it: public ones only, or, for a server on the person's
+/// own network, that network too. A cloud's metadata address is never reached, and no redirect is followed.
+pub fn handed_over_agent(own_network: bool) -> ureq::Agent {
+    if own_network { agent_approved().clone() } else { agent_guarded().clone() }
+}
+
+/// Whether a name leads to the person's own network by now, and nowhere else.
+pub fn leads_home(host: &str, port: u16) -> bool {
+    use std::net::ToSocketAddrs;
+    let host = host.trim_matches(|c| c == '[' || c == ']');
+    is_local_host(host) || (host, port).to_socket_addrs().is_ok_and(|a| { let mut a = a.peekable(); a.peek().is_some() && a.all(|a| is_own_network_ip(&a.ip())) })
+}
+
 /// The person's own network and nothing else. With `own_certificate` any certificate is taken; that agent keeps its
 /// connections apart, so no other request ever travels over one whose certificate nobody checked.
 fn agent_own(own_certificate: bool) -> &'static ureq::Agent {

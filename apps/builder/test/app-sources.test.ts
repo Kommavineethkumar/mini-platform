@@ -53,7 +53,7 @@ const ANSWERS: Record<string, (input: Json) => Json> = {
   "notes.about.v1": () => ({ subject: { url: "https://a.example" }, sections: [{ id: "clips", title: "Clips", total: 3, notes: NOTES }, { id: "same", title: "Same site", total: 1, notes: [NOTES[1]] }] }),
   "notes.trash.list.v1": () => ({ notes: NOTES }),
   "notes.export.all.v1": () => ({ files: [{ name: "Secret plan", content: "" }], count: 1, text: "" }),
-  "teamboard.tasks.list.v1": (i) => ({
+  "teamboard.tasks.list.v1": (i) => i.project ? { board: { workspace: "Studio", project: "Other", columns: COLUMNS }, tasks: [{ ...TASKS[0], id: "t9", title: "Secret of another project" }] } : ({
     board: { workspace: "Studio", project: null, columns: COLUMNS, doneColumn: "doing" },
     tasks: TASKS.filter((t) => (!i.column || [t.columnId, t.column.toLowerCase()].includes(i.column.toLowerCase())) && (!i.label || t.labels.some((l: string) => l.toLowerCase() === i.label.toLowerCase())) && (i.assignee !== "me" || t.assignee === "Asha")).slice(0, i.limit ?? 200),
   }),
@@ -243,6 +243,8 @@ describe("Board", () => {
     expect(await ask({ how: "column", id: "todo", name: "To do" }, { column: "Doing" })).toEqual([]);
     expect(await ask({ how: "label", name: "home" }, { label: "work" })).toEqual([]);
     expect(await ask({ how: "label", name: "home" }, { label: "money" })).toEqual(["t3"]);
+    // Another project's board was never part of the choice, whatever its columns are called.
+    expect(await ask({ how: "column", id: "todo", name: "To do" }, { project: "Other" })).toEqual(["t1"]);
     await expect(gated({ teamboard: { how: "mine" } }).use("teamboard.report.v1", { assignee: "Sam" })).rejects.toThrow(refused("Board"));
   });
 

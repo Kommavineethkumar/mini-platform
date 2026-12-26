@@ -133,6 +133,8 @@ describe("the dry run", () => {
     await act(async () => { button(r, "Send mention").click(); });
     const log = must(r.querySelector('[role="log"]'));
     expect(log.textContent).toContain("Event: mention");
+    // It scrolls inside its box, so the keyboard has to be able to stand on it.
+    expect(log.getAttribute("tabindex")).toBe("0");
     const actions = must(log.querySelector('[aria-label="Actions it took"]'));
     expect([...actions.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "Woke on mention (When someone mentions the bot)",

@@ -758,6 +758,15 @@ describe("Omnibox paste and go", () => {
     expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]); // no way to copy is given, so no Copy link
   });
 
+  it("opens the same menu with Shift+F10, which a Mac turns into no right-click", async () => {
+    await mount(spies());
+    await focusField();
+    const e = new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { input().dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]);
+  });
+
   it("leaves a right-click on an unfocused field alone", async () => {
     await mount(spies());
     const e = await rightClick();
@@ -1122,13 +1131,40 @@ describe("Omnibox Shift+Enter and Copy link", () => {
     expect(s.onGo).not.toHaveBeenCalled();
   });
 
-  it("still asks Mini on Command+Shift+Enter", async () => {
-    const s = spies();
-    await mount(s);
+  it("asks Mini on Command+Enter, and gives it a job in the background on Command+Shift+Enter", async () => {
+    const s = spies(), onJob = vi.fn();
+    await mount(s, undefined, { onJob });
     await type("what is this");
     await press({ key: "Enter", shiftKey: true, metaKey: true });
-    expect(s.onAsk).toHaveBeenCalledExactlyOnceWith("what is this");
+    expect(onJob).toHaveBeenCalledExactlyOnceWith("what is this");
+    expect(s.onAsk).not.toHaveBeenCalled();
+    await act(async () => { input().focus(); });
+    await type("what is that");
+    await press({ key: "Enter", metaKey: true });
+    expect(s.onAsk).toHaveBeenCalledExactlyOnceWith("what is that");
     expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("offers a job as a row under the search, and starts it from there", async () => {
+    const s = spies(), onJob = vi.fn();
+    await mount(s, undefined, { onJob });
+    await type("find the ferry times for Sunday");
+    expect(shownRows().at(-1)).toBe("Let Mini do it: find the ferry times for Sunday");
+    for (let i = 1; i < shownRows().length; i++) await press({ key: "ArrowDown" });
+    await press({ key: "Enter" });
+    expect(onJob).toHaveBeenCalledExactlyOnceWith("find the ferry times for Sunday");
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("starts none where it may not, and keeps the words in the field", async () => {
+    const s = spies();
+    await mount(s);
+    await type("find the ferry times for Sunday");
+    expect(shownRows().join()).not.toContain("Let Mini do it");
+    await press({ key: "Enter", shiftKey: true, metaKey: true });
+    expect(s.onAsk).not.toHaveBeenCalled();
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(input().value).toBe("find the ferry times for Sunday");
   });
 
   it("does nothing on Shift+Enter in an empty field", async () => {

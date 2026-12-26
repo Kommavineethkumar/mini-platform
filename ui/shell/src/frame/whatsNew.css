@@ -1,0 +1,7 @@
+/* The note after an update (frame/WhatsNew.tsx): what it brought for a team, then the apps that changed with it. */
+.whats-new > .db { display: flex; flex-direction: column; gap: var(--sp-4); }
+.whats-new-head { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.whats-new-apps { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding-inline-start: var(--sp-35); }
+.whats-new-same { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* The way to the whole list keeps to the left, away from Got it. */
+.whats-new > .df > .whats-new-all { margin-inline-end: auto; }

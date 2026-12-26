@@ -365,7 +365,7 @@ describe("kept.items is read-only and asks nothing", () => {
       expect(Object.keys(must(by(id), id)).sort()).toEqual(Object.keys(must(base, "the bookmarks list")).sort());
       expect(Object.keys(worker)).toContain(id);
     }
-    expect(m.provides).toEqual([{ id: "kept.items", version: "1.2.0", features: ["list", "about", "item"] }]);
+    expect(m.provides).toContainEqual({ id: "kept.items", version: "1.2.0", features: ["list", "about", "item"] });
     expect(m.actions.slice(-3).map((a) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1", "browser.kept.item.v1"]);
     expect(checkManifest(m)).toEqual([]);
   });

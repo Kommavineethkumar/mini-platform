@@ -103,7 +103,7 @@ describe("Draft with Agent", () => {
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("release.items.list.v1");
     expect(root.querySelector('.draftbar [role="status"]')!.textContent).toBe("Applied: Release checklist tracker.");
     expect(input().value).toBe("");
-    expect(save.mock.calls[0]![0]).toMatchObject({ blueprint: "focus" }); // what was open is kept first
+    expect(save.mock.calls[0][0]).toMatchObject({ blueprint: "focus" }); // what was open is kept first
   });
 
   it("rejects a proposal if the editor changes while the agent is responding, then allows a new review", async () => {
@@ -122,7 +122,7 @@ describe("Draft with Agent", () => {
     expect(button("Accept").disabled).toBe(false);
     await act(async () => { button("Accept").click(); });
     await settle();
-    expect(save.mock.calls[0]![0].files.view).toBe("edited while drafting");
+    expect(save.mock.calls[0][0].files.view).toBe("edited while drafting");
     expect(sheet()).toBeNull();
   });
 
@@ -171,7 +171,7 @@ describe("Draft with Agent", () => {
     expect(root.querySelector("#db-help")!.textContent).toContain("You see what will change before anything is applied.");
     await describeIt(PROMPT);
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(ask.mock.calls[0]![0]).toContain(JSON.stringify(PROMPT));
+    expect(ask.mock.calls[0][0]).toContain(JSON.stringify(PROMPT));
     expect(sheet()!.querySelector("[data-source]")!.getAttribute("data-source")).toBe("agent");
     expect(sheet()!.textContent).toContain("Drafted with Mini's agent");
     expect(sheet()!.querySelector(".db-title")!.textContent).toContain("Ship list");
@@ -216,7 +216,7 @@ describe("readiness card", () => {
     const row = root.querySelector('[data-check="caps.unused"]')!;
     expect(row.className).toContain("warn");
     expect(row.textContent).toContain("To check: ");
-    expect(row.textContent).toContain("host.fs is asked for, but the code never uses it.");
+    expect(row.textContent).toContain("Files (read) is asked for, but the code never uses it.");
     const fix = row.querySelector('button[aria-label^="Fix: "]') as HTMLButtonElement;
     await act(async () => { fix.click(); });
     expect(onFix).toHaveBeenCalledWith(expect.objectContaining({ kind: "removeCapability", id: "host.fs" }));
@@ -232,7 +232,7 @@ describe("Widget Preview tab", () => {
     await vi.waitFor(() => expect(tabs().length).toBeGreaterThan(0));
     expect(tabs()).toEqual(expect.arrayContaining(["Widget preview"]));
     expect(tabs().slice(0, 2)).toEqual(["View", "Widget preview"]);
-    const tab = tabEls().find((t) => t.textContent!.trim() === "Widget preview")!;
+    const tab = tabEls().find((t) => t.textContent.trim() === "Widget preview")!;
     await act(async () => { tab.click(); });
     await settle();
     expect([...root.querySelectorAll('[role="radiogroup"][aria-label="Tile size"] [role="radio"]')].map((b) => b.textContent)).toEqual(["Small", "Medium", "Large"]);

@@ -12,7 +12,7 @@ export type VoiceActions = {
   "voice.widget.messages.v1": { input: Record<string, never>; output: ReturnType<typeof messagesWidget> };
   "voice.message.v1": { input: { text: string; from?: string }; output: { id: string } };
   "voice.message.send.v1": { input: { text: string }; output: { id: string } };
-  "voice.message.heard.v1": { input: { id: string; heard?: boolean }; output: { changed: boolean } };
+  "voice.message.heard.v1": { input: { id: string; heard?: boolean }; output: { changed: boolean; undo?: null } };
 };
 
 /** How long the widget waits for the Agent to name its bots before it shows "A bot you chose". */
@@ -106,6 +106,8 @@ export default defineWorker<VoiceActions>({
     const id = typeof input?.id === "string" ? input.id : "";
     if (!id) throw Object.assign(new Error("id must be the id of a voice message."), { code: "invalid_input" });
     const heard = input.heard !== false;
-    return { changed: await changeMessage(boxOf(ctx), id, (m) => (heard ? unheard(m) : !!m.heard), (m) => ({ ...m, heard })) };
+    const changed = await changeMessage(boxOf(ctx), id, (m) => (heard ? unheard(m) : !!m.heard), (m) => ({ ...m, heard }));
+    // It was so already, or is gone: an Undo here would make a message new that was heard somewhere else.
+    return changed ? { changed } : { changed, undo: null };
   },
 });

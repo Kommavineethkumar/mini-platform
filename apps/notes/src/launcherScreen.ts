@@ -3,6 +3,7 @@
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { KIND_LABEL } from "./kinds";
 import { previewOf, tagsOf, titleOf, type NoteView } from "./core";
+import { dayOf } from "./todos/model";
 
 /** Notes on the screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_NOTES = 40;
@@ -28,7 +29,7 @@ export function noteItem(n: Found): LauncherItem {
     ...(subtitle ? { subtitle } : {}),
     icon: n.pinned ? "pin" : "note",
     tags: [...(n.kind === "note" ? [] : [{ text: KIND_LABEL[n.kind] }]), ...tagsOf(n.text, 2).map((t) => ({ text: `#${t}` }))],
-    detail: { markdown: text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX)}…` : text, facts: [{ label: "Edited", value: new Date(n.updatedAt).toISOString().slice(0, 10) }] },
+    detail: { markdown: text.length > DETAIL_MAX ? `${text.slice(0, DETAIL_MAX)}…` : text, facts: [{ label: "Edited", value: dayOf(new Date(n.updatedAt)) }] },
     actions: [
       { do: "open", title: "Open note", icon: "note", view: "main", params: { noteId: n.id } },
       ...withText,

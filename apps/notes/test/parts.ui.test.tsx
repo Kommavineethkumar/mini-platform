@@ -75,7 +75,7 @@ describe("the switch and the way in", () => {
     await start(); await open();
     expect(rows()).toEqual(["Plan", "  Rooms", "Costs", "Thanks"]);
     expect(document.activeElement).toBe(tree());
-    expect(document.querySelector(".arr-row")?.textContent).toBe("PlanSome words.8 words1 open to-do");
+    expect(document.querySelector(".arr-row")?.textContent).toBe("PlanSome words.3 words1 open to-do");
     expect(find("Update note")?.disabled).toBe(true);
     expect(tree()?.getAttribute("aria-activedescendant")).toBe(document.querySelector('.arr-row[aria-selected="true"]')?.id);
   });

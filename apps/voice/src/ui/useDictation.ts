@@ -4,9 +4,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { errorCard } from "../core/errors";
 import type { DictateResult } from "../core/ownCalls";
+import { readMade, type Made } from "../words/made";
 import type { VoiceView } from "./useVoice";
 
 export type Speech = Pick<VoiceView, "state" | "call"> & {
+  /** Who gets the recording to write it down, or "" when it stays on this computer. Asked for each time a box to speak into appears. */
+  sentTo?(): Promise<string>;
   /** The box went away while the session `n` still listened or wrote: its words go to `onWords` when they come (useLateWords). */
   late?(n: number, onWords: (words: string) => void): void;
 };
@@ -40,13 +43,15 @@ export interface Dictation {
   /** Why it did not work, and whether what was said can be tried again. */
   problem: string;
   again: (() => void) | null;
+  /** What to do about it, step by step, where there is something to do. */
+  steps: readonly string[];
   start(): void;
   /** Done speaking: write it down. */
   done(): void;
 }
 
-/** `onLeft`: asked when the box goes while words are still coming: where they go then, or null to let go of them. */
-export function useDictation({ state: s, call, late }: Speech, onWords: (words: string) => void, onLeft: () => ((words: string) => void) | null = () => null): Dictation {
+/** `made`: the exact words, and what was changed in them for each place. `onLeft`: asked when the box goes while words are still coming: where they go then, or null to let go of them. */
+export function useDictation({ state: s, call, late }: Speech, onWords: (words: string, made: Made | null) => void, onLeft: () => ((words: string) => void) | null = () => null): Dictation {
   /** The session that listens for this box, 0 for none. */
   const [n, setN] = useState(0);
   const [asking, setAsking] = useState(false);
@@ -63,7 +68,7 @@ export function useDictation({ state: s, call, late }: Speech, onWords: (words: 
   useEffect(() => {
     if (!over) return;
     setN(0); now.current.n = 0;
-    void call("dictated", { n }).then((r) => { const words = wordsIn(r), w = now.current; if (words) (w.gone ? w.left : w.onWords)?.(words); });
+    void call("dictated", { n }).then((r) => { const words = wordsIn(r), w = now.current; if (words) (w.gone ? w.left : w.onWords)?.(words, readMade((r as { made?: unknown }).made)); });
   }, [over]);
   // The session that listens is gone (Voice started again): nothing more comes from it.
   const known = useRef(false);
@@ -78,6 +83,7 @@ export function useDictation({ state: s, call, late }: Speech, onWords: (words: 
     phase: asking || (n > 0 && !mine) || (mine && s.phase === "starting") ? "working" : mine && s.phase === "listening" ? "listening" : mine && s.phase === "thinking" ? "working" : "off",
     interim: mine && s.phase === "listening" ? s.interim : "",
     problem: failed ? (failed.kind === "setup" ? "Voice needs a speech model to write down what you say. Choose one in Voice settings, or type it." : [errorCard(failed).title, errorCard(failed).text].join(". ").replace(/([.!?])\. /, "$1 ")) : problem,
+    steps: failed?.steps ?? [],
     again: failed && failed.kind !== "setup" ? () => void call("retry") : null,
     start() {
       if (asking) return;

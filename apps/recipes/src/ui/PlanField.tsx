@@ -55,7 +55,7 @@ const EVENTS: Kind = {
   name: async (id) => str((await mini.call<{ title?: unknown }>("schedule.event.get.v1", { id }))?.title) || undefined,
 };
 
-const PlanField = (k: Kind) => function PickField({ label, value, required, onChange, names }: ThingFieldProps) {
+const PlanField = (k: Kind) => function PickField({ label, value, required, onChange, names, error }: ThingFieldProps) {
   /** Null while the list is on its way; "gone": the app is missing or refused. */
   const [list, setList] = useState<Listed | null | "gone">(null);
   const [other, setOther] = useState<{ value: string; title: string } | null>(null);
@@ -73,9 +73,9 @@ const PlanField = (k: Kind) => function PickField({ label, value, required, onCh
     return () => { live = false; };
   }, [ask]);
   // One another app handed over keeps its name here even when the rest can't be listed.
-  if (list === "gone" && !(value && known)) return <Field label={label} value={value} onInput={onChange} icon={k.icon} hint={k.hint} />;
+  if (list === "gone" && !(value && known)) return <Field label={label} value={value} onInput={onChange} icon={k.icon} error={error} hint={k.hint} />;
   return (
-    <Closed label={label} icon={k.icon} empty={k.empty} shown={value ? known ?? k.finding : ""} onClear={!required && value ? () => onChange("") : undefined}>
+    <Closed label={label} icon={k.icon} error={error} empty={k.empty} shown={value ? known ?? k.finding : ""} onClear={!required && value ? () => onChange("") : undefined}>
       {(close) => <Choices k={k} list={list === "gone" ? { rows: [], left: k.hint } : list} value={value} onPick={(c) => { setOther({ value: c.value, title: c.title }); onChange(c.value); close(); }} />}
     </Closed>
   );

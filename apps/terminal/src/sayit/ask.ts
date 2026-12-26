@@ -7,7 +7,6 @@
 import { shellName } from "../sessions";
 import { coverLines, goingOn, secretRanges, startsInKey, type Range } from "../secretCover";
 import type { OsKind } from "../settings";
-import type { ShellFamily } from "./find";
 import { commandLine, plainText } from "./line";
 
 // ------------------------------------------------------------------ the model
@@ -216,11 +215,8 @@ export async function wholeText(chunks: AsyncIterable<Chunk>): Promise<string> {
 /** Why an ask failed, for the person. */
 export function askFailed(e: unknown, model: string): string {
   const x = (e ?? {}) as { code?: string; message?: string };
-  if (x.code === "capability_not_granted" || x.code === "capability_not_declared") return "Terminal is not allowed to use your models. Allow it for Terminal in Settings › Apps.";
+  if (x.code === "capability_not_granted" || x.code === "capability_not_declared") return "Terminal is not allowed to use your models. Allow it for Terminal in Library › Installed.";
   if (x.code === "network_error") return "Mini cannot be reached right now. Try again in a moment.";
   const said = plainText(x.message, 240);
   return `${model} did not answer.${said ? ` ${said}${/[.!?…]$/.test(said) ? "" : "."}` : ""}`;
 }
-
-/** The shell's family, for the built-in answers. */
-export const familyOf = (kind: "posix" | "fish" | "powershell" | "cmd"): ShellFamily => (kind === "powershell" || kind === "cmd" ? kind : "unix");

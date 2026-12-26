@@ -83,6 +83,7 @@ const WEEK = {
   },
   spending: async () => {
     for (const t of ["12.50 lunch", "64.20 groceries", "9 bus ticket", "38 groceries", "120 shoes", "18.40 cinema"]) await run("spending.add.v1", { text: t });
+    for (const [d, amount, what] of [[-1, 22, "groceries"], [-3, 41.5, "electricity"], [-4, 9.8, "lunch"], [-7, 55, "dinner"], [-31, 210, "shoes"], [-33, 48, "groceries"], [-36, 120, "train"]]) await run("spending.add.v1", { amount, what, date: iso(d) });
     await run("spending.limit.set.v1", { limit: 600 });
   },
   cookbook: async () => {
@@ -113,6 +114,10 @@ const WEEK = {
     await run("sharedcosts.cost.add.v1", { group: "Flat", what: "Internet", amount: "45" });
     await run("sharedcosts.group.add.v1", { name: "Weekend in Goa", people: ["Priya"], currency: "INR" });
     await run("sharedcosts.cost.add.v1", { group: "Weekend in Goa", what: "Dinner", amount: "2400", paidBy: "Priya" });
+  },
+  focus: async () => {
+    const blocks = [[0, 25], [-1, 50], [-1, 25], [-2, 50], [-4, 75], [-5, 25], [-9, 50], [-12, 100], [-16, 60], [-19, 75], [-24, 50]];
+    await keep("dev.mini.focus", "focus.digests", blocks.map(([d, min], i) => ({ id: `b${i}`, title: "Write", startedAt: new Date(now + d * DAY - min * 60_000 - 60_000).toISOString(), completedAt: new Date(now + d * DAY - 60_000).toISOString(), plannedMin: min, focusedMin: min, summary: "" })));
   },
   flashcards: async () => {
     await run("flashcards.cards.add.v1", { deck: "Spanish verbs", cards: ["hablar", "comer", "vivir", "ir", "ser"].map((front) => ({ front, back: `to ${front}` })) });

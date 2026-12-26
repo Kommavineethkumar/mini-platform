@@ -36,7 +36,7 @@ function Save({ aside, ask: { files, all, total, idea } }: { aside: SetAside; as
     </>}>
       <div class="sa-form">
         <p>{some ? `These go out of the folder and are kept for later: ${names(files.map((f) => f.path))}. The Editor can only set aside all changes at once, so for these alone it puts the command in Terminal, for you to start.`
-          : "Your changes go out of the folder and are kept for later, new files too. The folder then reads as it did at the last commit, until you bring them back."}</p>
+          : "Your changes go out of the folder and are kept for later, new files too. The folder then reads as it did at your last commit, until you bring them back."}</p>
         <label for={id}>A few words to know it by <span class="opt">(optional)</span></label>
         <input id={id} class="inp" value={words} maxLength={200} placeholder={idea ? `For example: ${idea}` : ""} autocomplete="off" onInput={(e) => { setWords(e.currentTarget.value); setWhy(""); }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat) { e.preventDefault(); go(); } }} />

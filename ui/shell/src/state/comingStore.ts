@@ -1,13 +1,13 @@
 // Getting a first day ready for somebody who is not here yet (coming.ts has the rules): the dialog, what it reads and writes, and the
 // line on Home for a person who has just been invited. Nothing is sent to them, and no task changes hands until they are here and
 // take it: the Portal gives a task only to somebody who is in the place.
-import { computed, signal } from "@preact/signals";
+import { computed, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { COMING_MS, comingId, comingValue, invitedTo, mailKey, parseComing, waiting, type Coming, type Invited } from "./coming";
-import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { readCoreRoom, startersIn, writeCoreRoom } from "./coreRooms";
 import { cleanWords, freeTasks } from "./firstDay";
-import { peopleOf } from "./firstDayStore";
+import { NotDone, dropTask, peopleOf, putTask, type Put } from "./firstDayStore";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { activeTeamScope } from "./itemDiscussions";
@@ -26,13 +26,13 @@ export const closeComing = (): void => { comingSheet.value = null; };
 
 const orgOf = (s: CollabScope): string => bare(s.orgId ?? "");
 /** Only who may invite people is told by the Portal whom they invited. */
-const mayInvite = (s: CollabScope): boolean => ["owner", "admin"].includes(contexts.peek()?.accounts.find((a) => a.id === s.account)?.orgs.find((o) => bare(o.id) === orgOf(s))?.role ?? "");
-async function readInvited(scope: CollabScope): Promise<Invited[]> {
-  if (!mayInvite(scope)) return [];
+export const mayInvite = (s: CollabScope): boolean => ["owner", "admin"].includes(contexts.value?.accounts.find((a) => a.id === s.account)?.orgs.find((o) => bare(o.id) === orgOf(s))?.role ?? "");
+export async function readInvited(scope: CollabScope): Promise<Invited[]> {
+  if (!untracked(() => mayInvite(scope))) return [];
   const raw = await api.portal<unknown>(scope.account ?? "", "GET", `orgs/${encodeURIComponent(orgOf(scope))}/invites`);
   return invitedTo(raw, scope.self?.id ?? "", { kind: scope.kind, id: bare((scope.kind === "project" ? scope.projectId : scope.workspaceId) ?? "") }, Date.now());
 }
-const readAll = async (scope: CollabScope): Promise<Coming[]> => ((await readCoreRoom(scope, "starters"))?.entries ?? []).flatMap((e) => parseComing(e) ?? []);
+const readAll = async (scope: CollabScope): Promise<Coming[]> => (await startersIn(scope)).flatMap((e) => parseComing(e) ?? []);
 const keysOf = async (scope: CollabScope, people: readonly Member[]): Promise<Map<string, Member>> => new Map(await Promise.all(people.flatMap((m) => (m.mail ? [mailKey(orgOf(scope), m.mail).then((k) => [k, m] as const)] : []))));
 
 export interface ComingRead { waiting: Coming[]; tasks: { shown: BoardTask[]; more: number }; invited: Invited[]; /** Who is here already, by the key of their address. */ here: Map<string, Member> }
@@ -48,20 +48,27 @@ export async function readComing(scope: CollabScope): Promise<ComingRead> {
 export const keyFor = (scope: CollabScope, mail: string): Promise<string> => mailKey(orgOf(scope), mail);
 
 const session = `coming-${randomWord(12)}`;
-export interface Kept { id: string; seq: number; was: unknown }
+export interface Kept { id: string; seq: number; was: unknown; /** The task that was written with it. */ made?: Put }
 /** Keep it for them. Throws the reason in words. */
-export async function keepComing(scope: CollabScope, who: { key: string; name: string }, pick: { words: string; task: { id: string; title: string } | null }): Promise<Kept> {
+export async function keepComing(scope: CollabScope, who: { key: string; name: string }, pick: { words: string; task: { id: string; title: string } | null; /** The name of a task to put on the board for them, with nobody on it yet. */ write?: string }): Promise<Kept> {
+  let made: Put | undefined;
   try {
+    if (!pick.task && pick.write) made = await putTask(scope, pick.write);
+    const task = pick.task ?? (made ? { id: made.id, title: made.title } : null);
     const doc = (await readCoreRoom(scope, "starters"))?.entries ?? [], id = comingId(who.key, scope.self?.id ?? ""), was = doc.find((e) => e.id === id), now = Date.now();
-    const value = comingValue({ ...who, byName: scope.self?.name || "A teammate", words: cleanWords(pick.words), task: pick.task });
+    const value = comingValue({ ...who, byName: scope.self?.name || "A teammate", words: cleanWords(pick.words), task });
     // Nobody came for these.
     const old = doc.filter((e) => e.id !== id && parseComing(e) && now - e.at > COMING_MS).slice(0, 20);
     const r = await writeCoreRoom(scope, "starters", session, [{ op: "set", id, value, ifSeq: was?.seq ?? 0 }, ...old.map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))]);
     const mine = r?.applied.find((a) => a.i === 0);
     if (!mine) throw new NotKept("It was changed in another window a moment ago.");
     void lookComing(true);
-    return { id, seq: mine.seq, was: was?.value ?? null };
-  } catch (e) { throw whyNotKept(e, scope); }
+    return { id, seq: mine.seq, was: was?.value ?? null, ...(made ? { made } : {}) };
+  } catch (e) {
+    if (e instanceof NotDone) throw new NotKept(e.message);
+    if (made && !(await dropTask(scope, made).catch(() => false))) throw new NotKept(`${whyNotKept(e, scope).message} “${made.title}” is on the board.`);
+    throw whyNotKept(e, scope);
+  }
 }
 /** Not needed any more: they are not coming, or it was a mistake. */
 export async function dropComing(scope: CollabScope, c: Coming): Promise<Kept> {
@@ -74,7 +81,8 @@ export async function dropComing(scope: CollabScope, c: Coming): Promise<Kept> {
 export async function undoComing(scope: CollabScope, k: Kept): Promise<void> {
   try {
     const r = await writeCoreRoom(scope, "starters", session, [k.was ? { op: "set", id: k.id, value: k.was, ifSeq: k.seq } : { op: "del", id: k.id, ifSeq: k.seq }]);
-    toast(r?.applied.length ? "It is as it was" : "It was changed again since, so it stays", r?.applied.length ? {} : { icon: "warn" });
+    const stays = r?.applied.length && k.made && !(await dropTask(scope, k.made).catch(() => false));
+    toast(!r?.applied.length ? "It was changed again since, so it stays" : stays ? `It is as it was, except “${k.made?.title}”: it is still on the board` : "It is as it was", r?.applied.length ? {} : { icon: "warn" });
   } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); }
   void lookComing(true);
 }
@@ -86,7 +94,7 @@ const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 let held: string[] = [];
 /** The invites this person said "Not now" to, on this computer. */
 function put(): string[] { try { const v: unknown = JSON.parse(ls?.getItem(KEY) ?? "[]"); if (Array.isArray(v)) return v.filter((i): i is string => typeof i === "string"); } catch { /* what this window holds */ } return held; }
-const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
+export const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const found = signal<{ place: string; scope: CollabScope; who: Invited[] } | null>(null);
 /** People this person invited here who have not come yet, and for whom nobody has anything ready. */
 export const coming = computed(() => { const f = found.value; return f?.who.length && f.place === placeOf(activeTeamScope.value) ? f : null; });

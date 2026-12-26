@@ -5,11 +5,11 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-const m = vi.hoisted(() => ({ context: { workspace: "w1", account: null as string | null }, on: {} as Record<string, (e: unknown) => void> }));
+const m = vi.hoisted(() => ({ look: false, context: { workspace: "w1", account: null as string | null }, on: {} as Record<string, (e: unknown) => void> }));
 const at = (k: string, ws?: string) => `${ws}|${k}`;
 const send = vi.fn(), cap = vi.fn(), openView = vi.fn(), toastError = vi.fn();
 vi.mock("../../mini", () => ({ mini: {
-  get context() { return m.context; }, app: { id: "dev.mini.browser" }, intents: { send }, cap, ui: { openView, toastError, toast: vi.fn() },
+  collab: { teamScope: () => ({ capabilities: { canWrite: !m.look } }) }, get context() { return m.context; }, app: { id: "dev.mini.browser" }, intents: { send }, cap, ui: { openView, toastError, toast: vi.fn() },
   on: (e: string, f: (x: unknown) => void) => { m.on[e] = f; return () => {}; },
   kv: {
     get: async (k: string, ws?: string) => store.get(at(k, ws)), set: async (k: string, v: unknown, ws?: string) => { store.set(at(k, ws), structuredClone(v)); }, delete: async (k: string, ws?: string) => { store.delete(at(k, ws)); },
@@ -55,7 +55,7 @@ const sent = () => send.mock.calls[0]?.[0] as { intent: string; data: { title: s
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  store.clear(); m.context = { workspace: "w1", account: null };
+  store.clear(); m.look = false; m.context = { workspace: "w1", account: null };
   for (const f of [send, cap, openView, toastError, quietToast]) f.mockReset();
   send.mockResolvedValue(board);
   cap.mockImplementation(async (_c: string, _o: string, a: { action: string; input: { name: string } }) => ({ status: "ok", output: a.action === "files.picture.keep.v1" ? { path: `Pictures/${a.input.name}`, name: a.input.name, bytes: 3 } : { comment: { id: "cmt_1" } } }));
@@ -283,4 +283,10 @@ describe("when it passes again", () => {
     w.go({ status: "ok", output: {} }); await settle();
     expect(kept("w1")).toBeUndefined(); expect(kept("w2")).toBeDefined(); expect(C.tasks.peek().c1?.id).toBe("tsk_other");
   });
+});
+
+it("offers no task to somebody who may only look at the team's Board", async () => {
+  m.look = true;
+  await show();
+  expect(find("Add a task…")).toBeUndefined();
 });

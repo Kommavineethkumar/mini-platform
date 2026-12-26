@@ -96,6 +96,90 @@ describe("AGT-08 · the run page", () => {
     expect(text(".run-reach")).toBe("3 reads · 1 write in Mini");
   });
 
+  it("tells the run in plain lines first, each opening to its steps, with the technical part folded below", async () => {
+    const { c } = await setup();
+    await open(c, run({ endedAt: 60_001, cost: { usd: 0.21, unpriced: false }, steps: [
+      step({ action: "notes.read.v1", title: "Read a note", risk: "read", startedAt: 1, endedAt: 2001 }),
+      step({ action: "notes.write.v1", title: "Write a note", risk: "write_local", status: "error", error: "The app is closed.", input: { password: "hunter2hunter2", text: "4242 4242 4242 4242" }, startedAt: 3001, endedAt: 9001 }),
+    ], segments: [{ type: "text", text: "Done." }] }));
+    const told = byLabel("What it did");
+    expect(told.textContent).toContain("Done in 1m");
+    expect(told.textContent).toContain("It cost $0.21.");
+    const rows = [...told.querySelectorAll<HTMLButtonElement>("button.rh-row")];
+    expect(rows.map((r) => r.querySelector(".rh-words")?.textContent)).toEqual(["Read a note", "Write a noteIt did not work. The app is closed."]);
+    expect(rows.map((r) => r.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+    await act(() => must(rows[1]).click());
+    expect(must(rows[1]).getAttribute("aria-expanded")).toBe("true");
+    for (const b of told.querySelectorAll<HTMLButtonElement>("button.step")) await act(() => b.click());
+    expect(root.textContent).not.toMatch(/hunter2|4242 4242/);
+    const tech = q("details.run-tech") as HTMLDetailsElement;
+    expect([tech.open, text(".run-tech > summary")]).toEqual([false, "Technical details"]);
+    for (const has of [".run-count", ".trace", ".rh-record"]) expect(tech.querySelector(has)).not.toBeNull();
+  });
+
+  it("the button for the earlier lines goes with its press, and the keyboard goes on to the first it brought", async () => {
+    const { c } = await setup();
+    await open(c, run({ endedAt: 60_001, segments: [], steps: Array.from({ length: 50 }, (_, i) => i % 2
+      ? step({ id: `s${i}`, action: "notes.write.v1", title: `Write ${i}`, risk: "write_local", startedAt: i, endedAt: i + 1 })
+      : step({ id: `s${i}`, action: "notes.read.v1", title: `Read ${i}`, risk: "read", startedAt: i, endedAt: i + 1 })) }));
+    const told = byLabel("What it did"), more = must([...told.querySelectorAll("button")].find((b) => /^Show \d+ earlier$/.test(b.textContent ?? "")));
+    more.focus(); await act(() => more.click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(told.querySelector("button.rh-row"));
+  });
+
+  it("shows what goes into the file before it is saved, without secrets, and takes out the words you name", async () => {
+    const { c } = await setup();
+    const files: string[] = [];
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: (b: Blob) => { void b.text().then((t) => files.push(t)); return "blob:x"; }, revokeObjectURL: () => {} }));
+    await open(c, run({ prompt: "Log in, my password is marigold, and tell Priya", ranWith: { notes: ["m1"] }, steps: [step({ action: "notes.write.v1", toolUseId: "u1", title: "Write a note", input: { text: "marigold for Priya" }, output: { ok: true } })] }));
+    const button = (label: string) => must([...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label).pop(), label);
+    await act(() => button("Save for replay…").click());
+    await settle();
+    const shown = () => must(document.querySelector(".rh-save-text")).textContent ?? "";
+    expect(shown()).toContain("tell Priya");
+    expect(shown()).not.toContain("marigold");
+    expect(document.body.textContent).toContain("Add what Mini remembered (1 note)");
+    const field = must(document.querySelector<HTMLInputElement>(".rh-save input:not([type=checkbox])"));
+    await act(() => { field.value = "priya"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    // Not until the file has caught up with what was typed.
+    expect(button("Save file").disabled).toBe(true);
+    await settle(400);
+    expect(shown()).not.toContain("Priya");
+    await act(() => button("Save file").click());
+    await settle();
+    expect(document.querySelector(".rh-save")).toBeNull();
+    expect(root.textContent).toContain("Saved as a file on this computer.");
+    expect(files).toHaveLength(1);
+    expect(files[0]).not.toMatch(/marigold|Priya/);
+    expect(JSON.parse(files[0] ?? "")).toMatchObject({ kind: "mini.agent-run", gaps: expect.arrayContaining(["What Mini remembered and showed the agent is left out."]) });
+    vi.unstubAllGlobals();
+  });
+
+  it("hides a password everywhere on the page once it was given away anywhere in the run", async () => {
+    const { c } = await setup();
+    await open(c, run({ prompt: "The shop's password is marigold", steps: [step({ action: "notes.read.v1", title: "Type marigold", risk: "read", input: { text: "marigold" }, error: "marigold was not taken", status: "error" })] }));
+    for (const b of byLabel("What it did").querySelectorAll<HTMLButtonElement>("button.rh-row")) await act(() => b.click());
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button.step")) await act(() => b.click());
+    expect(q(".run-main").textContent).not.toContain("marigold");
+  });
+
+  it("deletes the details only after a yes, and says they are gone", async () => {
+    const { c } = await setup();
+    await open(c, run({ steps: VISION_STEPS() }));
+    const press = async (label: string, within: ParentNode = document) => { await act(() => must([...within.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label).pop(), label).click()); await settle(); };
+    await press("Delete details…");
+    expect((await c.store.getRun("r1"))?.steps.length).toBe(5);
+    expect(document.body.textContent).toContain("You cannot undo this.");
+    await press("Delete details");
+    expect((await c.store.getRun("r1"))?.steps).toEqual([]);
+    expect(byLabel("What it did").textContent).toContain("You deleted the details of this run.");
+    // Nothing on the page may read as if the run had done nothing.
+    for (const gone of ["Save for replay", "Technical details", "Save as recipe", "Nothing was changed"]) expect(q(".run-main").textContent).not.toContain(gone);
+    expect(q(".run-body").hasAttribute("data-tech")).toBe(false);
+  });
+
   it("keeps N of M while the run is going", async () => {
     const { c } = await setup();
     await open(c, run({ status: "running", endedAt: undefined, steps: [step({ action: "notes.read.v1", risk: "read" }), step({ action: "notes.write.v1", risk: "write_local", status: "running", endedAt: undefined })] }));
@@ -159,6 +243,30 @@ describe("Inspector Run details availability", () => {
     await draw({ ...selected, runs: { ...selected.runs, [exact.id]: exact } });
     expect(panel().textContent).toContain("Current saved details");
     expect(panel().textContent).not.toMatch(/aren’t available|Older saved details/);
+  });
+
+  it("keeps the keyboard beside a pin that was taken out, and a goal's Evidence opens with a press", async () => {
+    const drawn = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // no layout here: everything shows
+    const { c: real } = await setup();
+    const show = () => act(() => render(<Inspector c={real} s={real.state} />, root));
+    const conv = { ...conversation, pinnedContext: [], goal: { id: "g", objective: "Ship", status: "active", successCriteria: [{ id: "a", text: "Tests pass", met: true, evidence: "All 12 passed" }], usage: { tokens: 0, ms: 0, continuations: 0 }, limits: { maxContinuations: 3 } } } as unknown as Conversation;
+    await real.store.saveConversation(conv, { raw: true });
+    real.set({ convs: await real.store.listConversations() });
+    await act(async () => { await real.open(conv.id); });
+    for (const content of ["one", "two"]) await act(async () => { await real.pinContext({ kind: "text", label: content, content }); });
+    await act(() => { real.toggleInspector(true, "context"); });
+    await show();
+    byLabel("Unpin one").focus();
+    await act(async () => { byLabel("Unpin one").click(); });
+    await settle();
+    await show();
+    await settle();
+    expect(document.activeElement).toBe(byLabel("Unpin two"));
+    await act(() => { real.toggleInspector(true, "plan"); });
+    await show();
+    const evidence = q("details.ag-fold > summary");
+    expect([evidence.textContent, evidence.parentElement?.textContent]).toEqual(["Evidence", "EvidenceAll 12 passed"]);
+    drawn.mockRestore();
   });
 
   it("keeps the genuinely empty Run tab even if an unrelated session has a run", async () => {

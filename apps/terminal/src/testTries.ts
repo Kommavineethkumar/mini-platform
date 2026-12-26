@@ -2,7 +2,7 @@
 // whether they pass now. For the line after a failure (afterFailBar.tsx), and for what the Editor is told (lastRun.ts). Pure: no DOM,
 // no SDK, kept in memory; nothing is run here.
 import { platformKind } from "@mini/kit/src/platform";
-import { quoteWord, type Quote } from "@mini/kit/src/projectScripts";
+import { quoteWord, type Quote } from "@mini/kit/src/projectNames";
 import { type Again, type FailedTest, findTests, onlyFailed, passedCount, passWords, type TestCommand, testCommand, type TestRunFound, testWords } from "@mini/kit/src/testResults";
 import type { CmdEntry } from "./cmdLog";
 import type { Left } from "./afterFail";
@@ -24,6 +24,15 @@ interface Batch { from: TestCommand | null; filter: string | null; cwd: string; 
 const windowsPlain: Quote = (word) => (/^[\w@+=:./\\-]+$/.test(word) && !/^[@=]/.test(word) ? word : null);
 const nameOf = (t: FailedTest) => JSON.stringify([t.pkg, t.titles]);
 
+/** What the same lines said of tests before: the line after a failure and the Editor ask about the same finished run. */
+const known = new WeakMap<readonly string[], { command: string | null; cwd: string; run: TestRunFound | null }>();
+/** Each gets tests of its own, because `ended` fills in where they are. */
+function testsIn(lines: readonly string[], e: TestEntry): TestRunFound | null {
+  const kept = known.get(lines), was = kept?.command === e.command && kept.cwd === e.cwd ? kept : { command: e.command, cwd: e.cwd, run: findTests(lines, e) };
+  known.set(lines, was);
+  return was.run && { ...was.run, tests: was.run.tests.map((t) => ({ ...t })) };
+}
+
 export class TestTries {
   private batch: Batch | null = null;
   constructor(private readonly quote: Quote = platformKind() === "windows" ? windowsPlain : quoteWord) {}
@@ -44,7 +53,7 @@ export class TestTries {
       const go = n === null && /^go test\b/.test(e.command ?? "") && !lines.some((l) => /no tests to run|no test files/.test(l));
       return tests.length && tests.length === was.tests.length && (go || (n ?? 0) >= tests.length) ? { run: null, again: null, passed: tests, left: null } : null;
     }
-    const run = findTests(lines, e);
+    const run = testsIn(lines, e);
     if (!run) return null;
     // Run by package, Go still prints a bare name: the folder is the one it was found in before.
     if (asked && was) for (const t of run.tests) if (t.path === null) t.path = was.tests.find((x) => nameOf(x) === nameOf(t) && x.file === t.file)?.path ?? null;

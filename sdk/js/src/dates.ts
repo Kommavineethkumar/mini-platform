@@ -16,6 +16,7 @@
 //
 // Everything here is pure (no SDK, no DOM, no Intl), so a worker, a view and the tests share one copy. The parsers are the
 // boundary (INTEGRATION rule 4): they keep only what the spec names, drop what cannot be trusted and cap every count.
+import * as MINI from "@mini/types/appIds";
 import { keptLine, parseKeptOpen, type KeptOpen } from "./kept";
 import { isRecord } from "./protocol";
 
@@ -24,7 +25,7 @@ export const DATES_VERSION = "1.0.0";
 export const DATES_RANGE = "^1.0.0";
 /** The action id a provider answers, by convention: its own action namespace, then this. */
 export const DATES_LIST_SUFFIX = ".dates.list.v1";
-export const SCHEDULE_APP_ID = "dev.mini.schedule";
+export const SCHEDULE_APP_ID = MINI.schedule;
 
 export const DATES_LIMITS = {
   /** Dates in one answer. */
@@ -89,6 +90,20 @@ export function dayNumber(v: unknown): number | null {
   if (!m) return null;
   const at = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return new Date(at).toISOString().slice(0, 10) === v ? at / DAY : null;
+}
+
+/**
+ * `tzOffsetMinutes` for a daily entry in Mini's schedule: the distance from UTC there will be the next time the clock here says `time`
+ * (`HH:MM`). The host keeps a fixed distance, so with today's an entry rings an hour late on the day the clocks go forward. Set the
+ * entry again after each run and whenever the app opens, and let a run that comes before its time say nothing: right after today's
+ * time on the day before the clocks go back, today's distance stays, since the next one would ring a second time today.
+ */
+export function nextOffsetMinutes(time: string, now = Date.now()): number {
+  const from = new Date(now), hour = Number(time.slice(0, 2)), at = (days: number) => new Date(from.getFullYear(), from.getMonth(), from.getDate() + days, hour, Number(time.slice(3)));
+  const today = at(0), next = today.getTime() > now ? today : at(1);
+  if (next.getTime() - DAY > now) return 0 - from.getTimezoneOffset();
+  // A time the clocks jump over comes later on the clock that day, by the distance from before the jump.
+  return 0 - (next.getHours() === hour ? next : new Date(next.getTime() - 3_600_000)).getTimezoneOffset();
 }
 
 // ---------------------------------------------------------------- the consumer's side

@@ -2,7 +2,7 @@
 // A frame kept as a table and brought up to date (Labs, `labsOutAndBack`; useCopies.tsx, tableLink.ts, CopyMark.tsx, CopySheet.tsx): the
 // whole Canvas over a faked host, with Files, the Editor and Notes played by a few lines that refuse what the real ones refuse. The note's
 // own ways through the same hook are in copies.ui.test.tsx; here is what a table adds, and a frame that is both.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -29,8 +29,12 @@ import { commands, type CommandContext } from "../src/commands";
 import { COPIES_KEY, readCopies } from "../src/copies";
 import type { Doc, ShapeId } from "../src/model";
 import { tableName } from "../src/tableLink";
+import { loadEvery } from "../src/late";
 import { menuRows, rowLabel } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });

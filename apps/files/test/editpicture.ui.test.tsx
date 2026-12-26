@@ -84,7 +84,7 @@ it("shows nothing while it is off, and goes away when it is switched off", async
   expect(h.letGo).toHaveBeenCalled();
 });
 
-it("is offered on a picture with previews on or off, and not on a drawing or a text", async () => {
+it("is offered on a picture, with the grid on or off, and not on a drawing or a text", async () => {
   await mount();
   for (const previews of [true, false]) {
     await act(() => { h.settings = { labsPictureEdit: true, labsPreviews: previews }; for (const fn of h.listeners.get("settings") ?? []) fn(h.settings); });

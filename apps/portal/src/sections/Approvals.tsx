@@ -159,7 +159,8 @@ export function Approvals() {
           <div class="pt-queue-head">
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
-            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>
+            {/* The empty list below says it when nothing waits. */}
+            {(totalWaiting(counts) > 0 || !projectRows) && <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>}
             {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
               <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
@@ -179,11 +180,11 @@ export function Approvals() {
               {list.map((r) => (
                 // The button is inside the list item: a button that is one is not said to be a button.
                 <div key={r.id} role="listitem" style={{ display: "flex", flexDirection: "column" }}><button type="button" data-queue-row="" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
-                  style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
+                  class="adm-queue-row">
                   {/* The face alone: the name is in the line beside it, and twice left no room for what was asked. */}
                   <Avatar name={r.user?.name ?? s.nameOf(r.userId)} size={28} />
                   <span style={{ flex: 1, minWidth: 0, lineHeight: "var(--lh-tight)" }}>
-                    <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
+                    <span class="adm-queue-what">{r.summary}</span>
                     <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waitingWords(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
                     {/* The oldest comes first, so one that is about to run out says so wherever it stands. */}
                     {r.status === "pending" && slaCountdown(r.createdAt, r.expiresAt, now).level !== "ok" && <span class="adm-queue-soon">{r.expiresAt > now ? `${formatDuration(r.expiresAt - now)} left` : "Past its deadline"}</span>}
@@ -200,9 +201,7 @@ export function Approvals() {
           : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} side={side} />
           : <div class="adm-queue-find">
               {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
-                : <Note icon="warn">Couldn’t check project access requests.{" "}
-                    <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
-                  </Note>}
+                : <Note icon="warn" action={<Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>}>Couldn’t check project access requests.</Note>}
             </div>}
         </Panel>
       </div>
@@ -211,7 +210,7 @@ export function Approvals() {
         <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} hideEmpty /></div>
         <div ref={setSide} />
         {kind === "agent" ? (cur ? <Detail key={checkKey} box={detail} r={cur} now={now} onDecided={after(res, cur.id)}
-          getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
+          getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : list.length > 0 && (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
         )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} box={detail} listing={curListing}
           isCurrent={() => activeListing.current === curListing && api.getAccount() === s.account} onDecided={after(listings, curListing.id)} />
@@ -333,7 +332,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{card.title}</h2>
+          <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{card.title}</h2>
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
         </div>
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}
@@ -363,7 +362,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
 
       {card.preview && <pre class="mono" aria-label="Preview, with secrets hidden" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", maxHeight: 260 }}>{card.preview}</pre>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
+      <div class="adm-queue-facts">
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Why it came to you</div>
           <div style={{ fontSize: "var(--fs-body)" }}>Your policies send high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>

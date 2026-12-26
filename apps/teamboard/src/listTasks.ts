@@ -3,6 +3,7 @@
 //
 // It only takes off what it is sure of: a mark at the start, and "@name" or a date at the end. Anything it cannot read for
 // certain ("5/3", a name nobody here has) stays in the title, with a word about it. What it took off can be put back.
+import { homeDates } from "@mini/types/region";
 import type { Person } from "./core";
 import { parseDay } from "@mini/briefs/day";
 
@@ -60,25 +61,25 @@ export function stripMarks(line: string): { text: string; done: boolean } {
 
 /** "24/7", "1.5" and "2/2" are often not dates, so without "due" before them they are not read as one. */
 const barePair = (words: string): boolean => /^\d{1,2}[./]\d{1,2}$/.test(words.trim());
-const maybeNot = (words: string) => ({ soft: true as const, hint: `“${words.trim()}” may not be a date, so it stays in the title. Write “due” before it if it is.` });
+const maybeNot = (words: string) => ({ hint: `“${words.trim()}” may not be a date, so it stays in the title. Write “due” before it if it is.` });
 const twoDays = (words: string): boolean => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(words.trim());
 
 /** "Fri, Mar 13", with the year when it is another one. */
 export function dayWords(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
+  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString(homeDates(), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
 }
 
 // ---------------------------------------------------------------- what stands at the end of a line
 
-export const cut = (text: string, at: number): { text: string; words: string } => {
+const cut = (text: string, at: number): { text: string; words: string } => {
   const head = text.slice(0, at).replace(/[\s,;:(–—|-]+$/u, "");
   return { text: head, words: text.slice(head.length) };
 };
 export const LOOSE_BEFORE: ReadonlySet<string> = new Set(["for", "from", "of", "on", "since", "until", "till", "before", "after", "at", "the", "to", "and", "or", "in", "with", "by"]);
 
-/** What was read at the end of a line, or why it was left there. `soft`: a guess that is worth a word only over a list. */
-export type Taken<T> = ({ text: string; words: string } & T) | { hint: string; soft?: true } | null;
+type Taken<T> = ({ text: string; words: string } & T) | { hint: string } | null;
+/** A due date at the end of a line, also read by one line as a task (lineRead.ts). */
 export function takeDue(text: string, today: string): Taken<{ day: string }> {
   const said = /^(?:.*[\s,;(–—|-])?((?:due|by)\b:?\s*(?:on\s+)?([^@()]{2,28}?)\)?[.;]?)$/iu.exec(text);
   if (said?.[1] && said[2]) {
@@ -98,9 +99,9 @@ export function takeDue(text: string, today: string): Taken<{ day: string }> {
   return null;
 }
 
-export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
-export function takeWho(text: string, c: Pick<ListContext, "people" | "meId">): Taken<{ id: string; name: string }> {
+export function takeWho(text: string, c: ListContext): Taken<{ id: string; name: string }> {
   const m = /(?:^|[\s,;(])(@([\p{L}\p{N}][^@()]*?)\)?[.,;]?)$/u.exec(text);
   if (!m?.[1] || !m[2]) return null;
   const name = fold(m[2]);

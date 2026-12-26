@@ -2,7 +2,7 @@ import type { RefObject } from "preact";
 import { useState, useRef, useLayoutEffect, useMemo } from "preact/hooks";
 import { Button, Pill, Section, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { mini, toPortalError } from "../host";
@@ -157,7 +157,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   };
 
   return (
-    <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
+    <Section title="Handed-over work" sub="Look at what a teammate shares with you before you take their agent's work over. Your answer here does not start an agent." gap={12}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
         <Segmented label="Handoff direction" value={direction} onChange={(d) => { reviewOffer(null); setDirection(d); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
@@ -165,7 +165,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       </div>
       {linkGone && <p role="status">This offer is no longer here. The sender may have taken it back.</p>}
       {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
-      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="Nothing handed over" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
           <Rows keys={rows.map((offer) => offer.id)} view={direction} class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
@@ -174,11 +174,11 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
               return (
                 <li class="portal-row" key={offer.id}>
                   <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={e => reviewOffer(offer.id, e.detail === 0 ? e.currentTarget : undefined)}>
-                    <span style={{ flex: 1 }}><b>{offer.task}</b>
+                    <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{offer.task}</b>
                       <span class="muted" style={{ display: "block" }}>{placeOf(offer)}</span>
                       <span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span>
                     </span>
-                    <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
+                    <span class="pt-row-tags"><Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill></span>
                   </button>
                 </li>
               );
@@ -342,7 +342,7 @@ function Review({ account, offer, place, now, titleRef, refreshing, refresh, cur
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
         <li key={item.snapshotId}>{item.accessible
-          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
+          ? <Button class="pt-flush" size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
           : <span>You don’t have access to this evidence.</span>}</li>
       ))}</ul></div>}
       <div><b>Decision needed</b><p>{offer.decision.question}</p></div>
@@ -383,14 +383,13 @@ function Review({ account, offer, place, now, titleRef, refreshing, refresh, cur
         footer={<Button onClick={closeEvidence}>Back to handoff</Button>}>
         {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
           : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
-          : <><p role="alert">Shared evidence could not be confirmed.</p>
-            <Button size="sm" onClick={e => void openEvidence(evidence.id, evidence.request, e.detail === 0 ? e.currentTarget : null)}>Retry shared evidence</Button></>}
+          : <Failed error="Shared evidence could not be confirmed."><Button size="sm" onClick={e => void openEvidence(evidence.id, evidence.request, e.detail === 0 ? e.currentTarget : null)}>Retry shared evidence</Button></Failed>}
       </Sheet>}
       {decisionUnconfirmed && status === "offered" && <>
         <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
         <Button size="sm" disabled={busy || refreshing || decisionPending} onClick={() => void checkDecision()}>Check handoff decision</Button>
       </>}
-      {error && <div role="alert">{error}</div>}
+      <Failed error={error} />
     </Section>
   );
 }

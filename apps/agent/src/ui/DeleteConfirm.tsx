@@ -34,11 +34,11 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * `bare` leaves the title and the role to the dialog it is put in, and puts Cancel first, where that dialog's focus
  * lands. `onLoaded` tells a popup that sizes itself that the list of what goes has arrived.
  */
-type DeleteConfirmProps = { c: Controller; cv: ConversationSummary; running: boolean; onClose: () => void; onLoaded?: () => void; bare?: boolean };
+type DeleteConfirmProps = { c: Controller; cv: ConversationSummary; running: boolean; onClose: () => void; onLoaded?: () => void; bare?: boolean; /** Offered where the chat can be put away instead, which can be undone. */ onArchive?: (() => void) | undefined };
 export function DeleteConfirm(props: DeleteConfirmProps) {
   return <DeleteReview key={props.cv.id} {...props} />;
 }
-function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirmProps) {
+function DeleteReview({ c, cv, running, onClose, onLoaded, bare, onArchive }: DeleteConfirmProps) {
   const [preview, setPreview] = useState<DeletePreview | null>();
   const latestPreview = useRef<DeletePreview | null>();
   const [attempt, setAttempt] = useState(0);
@@ -95,7 +95,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
   const { learned, removable, kept } = preview ?? NOTHING;
   const body = (
     <>
-      <div class="muted">{w.what}{running ? " The run going in it stops first." : ""}</div>
+      <div class="muted">{w.what}{running ? " The run going in it stops first." : ""} You cannot undo this.{onArchive ? " Archive it instead to take it off the list and keep it." : ""}</div>
       {loading && <div class="muted" role="status">Checking related notes and files…</div>}
       {preview === null && <div class="muted">
         <span role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</span>{" "}
@@ -114,6 +114,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
       <div class="delete-confirm-actions">
         {bare && <Button size="sm" onClick={cancel}>Cancel</Button>}
         <Button size="sm" kind="danger" disabled={loading} onClick={() => void del()}>{w.action}</Button>
+        {onArchive && <Button size="sm" onClick={() => { if (claimReview()) { onClose(); onArchive(); } }}>Archive instead</Button>}
         {!bare && <Button size="sm" onClick={cancel}>Cancel</Button>}
       </div>
     </>

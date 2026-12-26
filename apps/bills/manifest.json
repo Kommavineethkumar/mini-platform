@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.19.0",
+  "version": "0.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -37,20 +37,26 @@
     },
     {
       "id": "schedule",
-      "reason": "Tell you in the morning when something is due"
+      "reason": "Tell you in the morning when something is due, and look again at a price page that changed"
     },
     {
       "id": "notify",
-      "reason": "Show the morning reminder, and what a teammate did that is for you"
+      "reason": "Show the morning reminder, a new price on a page you linked, and what a teammate did that is for you"
     },
     {
       "id": "actions.invoke",
-      "reason": "Write a payment into Spending when you ask for it, and show the time you set aside for a bill in Schedule",
+      "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, have the Browser watch a price page you linked, and tell Recipes when you add a bill, for a routine you set to run then",
       "actions": [
         "spending.add.v1",
         "spending.linked.v1",
         "spending.linked.update.v1",
-        "schedule.about.list.v1"
+        "schedule.about.list.v1",
+        "browser.watch.plan.v1",
+        "browser.watch.create.v1",
+        "browser.watch.edit.v1",
+        "browser.watch.remove.v1",
+        "browser.prices.read.v1",
+        "recipes.trigger.event.v1"
       ]
     },
     {
@@ -59,6 +65,10 @@
     }
   ],
   "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    },
     {
       "id": "dates.items",
       "version": "1.0.0"
@@ -87,11 +97,18 @@
       "default": true
     }
   ],
+  "intents": [
+    {
+      "intent": "create.bill",
+      "title": "Add to Bills",
+      "view": "main"
+    }
+  ],
   "actions": [
     {
       "id": "bills.upcoming.v1",
       "title": "See upcoming payments",
-      "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel.",
+      "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel. For what is due before they are paid, use bills.payday.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -345,6 +362,76 @@
               ]
             }
           },
+          "priceChanges": {
+            "type": "array",
+            "description": "New prices seen on the bills' own price pages that wait for an answer. They are not in any amount or sum.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "was": {
+                  "type": "number"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code of both prices"
+                },
+                "every": {
+                  "type": "integer",
+                  "description": "How often it is paid there, which need not be how often the bill is"
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month",
+                    "year"
+                  ]
+                },
+                "yours": {
+                  "type": "boolean",
+                  "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                },
+                "aYear": {
+                  "type": "number",
+                  "description": "What it makes in a year; below 0 when it is less"
+                },
+                "payment": {
+                  "type": "string",
+                  "description": "The next payment, YYYY-MM-DD"
+                },
+                "by": {
+                  "type": "string",
+                  "description": "The last day to cancel before it, YYYY-MM-DD"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "was",
+                "amount",
+                "currency",
+                "yours",
+                "aYear",
+                "payment",
+                "why",
+                "every",
+                "unit"
+              ]
+            }
+          },
           "bills": {
             "type": "array",
             "items": {
@@ -501,6 +588,224 @@
                 "intoSpending": {
                   "type": "string",
                   "description": "Each payment is written into Spending by itself, since this day"
+                },
+                "pricePage": {
+                  "type": "object",
+                  "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string",
+                      "description": "Like “music.example”"
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                      "enum": [
+                        "waiting",
+                        "choose",
+                        "same",
+                        "changed",
+                        "none"
+                      ]
+                    },
+                    "mine": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ],
+                      "description": "The price on the page that is the person's"
+                    },
+                    "change": {
+                      "type": "object",
+                      "description": "A new price on the page. The person's own may differ or change later.",
+                      "properties": {
+                        "was": {
+                          "type": "number"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "since": {
+                          "type": "string",
+                          "description": "First seen, YYYY-MM-DD"
+                        },
+                        "yours": {
+                          "type": "boolean",
+                          "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                        }
+                      },
+                      "required": [
+                        "was",
+                        "amount",
+                        "currency",
+                        "since",
+                        "yours"
+                      ]
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "Names this price for bills.price.choose.v1"
+                          },
+                          "plan": {
+                            "type": "string",
+                            "description": "What the page calls it; written by the page, not by the person"
+                          },
+                          "amount": {
+                            "type": "number"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "ISO 4217 code"
+                          },
+                          "every": {
+                            "type": "integer"
+                          },
+                          "unit": {
+                            "type": "string",
+                            "enum": [
+                              "day",
+                              "week",
+                              "month",
+                              "year"
+                            ]
+                          },
+                          "tax": {
+                            "type": "string",
+                            "description": "What the page says about tax",
+                            "enum": [
+                              "with",
+                              "without"
+                            ]
+                          },
+                          "guessed": {
+                            "type": "boolean",
+                            "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                          },
+                          "each": {
+                            "type": "boolean",
+                            "description": "For each person who uses it"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "plan",
+                          "amount",
+                          "currency",
+                          "every",
+                          "unit"
+                        ]
+                      }
+                    },
+                    "read": {
+                      "type": "string",
+                      "description": "Last looked at, YYYY-MM-DD"
+                    },
+                    "trouble": {
+                      "type": "object",
+                      "properties": {
+                        "why": {
+                          "type": "string",
+                          "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                          "enum": [
+                            "unread",
+                            "gone",
+                            "currency"
+                          ]
+                        },
+                        "since": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "why",
+                        "since"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "site",
+                    "state"
+                  ]
+                },
+                "fromPage": {
+                  "type": "object",
+                  "description": "The web page the bill was added from, to open again",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string",
+                      "description": "Like “music.example”"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "site"
+                  ]
                 }
               },
               "required": [
@@ -562,6 +867,7 @@
           "perYear",
           "estimated",
           "decisions",
+          "priceChanges",
           "bills",
           "currency"
         ]
@@ -743,6 +1049,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -952,6 +1476,643 @@
       "handler": "worker"
     },
     {
+      "id": "bills.payments.v1",
+      "title": "See payments between two days",
+      "description": "Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month, and with byDueDay when they ask what is due in a month day by day, what each day comes to and what is left to pay. For what is left of the month's money, use spending.overview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, like 2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, included. At most 400 days in all"
+          },
+          "byDueDay": {
+            "type": "boolean",
+            "description": "true puts each payment on the day it is due, as the calendar in Bills does, and adds days, marks, earlier and since. A bill that pays itself then still counts as coming on its own day"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code"
+          },
+          "today": {
+            "type": "string"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The bill's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The payment's own day"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day it counts on: the one it was paid on, else its own. With byDueDay always its own"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "estimated": {
+                  "type": "boolean",
+                  "description": "The amount is an estimate, because the bill changes each time"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "paid",
+                    "waiting",
+                    "coming"
+                  ],
+                  "description": "waiting: its day has come, and it is not marked as paid"
+                },
+                "payMyself": {
+                  "type": "boolean",
+                  "description": "With byDueDay: the person pays it by hand and marks it, with bills.paid.v1"
+                },
+                "paidOn": {
+                  "type": "string",
+                  "description": "With byDueDay: the day it was marked as paid"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "date",
+                "day",
+                "amount",
+                "estimated",
+                "state"
+              ]
+            }
+          },
+          "paid": {
+            "type": "number",
+            "description": "Sum"
+          },
+          "waiting": {
+            "type": "number",
+            "description": "Sum"
+          },
+          "coming": {
+            "type": "number",
+            "description": "Sum"
+          },
+          "days": {
+            "type": "array",
+            "description": "With byDueDay: the days that have a payment, in order",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "Payments due that day"
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "What they come to"
+                },
+                "left": {
+                  "type": "number",
+                  "description": "What of it is not paid yet"
+                },
+                "estimated": {
+                  "type": "boolean",
+                  "description": "The amount is an estimate, because a bill changes each time"
+                }
+              },
+              "required": [
+                "day",
+                "count",
+                "amount",
+                "left",
+                "estimated"
+              ]
+            }
+          },
+          "marks": {
+            "type": "array",
+            "description": "With byDueDay: days to know about that are no payments",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "trial-ends",
+                    "last-day-to-cancel"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The bill's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "payment": {
+                  "type": "string",
+                  "description": "The day of the payment it is about"
+                }
+              },
+              "required": [
+                "day",
+                "kind",
+                "id",
+                "name",
+                "payment"
+              ]
+            }
+          },
+          "paydays": {
+            "type": "array",
+            "description": "With byDueDay, once the person said when they are paid: the days they are, from the last one on",
+            "items": {
+              "type": "string"
+            }
+          },
+          "earlier": {
+            "type": "object",
+            "description": "With byDueDay, when today is one of the days: payments from before them that still wait. They are not in the sums",
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "number"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because a bill changes each time"
+              },
+              "first": {
+                "type": "string",
+                "description": "The day of the oldest"
+              }
+            },
+            "required": [
+              "count",
+              "amount",
+              "estimated",
+              "first"
+            ]
+          },
+          "since": {
+            "type": "string",
+            "description": "With byDueDay: the first day the bills are counted from. Bills knows no payment before it"
+          }
+        },
+        "required": [
+          "currency",
+          "today",
+          "payments",
+          "paid",
+          "waiting",
+          "coming"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.payday.v1",
+      "title": "See what is due before payday",
+      "description": "Adds up the bills still to pay before the person is paid, late ones too, and says what each of the six pay periods after that costs, which is the heaviest, and what is left or short of the amount they set aside. Use this when they ask what is due before payday, or if they can cover the bills until they are paid. For payments by days, use bills.upcoming.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "boolean",
+            "description": "false until the person said when they are paid; then only today, currency and summary are there"
+          },
+          "today": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code"
+          },
+          "summary": {
+            "type": "string",
+            "description": "All of it in words, like “₹23,400 in 4 bills before you are paid on Friday 1 January.”"
+          },
+          "paid": {
+            "type": "object",
+            "description": "What the person said, as bills.payday.set.v1 takes it",
+            "properties": {
+              "every": {
+                "type": "string",
+                "enum": [
+                  "month",
+                  "twice a month",
+                  "week",
+                  "2 weeks",
+                  "4 weeks"
+                ]
+              },
+              "day": {
+                "type": "integer"
+              },
+              "secondDay": {
+                "type": "integer"
+              },
+              "from": {
+                "type": "string"
+              },
+              "workingDayBefore": {
+                "type": "boolean"
+              },
+              "weekend": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "setAside": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "every",
+              "workingDayBefore",
+              "weekend"
+            ]
+          },
+          "howOften": {
+            "type": "string",
+            "description": "Like “On the 1st of every month”"
+          },
+          "before": {
+            "type": "object",
+            "description": "From today to the day before the next payday",
+            "properties": {
+              "since": {
+                "type": "string",
+                "description": "The day this pay period began"
+              },
+              "payday": {
+                "type": "string",
+                "description": "The next day they are paid, after today"
+              },
+              "amount": {
+                "type": "number",
+                "description": "Still to pay before that day, what is late included"
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many payments"
+              },
+              "bills": {
+                "type": "integer",
+                "description": "How many bills they are of"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because a bill changes each time"
+              },
+              "payments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "The bill's id"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day it is due"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "The same day"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "The amount is an estimate, because a bill changes each time"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "coming"
+                      ],
+                      "description": "waiting: due, and not marked as paid"
+                    },
+                    "payMyself": {
+                      "type": "boolean",
+                      "description": "The person pays it by hand and marks it"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "date",
+                    "day",
+                    "amount",
+                    "estimated",
+                    "state",
+                    "payMyself"
+                  ]
+                }
+              },
+              "late": {
+                "type": "object",
+                "description": "Part of the amount: due before today and not marked as paid",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "bills": {
+                    "type": "integer"
+                  },
+                  "estimated": {
+                    "type": "boolean",
+                    "description": "The amount is an estimate, because a bill changes each time"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "count",
+                  "bills",
+                  "estimated"
+                ]
+              },
+              "left": {
+                "type": "number",
+                "description": "With an amount set aside: what stays of it after all bills of the period; below 0, what is missing"
+              }
+            },
+            "required": [
+              "since",
+              "payday",
+              "amount",
+              "count",
+              "bills",
+              "estimated",
+              "payments"
+            ]
+          },
+          "periods": {
+            "type": "array",
+            "description": "The six pay periods that begin with the next payday",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "The payday it begins on"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Its last day"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "How many payments"
+                },
+                "estimated": {
+                  "type": "boolean",
+                  "description": "The amount is an estimate, because a bill changes each time"
+                },
+                "bills": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "estimated": {
+                        "type": "boolean",
+                        "description": "The amount is an estimate, because a bill changes each time"
+                      },
+                      "times": {
+                        "type": "integer",
+                        "description": "How many payments"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "The first payment in the period"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "amount",
+                      "estimated",
+                      "times",
+                      "date"
+                    ]
+                  }
+                },
+                "left": {
+                  "type": "number",
+                  "description": "With an amount set aside: what stays of it after all bills of the period; below 0, what is missing"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "amount",
+                "count",
+                "estimated",
+                "bills"
+              ]
+            }
+          },
+          "heaviest": {
+            "type": "object",
+            "description": "The period that costs the most. Absent when they cost about the same",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The payday it begins on"
+              },
+              "because": {
+                "type": "string",
+                "description": "The bill that makes it so"
+              }
+            },
+            "required": [
+              "from"
+            ]
+          }
+        },
+        "required": [
+          "set",
+          "today",
+          "currency",
+          "summary"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.payday.set.v1",
+      "title": "Set when you are paid",
+      "description": "Notes when the person is paid, so Bills can say what is due before then, or with remove forgets it. The fields given change and the others stay. Use this when they say when their pay comes, or what they put aside for bills each payday. It moves no money and tells nobody.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "every": {
+            "type": "string",
+            "enum": [
+              "month",
+              "twice a month",
+              "week",
+              "2 weeks",
+              "4 weeks"
+            ],
+            "description": "How often they are paid. Needed the first time"
+          },
+          "day": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "For month and twice a month: the day of the month. 31 is the last day of every month; with workingDayBefore, the last working day"
+          },
+          "secondDay": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "For twice a month: the other day"
+          },
+          "from": {
+            "type": "string",
+            "description": "For week, 2 weeks and 4 weeks: any day they are paid, like 2027-01-01"
+          },
+          "workingDayBefore": {
+            "type": "boolean",
+            "description": "true when a payday on a weekend is paid the working day before"
+          },
+          "weekend": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "description": "Days off, from 1 for Monday to 7 for Sunday. Saturday and Sunday without it"
+          },
+          "setAside": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "description": "What they put aside for bills each payday, in the currency of their bills; null takes it away. Leave it out unless they say it"
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "true forgets when they are paid"
+          },
+          "expected": {
+            "type": "object",
+            "description": "From an undo: what the change left. Leave it out"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "howOften": {
+            "type": "string",
+            "description": "Like “Every 2 weeks on Friday”"
+          },
+          "next": {
+            "type": "string",
+            "description": "The next day they are paid"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "set",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes when Bills says you are paid; no money moves"
+      }
+    },
+    {
       "id": "bills.add.v1",
       "title": "Add a bill",
       "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
@@ -1027,6 +2188,12 @@
             "type": "boolean",
             "description": "With a next day that is the last of a short month: every payment is on the last day of its month"
           },
+          "dayOfMonth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "With a next day that is the last of a short month: the day the other payments are on, like 30 for a bill on the 30th that starts in February"
+          },
           "note": {
             "type": "string",
             "maxLength": 1000
@@ -1034,6 +2201,22 @@
           "intoSpending": {
             "type": "boolean",
             "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
+          },
+          "pricePage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away."
+          },
+          "fromPage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away."
           }
         },
         "required": [
@@ -1199,6 +2382,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -1359,6 +2760,22 @@
           "intoSpending": {
             "type": "boolean",
             "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
+          },
+          "pricePage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away."
+          },
+          "fromPage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away."
           }
         },
         "required": [
@@ -1522,6 +2939,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -1776,6 +3411,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -1804,7 +3657,10 @@
             "description": "What was done, in a sentence"
           },
           "undo": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "action": {
                 "type": "string"
@@ -2023,6 +3879,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -2262,6 +4336,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -2325,6 +4617,1467 @@
       "preview": {
         "kind": "text",
         "template": "Marks {name} as cancelled here; the company is not told"
+      }
+    },
+    {
+      "id": "bills.price.choose.v1",
+      "title": "Say which price on the page is yours",
+      "description": "Notes which price on a bill's price page is the person's, by its key from “choices”. Without a key Bills asks again; “none” when none of them is. Use it only with what the person said.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The bill's name, or enough words of it to fit only one"
+          },
+          "key": {
+            "type": "string",
+            "description": "From “choices” of the bill's price page"
+          },
+          "none": {
+            "type": "boolean",
+            "description": "None of the prices is theirs"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "bill": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "Subscription",
+                  "Home",
+                  "Insurance",
+                  "Phone and internet",
+                  "Loan",
+                  "Other"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "Of the next payment, or of the oldest that waits to be marked as paid"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because the bill changes each time"
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "to-pay",
+                  "soon",
+                  "month",
+                  "later",
+                  "over"
+                ],
+                "description": "to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “in 3 days, 27 Dec” or “was due 20 Dec”"
+              },
+              "every": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              "howOften": {
+                "type": "string",
+                "description": "Like “every 3 months”"
+              },
+              "next": {
+                "type": "string",
+                "description": "The next payment, or the oldest that waits: YYYY-MM-DD"
+              },
+              "waiting": {
+                "type": "integer",
+                "description": "Payments that wait to be marked as paid"
+              },
+              "waitingAmount": {
+                "type": "number",
+                "description": "What those come to together"
+              },
+              "payMyself": {
+                "type": "boolean",
+                "description": "The person pays it by hand and marks each payment"
+              },
+              "changesEachTime": {
+                "type": "boolean"
+              },
+              "lastDayOfMonth": {
+                "type": "boolean"
+              },
+              "freeTrial": {
+                "type": "boolean",
+                "description": "In a free trial until the next payment"
+              },
+              "paidWith": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "cancelDaysBefore": {
+                "type": "integer",
+                "description": "The last day to cancel is this many days before a payment"
+              },
+              "cancelBy": {
+                "type": "string",
+                "description": "The last day to cancel before the next payment that can still be avoided"
+              },
+              "ends": {
+                "type": "string",
+                "description": "No payments after this day"
+              },
+              "paymentsLeft": {
+                "type": "integer",
+                "description": "Payments up to the end"
+              },
+              "perYear": {
+                "type": "number",
+                "description": "What it costs in a year"
+              },
+              "was": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "until": {
+                    "type": "string",
+                    "description": "Like “March”"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "until"
+                ],
+                "description": "The price before this one"
+              },
+              "becomes": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "from": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "from"
+                ],
+                "description": "A price already known for later"
+              },
+              "cancelled": {
+                "type": "boolean",
+                "description": "Marked as cancelled in the app"
+              },
+              "cancelledOn": {
+                "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "amount",
+              "estimated",
+              "group",
+              "when",
+              "every",
+              "unit",
+              "howOften",
+              "waiting",
+              "waitingAmount",
+              "payMyself",
+              "changesEachTime",
+              "lastDayOfMonth",
+              "freeTrial",
+              "perYear",
+              "cancelled"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, in a sentence"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
+          }
+        },
+        "required": [
+          "bill",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Notes which price on the page of {name} is yours"
+      }
+    },
+    {
+      "id": "bills.price.use.v1",
+      "title": "Save a new price",
+      "description": "Saves the new price seen on a bill's price page, from its next payment on. Only after the person said that they pay it: the page may show a price that is not theirs.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The bill's name, or enough words of it to fit only one"
+          },
+          "amount": {
+            "type": "number",
+            "description": "The new price they agreed to, as “change” gives it"
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "bill": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "Subscription",
+                  "Home",
+                  "Insurance",
+                  "Phone and internet",
+                  "Loan",
+                  "Other"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "Of the next payment, or of the oldest that waits to be marked as paid"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because the bill changes each time"
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "to-pay",
+                  "soon",
+                  "month",
+                  "later",
+                  "over"
+                ],
+                "description": "to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “in 3 days, 27 Dec” or “was due 20 Dec”"
+              },
+              "every": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              "howOften": {
+                "type": "string",
+                "description": "Like “every 3 months”"
+              },
+              "next": {
+                "type": "string",
+                "description": "The next payment, or the oldest that waits: YYYY-MM-DD"
+              },
+              "waiting": {
+                "type": "integer",
+                "description": "Payments that wait to be marked as paid"
+              },
+              "waitingAmount": {
+                "type": "number",
+                "description": "What those come to together"
+              },
+              "payMyself": {
+                "type": "boolean",
+                "description": "The person pays it by hand and marks each payment"
+              },
+              "changesEachTime": {
+                "type": "boolean"
+              },
+              "lastDayOfMonth": {
+                "type": "boolean"
+              },
+              "freeTrial": {
+                "type": "boolean",
+                "description": "In a free trial until the next payment"
+              },
+              "paidWith": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "cancelDaysBefore": {
+                "type": "integer",
+                "description": "The last day to cancel is this many days before a payment"
+              },
+              "cancelBy": {
+                "type": "string",
+                "description": "The last day to cancel before the next payment that can still be avoided"
+              },
+              "ends": {
+                "type": "string",
+                "description": "No payments after this day"
+              },
+              "paymentsLeft": {
+                "type": "integer",
+                "description": "Payments up to the end"
+              },
+              "perYear": {
+                "type": "number",
+                "description": "What it costs in a year"
+              },
+              "was": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "until": {
+                    "type": "string",
+                    "description": "Like “March”"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "until"
+                ],
+                "description": "The price before this one"
+              },
+              "becomes": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "from": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "from"
+                ],
+                "description": "A price already known for later"
+              },
+              "cancelled": {
+                "type": "boolean",
+                "description": "Marked as cancelled in the app"
+              },
+              "cancelledOn": {
+                "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "amount",
+              "estimated",
+              "group",
+              "when",
+              "every",
+              "unit",
+              "howOften",
+              "waiting",
+              "waitingAmount",
+              "payMyself",
+              "changesEachTime",
+              "lastDayOfMonth",
+              "freeTrial",
+              "perYear",
+              "cancelled"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, in a sentence"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
+          }
+        },
+        "required": [
+          "bill",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes what {name} costs to {amount} from its next payment"
+      }
+    },
+    {
+      "id": "bills.price.stays.v1",
+      "title": "Keep the old price",
+      "description": "Notes that the person goes on paying what they paid, though the bill's price page shows a new price. Bills tells them when the page changes again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The bill's name, or enough words of it to fit only one"
+          },
+          "amount": {
+            "type": "number",
+            "description": "The new price it is about, as “change” gives it"
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "bill": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "Subscription",
+                  "Home",
+                  "Insurance",
+                  "Phone and internet",
+                  "Loan",
+                  "Other"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "Of the next payment, or of the oldest that waits to be marked as paid"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because the bill changes each time"
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "to-pay",
+                  "soon",
+                  "month",
+                  "later",
+                  "over"
+                ],
+                "description": "to-pay: waits to be marked as paid; soon: within 7 days; month: later this month; later; over: cancelled or ended"
+              },
+              "when": {
+                "type": "string",
+                "description": "In words, like “in 3 days, 27 Dec” or “was due 20 Dec”"
+              },
+              "every": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              "howOften": {
+                "type": "string",
+                "description": "Like “every 3 months”"
+              },
+              "next": {
+                "type": "string",
+                "description": "The next payment, or the oldest that waits: YYYY-MM-DD"
+              },
+              "waiting": {
+                "type": "integer",
+                "description": "Payments that wait to be marked as paid"
+              },
+              "waitingAmount": {
+                "type": "number",
+                "description": "What those come to together"
+              },
+              "payMyself": {
+                "type": "boolean",
+                "description": "The person pays it by hand and marks each payment"
+              },
+              "changesEachTime": {
+                "type": "boolean"
+              },
+              "lastDayOfMonth": {
+                "type": "boolean"
+              },
+              "freeTrial": {
+                "type": "boolean",
+                "description": "In a free trial until the next payment"
+              },
+              "paidWith": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "cancelDaysBefore": {
+                "type": "integer",
+                "description": "The last day to cancel is this many days before a payment"
+              },
+              "cancelBy": {
+                "type": "string",
+                "description": "The last day to cancel before the next payment that can still be avoided"
+              },
+              "ends": {
+                "type": "string",
+                "description": "No payments after this day"
+              },
+              "paymentsLeft": {
+                "type": "integer",
+                "description": "Payments up to the end"
+              },
+              "perYear": {
+                "type": "number",
+                "description": "What it costs in a year"
+              },
+              "was": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "until": {
+                    "type": "string",
+                    "description": "Like “March”"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "until"
+                ],
+                "description": "The price before this one"
+              },
+              "becomes": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "from": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "from"
+                ],
+                "description": "A price already known for later"
+              },
+              "cancelled": {
+                "type": "boolean",
+                "description": "Marked as cancelled in the app"
+              },
+              "cancelledOn": {
+                "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "amount",
+              "estimated",
+              "group",
+              "when",
+              "every",
+              "unit",
+              "howOften",
+              "waiting",
+              "waitingAmount",
+              "payMyself",
+              "changesEachTime",
+              "lastDayOfMonth",
+              "freeTrial",
+              "perYear",
+              "cancelled"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What was done, in a sentence"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
+          }
+        },
+        "required": [
+          "bill",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the price of {name} as it is, though its page shows {amount}"
+      }
+    },
+    {
+      "id": "bills.price.look.v1",
+      "title": "Look at price pages",
+      "description": "Reads the prices on the pages linked to bills that are due for it, through the Browser, and keeps the Browser's daily watch of each. Mini runs this by itself; it changes no bill.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "there": {
+            "type": "boolean",
+            "description": "The Browser is here and can watch pages"
+          },
+          "looked": {
+            "type": "integer",
+            "description": "How many pages were read"
+          }
+        },
+        "required": [
+          "there",
+          "looked"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Reads the public price pages linked to your bills"
+      },
+      "timeoutMs": 300000
+    },
+    {
+      "id": "bills.price.changed.v1",
+      "title": "A price page changed",
+      "description": "For the Browser only: says that a page linked to a bill changed, so its prices are read again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "The Browser's event"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ours": {
+            "type": "boolean",
+            "description": "The page is linked to a bill"
+          }
+        },
+        "required": [
+          "ours"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Notes that a linked price page changed"
       }
     },
     {
@@ -2501,6 +6254,224 @@
               "intoSpending": {
                 "type": "string",
                 "description": "Each payment is written into Spending by itself, since this day"
+              },
+              "pricePage": {
+                "type": "object",
+                "description": "The public page that says what it costs, and what Bills last saw there. It never changes the bill by itself.",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "waiting: not looked at yet; choose: the person has to say which price is theirs; same; changed: a new price waits for an answer; none: no price there is theirs",
+                    "enum": [
+                      "waiting",
+                      "choose",
+                      "same",
+                      "changed",
+                      "none"
+                    ]
+                  },
+                  "mine": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Names this price for bills.price.choose.v1"
+                      },
+                      "plan": {
+                        "type": "string",
+                        "description": "What the page calls it; written by the page, not by the person"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "every": {
+                        "type": "integer"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "year"
+                        ]
+                      },
+                      "tax": {
+                        "type": "string",
+                        "description": "What the page says about tax",
+                        "enum": [
+                          "with",
+                          "without"
+                        ]
+                      },
+                      "guessed": {
+                        "type": "boolean",
+                        "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                      },
+                      "each": {
+                        "type": "boolean",
+                        "description": "For each person who uses it"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "plan",
+                      "amount",
+                      "currency",
+                      "every",
+                      "unit"
+                    ],
+                    "description": "The price on the page that is the person's"
+                  },
+                  "change": {
+                    "type": "object",
+                    "description": "A new price on the page. The person's own may differ or change later.",
+                    "properties": {
+                      "was": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "ISO 4217 code"
+                      },
+                      "since": {
+                        "type": "string",
+                        "description": "First seen, YYYY-MM-DD"
+                      },
+                      "yours": {
+                        "type": "boolean",
+                        "description": "The old price is what the bill costs, so the new one can be saved as it is"
+                      }
+                    },
+                    "required": [
+                      "was",
+                      "amount",
+                      "currency",
+                      "since",
+                      "yours"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "description": "Names this price for bills.price.choose.v1"
+                        },
+                        "plan": {
+                          "type": "string",
+                          "description": "What the page calls it; written by the page, not by the person"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "description": "ISO 4217 code"
+                        },
+                        "every": {
+                          "type": "integer"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "tax": {
+                          "type": "string",
+                          "description": "What the page says about tax",
+                          "enum": [
+                            "with",
+                            "without"
+                          ]
+                        },
+                        "guessed": {
+                          "type": "boolean",
+                          "description": "The page says only “$”: whose dollars it means is a guess. Say so"
+                        },
+                        "each": {
+                          "type": "boolean",
+                          "description": "For each person who uses it"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "plan",
+                        "amount",
+                        "currency",
+                        "every",
+                        "unit"
+                      ]
+                    }
+                  },
+                  "read": {
+                    "type": "string",
+                    "description": "Last looked at, YYYY-MM-DD"
+                  },
+                  "trouble": {
+                    "type": "object",
+                    "properties": {
+                      "why": {
+                        "type": "string",
+                        "description": "unread: the page could not be read; gone: the price was not found on it; currency: it shows another currency",
+                        "enum": [
+                          "unread",
+                          "gone",
+                          "currency"
+                        ]
+                      },
+                      "since": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "why",
+                      "since"
+                    ]
+                  }
+                },
+                "required": [
+                  "url",
+                  "site",
+                  "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -2636,8 +6607,8 @@
     },
     {
       "id": "bills.restore.v1",
-      "title": "Take back the last change to a bill",
-      "description": "Puts a bill back as it was before its last change, or brings back one that was deleted.",
+      "title": "Take back a change to a bill",
+      "description": "Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. It is refused when the bill was changed again since.",
       "input": {
         "type": "object",
         "properties": {
@@ -2648,6 +6619,10 @@
           "change": {
             "type": "integer",
             "description": "The number of the change, from the answer that made it"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -2669,6 +6644,26 @@
           "spending": {
             "type": "string",
             "description": "What became of the entries written into Spending, when the change touched any."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -2681,7 +6676,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Puts the bill back as it was before its last change"
+        "template": "Puts the bill back as it was before the change"
       }
     },
     {
@@ -2705,6 +6700,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "currency": {
             "type": "object",
             "properties": {
@@ -2976,9 +6986,153 @@
       "handler": "worker"
     },
     {
+      "id": "bills.linked.items.v1",
+      "title": "Name bills for a link",
+      "description": "For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1, or bills.team.v1 for the team's.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "state": { "type": "object", "description": "How it stands, in a word or two.", "properties": { "label": { "type": "string" }, "tone": { "type": "string", "enum": ["neutral", "ok", "progress", "warn"] } }, "required": ["label"] },
+                "facts": { "type": "array", "maxItems": 4, "description": "A few plain things about it, for its preview.", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } }, "required": ["label", "value"] } }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.reminder.set.v1",
+      "title": "Turn the morning reminder for bills on or off",
+      "description": "Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 09:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your morning reminder for bills on or off"
+      }
+    },
+    {
       "id": "bills.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after. Only Bills itself can run it. To remind the person, use bills.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3396,8 +7550,8 @@
     },
     {
       "id": "bills.launcher.upcoming.v1",
-      "title": "Show the bills in the launcher",
-      "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
+      "title": "Show the bills in the command bar",
+      "description": "The bills as a screen of Mini's command bar, the next ones first. To read them, use bills.upcoming.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3681,8 +7835,8 @@
     },
     {
       "id": "bills.launcher.find.v1",
-      "title": "Find a bill in the launcher",
-      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "title": "Find a bill in the command bar",
+      "description": "The bills as a screen of Mini's command bar, opened first and marked paid second. To read them, use bills.list.v1.",
       "input": {
         "type": "object",
         "properties": {

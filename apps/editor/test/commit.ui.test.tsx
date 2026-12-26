@@ -159,7 +159,7 @@ it("commits exactly the ticked files, a new one is told to git first, and what i
   expect(ops("push")).toEqual([]);
 });
 
-it("keyboard: arrows walk the files, Space ticks, Enter reads the change, Escape puts the view away", async () => {
+it("keyboard: arrows walk the files, Space ticks, Enter reads the change, Escape goes back to the list and then puts the view away", async () => {
   disk["a.ts"] = "ONE\n"; disk["b.ts"] = "TWO\n";
   await mount(); await chipSays("main, 2 changed");
   await key(window, { code: "KeyC", key: "C", altKey: true, shiftKey: true });
@@ -176,6 +176,8 @@ it("keyboard: arrows walk the files, Space ticks, Enter reads the change, Escape
   await key(document.activeElement, { key: "ArrowUp", altKey: true });
   await vi.waitFor(() => expect(root.querySelector(".gc-diff .dr.add .tx")?.textContent).toBe("ONE"));
   await key(document.activeElement, { key: "Escape" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(list));
+  await key(list, { key: "Escape" });
   expect(view()).toBeNull();
   // The tick is still off when it comes back.
   await open();

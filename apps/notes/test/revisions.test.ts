@@ -18,7 +18,7 @@ describe("revision rules", () => {
     const first = recordRevision([], { text: "v1", updatedAt: 10 }, "v2", 1_000)!;
     expect(first).toHaveLength(1);
     expect(first[0]).toMatchObject({ text: "v1", at: 10, savedAt: 1_000 });
-    expect(first[0]!.id).toMatch(/^r_[a-z0-9]+$/);
+    expect(first[0].id).toMatch(/^r_[a-z0-9]+$/);
     // the next save in the same burst sets nothing aside
     expect(recordRevision(first, { text: "v2", updatedAt: 1_000 }, "v3", 1_000 + REVISION_GAP_MS - 1)).toBeNull();
     // …unless forced (a restore)
@@ -43,8 +43,8 @@ describe("revision rules", () => {
     expect(revisionSummary("a b", "c d")).toBe("2 words · same length as now");
     const items = revisionTimeline([rev("r_b", "# Second\nmore", 200), rev("r_a", "First", 100)], { text: "Now text", updatedAt: 150 });
     expect(items.map((i) => i.id)).toEqual(["r_a", "r_b", CURRENT_REVISION]);
-    expect(items[1]!.label).toBe("Second");
-    expect(items[2]!.ts).toBe(201); // always the newest detent
+    expect(items[1].label).toBe("Second");
+    expect(items[2].ts).toBe(201); // always the newest detent
   });
 });
 
@@ -81,12 +81,12 @@ describe("notes.revisions.* actions", () => {
     later(); await worker["notes.update.v1"]({ id, text: "Draft two" }, ctx);
     const [first] = (await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions;
     later(5); // well inside the burst window: a restore still keeps "Draft two"
-    const r = await worker["notes.revisions.restore.v1"]({ id, revisionId: first!.id, expectedWorkspace: "local:ws_1" }, ctx);
+    const r = await worker["notes.revisions.restore.v1"]({ id, revisionId: first.id, expectedWorkspace: "local:ws_1" }, ctx);
     expect(r).toMatchObject({ restored: true, note: { text: "Draft one", title: "Draft one" } });
     const after = (await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions;
     expect(after.map((x) => x.text)).toEqual(["Draft two", "Draft one"]);
     // restoring the text the note already has changes nothing
-    const again = await worker["notes.revisions.restore.v1"]({ id, revisionId: after[1]!.id }, ctx);
+    const again = await worker["notes.revisions.restore.v1"]({ id, revisionId: after[1].id }, ctx);
     expect(again.restored).toBe(false);
   });
 
@@ -135,7 +135,7 @@ describe("notes.revisions.* actions", () => {
     expect(calls.filter((c) => c.args.key === `rev:${id}`).map((c) => [c.op, c.args.expectedWorkspace])).toEqual([["getGuarded", "local:ws_1"], ["setGuarded", "local:ws_1"]]);
     const [only] = (await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions;
     calls.length = 0;
-    await expect(worker["notes.revisions.restore.v1"]({ id, revisionId: only!.id, expectedWorkspace: "local:ws_2" }, ctx)).rejects.toThrow(/Workspace changed/);
+    await expect(worker["notes.revisions.restore.v1"]({ id, revisionId: only.id, expectedWorkspace: "local:ws_2" }, ctx)).rejects.toThrow(/Workspace changed/);
     expect(calls).toEqual([]);
     await expect(worker["notes.revisions.restore.v1"]({ id, revisionId: "r_nope" }, ctx)).rejects.toThrow(/no longer kept/);
     await expect(worker["notes.revisions.restore.v1"]({ id, revisionId: "bad id" }, ctx)).rejects.toThrow(/revisionId/);

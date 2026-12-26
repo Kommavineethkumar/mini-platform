@@ -2,10 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
 import { previewReader, type RealRead } from "../core/app/realPreview";
-import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
+import { RECORD_PREFIX } from "../core/app/records";
+import { looked, seen, type TrialState, type TrialStore } from "../core/keptTrial";
+import { buildAppDoc, buildFixtureDoc, buildPreviewDoc, TRIED_CHARS } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
+import { drawFrame } from "./repaint";
 
 export interface Call { n: number; kind: string; what: string; detail?: unknown }
 export interface RunResult { ok: boolean; output?: unknown; error?: { code: string; message: string } }
@@ -26,7 +29,8 @@ export function connectPreview(frame: HTMLIFrameElement, channel: string, onEven
     if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
     const envelope = event.data;
     if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
-    if (typeof envelope.payload !== "string" || envelope.payload.length > 1_000_000) return;
+    // What the app holds (`tried`, core/preview.ts) may be long: rows of a spreadsheet are in it.
+    if (typeof envelope.payload !== "string" || envelope.payload.length > (envelope.payload.startsWith('{"type":"tried"') ? TRIED_CHARS : 1_000_000)) return;
     let data: unknown;
     try { data = JSON.parse(envelope.payload); } catch { return; }
     if (!isRecord(data)) return;
@@ -174,12 +178,32 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
   });
 }
 
+const LOOKED_MOST = 12;
+
+/** What the app holds while it is tried here, for Saved data. */
+export interface TriedData {
+  /** Goes up with each change, by the app or by hand. */
+  version: number;
+  get: () => Record<string, unknown>;
+  /** Changed by hand: the app opens again with it, and it stays until the person starts over. */
+  put: (kv: Record<string, unknown>) => void;
+  /** Whether it is there again when Builder is opened the next time. Absent: Builder has nowhere to keep it. */
+  kept?: TrialState;
+  /** Lets go of everything that was put in here. */
+  restart: () => void;
+}
+
 /**
  * Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log.
- * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
+ * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once. What the person
+ * puts in while trying it stays through a rebuild, until `reload`.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer;
+  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; hand?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer;
+    /** What the data to start with is called ("empty", "sample"): each has its own things put in by hand. */
+    seat?: string;
+    /** Where it is kept when Builder closes (core/keptTrial.ts). */
+    trial?: TrialStore;
     /** The person's own data (Labs, core/app/realPreview.ts): only these actions, read by Builder for the page. The page gets none of the other parts but `views`. */
     real?: { ids: readonly string[]; read: RealRead }; noted?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -197,6 +221,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const swapSaves = useRef<number | null>(null);
   const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   const loaded = useCallback(() => {
+    drawFrame(frame.current);
     if (!swappedAt.current) return;
     const ms = Math.max(1, Math.round(performance.now() - swappedAt.current));
     setReloadMs(ms);
@@ -204,26 +229,67 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     swappedAt.current = 0;
     swapSaves.current = null;
   }, []);
-  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
+  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); setPutIn(tried.current !== null); };
   const lastSaves = useRef(saves);
   // An html app's `mini.ask` is answered by Builder's own model when the stage lends it (`answer`); bounded in previewAsker.
   const answers = Boolean(pointer?.answer);
   const onAnswer = useRef(pointer?.answer);
   onAnswer.current = pointer?.answer;
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}${pointer?.noted ? "|noted" : ""}${pointer?.real ? `|real ${pointer.real.ids.join(" ")}` : ""}`;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.hand ? "|hand" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}${pointer?.noted ? "|noted" : ""}${pointer?.real ? `|real ${pointer.real.ids.join(" ")}` : ""}${pointer?.seat ? `|${pointer.seat}` : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
   const onRead = useRef(pointer?.real?.read);
   onRead.current = pointer?.real?.read;
+  // What the person put into the app while trying it, as it was at its last save: the next version opens with it, as the app itself
+  // does once it is in use. Other data to start with (`base`) or a restart lets it go.
+  // A record is told by its key and when it was made: rows of a spreadsheet are the same ones after the app got another field.
+  const base = kv ? JSON.stringify(Object.entries(kv).map(([k, v]) => (k.startsWith(RECORD_PREFIX) && isRecord(v) ? [k, v.createdAt] : [k, v]))) : "";
+  // `mine`: it was looked after in Saved data. Then it is the person's, and other data to start with does not take its place.
+  const place = `${draft.projectId ?? draft.id}|${pointer?.seat ?? ""}`;
+  const placeRef = useRef(place);
+  const tried = useRef<{ base: string; kv: Record<string, unknown>; mine?: true } | null>(null);
+  /** What was put in with other data to start with: it is there again when the person goes back to that. */
+  const others = useRef(new Map<string, { base: string; kv: Record<string, unknown> } | null>());
+  const placed = useRef(false);
+  if (!placed.current || placeRef.current !== place) {
+    if (placed.current) others.current.set(placeRef.current, tried.current);
+    placed.current = true;
+    placeRef.current = place;
+    const had = looked.get(place);
+    tried.current = had ? { base: "", kv: had, mine: true } : others.current.get(place) ?? null;
+  }
+  const [dataAt, setDataAt] = useState(0);
+  const store = draft.projectId && pointer?.seat ? pointer.trial : undefined;
+  const [kept, setKept] = useState<TrialState>("kept");
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  /** Kept things are only written once what was kept before was read: they are never written over unseen. */
+  const readyAt = useRef("");
+  const save = () => { if (store && readyAt.current === placeRef.current && tried.current) { const [project = "", seat = ""] = placeRef.current.split("|"), at = placeRef.current; store.keep(project, seat, tried.current.kv, (s) => { if (placeRef.current === at) setKept(s); }); } };
+  const opening = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(opening.current), []);
+  const hold = (kv: Record<string, unknown>) => {
+    tried.current = { base: baseRef.current, kv, mine: true };
+    looked.delete(placeRef.current);
+    looked.set(placeRef.current, kv);
+    if (looked.size > LOOKED_MOST) looked.delete(looked.keys().next().value as string);
+    save();
+  };
+  /** The person put something in: the stage says that it is for trying. */
+  const [putIn, setPutIn] = useState(false);
+  const baseRef = useRef(base);
+  baseRef.current = base;
   const buildDoc = (): { channel: string; html: string; real?: readonly string[] } => {
     const channel = previewChannel();
     // With the person's own data in it the page is locked, and has none of the parts that tell Builder what is on it.
     if (draft.app && pointer?.real) {
       return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
     }
+    if (tried.current?.base !== base && !tried.current?.mine) tried.current = null;
+    const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -312,8 +378,14 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       } else if (type === "error" && typeof message === "string") {
         setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
       } else if (type === "title" && typeof title === "string") setTitle(title);
+      else if (type === "tried") {
+        // With a place to keep it, all that is put in is the person's.
+        if (tried.current?.mine || storeRef.current) { if (isRecord(rest.kv)) hold(rest.kv); else setKept("big"); } else tried.current = isRecord(rest.kv) ? { base: baseRef.current, kv: rest.kv } : null;
+        setPutIn(true);
+        setDataAt((n) => n + 1);
+      }
       else if (type === "toast" && typeof text === "string") setToast(text);
-      else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
+      else if (type === "pointed" || type === "point-off" || type === "hand-key" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
     return () => { connection.current = null; client.dispose(); asker.dispose(); };
@@ -328,5 +400,54 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type, ...body }, "*");
   }, [doc.channel]);
 
-  return { frame, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  const swapRef = useRef(swap);
+  swapRef.current = swap;
+  const pointerRef = useRef(pointer);
+  pointerRef.current = pointer;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(() => {
+    if (!store) return;
+    const at = place, [project = "", seat = ""] = place.split("|");
+    let live = true;
+    readyAt.current = "";
+    setKept("kept");
+    // Read before while Builder was open: what is here is newer.
+    if (seen.has(at)) { readyAt.current = at; save(); if (tried.current) setPutIn(true); return; }
+    store.read(project, seat).then((kv) => {
+      if (!live || placeRef.current !== at || readyAt.current === at) return;
+      readyAt.current = at;
+      seen.add(at);
+      const now = tried.current;
+      if (!kv) { save(); return; }
+      // Something was put in before it was read: both stay, and the newest wins.
+      const both = now ? { ...kv, ...now.kv } : kv;
+      if (now) hold(both);
+      else { tried.current = { base: baseRef.current, kv: both, mine: true }; looked.set(at, both); }
+      setPutIn(true);
+      setDataAt((n) => n + 1);
+      if (activeRef.current && !pointerRef.current?.real) swapRef.current(); else dirty.current = true;
+    }, () => { if (live && placeRef.current === at) setKept("failed"); });
+    return () => { live = false; };
+  }, [store, place]);
+  const restart = () => { if (store) { const [project = "", seat = ""] = placeRef.current.split("|"); void store.drop(project, seat).catch(() => {}); readyAt.current = placeRef.current; seen.add(placeRef.current); setKept("kept"); } tried.current = null; looked.delete(placeRef.current); setPutIn(false); setDataAt((n) => n + 1); setNonce((n) => n + 1); };
+  const data: TriedData = {
+    version: dataAt,
+    get: () => (tried.current && (tried.current.mine || tried.current.base === base) ? tried.current.kv : (kv ?? {})),
+    put: (next) => {
+      hold(next);
+      setPutIn(true);
+      setDataAt((n) => n + 1);
+      // Several changes one after the other open the app once.
+      clearTimeout(opening.current);
+      opening.current = setTimeout(() => { if (activeRef.current) swapRef.current(); else dirty.current = true; }, 120);
+    },
+    restart,
+    ...(store ? { kept } : {}),
+  };
+
+  return { frame, data, putIn, doc: doc.html, real: doc.real !== undefined, command, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => {
+    // Data looked after by hand goes only with "Start over" there; a reload opens the app again with it.
+    if (tried.current?.mine || store) setNonce((n) => n + 1); else restart();
+  } };
 }

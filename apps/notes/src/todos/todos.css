@@ -1,5 +1,4 @@
 /* To-dos in one place (labs): the way in above the notes list, and the page in the editor's place. */
-.notes .todo-way { flex: none; padding: 0 var(--sp-15) var(--sp-15); }
 .notes .todo-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
 .notes .todo-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .todo-way .rail-row[aria-pressed="true"] .rail-count { color: var(--ink2); }
@@ -19,6 +18,7 @@
 .notes .todo-group { margin-bottom: var(--sp-5); }
 .notes .todo-when { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); }
 .notes .todo-from { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .todo-part + .todo-part { margin-top: var(--sp-2); }
 .notes .todo-part ul { list-style: none; margin: 0; padding: 0; }
 .notes .todo-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); transition: opacity var(--dur-slow) var(--ease-exit); }
 /* Loading: a box and a line of words where each to-do will be. */

@@ -24,7 +24,7 @@ describe("PDFDataRangeTransport over chunked reads", () => {
     expect(doc.numPages).toBe(60);
     const model = await extractModel(doc, { startPage: 40, onPreview: () => {} });
     expect(model!.pages).toHaveLength(60);
-    expect(model!.pages[39]!.text).toMatch(/Page 40 of 60/);
+    expect(model!.pages[39].text).toMatch(/Page 40 of 60/);
     expect(model!.text).toMatch(/Synthetic body text for page 60/);
     expect(fail).not.toHaveBeenCalled();
     expect(read.mock.calls.length).toBeGreaterThan(2); // really ranged, not one whole read
@@ -47,11 +47,11 @@ describe("viewport-first extraction", () => {
     let done = 0;
     const model = await extractModel(doc, {
       startPage: 50, onProgress: (n) => { done = n; },
-      onPreview: (m) => { seen.push({ pending: m.pages.filter((p) => p.pending).length, page50: m.pages[49]!.text, partial: m.partial }); expect(done).toBe(PREVIEW_PAGES); },
+      onPreview: (m) => { seen.push({ pending: m.pages.filter((p) => p.pending).length, page50: m.pages[49].text, partial: m.partial }); expect(done).toBe(PREVIEW_PAGES); },
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ pending: 80 - PREVIEW_PAGES, partial: true });
-    expect(seen[0]!.page50).toMatch(/Page 50 of 80/);
+    expect(seen[0].page50).toMatch(/Page 50 of 80/);
     expect(model!.partial).toBeUndefined();
     expect(model!.pages.some((p) => p.pending)).toBe(false);
     void doc.destroy();

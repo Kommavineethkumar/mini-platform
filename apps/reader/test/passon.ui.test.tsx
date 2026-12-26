@@ -228,7 +228,8 @@ describe("beside the other tools", () => {
     expect([!!document.querySelector(".pass-card"), ribbon()]).toEqual([true, null]);
     await press(byText('[role="dialog"]', "Take this mark off the page"));
     expect(ribbon()).not.toBeNull();
-    expect(fx.calls.filter((c) => !c.id.endsWith("list.v1"))).toEqual([]);
+    // Notes is asked whether it can compare in a table, with nothing of the PDF in the question (src/notebook/readingTable.tsx).
+    expect(fx.calls.filter((c) => !c.id.endsWith("list.v1"))).toEqual([{ id: "notes.beside.find.v1", input: {} }]);
   });
   it("all of it waits while a form is filled in, whose pages are for writing on", async () => {
     await import("../src/sitting/Sitting");
@@ -555,7 +556,7 @@ describe("back from Schedule", () => {
     fx.kvReads.length = 0;
     await tell("params", { task: "pass:p00000000a1" });
     await flush();
-    expect(fx.toasts.at(-1)?.text).toMatch(/Turn on “Turn words into a task, event or card” in Settings › Labs/);
+    expect(fx.toasts.at(-1)?.text).toMatch(/Turn on “Turn words into a task, event or card” in Settings › Advanced › Labs/);
     expect(fx.kvReads).toEqual([]);
     expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
   });

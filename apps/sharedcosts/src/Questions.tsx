@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { dayInWords } from "./days";
 import { QUESTION_MAX } from "./group";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled } from "./shared";
+import { useSaving } from "./useSaving";
 import { countWord, paymentWords, questionWords } from "./words";
 
 /** Asked at once. The others come up as these are answered. */
@@ -29,7 +30,7 @@ function Asked({ id, title, one, rows, answer, open, onAnswer, onOpen, children 
     <section ref={box} class="who" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul class="pays" role="list">
+      <ul class="pays mini-home-list" role="list">
         {shown.map((r) => (
           <li key={r.entry.id} class="pay" data-flip-key={r.entry.id}>
             <span class="pay-who">{children(r)}</span>
@@ -81,11 +82,11 @@ export function CameAgain(p: Props) {
 const USUAL = ["I was not part of this", "The amount is wrong", "This is here twice"];
 /** A cost someone else wrote down does not look right: who wrote it down or paid it is asked, with a few words if the person has any. */
 export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: Desk; group: GroupFull; entry: EntryOut; onAsk: (text: string) => Promise<void>; onClose: () => void }) {
-  const [text, setText] = useState(""), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [text, setText] = useState(""), [error, setError] = useState<string | null>(null), { busy, begin, end } = useSaving();
   const me = g.people.find((p) => p.me)?.name, usual = USUAL.slice(e.shares?.some((s) => s.person === me) ? 0 : 1);
   async function ask(): Promise<void> {
-    setBusy(true);
-    try { await onAsk(text); } catch (err) { setError(messageOf(err)); setBusy(false); }
+    if (!begin()) return;
+    try { await onAsk(text); } catch (err) { setError(messageOf(err)); end(); }
   }
   return (
     <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} typed={[text]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
@@ -93,7 +94,7 @@ export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: 
         <ErrorNote error={error} />
         <Field label="What does not look right" value={text} placeholder="You can leave this empty" onInput={(v) => { setError(null); setText(v.slice(0, QUESTION_MAX)); }} />
         <ChipGroup label="Often said">{usual.map((u) => <Chip key={u} pressed={text === u} onClick={() => { setError(null); setText(text === u ? "" : u); }}>{u}</Chip>)}</ChipGroup>
-        <p class="muted">{`Everyone in the group sees this beside the cost. ${askedOf(e, me)} can change the cost or say that it is right. Until then it counts as it is.`}</p>
+        <p class="muted" data-tells>{`Everyone in the group sees this beside the cost. ${askedOf(e, me)} can change the cost or say that it is right. Until then it counts as it is.`}</p>
         <button type="submit" hidden>Ask</button>
       </form>
     </Dialog>

@@ -83,6 +83,8 @@
   border-radius: var(--r-md);
   background: var(--warn-wash);
   box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 35%, transparent);
+  /* It asks where the row's own buttons stood: it fades in, and its buttons are at once where they are pressed. */
+  animation: mini-fade var(--dur-enter) var(--ease);
 }
 .pal-confirm-why { display: flex; gap: var(--sp-15); align-items: flex-start; font-size: var(--fs-sm); }
 

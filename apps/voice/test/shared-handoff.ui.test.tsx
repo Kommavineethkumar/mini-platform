@@ -114,11 +114,19 @@ it("waits while the person records, and never hides that", async () => {
 it("asks before it leaves a section with words half written in it", async () => {
   const kim = await teammate(); await kim.share("k1", CONTENT);
   await show(scopeOf("Sam"));
-  await press("Voice settings"); await press("More voice options");
+  await press("Voice settings"); await press("Open Words and snippets");
   const box = root.querySelector<HTMLInputElement>('[aria-label="When Voice hears"]'); if (!box) throw new Error(said());
   await act(() => { box.value = "Pria"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await askFor(KEY);
   expect(box.isConnected).toBe(true); expect(box.value).toBe("Pria"); expect(said()).toContain("A handoff is waiting. Opening it clears what you are writing here.");
   await press("Open the handoff");
   expect(said()).toContain("Who owns the rota?"); expect(said()).not.toContain("A handoff is waiting");
+});
+
+it("opens it straight away over what is typed on Talk, which is still there afterwards", async () => {
+  const kim = await teammate(); await kim.share("k1", CONTENT);
+  await show(scopeOf("Sam"));
+  await write("Book the lift"); await askFor(KEY);
+  expect(said()).toContain("Who owns the rota?"); expect(said()).not.toContain("clears what you are writing");
+  await press("Talk"); expect(root.querySelector("textarea")?.value).toBe("Book the lift");
 });

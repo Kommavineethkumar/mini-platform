@@ -43,15 +43,15 @@ describe("ask me first for all of it, the data", () => {
     expect(plan.stay.map((x) => x.line.id)).toEqual(["harness:h1:0", "rule:r3"]);
     expect(askFirstStayText(plan.stay)).toBe("This leaves 2 permissions: Codex on Run programs (removing it ends the agent, so do it in What you've allowed) and Agent on Network (set by your organisation).");
     expect(askFirstStayText([])).toBe("");
-    expect(askFirstLabel(plan)).toBe("Revoke 2 permissions so agents ask before they use Vault and Other apps' actions. You can undo it for 10 minutes.");
+    expect(askFirstLabel(plan)).toBe("Revoke 2 permissions so agents ask before they use Vault and Other apps. You can undo it for 10 minutes.");
     expect(askFirstPlan({})).toEqual({ strike: [], stay: [] });
   });
 
   it("says what a press did and what its Undo put back, in plain words", () => {
     const { strike } = askFirstPlan(holds());
-    expect(askFirstStruckText(strike)).toBe("Agents will ask before they use Vault and Other apps' actions. 2 permissions revoked.");
+    expect(askFirstStruckText(strike)).toBe("Agents will ask before they use Vault and Other apps. 2 permissions revoked.");
     expect(askFirstStruckText(strike.slice(0, 1))).toBe("Agent will ask before it uses Vault. 1 permission revoked.");
-    expect(askFirstRestoredText(strike, 2)).toBe("Put back 2 permissions. Agents can use Vault and Other apps' actions without asking again.");
+    expect(askFirstRestoredText(strike, 2)).toBe("Put back 2 permissions. Agents can use Vault and Other apps without asking again.");
     expect(askFirstRestoredText(strike.slice(0, 1), 2, "Gone.")).toBe("Put back 1 of 2 permissions. Agent can use Vault without asking again. Gone.");
     expect(askFirstRestoredText([], 2, "Gone.")).toBe("Nothing was put back. Gone.");
     expect(ASK_FIRST_UNDO_MS).toBe(600_000);
@@ -114,7 +114,7 @@ describe("Ask me first for all of it", () => {
     const { api, calls } = fakeApi();
     const { navigate } = await mount(api);
     const press = byText("Ask me first for all of it");
-    expect(press.title).toBe("Revoke 2 permissions so agents ask before they use Vault and Other apps' actions. You can undo it for 10 minutes.");
+    expect(press.title).toBe("Revoke 2 permissions so agents ask before they use Vault and Other apps. You can undo it for 10 minutes.");
     expect(q('[data-testid="touch-ask-first-stay"]')?.textContent).toContain("Codex on Run programs");
     act(() => { byText("See what you've allowed").click(); });
     expect(navigate).toHaveBeenCalledWith("settings", { section: "agent", row: "trust" });
@@ -128,7 +128,7 @@ describe("Ask me first for all of it", () => {
     act(() => { byText("Ask me first for all of it").click(); });
     await flush();
     expect(calls).toEqual(["strike rule:r1", "strike rule:r2"]);
-    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Vault and Other apps' actions. 2 permissions revoked.", expect.objectContaining({ action: "Undo" }));
+    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Vault and Other apps. 2 permissions revoked.", expect.objectContaining({ action: "Undo" }));
     expect(q('[data-testid="touch-ask-first-done"]')?.textContent).toContain("You can undo this for 10 minutes");
     // Nothing strikable is left, so the press goes; the harness's and the organisation's yes still stand on the map.
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Ask me first for all of it")).toBe(false);
@@ -137,7 +137,7 @@ describe("Ask me first for all of it", () => {
     act(() => { byLabel("Undo: put back the 2 permissions you just revoked").click(); });
     await flush();
     expect(calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1", "restore rule:r2"]);
-    expect(notify).toHaveBeenLastCalledWith("Put back 2 permissions. Agents can use Vault and Other apps' actions without asking again.");
+    expect(notify).toHaveBeenLastCalledWith("Put back 2 permissions. Agents can use Vault and Other apps without asking again.");
     expect(q('[data-testid="touch-ask-first-done"]')).toBeNull();
     expect(q('.cmap-tile[data-cap="vault"]')?.getAttribute("data-state")).toBe("lit");
     // The toast's Undo for the same press does nothing more.
@@ -157,7 +157,7 @@ describe("Ask me first for all of it", () => {
     await flush();
     expect(calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1", "restore rule:r2"]);
     const said = notify.mock.lastCall?.[0] as string;
-    expect(said).toMatch(/^Put back 1 of 2 permissions\. Claude Code can use Other apps' actions without asking again\. This permission reached its end after you removed it/);
+    expect(said).toMatch(/^Put back 1 of 2 permissions\. Claude Code can use Other apps without asking again\. This permission reached its end after you removed it/);
     expect(root.textContent).toContain("reached its end after you removed it");
   });
 
@@ -170,7 +170,7 @@ describe("Ask me first for all of it", () => {
     expect(root.textContent).toContain("Mini couldn't reach the host.");
     expect(notify).toHaveBeenCalledWith("Agent will ask before it uses Vault. 1 permission revoked.", expect.objectContaining({ action: "Undo" }));
     // r2 still stands, so the press is offered again for it alone.
-    expect(byText("Ask me first for all of it").title).toBe("Revoke 1 permission so agents ask before they use Other apps' actions. You can undo it for 10 minutes.");
+    expect(byText("Ask me first for all of it").title).toBe("Revoke 1 permission so agents ask before they use Other apps. You can undo it for 10 minutes.");
     act(() => { byLabel("Undo: put back the permission you just revoked").click(); });
     await flush();
     expect(calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1"]);

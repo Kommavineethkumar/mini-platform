@@ -3,9 +3,11 @@
 import { describe, expect, it } from "vitest";
 import type { SourceRef } from "@mini/sdk";
 import { parseLaunch } from "../../agent/src/core/launch";
+import { codeMarkdown } from "../../notes/src/code/block";
 import { docCitation, parseCapture } from "../../notes/src/capture/capture";
 import { provenanceLine } from "../../notes/src/core";
-import { agentParams, boardWords, notesParams, ownWords, sourceLine, type WordsBoard } from "../src/boardWords";
+import { askParams } from "../src/askSources";
+import { agentParams, boardWords, ownWords, sourceLine, type WordsBoard } from "../src/boardWords";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { sourceOf } from "../src/shapeSource";
 import { Layout } from "../src/spatial";
@@ -27,6 +29,9 @@ describe("a source line", () => {
     expect(sourceLine(PDF)).toBe(docCitation(must(parseCapture({ capture: { title: "Cells", path: "papers/cells.pdf", page: 3, app: "Reader" } }))));
     expect(sourceLine({ kind: "document", path: "a.pdf" })).toBe("> — Source: a.pdf · via Reader");
     expect(sourceLine({ kind: "page", url: "https://www.tideline.example/" })).toBe("> — Source: [tideline.example](https://www.tideline.example/) · via Browser");
+    const code = { kind: "file" as const, path: "src/a.ts", line: 3, to: 5, title: "run [x]" };
+    expect(sourceLine(code)).toBe("> — Source: run (x) · src/a.ts, lines 3–5 · via Editor");
+    expect(sourceLine(code)).toBe(codeMarkdown({ code: "a", source: code, via: "Editor" }).split("\n").at(-1));
     expect(sourceLine({ kind: "note", id: "n1", title: "Ideas" })).toBe("> — Source: Ideas · via Notes");
     expect(sourceLine({ kind: "chat", id: "c1" })).toBe("> — Source: A chat · via Agent");
   });
@@ -89,11 +94,6 @@ describe("the note", () => {
     expect(w.markdown.length).toBeLessThan(1100);
   });
 
-  it("opens Notes' own sheet, which reads it whole", () => {
-    const w = must(boardWords(board, ["a:1"], { max: 90_000 })), read = must(parseCapture(notesParams(w)));
-    expect(read).toMatchObject({ title: "Coffee", pageText: w.markdown, app: "Canvas", prefer: "page" });
-  });
-
   it("goes to the Agent as an outline and the places it came from, each with its source, and sends nothing", () => {
     const own = boardOf({ "a:1": box("sticky", "roasted", 0, 0, { source: PAGE }), "a:2": box("sticky", "ATP", 0, 200, { source: PDF }), "a:3": box("sticky", "again", 0, 400, { source: { ...PAGE, quote: "again" } }) });
     const p = agentParams(must(boardWords(own, ["a:1", "a:2", "a:3"], { max: 30_000 })));
@@ -103,5 +103,18 @@ describe("the note", () => {
     expect(p.attachments[2]).toMatchObject({ from: PDF });
     const launch = parseLaunch(p);
     expect([launch.attachments.length, launch.send, launch.prefill]).toEqual([3, false, ""]);
+  });
+
+  it("goes as a set to answer from when it came from somewhere, and as it always did when it did not (askSources.ts)", () => {
+    const own = boardOf({ "a:1": box("sticky", "mine", 0, 0), "a:2": box("sticky", "ATP", 0, 200, { source: PDF }), "a:3": box("sticky", "roasted", 0, 400, { source: PAGE }) });
+    const ask = askParams(must(boardWords(own, ["a:1", "a:2", "a:3"], { max: 30_000 })), "Cells"), launch = parseLaunch(ask.params);
+    expect([ask.left, launch.askedIn, launch.send]).toEqual(["", { app: "canvas", title: "Cells" }, false]);
+    // The shapes' own words are whole, so only the sources say how much of them there is.
+    expect(launch.attachments.map((a) => [a.label, a.part, a.from?.kind])).toEqual([["Canvas · Ideas from the board", undefined, undefined], ["Cells", "quote", "document"], [PAGE.title, "quote", "page"]]);
+    expect(launch.attachments[0]?.text).toContain("- mine");
+    const many = boardOf(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`b:${i}`, box("sticky", `n${i}`, 0, i * 200, { source: { kind: "page", url: `https://a.example/${i}`, quote: `n${i}` } })])));
+    expect(askParams(must(boardWords(many, [...many.doc.keys()], { max: 30_000 })), "B").left).toBe("2 sources did not fit: a question takes 5.");
+    const plain = must(boardWords(own, ["a:1"], { max: 30_000 }));
+    expect(askParams(plain, "Cells")).toEqual({ params: agentParams(plain), left: "" });
   });
 });

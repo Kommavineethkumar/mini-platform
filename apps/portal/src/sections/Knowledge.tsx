@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SaysFound, SearchBox, confirmDialog, run, say, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
   ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
   refreshedLine, treeChanges,
@@ -65,7 +65,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     baseline.current = null;
     if (tree.error || !tree.data || tree.data === before) return;
     const changed = treeChanges(before, tree.data);
-    if (changed !== null) setRefreshed({ path: tree.data.path, text: refreshedLine(changed) });
+    if (changed !== null) { const text = refreshedLine(changed); setRefreshed({ path: tree.data.path, text }); say(text); }
   }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
@@ -162,7 +162,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
               {note && <Note icon="clock">{note}</Note>}
               {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
               {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
-              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
+              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty" sub="Files added to it in the knowledge repository show up here after the next refresh." /> : (
                 <>
                   {t.folders.length > 0 && (
                     <ul class="portal-list" aria-label="Folders">
@@ -220,7 +220,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
               </span>
               {e.snippet !== undefined && e.snippet !== "" && <span style={{ display: "block", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.snippet}</span>}
             </span>
-            {entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+            <span class="pt-row-tags">{entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}</span>
           </button>
         </li>
       ))}
@@ -232,8 +232,9 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
   const initialTick = useRef(tick).current;
   const res = useResource(() => tick === initialTick ? api.knowledgeSearch(org, term)
     : api.checkKnowledgeSearch(account, org, term), [account, org, term, tick]);
-  if (settling) return <p class="muted" role="status">Preparing your search…</p>;
-  return (
+  if (settling) return <><p class="muted" role="status">Preparing your search…</p><SaysFound text="" /></>;
+  const found = currentRead(res).data?.results.length;
+  return (<>
     <Async res={currentRead(res)} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
@@ -242,7 +243,8 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
         </div>
       )}
     </Async>
-  );
+    <SaysFound text={found === undefined ? "" : found ? `${plural(found, "result")} found` : "No results"} />
+  </>);
 }
 
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: (event: MouseEvent) => void; onFolder: () => void }) {
@@ -253,7 +255,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
   }, [org, path, tick]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
+      <div><Button class="pt-flush" icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
       <Async res={currentRead(res)}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
@@ -272,7 +274,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                 </div>
               </div>
               {parentPath(entry.path) && <div>
-                <Button icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
+                <Button class="pt-flush" icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
               </div>}
               {entry.kind === "link" && entry.url && (
                 <div style={{ overflowWrap: "anywhere" }}>

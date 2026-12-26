@@ -21,7 +21,8 @@ export function CiteSection({ api, onCopy }: { api: CiteApi; onCopy: () => void 
       <h3>Citation</h3>
       {editing ? <CiteForm api={api} onDone={() => setEditing(false)} /> : <>
         <p class={api.style === "bibtex" ? "cite-text code" : "cite-text"}>{api.text()}</p>
-        {missing.length > 0 && <p class="cite-hint">{api.own ? `There is no ${missing.join(" or ")} yet.` : `The PDF does not say its ${missing.join(" or ")}. You can add ${missing.length > 1 ? "them" : "it"}.`}</p>}
+        {missing.length > 0 && <p class="cite-hint">{api.own || api.given ? `There is no ${missing.join(" or ")} yet.` : `The PDF does not say its ${missing.join(" or ")}. You can add ${missing.length > 1 ? "them" : "it"}.`}</p>}
+        {api.given && <p class="cite-hint">These details come from the references file you brought in.</p>}
         <div class="cite-acts">
           <Button icon="copy" size="sm" onClick={onCopy}>Copy citation</Button>
           <Button size="sm" kind="ghost" class="cite-edit" onClick={() => setEditing(true)}>Edit details</Button>
@@ -66,7 +67,7 @@ function CiteForm({ api, onDone }: { api: CiteApi; onDone: () => void }) {
       <div class="cite-acts">
         <Button kind="primary" size="sm" type="submit" disabled={busy}>Save details</Button>
         <Button size="sm" kind="ghost" onClick={onDone}>Cancel</Button>
-        {api.own && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void keep(null)}>Use what the PDF says</Button>}
+        {(api.own || api.given) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void keep(null)}>Use what the PDF says</Button>}
       </div>
     </form>
   );

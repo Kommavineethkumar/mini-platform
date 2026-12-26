@@ -13,7 +13,7 @@
 .tidy-count { flex: 0 1 auto; min-width: min-content; text-align: right; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .tidy-exists::after { content: " · "; }
 .tidy-group > ul { margin: 0 0 0 calc(var(--sp-4) + var(--sp-15)); padding: 0; list-style: none; }
-.tidy-group li { min-width: 0; padding: var(--sp-05) 0; content-visibility: auto; contain-intrinsic-size: auto 26px; }
+.tidy-group li { min-width: 0; padding: var(--sp-05) 0; content-visibility: auto; contain-intrinsic-size: auto calc(22px * var(--text-scale)); }
 .tidy-group .mini-check { min-width: 0; }
 .tidy-head > .mini-check { flex: none; margin-right: calc(var(--sp-2) * -1); /* its words are for screen readers here, so they take no room */ }
 /* A file that cannot go keeps readable words; only its box dims. */

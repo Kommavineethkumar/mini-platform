@@ -16,8 +16,12 @@ function codes(lengths: ArrayLike<number>): Codes {
 }
 const FIXED = { lit: codes([...Array(288).keys()].map((i) => (i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8))), dist: codes(Array(30).fill(5)) };
 
-/** `most`: more than this is no honest list. What was read before a cut end is given back. */
-export function inflate(src: Uint8Array, most: number): Uint8Array {
+const LATE = "It takes too long to read.";
+/** Throws once the clock is past `until`: a file made to never finish ends there. */
+export const inTime = (until: number | undefined): void => { if (until !== undefined && Date.now() > until) throw new PdfProblem("slow", LATE); };
+
+/** `most`: more than this is no honest list. `until`: when to give up, by the clock. What was read before a cut end is given back. */
+export function inflate(src: Uint8Array, most: number, until?: number): Uint8Array {
   let at = 0, bits = 0, held = 0, out = new Uint8Array(Math.min(most, Math.max(1024, src.length * 4))), used = 0;
   // The two bytes of zlib in front.
   if (((src[0] ?? 0) & 15) === 8 && (((src[0] ?? 0) << 8) | (src[1] ?? 0)) % 31 === 0) at = 2;
@@ -38,7 +42,9 @@ export function inflate(src: Uint8Array, most: number): Uint8Array {
     }
     throw END;
   };
+  let looked = 0;
   const room = (n: number) => {
+    if (until !== undefined && (++looked & 0x3fff) === 0) inTime(until);
     if (used + n <= out.length) return;
     if (used + n > most) throw new PdfProblem("large", "It unpacks to more than Files can hold.");
     const more = new Uint8Array(Math.min(most, Math.max(used + n, out.length * 2)));

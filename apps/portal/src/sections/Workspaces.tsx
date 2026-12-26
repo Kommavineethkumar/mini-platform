@@ -1,6 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
+import { Button, Dialog, IconButton, LinkButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
+import { NewerNote, SAVED_FIRST } from "../newer";
 import * as api from "../portal";
 import { Async, EmptyState, MoreMenu, Page, SaysFound, SearchBox, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can, WS_ROLES } from "../perms";
@@ -73,6 +75,8 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const workspaceName = ws ? displayNames.get(ws.id) ?? ws.name : "";
   const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
   const linkedWorkspaceNotice = <p class="muted" role="status">This workspace isn’t in your current list.</p>;
+  /** What a row says when nobody wrote what the workspace is for: how much is in it. */
+  const holds = (id: string) => { const n = s.org.workspaces.find((w) => bare(w.id) === bare(id))?.projects?.length ?? 0; return n ? plural(n, "project") : ""; };
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
   const sessionRole = ws && myRole(ws.id);
   // A linked member view can have a newer membership directory than the session tree.
@@ -137,7 +141,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                     <Tile icon="layers" size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}><span class="ell" title={`Short name used in links: ${w.slug}`} style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{displayNames.get(w.id) ?? w.name}</span>{project
                       ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>Project: {project}</span>
-                      : w.description ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.description}</span> : null}</span>
+                      : w.description || holds(w.id) ? <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.description || holds(w.id)}</span> : null}</span>
                   </button>
                 </li>
               ))}
@@ -169,10 +173,13 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                   )}
                 </div>
 
-                {(ws.description || ws.leadUserId) && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: -10 }}>
-                    {ws.description && <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>}
+                {(ws.description || ws.leadUserId || staffs || (manage && sessionRole)) && (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-2)", marginTop: -10 }}>
+                    {ws.description ? <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>
+                      : staffs && <p class="muted" style={{ margin: 0 }}>Nobody has said what this workspace is for. <LinkButton size="inline" onClick={() => setDlg({ kind: "team", ws })}>Say what it is for</LinkButton></p>}
                     {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
+                    {/* The people who are in it have a home for its apps, projects and tasks. This page is who and what for. */}
+                    {manage && sessionRole && <LinkButton onClick={() => s.go("projects", { openWorkspace: bare(ws.id), at: String(Date.now()) })}>See its apps, projects and tasks</LinkButton>}
                   </div>
                 )}
 
@@ -233,25 +240,40 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
           await refresh();
         }); return ok; }} />}
       {dlg?.kind === "renameWs" && <NameDialog title="Rename workspace" initialName={dlg.ws.name} initialSlug={dlg.ws.slug} confirmLabel="Save" onClose={() => setDlg(null)}
-        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchWorkspace(bare(dlg.ws.id), v), refresh)} />}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}`, fail: renamedFirst(dlg) }, () => api.patchWorkspace(bare(dlg.ws.id), renamed({ ...dlg.ws, name: nameShown(dlg, dlg.ws.name) }, v), { name: nameShown(dlg, dlg.ws.name) }), refresh)} />}
       {dlg?.kind === "team" && <TeamDialog ws={dlg.ws} onClose={() => setDlg(null)} onSaved={refresh} />}
       {dlg?.kind === "newProject" && <NameDialog title={`New project in ${dlg.ws.name}`} confirmLabel="Create project" onClose={() => setDlg(null)}
         onSubmit={(v) => run({ done: `${v.name} created` }, () => api.createProject(bare(dlg.ws.id), v), refresh)} />}
       {dlg?.kind === "renameProject" && <NameDialog title="Rename project" initialName={dlg.p.name} initialSlug={dlg.p.slug} confirmLabel="Save" onClose={() => setDlg(null)}
-        onSubmit={(v) => run({ done: `Renamed to ${v.name}` }, () => api.patchProject(bare(dlg.p.id), v), refresh)} />}
+        onSubmit={(v) => run({ done: `Renamed to ${v.name}`, fail: renamedFirst(dlg) }, () => api.patchProject(bare(dlg.p.id), renamed({ ...dlg.p, name: nameShown(dlg, dlg.p.name) }, v), { name: nameShown(dlg, dlg.p.name) }), refresh)} />}
 
       {projectSheet && (
         <Sheet title={projectSheet.p.name} sub={`Project in ${projectSheet.ws.name}`} onClose={() => setProjectSheet(null)}>
-          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} editable={s.isAdmin || myRole(projectSheet.ws.id) === "admin" || projectSheet.p.role === "manager"} leadUserId={projectSheet.p.leadUserId} />
+          <MembershipEditor kind="project" id={bare(projectSheet.p.id)} workspace={{ id: bare(projectSheet.ws.id), name: projectSheet.ws.name }} editable={s.isAdmin || myRole(projectSheet.ws.id) === "admin" || projectSheet.p.role === "manager"} leadUserId={projectSheet.p.leadUserId} />
         </Sheet>
       )}
     </Page>
   );
 }
 
+/** Only what was changed: the name or the short name that somebody else gave it meanwhile stays. */
+const renamed = (was: { name: string; slug: string }, now: { name: string; slug: string }): { name?: string; slug?: string } => ({ ...(now.name !== was.name ? { name: now.name } : {}), ...(now.slug !== was.slug ? { slug: now.slug } : {}) });
+/** The name a rename starts from: the one the dialog opened with, or a teammate's newer one once the person was told it. */
+const toldNames = new WeakMap<object, string>();
+const nameShown = (dlg: object, opened: string) => toldNames.get(dlg) ?? opened;
+const renamedFirst = (dlg: object) => (e: unknown) => {
+  const now = newerValues(e)?.name;
+  if (typeof now !== "string") return undefined;
+  toldNames.set(dlg, now);
+  return `A teammate renamed it to “${now}” first. Save again to use your name instead.`;
+};
+
 /** What the team does and who leads it. The lead is one of the workspace's members. */
 function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; onSaved: () => Promise<void> }) {
   const members = useResource(() => api.scopeMembers("workspace", bare(ws.id)), [ws.id]);
+  // What the edits are compared with: the team as it opened, or a teammate's newer value once it was shown.
+  const [from, setFrom] = useState({ description: ws.description ?? "", leadUserId: ws.leadUserId ?? "" });
+  const [newer, setNewer] = useState<(keyof typeof from)[]>([]);
   const [form, showForm] = useState({ description: ws.description ?? "", lead: ws.leadUserId ?? "" });
   const currentForm = useRef(form);
   const [busy, setBusy] = useState(false);
@@ -273,8 +295,8 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
   const cancel = () => { if (!writing.current) close(); };
   const bodyOf = ({ description, lead }: typeof form) => {
     const body: { description?: string; leadUserId?: string | null } = {};
-    if (description.trim() !== (ws.description ?? "")) body.description = description.trim();
-    if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
+    if (description.trim() !== from.description) body.description = description.trim();
+    if (lead !== from.leadUserId) body.leadUserId = lead || null;
     return body;
   };
   const dismiss = () => {
@@ -293,13 +315,23 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
     writing.current = true;
     setBusy(true);
     try {
-      if (await run({ done: `Saved ${ws.name}` }, () => api.patchWorkspace(bare(ws.id), body), onSaved)) close();
+      const base = { ...("description" in body ? { description: from.description } : {}), ...("leadUserId" in body ? { leadUserId: from.leadUserId || null } : {}) };
+      if (await run({ done: `Saved ${ws.name}`, fail: e => {
+        const now = newerValues(e);
+        if (!now || !active.current) return undefined;
+        const keys = (["description", "leadUserId"] as const).filter(key => key in now);
+        setFrom(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, String(now[key] ?? "")])) }));
+        setNewer(keys);
+        return SAVED_FIRST;
+      } }, () => api.patchWorkspace(bare(ws.id), body, base), onSaved)) close();
     } finally { writing.current = false; if (active.current) setBusy(false); }
   };
   return (
     <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={dismiss}
       footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(bodyOf(form)).length} onClick={() => void save()}>Save team</Button></>}>
       <div role="status">{dismissBlocked && "Unsaved team changes. Choose Save team or Cancel."}</div>
+      <NewerNote rows={newer.map(key => key === "description" ? { label: "What this team does", now: from.description || "empty" }
+        : { label: "Lead", now: from.leadUserId ? members.data?.find(m => m.userId === from.leadUserId)?.name || "another member" : "No lead" })} />
       <div onCompositionStart={() => { if (active.current && !writing.current) composingDescription.current = true; }}
         onCompositionEnd={event => {
           composingDescription.current = false;
@@ -329,7 +361,7 @@ function ProjectsList({ ws, workspaceName, manage, editable, onOpen, onRename, o
   const visible = res.data?.length === 0 && (res.loading || res.error)
     ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
-    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No projects in this workspace yet.</div>}>
+    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No projects in this workspace yet. A project has its own board, people and files.</div>}>
       {(items) => (
         <Rows keys={items.map((p) => p.id)} class="portal-list" role="list" aria-label={`Projects in ${workspaceName}`}>
           {items.map((p, i) => (

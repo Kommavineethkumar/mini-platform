@@ -113,6 +113,30 @@ it("takes a pasted picture while the page is open, and leaves the boxes and othe
   expect(await paste([file(jpeg(300))])).toBe(false);
 });
 
+it("offers to drop a picture where a dropped file arrives, and on Linux says how to choose one instead", async () => {
+  const hint = async (platform: string) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("");
+    await open({ "Asha Rao": false });
+    vi.restoreAllMocks();
+    return root.querySelector<HTMLElement>(".pp-photo")?.title;
+  };
+  expect([await hint("MacIntel"), await hint("Win32")]).toEqual(Array(2).fill("Add a photo. You can also paste a picture, or drop one here"));
+  expect(await hint("Linux x86_64")).toBe("Add a photo. You can also paste a picture");
+  const letGo = async (held: Record<string, string>) => {
+    const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: Object.keys(held), files: [], getData: (type: string) => held[type] ?? "" } });
+    await act(async () => { root.querySelector(".pp")?.dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  // A link and words are no file.
+  expect([await letGo({ "text/uri-list": "https://mini.test" }), await letGo({ "text/plain": "a" })]).toEqual([false, false]);
+  expect(says()).not.toContain("dropped file");
+  expect(await letGo({ "text/uri-list": "", "text/html": "" })).toBe(true);
+  expect(says()).toContain("Linux doesn't hand People a dropped file.");
+  expect(says()).toContain("For a picture, press the photo.");
+  expect(maybe("Choose contacts file")).toBeTruthy();
+});
+
 it("takes a dropped picture for the open person, and a contacts file as before", async () => {
   await open({ "Asha Rao": false });
   await drag("dragenter", [], ["image/png"]);

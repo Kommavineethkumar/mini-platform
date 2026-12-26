@@ -1,10 +1,11 @@
 /* "Ask your notes" (labs): the way in under the search box, and the page in the editor's place. */
-.notes .ask-way { flex: none; padding: 0 var(--sp-15) var(--sp-15); }
 /* One short list with To-dos and Today under it, a row apart as the notes are. */
-.notes .ask-way:has(+ .todo-way) { padding-bottom: 1px; }
 .notes .ask-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
 .notes .ask-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .ask-way .rail-row > .kbd { flex: none; }
+
+/* What the press sends, in sight, since Enter alone does it where a search found nothing. */
+.notes .ask-sends { margin: 0; max-width: 40ch; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); text-align: center; text-wrap: balance; }
 
 .notes .ask-page:focus { outline: none; }
 .notes:not(.compact) .ask-page .bar { padding-left: var(--sp-35); }
@@ -23,7 +24,7 @@
 .notes .ask-q > textarea { width: 100%; height: 100%; resize: none; overflow: hidden; border: 0; border-radius: inherit; background: transparent; color: var(--ink); }
 .notes .ask-q > textarea::placeholder { color: var(--faint); }
 .notes .ask-q > textarea:hover { background: var(--hover); }
-.notes .ask-q > textarea:focus { outline: none; background: transparent; box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); } /* style-ok: the focus ring of the search box (.list-head .inp:focus) */
+.notes .ask-q > textarea:focus { outline: none; background: transparent; box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: the focus ring of the search box (.list-head .inp:focus) */
 .notes.compact .ask-q::after, .notes.compact .ask-q > textarea { font-size: var(--fs-lg); }
 
 .notes .ask-about { margin: var(--sp-2) 0 0; max-width: 64ch; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }

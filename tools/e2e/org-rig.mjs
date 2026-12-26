@@ -9,17 +9,24 @@ import { join as pathJoin } from "node:path";
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 /** A real `mini portal` on loopback (the binary the host is), with Alice, her organisation, a workspace and a project, and the
  *  host's account connected to it. Returns the context and rooms' scope to open an app with (lib.mjs `open`), an ask of the Portal as Alice (`A`), a `stop`,
- *  and `join(host, name)`: a teammate at a computer of their own (another host), who answers with their context and scope. */
+ *  and `join(host, name)`: a teammate at a computer of their own (another host), who answers with their context and scope (and their account
+ *  as their own computer knows it, for `connect(host, person)`: signing in again there). `halt()` and `resume()` stop the Portal and start it
+ *  again on the same data and address, as when nobody can reach it for a while. */
 export async function startOrg(host) {
   const dir = mkdtempSync(pathJoin(tmpdir(), "mini-e2e-org-"));
   mkdirSync(pathJoin(dir, "home"), { recursive: true });
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
-  let log = "";
-  const p = spawn(host.binary, ["portal", "--data", pathJoin(dir, "data"), "--listen", `127.0.0.1:${port}`], { env: { ...process.env, HOME: pathJoin(dir, "home"), MINI_PORTAL_RATE_LIMIT: "off" }, stdio: ["ignore", "pipe", "pipe"] });
-  p.stdout.on("data", (d) => { log += d; }); p.stderr.on("data", (d) => { log += d; });
-  const stop = async () => { if (p.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => { p.once("exit", r); setTimeout(r, 5000); }); } rmSync(dir, { recursive: true, force: true }); };
+  let log = "", p;
+  const launch = async () => {
+    const from = log.length;
+    p = spawn(host.binary, ["portal", "--data", pathJoin(dir, "data"), "--listen", `127.0.0.1:${port}`], { env: { ...process.env, HOME: pathJoin(dir, "home"), MINI_PORTAL_RATE_LIMIT: "off" }, stdio: ["ignore", "pipe", "pipe"] });
+    p.stdout.on("data", (d) => { log += d; }); p.stderr.on("data", (d) => { log += d; });
+    for (const deadline = Date.now() + 20000; !/Mini portal running at/.test(log.slice(from)); await new Promise((r) => setTimeout(r, 100))) if (p.exitCode !== null || Date.now() > deadline) throw new Error(`mini portal did not start:\n${log.slice(-1500)}`);
+  };
+  const halt = async () => { if (p?.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => { p.once("exit", r); setTimeout(r, 5000); }); } };
+  const stop = async () => { await halt(); rmSync(dir, { recursive: true, force: true }); };
   try {
-    for (const deadline = Date.now() + 20000; !/Mini portal running at/.test(log); await new Promise((r) => setTimeout(r, 100))) if (p.exitCode !== null || Date.now() > deadline) throw new Error(`mini portal did not start:\n${log.slice(-1500)}`);
+    await launch();
     const pcall = async (method, path, token, body) => {
       const r = await fetch(`${url}/portal/v1${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
       const text = await r.text(); if (!r.ok) throw new Error(`portal ${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
@@ -56,13 +63,13 @@ export async function startOrg(host) {
         label: { workspace: "Research", org: `acme-${run}`, project: `Atlas ${run}` }, role: person.role,
         capabilities: { canRead: true, canWrite: true, canArrange: true, isPersonal: false }, self: { id: me.id, name: person.name },
       };
-      return { context: { account: acct.id, org, workspace: wsId, project }, collab };
+      return { context: { account: acct.id, org, workspace: wsId, project }, collab, person: { ...person, id: me.id, invite: undefined } };
     };
     const join = async (at, name) => {
       const email = `${name.toLowerCase()}-${run}@org-e2e.test`;
       const invite = (await A("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: [workspace] })).token;
       return connect(at, { email, name, password: randomBytes(12).toString("base64url"), invite, role: "member" });
     };
-    return { A, ...(await connect(host, { ...alice, token: reg.token, role: "owner" })), workspace, project, join, stop };
+    return { A, ...(await connect(host, { ...alice, token: reg.token, role: "owner" })), workspace, project, url, join, connect, halt, resume: launch, stop };
   } catch (e) { await stop(); throw e; }
 }

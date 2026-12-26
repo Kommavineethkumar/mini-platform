@@ -5,7 +5,7 @@ import { api, explain } from "../api";
 import { dayInName } from "../inside/dates";
 import { finishedPage, lookAt, pagePicture, Stopped, type Looked } from "./draw";
 import { WHOLE } from "./geometry";
-import { OutPhoto, PageCard, usePageDrag, type Shown } from "./PageCard";
+import { LeftOut, OutPhoto, PageCard, useLeftOut, usePageDrag, type Shown } from "./PageCard";
 import { PageEditor } from "./PageEditor";
 import { PackMade, type PackFrom } from "./PackMade";
 import { pageFor, writePdf, type Paper, type PdfPage } from "./pdf";
@@ -101,7 +101,7 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
   const focusOn = useRef<string>();
   const focusCard = (path: string | undefined) => [...list.current?.querySelectorAll<HTMLElement>("[data-flip-key]") ?? []].find((el) => el.dataset.flipKey === path)?.querySelector<HTMLElement>("button")?.focus({ preventScroll: false });
   // A card that changes place is taken out of the page and put back, which drops the focus; and the button that leaves a page out goes with it.
-  useLayoutEffect(() => { if (focusOn.current !== undefined) { focusCard(focusOn.current); focusOn.current = undefined; } }, [pack]);
+  useLayoutEffect(() => { if (focusOn.current !== undefined) { focusCard(focusOn.current); focusOn.current = undefined; } }, [pack, open]);
   const move = (path: string, to: number) => {
     const from = pack.pages.findIndex((p) => p.path === path);
     if (from < 0 || to < 0 || to >= pack.pages.length || to === from) return;
@@ -114,7 +114,7 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
     setSaid(`Left out. ${pagesWord(pack.pages.length - 1)} in the PDF`);
     focusOn.current = next?.path;
   };
-  const drag = usePageDrag(list, pack.pages.map((p) => p.path), move);
+  const drag = usePageDrag(list, pack.pages.map((p) => p.path), move), leftOut = useLeftOut(pack.out.map((page) => page.path), waiting > 0);
 
   const make = async () => {
     if (making || waiting || !ready.length || nameProblem(name)) return;
@@ -151,8 +151,9 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
   if (made) return <PackMade {...made} folder={start.folder} onClose={onClose} onUndo={onUndo} onOpen={() => onOpen(made.path)} />;
 
   const editing = ready.find((p) => p.path === open);
+  // Done went to the top of the sheet, away from the page that was looked at.
   if (editing) return <PageEditor key={editing.path} page={editing} at={ready.indexOf(editing)} total={ready.length} small={looked.current.get(editing.path)} photo={shown.get(editing.path)?.photo ?? ""}
-    onChange={(setup) => act((was) => change(was, editing.path, (p) => ({ ...p, setup })))} onGo={(by) => setOpen(ready[ready.indexOf(editing) + by]?.path)} onDone={() => setOpen(undefined)} />;
+    onChange={(setup) => act((was) => change(was, editing.path, (p) => ({ ...p, setup })))} onGo={(by) => setOpen(ready[ready.indexOf(editing) + by]?.path)} onDone={() => { focusOn.current = editing.path; setOpen(undefined); }} />;
 
   const look = lookOf(ready), left = leftWords(start.left ?? []), full = pack.pages.length >= MAX_PAGES, nothing = !pack.pages.length;
   const failed = pack.pages.length - ready.length - waiting;
@@ -166,7 +167,7 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
   </div>;
 
   return <Sheet title="Make a PDF from photos" sub="Papers are found, straightened and cleaned on this device. The photos stay as they are." width={640} scrim onClose={making ? halt : onClose} footer={footer}>
-    <span class="sr-only" role="status">{said || (waiting ? "Looking at the photos" : making ? "Making the PDF" : "")}</span>
+    <span class="sr-only" role="status">{said || (waiting ? "Looking at the photos" : making ? "Making the PDF" : nothing ? "" : `${pagesWord(ready.length)} ready`)}</span>
     {trouble && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
     {left && <Banner tone="info">{left}</Banner>}
     {!nothing && <div class="papers-bar">
@@ -180,10 +181,9 @@ export function PapersSheet({ start, save, onClose, onUndo, onOpen }: {
         onOpen={() => { if (!drag.justDropped()) setOpen(page.path); }} onTurn={() => { act((was) => change(was, page.path, turnPage)); setSaid(`${page.name} turned`); }} onOut={() => out(page.path)} onMove={(to) => { focusOn.current = page.path; move(page.path, to); }} />)}
     </ul>
     {!nothing && <p class="papers-hint">{failed ? `${failed === 1 ? "1 photo" : `${failed} photos`} could not be opened and will not be in the PDF. ` : ""}Press a page to set its corners.{pack.pages.length > 1 ? " Drag pages to change their order, or press Shift and an arrow key." : ""}</p>}
-    {pack.out.length > 0 && <section class="papers-out" aria-label="Not in the PDF">
-      <h3>Not in the PDF<span>{full ? `A PDF holds up to ${MAX_PAGES} pages.` : "Press a photo to add it."}</span></h3>
-      <ul>{pack.out.map((page) => <OutPhoto key={page.path} page={page} photo={shown.get(page.path)?.photo} disabled={full || !!making} onAdd={() => { act((was) => putIn(was, page.path)); setSaid(`${page.name} is in the PDF`); }} />)}</ul>
-    </section>}
+    <LeftOut motion={leftOut} label="Not in the PDF" title="Not in the PDF" says={full ? `A PDF holds up to ${MAX_PAGES} pages.` : "Press a photo to add it."} some={pack.out.length > 0}>
+      {pack.out.map((page) => <OutPhoto key={page.path} page={page} photo={shown.get(page.path)?.photo} disabled={full || !!making} onAdd={() => { act((was) => putIn(was, page.path)); setSaid(`${page.name} is in the PDF`); }} />)}
+    </LeftOut>
     {!nothing && <Disclosure title="More options">
       <div class="papers-size"><span id="papers-size">Paper size</span><Segmented kind="choice" label="Paper size" items={SIZES} value={paper} onChange={setPaper} />
         <p>{paper === "auto" ? "Each page keeps its own shape: A4 or Letter where the paper is that, and a receipt stays long and narrow." : `Every page is ${paper === "a4" ? "A4" : "Letter"}. A paper of another shape stands in the middle.`}</p></div>

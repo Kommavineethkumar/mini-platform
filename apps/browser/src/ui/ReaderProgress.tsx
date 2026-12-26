@@ -5,7 +5,8 @@ import "./ReaderProgress.css";
 
 /**
  * A thin line across the top of the Reader that fills as the article is read, and a "Back to top" pill once the reader is
- * more than a screen down, with a quiet "N min left" beside it. Follows `target`'s scroll.
+ * more than a screen down, with a quiet "N min left" beside it. The lane is the width the row has to itself; where the article
+ * leaves no margin for the pill, the row becomes a plain strip across it (ReaderProgress.css). Follows `target`'s scroll.
  */
 export function ReaderProgress({ target, minutes, focusStart }: { target(): HTMLElement | null; minutes?: number; focusStart(): void }) {
   const bar = useRef<HTMLDivElement>(null);
@@ -55,9 +56,11 @@ export function ReaderProgress({ target, minutes, focusStart }: { target(): HTML
         <div ref={fill} class="reader-progress-fill" style={{ transform: "scaleX(0)" }} />
       </div>
       {down && (
-        <div class="reader-top-row">
-          {left > 0 && <span class="reader-left" aria-hidden="true">{left} min left</span>}
-          <button type="button" class="reader-top" onClick={toTop}>Back to top</button>
+        <div class="reader-top-lane">
+          <div class="reader-top-row">
+            {left > 0 && <span class="reader-left" aria-hidden="true">{left} min left</span>}
+            <button type="button" class="reader-top" onClick={toTop}>Back to top</button>
+          </div>
         </div>
       )}
     </div>

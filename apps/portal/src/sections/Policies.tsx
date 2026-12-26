@@ -1,14 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
 import * as api from "../portal";
-import { Async, ErrorState, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
+import { Async, Note, Page, confirmDialog, problemsSaid, run, toast, useBusy, useResource, useSaidWith, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
 import { Fold, ShowMore } from "../fold";
-import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, draftWaits, formToJson, jsonToForm, namedProblems, policyDelta, ruleProblem, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, draftWaits, formToJson, jsonToForm, namedProblems, policyDelta, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
+import { unreadSites } from "../policyRead";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 import { fmtBytes } from "../collab";
@@ -94,6 +96,18 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   // Before the page can be pressed: a passive effect could run after the first change and take it back.
   useLayoutEffect(() => setValues(initial.values), [initial]);
 
+  // The version the edits are made from: the draft as read (else the published one), or a teammate's newer one once it was shown.
+  const readAt = (draft ?? published)?.publishedAt ?? (draft || published ? undefined : 0);
+  const [met, setMet] = useState<{ at: number; json: unknown }>();
+  useLayoutEffect(() => setMet(undefined), [readAt]);
+  const savedFirst = (e: unknown) => {
+    const now = newerValues(e)?.policy as { publishedAt?: number; json?: unknown } | null | undefined;
+    if (!now || typeof now.publishedAt !== "number") return undefined;
+    setMet({ at: now.publishedAt, json: now.json });
+    return "Not done: a teammate saved a draft of this first. Look at it, then try again.";
+  };
+  const seen = met?.at ?? readAt;
+
   const errors = validate(area, values);
   const current = formToJson(area, values, initial.extra);
   const baseline = formToJson(area, initial.values, initial.extra);
@@ -114,7 +128,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
       body: `The draft goes back to the rules in force now${n ? `, dropping ${plural(n, "change")}` : ""}${dirty ? " and your unsaved edits" : ""}. Nothing changes for members until someone publishes again.`,
       confirmLabel: "Restore published version",
     }))) return;
-    await wrap(() => run({ done: `Draft reset to published v${published.version}` }, () => api.saveDraftPolicy(org, area, published.json), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
+    await wrap(() => run({ done: `Draft reset to published v${published.version}`, fail: savedFirst }, () => api.saveDraftPolicy(org, area, published.json, seen), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
   };
 
   // Said once, here: the fields themselves only carry their error, so editing one is not talked over.
@@ -129,7 +143,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     if (JSON.stringify(json) === JSON.stringify(baseline)) return;
     savingDraft.current = true;
     try {
-      await wrap(() => run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, json), onChanged));
+      await wrap(() => run({ done: "Draft saved", fail: savedFirst }, () => api.saveDraftPolicy(org, area, json, seen), onChanged));
     } finally { savingDraft.current = false; }
   };
 
@@ -167,13 +181,16 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
           {pending ? ` · Draft: ${plural(changes.length, "change")}` : ""}
           {dirty ? " · Unsaved edits" : ""}
         </span>
-        <span style={{ flex: 1 }} />
-        {editable && <>
+        {editable && <span class="pt-headacts">
           <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { sayWhat(values); return; } setPublishing(true); }}>Publish…</Button>
-        </>}
+        </span>}
       </div>
-      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
+      {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published.version}. Publish it, or restore the published version to start again.</Note>}
+      {met && <Note icon="warn" tone="warn">
+        A teammate saved a draft of this while you had it open. What you see below is still yours. Saving or publishing again uses yours instead of theirs, which has:
+        <ChangeList changes={policyDelta(area, startJson, met.json)} />
+      </Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
@@ -197,7 +214,10 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
       {publishing && (
         <PublishDialog area={area} version={nextVersion} changes={changes} first={!published} members={s.badges.members || s.people.length} onClose={() => setPublishing(false)}
           onPublish={async (note) => {
-            const ok = await run({ done: `${AREAS.find((a) => a.id === area)!.label} policy v${nextVersion} published` }, async () => { if (dirty || !draft) await api.saveDraftPolicy(org, area, current); return api.publishPolicy(org, area, note); }, onChanged);
+            const ok = await run({ done: `${AREAS.find((a) => a.id === area)!.label} policy v${nextVersion} published`, fail: e => { const said = savedFirst(e); if (said) setPublishing(false); return said; } }, async () => {
+              const at = dirty || !draft || met ? (await api.saveDraftPolicy(org, area, current, seen))?.policy?.publishedAt : seen;
+              return api.publishPolicy(org, area, note, at);
+            }, onChanged);
             if (ok) setPublishing(false);
           }} />
       )}
@@ -229,7 +249,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void publish()}>Publish v{version}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Impact</div>
-        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
+        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Accounts. Agent work already running keeps the rules it started with.</div>
       </div>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
@@ -259,7 +279,9 @@ function enforceNote(area: PolicyArea, key: string) {
 export function FieldRow({ area, f, first, value, onChange, error, disabled, hideNote = false, changes = [] }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean; hideNote?: boolean; /** What this setting will be once published, where that differs from now. */ changes?: PolicyDelta[] }) {
   // A setting that nothing applies yet says so beside itself: turning it on would look like it worked.
   const idle = hideNote && enforcerOf(area, f.key) === "none";
-  const note = <>{!hideNote && enforceNote(area, f.key)}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
+  // A list published another way than with this form may hold what Mini can't read.
+  const unread = area === "agent" && f.key === "domains" ? unreadSites((value as string[]) ?? []) : "";
+  const note = <>{!hideNote && enforceNote(area, f.key)}{unread && <div class="portal-policy-change">{unread} Write a site as example.com, or *.example.com for the sites under it.</div>}{idle && <div>Saved, but not in effect yet.</div>}{changes.length > 0 && f.kind !== "rules" && <div class="portal-policy-change">Will change: {changes.map(changeWords)}</div>}</>;
   const id = useId(), subId = `${id}-s`, errId = `${id}-e`;
   const sub = <><div id={subId}>{f.sub}{note}</div>{error && <div id={errId} style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
@@ -360,7 +382,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
           ))}
         </Rows>
       )}
-      {error && <div class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       {editing !== null && !disabled && <RuleDialog key={editing} rule={rules[editing]} others={rules.filter((_, i) => i !== editing).map((r) => r.action)} onClose={() => setEditing(null)} onSave={save} />}
     </div>
   );

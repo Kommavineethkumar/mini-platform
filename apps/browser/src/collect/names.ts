@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): names. What a file is called when it is kept, from the words of its link and never from
+// Save what's on this page (`labsCollect`): names. What a file is called when it is kept, from the words of its link and never from
 // where those words would lead. The rules for a safe name mirror apps/files/src/zip/paths.ts, which Files holds this to again
 // (apps/files/src/pageFiles.ts): nothing unseen, nothing that turns text around, no path, no name a computer keeps for itself. Pure.
 

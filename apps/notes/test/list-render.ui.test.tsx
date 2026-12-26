@@ -10,19 +10,19 @@ const notes = Array.from({ length: COUNT }, (_, i) => {
 });
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
+  search: vi.fn(async () => [] as unknown[]),
   create: vi.fn(),
-  update: vi.fn(async (_id: string, _patch: { text?: string }) => ({}) as any),
+  update: vi.fn(async (_id: string, _patch: { text?: string }) => ({}) as unknown),
   remove: vi.fn(),
   restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
 /** Per-row work the list does while it renders: the preview text and the relative time. */
 const rowWork = vi.hoisted(() => ({ previewOf: vi.fn(), ago: vi.fn() }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>() }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>() }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("../src/core", async (original) => {
   const core = await original<typeof import("../src/core")>();
@@ -37,19 +37,19 @@ vi.mock("@mini/kit", async (original) => {
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
-    on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
   vi.clearAllMocks(); sdk.listeners.clear();
   apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
-  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0]!, updatedAt: 20_000 }));
+  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0], updatedAt: 20_000 }));
 });
 afterEach(() => render(null, host));
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
@@ -92,7 +92,7 @@ describe("the note list while the open note is typed in", () => {
     await type("Note 1\nfreshest words");
     await save();
     expect(apiMocks.update).toHaveBeenCalledTimes(1);
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Note 1\nfreshest words" }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Note 1\nfreshest words" }, "local:ws_1", expect.any(Number));
     const row = (id: string) => rows().find((r) => r.querySelector(".title")?.textContent === id)!;
     expect(row("Note 1").querySelector(".sub")?.textContent).toBe("freshest words");
     expect(row("Note 2").querySelector(".sub")?.textContent).toBe("body of 2");
@@ -103,7 +103,7 @@ describe("the note list while the open note is typed in", () => {
   it("selecting a note refreshes only the row it leaves and the row it opens", async () => {
     await mount();
     const before = mark();
-    await act(async () => { rows()[4]!.click(); });
+    await act(async () => { rows()[4].click(); });
     await tick();
     expect(rows().filter((r) => r.getAttribute("aria-current") === "true").map((r) => r.querySelector(".title")?.textContent)).toEqual(["Note 5"]);
     expect(host.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("Note 5\nbody of 5");
@@ -135,7 +135,7 @@ const deferred = <T,>() => {
   const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
 };
-const hit = (n: number, snippet = `body of ${n}`) => ({ ...notes[n - 1]!, snippet });
+const hit = (n: number, snippet = `body of ${n}`) => ({ ...notes[n - 1], snippet });
 const titles = () => rows().map((r) => r.querySelector(".title")?.textContent);
 const skeleton = () => host.querySelector(".skel");
 const advance = (ms = 200) => act(async () => { vi.advanceTimersByTime(ms); });
@@ -146,7 +146,7 @@ const searchFor = async (q: string) => {
   await advance();
   await tick();
 };
-const settle = async (d: { resolve: (v: any[]) => void }, value: any[]) => { await act(async () => { d.resolve(value); }); await tick(); };
+const settle = async (d: { resolve: (v: unknown[]) => void }, value: unknown[]) => { await act(async () => { d.resolve(value); }); await tick(); };
 
 describe("an open search while notes are saved", () => {
   beforeEach(() => { apiMocks.search.mockReset(); apiMocks.search.mockResolvedValue([]); });
@@ -159,7 +159,7 @@ describe("an open search while notes are saved", () => {
     await searchFor("body");
     expect(titles()).toEqual(["Note 2", "Note 3"]);
 
-    const refresh = deferred<any[]>();
+    const refresh = deferred<unknown[]>();
     apiMocks.search.mockReturnValueOnce(refresh.promise);
     await type("Note 1\nbody saved");
     await save();
@@ -187,7 +187,7 @@ describe("an open search while notes are saved", () => {
     const seen: (string | null | undefined)[][] = [];
     const watch = new MutationObserver(() => seen.push(titles()));
     watch.observe(host, { childList: true, subtree: true, characterData: true });
-    const zzz = deferred<any[]>();
+    const zzz = deferred<unknown[]>();
     apiMocks.search.mockReturnValueOnce(zzz.promise);
     await searchFor("zzz");
     watch.disconnect();
@@ -195,7 +195,7 @@ describe("an open search while notes are saved", () => {
     expect(skeleton()).not.toBeNull();
     expect(titles()).toEqual([]);
 
-    const again = deferred<any[]>();
+    const again = deferred<unknown[]>();
     apiMocks.search.mockReturnValueOnce(again.promise);
     await searchFor("body");
     expect(skeleton()).not.toBeNull();
@@ -214,7 +214,7 @@ describe("an open search while notes are saved", () => {
     apiMocks.search.mockResolvedValueOnce([hit(2)]);
     await searchFor("body");
 
-    const first = deferred<any[]>(), second = deferred<any[]>();
+    const first = deferred<unknown[]>(), second = deferred<unknown[]>();
     apiMocks.search.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     await type("Note 1\nbody one"); await save(); await advance();
     await type("Note 1\nbody two"); await save(); await advance();
@@ -274,7 +274,7 @@ describe("an open search while notes are saved", () => {
       await searchFor("body");
       expect(titles()).toEqual(["Note 2"]);
 
-      const late = deferred<any[]>();
+      const late = deferred<unknown[]>();
       apiMocks.search.mockReturnValueOnce(late.promise);
       await type("Note 1\nbody saved"); await save(); await advance();
 
@@ -318,7 +318,7 @@ describe("an open search while the shell moves to another workspace", () => {
 describe("returning to the app", () => {
   it("a new return can refresh past a stalled request without an old completion unlocking it", async () => {
     await mount();
-    const first = deferred<any[]>(), second = deferred<any[]>();
+    const first = deferred<unknown[]>(), second = deferred<unknown[]>();
     apiMocks.list.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const base = apiMocks.list.mock.calls.length;
     await act(async () => { window.dispatchEvent(new Event("focus")); });
@@ -336,15 +336,15 @@ describe("returning to the app", () => {
     await mount();
     const calls = () => [apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length];
     const base = calls();
-    const list = deferred<any[]>();
+    const list = deferred<unknown[]>();
     apiMocks.list.mockReturnValueOnce(list.promise);
     await act(async () => { window.dispatchEvent(new Event("focus")); sdk.listeners.get("visibility")!(true); });
-    expect(calls()).toEqual([base[0]! + 1, base[1]! + 1]);
+    expect(calls()).toEqual([base[0] + 1, base[1] + 1]);
 
     await settle(list, notes);
     await act(async () => { sdk.listeners.get("visibility")!(true); });
     await tick();
-    expect(calls()).toEqual([base[0]! + 2, base[1]! + 2]);
+    expect(calls()).toEqual([base[0] + 2, base[1] + 2]);
   });
 });
 
@@ -359,7 +359,7 @@ it("labels the last confirmed Notes list after a failed refresh and retries just
   expect(titles()).toContain("Note 2");
   const trashReads = apiMocks.trash.mock.calls.length;
   const reads = apiMocks.list.mock.calls.length;
-  apiMocks.list.mockResolvedValueOnce([notes[0]!]);
+  apiMocks.list.mockResolvedValueOnce([notes[0]]);
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry notes");
   await act(async () => { retry!.click(); });
   await tick();

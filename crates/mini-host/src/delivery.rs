@@ -21,6 +21,7 @@
 //! | toast | `notify/toast` with `deliver: true` | normal |
 //! | activity | `notify/activity` start or update at `high` or `urgent` (not `recording` or `media`: the person started those) and `notify/island` state `needs` | as declared |
 //! | task finished | an activity or `@island` that ran 30 s or more ends | normal |
+//! | backups failing | automatic backups failed twice in a row, once until one works | normal |
 //!
 //! What stops one, in this order: notifications off; the app muted (a third-party app is muted until the person allows it;
 //! approvals and first-party apps are on); any Mini window focused, or focused in the last 4 s; Do Not Disturb (Mini's own,
@@ -111,6 +112,10 @@ pub enum Source {
     Test,
     /// A newer Mini was found (`app_update.rs`).
     Update,
+    /// Automatic backups keep failing (`autobackup.rs`).
+    Backup,
+    /// Part of what Mini saved is damaged on the disk (`damage.rs`).
+    Damage,
 }
 
 impl Source {
@@ -122,6 +127,8 @@ impl Source {
             Source::TaskDone => "done",
             Source::Test => "test",
             Source::Update => "update",
+            Source::Backup => "backup",
+            Source::Damage => "damage",
         }
     }
 }
@@ -379,6 +386,8 @@ pub fn render(level: Level, c: &Candidate, count: usize) -> (String, String) {
         }
         Source::Test => "This is a test notification".into(),
         Source::Update => "A new version of Mini is available".into(),
+        Source::Backup => "Automatic backups are not working".into(),
+        Source::Damage => "Part of your data is damaged".into(),
     };
     if level >= Level::Redacted {
         if let Some(d) = c.detail.as_deref().map(|d| clean(d, DETAIL_MAX)).filter(|d| !d.is_empty()) {
@@ -761,6 +770,38 @@ impl Tracker {
         })
     }
 
+    /// A `backup.auto.failed` event: sent once until a backup works again. Opens the row in Settings that says what to do.
+    pub fn backup_failed(&self, ev: &Event) -> Option<Candidate> {
+        let message = ev.payload.get("message").and_then(Value::as_str)?;
+        Some(Candidate {
+            source: Source::Backup,
+            app_id: None,
+            app_name: Some("Mini".into()),
+            priority: Priority::Normal,
+            key: format!("backup:{}", ev.at),
+            detail: Some(format!("Automatic backups are not working. {message}")),
+            absolute_count: None,
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(json!({ "section": "privacy", "row": "backup-auto" })) },
+        })
+    }
+
+    /// `damage::EVENT`: the copy that was kept, and where a backup is brought back.
+    pub fn data_damaged(&self, ev: &Event) -> Option<Candidate> {
+        let message = ev.payload.get("message").and_then(Value::as_str)?;
+        // The vault's own page says what to do about the vault.
+        let place = if ev.payload["section"] == "vault" { json!({ "section": "vault" }) } else { json!({ "section": "privacy", "row": "backup-restore" }) };
+        Some(Candidate {
+            source: Source::Damage,
+            app_id: None,
+            app_name: Some("Mini".into()),
+            priority: Priority::Normal,
+            key: format!("damage:{}", ev.at),
+            detail: Some(message.into()),
+            absolute_count: None,
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(place) },
+        })
+    }
+
     /// A `request.created` event for a pending request. `stain_hint`: Labs Stain's "Carries a value from {site}" for this
     /// request (`card::request_stain_hint`, only with the lab on), kept whole at the end of the detail, so a notification that
     /// may show details says it before the card is opened. Never a value; only where details are shown at all.
@@ -852,7 +893,7 @@ pub struct Delivery {
 }
 
 fn setting(state: &HostState, key: &str) -> Option<Value> {
-    state.store.setting_get(key).ok().flatten()
+    state.setting_cached(key).ok().flatten()
 }
 
 /// Is `notifications.details` allowed in `ctx`? A key the org has not published allows it.
@@ -861,7 +902,7 @@ pub fn org_details_allowed(eff: &policy::Effective) -> bool {
 }
 
 pub fn prefs(state: &HostState) -> Prefs {
-    let org = state.current_context().map(|c| org_details_allowed(&policy::effective(state, &c))).unwrap_or(true);
+    let org = state.current_context().map(|c| org_details_allowed(&policy::effective_arc(state, &c))).unwrap_or(true);
     prefs_with(state, org)
 }
 
@@ -881,8 +922,24 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
         dnd_mirror: flag(DND_MIRROR_SETTING, true),
         org_details,
         apps: Prefs::apps_from_json(setting(state, APPS_SETTING).as_ref()),
-        not_first_party: state.store.app_list().unwrap_or_default().into_iter().filter(|a| crate::apps::claims_first_party_namespace(&a.manifest) && !crate::apps::is_first_party(a)).map(|a| a.id).collect(),
+        not_first_party: state
+            .cached_apps()
+            .ok()
+            .map(|apps| {
+                apps.iter()
+                    .filter(|a| crate::apps::claims_first_party_namespace(&a.manifest) && !crate::apps::is_first_party(a))
+                    .map(|a| a.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
+}
+
+/// Whether an app's notices show outside Mini's window: notifications are on for this computer and for the app. None without a
+/// desktop (`mini serve`), where nothing is drawn. What the operating system allows is not in it.
+pub fn shows_outside(state: &HostState, app: &str) -> Option<bool> {
+    let p = prefs(state);
+    (state.role == "desktop").then(|| p.enabled && p.app_enabled(Some(app), Source::Toast))
 }
 
 /// Mini's own Do Not Disturb (lane P3b), read from its settings: on, or on until a time still ahead.
@@ -1076,6 +1133,16 @@ impl Delivery {
                     inner.waiting.push((now + SETTLE_MS, c));
                 }
             }
+            crate::autobackup::FAILED_EVENT => {
+                if let Some(c) = inner.tracker.backup_failed(ev) {
+                    inner.waiting.push((now + SETTLE_MS, c));
+                }
+            }
+            crate::damage::EVENT => {
+                if let Some(c) = inner.tracker.data_damaged(ev) {
+                    inner.waiting.push((now + SETTLE_MS, c));
+                }
+            }
             "settings.changed" => {
                 let on = prefs(&self.core.state).enabled;
                 if on && !inner.was_enabled {
@@ -1248,7 +1315,10 @@ pub fn router(state: S, d: Delivery) -> Router {
 
 async fn status(Extension(d): Extension<Delivery>, State(_s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    Ok(Json(d.status()))
+    let val = tokio::task::spawn_blocking(move || d.status())
+        .await
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?;
+    Ok(Json(val))
 }
 
 async fn test(Extension(d): Extension<Delivery>, State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {

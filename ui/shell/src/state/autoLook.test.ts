@@ -168,7 +168,7 @@ describe("saving and syncing (same path as appearance.looks)", () => {
     expect(autoPref.value.rules.map((r) => r.id)).toEqual(["o", "night"]);
     expect(moveRule("o", -1)).toBe(false);
     expect(putRule({ ...night, look: { theme: "light" } })).toBe(true);
-    expect(autoPref.value.rules[1]!.look).toEqual({ theme: "light" });
+    expect(autoPref.value.rules[1].look).toEqual({ theme: "light" });
     expect(deleteRule("night")).toBe(true);
     expect(deleteRule("night")).toBe(false);
   });

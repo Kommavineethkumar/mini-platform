@@ -133,6 +133,14 @@ describe("reading the list", () => {
     const { activeTeamScope } = await import("../state/itemDiscussions");
     expect(!!button("Change the list")).toBe(activeTeamScope.value?.capabilities.canWrite);
   });
+  it("offers a message to somebody who may only look, and none to a guest, whose messages the Portal would refuse", async () => {
+    contexts.value = tree("viewer"); put(T);
+    await show(); await open();
+    expect(button("Write to Asha about Billing")).toBeDefined();
+    await act(async () => { contexts.value = JSON.parse(JSON.stringify(tree("viewer")).replace('"role":"member"', '"role":"guest"')); }); await flush();
+    expect(rows().length).toBe(2);
+    expect(button("Write to Asha about Billing")).toBeUndefined();
+  });
   it("says when somebody has left, but not when it could not read everybody", async () => {
     put([{ ...T[0], who: { id: "u_cal", name: "Cal" } }]);
     await show(); await open();

@@ -5,6 +5,7 @@
 import { isMiniError } from "@mini/sdk";
 import { MAIN_BRANCH_ID } from "../../core/branch";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../../core/types";
+import { directionName } from "./branches";
 
 export interface CompareChoice {
   /** `branch:<id>` for a branch of this chat, `chat:<id>` for another chat. */
@@ -18,7 +19,7 @@ export interface CompareChoice {
  * What the open thread can be compared with, the likeliest first: the chat it was forked from, the branch it was made
  * from, the chat's other branches, then chats forked from it. Empty when there is nothing to compare.
  */
-export function compareChoices(conv: Pick<Conversation, "id" | "branches" | "activeBranchId" | "forkOf">, convs: readonly Pick<ConversationSummary, "id" | "title" | "forkOf">[]): CompareChoice[] {
+export function compareChoices(conv: Pick<Conversation, "id" | "items" | "branches" | "activeBranchId" | "forkOf">, convs: readonly Pick<ConversationSummary, "id" | "title" | "forkOf">[]): CompareChoice[] {
   const out: CompareChoice[] = [];
   const src = conv.forkOf;
   const source = src ? convs.find((x) => x.id === src.conversationId) : undefined;
@@ -28,7 +29,7 @@ export function compareChoices(conv: Pick<Conversation, "id" | "branches" | "act
     const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
     const parent = branches.find((b) => b.id === activeId)?.parentBranchId;
     const others = branches.filter((b) => b.id !== activeId).sort((a, b) => Number(b.id === parent) - Number(a.id === parent));
-    for (const b of others) out.push({ key: `branch:${b.id}`, label: b.label, detail: b.id === parent ? "The branch this one started from" : "Another branch of this chat" });
+    for (const b of others) out.push({ key: `branch:${b.id}`, label: directionName(conv, b.id), detail: b.id === parent ? "The direction this one started from" : "Another direction of this chat" });
   }
   for (const x of convs) {
     if (x.id !== conv.id && x.forkOf?.conversationId === conv.id) out.push({ key: `chat:${x.id}`, label: x.title, detail: "Forked from this chat" });
@@ -76,10 +77,10 @@ export interface CompareStore {
 }
 
 /** The label the open thread goes by on the left. */
-export function openThreadLabel(conv: Pick<Conversation, "title" | "branches" | "activeBranchId">): string {
+export function openThreadLabel(conv: Pick<Conversation, "title" | "items" | "branches" | "activeBranchId">): string {
   const branches = conv.branches ?? [];
   if (branches.length < 2) return conv.title || "This chat";
-  return branches.find((b) => b.id === (conv.activeBranchId ?? MAIN_BRANCH_ID))?.label ?? "This branch";
+  return directionName(conv, conv.activeBranchId ?? MAIN_BRANCH_ID);
 }
 
 /**
@@ -93,7 +94,7 @@ export async function loadBranchCompare(store: CompareStore, conv: Conversation,
   if (key.startsWith("branch:")) {
     const b = conv.branches?.find((x) => x.id === key.slice("branch:".length));
     if (!b) return { error: "That branch is no longer kept." };
-    right = { label: b.label, items: b.items };
+    right = { label: choice.label, items: b.items };
   } else {
     const other = await store.getConversation(key.slice("chat:".length));
     if (!other) return { error: "That chat no longer exists." };

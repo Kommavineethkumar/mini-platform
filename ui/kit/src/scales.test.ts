@@ -13,13 +13,13 @@ const code = strip(readFileSync(join(here, "tokens.css"), "utf8"));
 
 /** Every `--name: value;` in the text, in source order. */
 function declarations(text: string): [string, string][] {
-  return [...text.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)[;}]/g)].map((m) => [m[1]!, m[2]!.trim()]);
+  return [...text.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)[;}]/g)].map((m) => [m[1], m[2].trim()]);
 }
 /** The bodies of every rule whose selector is exactly `:root` (braces balanced). */
 function rootBodies(): string[] {
   const out: string[] = [];
   for (const m of code.matchAll(/^:root \{/gm)) {
-    const open = m.index! + m[0].length - 1;
+    const open = m.index + m[0].length - 1;
     let depth = 0;
     for (let i = open; i < code.length; i++) {
       if (code[i] === "{") depth++;
@@ -91,7 +91,7 @@ describe("the scales climb strictly", () => {
         return num(rootValue(n));
       });
       values.forEach((v, i) => {
-        if (i > 0) expect(v, `${names[i]} (${v}) must exceed ${names[i - 1]} (${values[i - 1]})`).toBeGreaterThan(values[i - 1]!);
+        if (i > 0) expect(v, `${names[i]} (${v}) must exceed ${names[i - 1]} (${values[i - 1]})`).toBeGreaterThan(values[i - 1]);
       });
     });
   }
@@ -102,7 +102,7 @@ describe("the scales climb strictly", () => {
   });
 
   it("every type size multiplies by --text-scale, like the existing --fs-* tokens", () => {
-    for (const name of ladders["type size"]!) expect(rootValue(name), name).toMatch(/^calc\(\d+(\.\d+)?px \* var\(--text-scale\)\)$/);
+    for (const name of ladders["type size"]) expect(rootValue(name), name).toMatch(/^calc\(\d+(\.\d+)?px \* var\(--text-scale\)\)$/);
   });
 });
 
@@ -185,6 +185,8 @@ describe("nothing declared before the scales has changed", () => {
     for (const k of ["--pill-shadow", "--hover-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow"]) more[k] = (more[k] ?? 0) + 1;
     // Linux gets the three materials as solid colours (Settings says "a tinted solid"): the web view there may draw no blur.
     for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome"]) more[k] = (more[k] ?? 0) + 1;
+    // Increase Contrast draws a clear edge round menus and dialogs as well (the same four blocks as the pill's edge).
+    for (const k of ["--pop-shadow", "--win-shadow"]) more[k] = (more[k] ?? 0) + 4;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

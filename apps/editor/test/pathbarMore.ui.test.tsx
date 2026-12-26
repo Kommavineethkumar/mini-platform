@@ -173,7 +173,7 @@ it("without a folder, says what to do and opens Settings on this workspace's fol
   mocks.list.mockRejectedValue(Object.assign(new Error("No folder is available for this app."), { code: "forbidden", detail: { reason: "no_workspace_folder" } }));
   await act(async () => { render(null, root); }); await act(async () => { render(<App />, root); }); await flush();
   expect(root.textContent).toContain("No workspace folder yet");
-  const go = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Open Workspace settings");
+  const go = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Set up a folder");
   await act(async () => { go?.click(); });
   expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "workspaces", edit: "ws-a", focus: "folder" }) }));
 });

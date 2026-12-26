@@ -79,9 +79,17 @@ pub fn set(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message: &str,
         if !on_one_portal(tx, &o)? {
             return Err(MiniError::invalid("Someone in this conversation is on another portal and would not see it."));
         }
-        let now = tx.message_pins(&o.conv.id)?;
+        // One that was taken back is on nobody's list, so nobody could take it down.
+        let now: Vec<_> = tx.message_pins(&o.conv.id)?.into_iter().filter(|(p, _, _)| p.removed_at.is_none()).collect();
         if now.len() >= MOST && !now.iter().any(|(p, _, _)| p.id == m.id) {
-            return Err(MiniError::invalid(format!("{MOST} messages are pinned already. Unpin one first.")));
+            // Someone who came later sees fewer than ten, and may have none of them to take down.
+            let before = now.iter().filter(|(p, _, _)| p.seq <= mine.from_seq).count();
+            let how = match before {
+                0 => "Unpin one first.",
+                n if n == now.len() => "All of them are from before you joined, so somebody who was here then has to unpin one first.",
+                _ => "Unpin one first. Some are from before you joined, so you do not see them.",
+            };
+            return Err(MiniError::invalid(format!("{MOST} messages are pinned already. {how}")));
         }
     }
     let changed = tx.message_pin_set(&o.conv.id, &m.id, input.on.then_some((user.id.as_str(), now_ms())))?;

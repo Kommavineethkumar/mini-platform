@@ -14,6 +14,8 @@ describe("a step's line", () => {
     expect(summarize({ ok: true, tabId: "t1", prompts: [] })).toBe("Done");
     expect(summarize({ prompts: [{}] })).toBe("1 prompt");
     expect(summarize({ notes: [] })).toBe("No notes");
+    expect(summarize({ skipped: [], ids: ["a"] })).toBe("1 id");
+    expect(summarize({ added: 1, skipped: [] })).toBe("Done");
     expect(summarize([])).toBe("No items");
   });
   it("reads a field's name as words, and never lists names", () => {

@@ -57,7 +57,7 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   expect(root.textContent).toContain("Starting…");
   current.status.state = "running"; current.status.sessions = 2;
   await tick(2100);
-  expect(indicator()?.getAttribute("aria-label")).toContain("Use Mini remotely: Running, 2 paired sessions");
+  expect(indicator()?.getAttribute("aria-label")).toContain("Use Mini remotely: Running, 2 devices connected");
   // The retired words (docs/dev/SIMPLE_FIRST.md) stay out of what the chip shows and says.
   expect(indicator()?.querySelector(".tb-st-t")?.textContent).toBe("2 running");
   expect(indicator()?.getAttribute("aria-label")).not.toMatch(/Relay/);
@@ -85,6 +85,20 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   current.status.state = "stopped";
   await tick(2100);
   expect(indicator()).toBeNull();
+});
+it("says in its menu that no device is connected, and when the devices could not be listed", async () => {
+  current.status.state = "running"; current.status.sessions = 1;
+  const sessions = vi.spyOn(api, "relaySessions").mockResolvedValue({ sessions: [] });
+  await mount();
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Use Mini remotely"]');
+  await act(() => indicator()?.click()); await tick(0);
+  expect(menu()?.textContent).toContain("No devices connected");
+  await act(() => indicator()?.click()); await tick(0);
+  sessions.mockRejectedValue(new TypeError("Network unavailable"));
+  await act(() => indicator()?.click()); await tick(0);
+  expect(menu()?.textContent).toContain("Connected devices could not be listed.");
+  // One word for them everywhere: what the button is called, its tooltip and its menu.
+  expect(`${indicator()?.getAttribute("aria-label")} ${indicator()?.title} ${menu()?.textContent}`).not.toMatch(/session/i);
 });
 it.each([401, 403, 404])("stops polling on inaccessible management (%i)", async (status) => {
   vi.mocked(api.relay).mockRejectedValue(new HostError(status, { code: "forbidden", message: "Local shell only" }));
@@ -137,7 +151,7 @@ it("shares one request per interval across idle controls and the active indicato
   current.status.sessions = 1;
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(4);
-  expect(indicator()?.getAttribute("aria-label")).toContain("1 paired session.");
+  expect(indicator()?.getAttribute("aria-label")).toContain("1 device connected.");
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(5);
 });
@@ -163,7 +177,7 @@ it.each(inactiveStates)("makes no initial request while %s, then refreshes immed
   current.status.state = "running"; current.status.sessions = 3;
   await inactive(reason, false);
   expect(api.relay).toHaveBeenCalledOnce();
-  expect(indicator()?.getAttribute("aria-label")).toContain("Running, 3 paired sessions");
+  expect(indicator()?.getAttribute("aria-label")).toContain("Running, 3 devices connected");
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(2);
 });
@@ -175,7 +189,7 @@ it.each(inactiveStates)("suspends existing polling while %s and resumes with fre
   current.status.state = "running"; current.status.sessions = 4;
   await inactive(reason, false);
   expect(api.relay).toHaveBeenCalledTimes(2);
-  expect(indicator()?.getAttribute("aria-label")).toContain("Running, 4 paired sessions");
+  expect(indicator()?.getAttribute("aria-label")).toContain("Running, 4 devices connected");
 });
 
 it("reuses an in-flight request across a hide and resume without overlapping polls", async () => {
@@ -199,7 +213,7 @@ it("does not restart polling when an in-flight request finishes while hidden", a
   current.status.sessions = 5;
   await visibility("visible");
   expect(api.relay).toHaveBeenCalledTimes(2);
-  expect(indicator()?.getAttribute("aria-label")).toContain("5 paired sessions");
+  expect(indicator()?.getAttribute("aria-label")).toContain("5 devices connected");
 });
 
 it("retains a management denial received while hidden across resume", async () => {
@@ -262,12 +276,12 @@ it("with the Relay chip hidden in Settings, keeps remote access in Controls whil
     await act(() => root.querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]')?.click());
     expect(document.body.textContent).toContain("Use Mini remotely");
     await act(() => { topbarRelayChip.value = true; });
-    expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
+    expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 devices connected");
   } finally { topbarRelayChip.value = true; }
 });
 
-it("says whether the status slot's menu is open", async () => {
-  // A live Relay chip outranks app items for the one slot, so hide the chip here.
+it("says whether a status item's menu is open", async () => {
+  // A live Relay chip takes a place from the app items, so hide the chip here.
   topbarRelayChip.value = false;
   const ids = ["a1", "a2", "a3"];
   apps.value = ids.map((id) => ({ id, enabled: true, manifest: { id, name: id.toUpperCase(), views: [] } })) as never;
@@ -279,9 +293,9 @@ it("says whether the status slot's menu is open", async () => {
     await mount();
     const buttons = () => [...(root.querySelector<HTMLElement>('[role="group"][aria-label="Status"]')?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const slot = () => must(buttons().find((b) => b.getAttribute("aria-label")?.startsWith("A1")), "the A1 status slot");
-    // One slot; the rest wait behind "N more" (which opens Controls, not a menu of its own).
-    expect(buttons().filter((b) => b.getAttribute("aria-label")?.match(/^A\d/))).toHaveLength(1);
-    expect(buttons().some((b) => b.getAttribute("aria-label") === "2 more status items")).toBe(true);
+    // Two at once; the rest wait behind Right now.
+    expect(buttons().filter((b) => b.getAttribute("aria-label")?.match(/^A\d/))).toHaveLength(2);
+    expect(buttons().some((b) => b.getAttribute("aria-label") === "Right now. 1 more")).toBe(true);
     expect(slot().getAttribute("aria-haspopup")).toBe("menu");
     expect(slot().getAttribute("aria-expanded")).toBe("false");
     await act(() => slot().click());

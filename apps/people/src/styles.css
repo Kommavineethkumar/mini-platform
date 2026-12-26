@@ -302,10 +302,15 @@ button.pp-line[aria-current] { background: var(--sel); }
 /* ---------------------------------------------------------------- coming up, recent changes */
 .pp-page.pp-coming { width: min(100%, 600px); }
 .pp-soon-list { display: grid; gap: var(--sp-05); margin-inline: calc(-1 * var(--sp-25)); }
-.pp-soon-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--hit-lg); padding: var(--sp-25); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.pp-soon-list > li { display: flex; align-items: center; }
+/* The days stand under each other, with a way to write beside them or without. */
+.pp-soon-list:has(> li > a) > li:not(:has(> a)) { padding-inline-end: var(--hit); }
+.pp-soon-list > li > a { flex: none; width: var(--hit); }
+.pp-soon-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--hit-lg); padding: var(--sp-25); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
 .pp-soon-row:hover { background: var(--hover); }
 .pp-soon-row:active { background: var(--press); }
 .pp-soon-text { flex: 1; min-width: 0; display: grid; }
+.pp-soon-list + .btn { justify-self: start; }
 .pp-soon-when { flex: none; display: grid; justify-items: end; line-height: var(--lh); }
 .pp-soon-when > [data-near] { font-weight: var(--fw-semibold); }
 .pp-changes { display: grid; gap: var(--sp-3); }
@@ -321,9 +326,11 @@ button.pp-line[aria-current] { background: var(--sel); }
   :root:not([data-motion="full"]) .pp-tray:not([data-stage="look"]) .pp-sheet[data-side="keep"], :root:not([data-motion="full"]) .pp-tray:not([data-stage="look"]) .pp-sheet[data-side="drop"] { transform: none; transition: opacity var(--dur-enter) var(--ease); }
   :root:not([data-motion="full"]) :is(.pp-pieces > li, .pp-lean) { animation-name: mini-fade; }
 }
-@media (prefers-contrast: more) { .pp-row[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); } }
+@media (prefers-contrast: more) { :is(.pp-row, .pp-line)[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); } }
+:root[data-contrast="more"] :is(.pp-row, .pp-line)[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); }
 @media (forced-colors: active) {
-  .pp-row[aria-current="true"], .pp-pick-one[aria-pressed="true"], .pp-sheet-facts > li[data-lit] { outline: var(--bw) solid Highlight; }
+  .pp-card, .pp-paper, .pp-sheet, .pp-same-bar, .pp-place-list { border: var(--bw) solid CanvasText; }
+  :is(.pp-row, .pp-line)[aria-current="true"], .pp-pick-one[aria-pressed="true"], .pp-sheet-facts > li[data-lit] { outline: var(--bw) solid Highlight; }
   .pp-typed-under > mark { outline: var(--bw) solid Highlight; }
 }
 /* A finger has no hover: the copy mark is there from the start. */

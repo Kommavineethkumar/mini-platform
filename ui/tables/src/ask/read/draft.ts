@@ -5,8 +5,9 @@ import { keysOf, NUMBER, once } from "../cells";
 import { canAdd, canAverage } from "../fits";
 import { MONEY_ROW, ROW } from "../lexicon";
 import { Line, plain } from "../line";
-import { isId, isLevel, isLostMoney, isMoneyColumn, isWho, single, splitName, spread } from "../names";
+import { isId, isLevel, isLostMoney, isMoneyColumn, isRowNumber, isWho, single, splitName, spread } from "../names";
 import { namedInFull } from "../vocabulary";
+import { UNIT, unitOf } from "./words";
 
 export class Draft {
   line = new Line();
@@ -31,6 +32,8 @@ export class Draft {
   typed = "";
   /** Which group is asked for: "which person", "the team with". */
   which = false;
+  /** One of the groups is asked for, in other words than "which": "best month". */
+  one = false;
   sorted: "most" | "least" | "own" | "latest" | "earliest" | null = null;
   /** A limit on a number that was put in no plain "where": it may be about the groups. */
   unsaidLimit = false;
@@ -57,6 +60,11 @@ export class Draft {
     const { key, state } = keysOf(this.sheet, col);
     for (let r = 0; r < this.sheet.rows; r++) if (state[r] === NUMBER && key[r] === (yes ? 1 : 0)) return this.sheet.text(r, col).trim();
     return yes ? "Yes" : "No";
+  }
+  /** The step of time that a column of dates is called by: "per day", where the dates stand under "Day". */
+  stepNamed(mark: string | undefined): Every | undefined {
+    const at = mark === undefined ? -1 : this.line.marks.indexOf(mark), word = plain(this.line.raws[at] ?? "").join(" ");
+    return this.line.ref(mark, "col")?.cols.some((c) => this.kind(c) === "date") && new RegExp(`^(?:${UNIT})$`).test(word) ? unitOf(word) : undefined;
   }
   next(mark: string): string { return this.line.marks[this.line.marks.indexOf(mark) + 1] ?? ""; }
   next2(mark: string): string { return this.line.marks[this.line.marks.indexOf(mark) + 2] ?? ""; }
@@ -114,7 +122,7 @@ export class Draft {
       if (whole.size < sheet.rows) this.doubt = true;
       return { of: "rows" };
     }
-    const ids = ref.cols.filter((i) => isId(sheet, i) && this.kind(i) !== "date"), things = ref.cols.filter((i) => this.kind(i) === "text" && !ids.includes(i));
+    const ids = ref.cols.filter((i) => isRowNumber(sheet, i) && this.kind(i) !== "date"), things = ref.cols.filter((i) => this.kind(i) === "text" && !ids.includes(i));
     const pool = ref.part && !ids.length ? [] : ids.length ? ids : things;
     if (!pool.length) return ref.part ? { of: "rows" } : null;
     if (pool.length > 1 || ref.doubt) this.doubt = true;

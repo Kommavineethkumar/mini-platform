@@ -105,6 +105,7 @@ for p in sorted(glob.glob('.github/workflows/*.yml')):
   // 2. Run parallel CI checks (mirrors the parallel `js`, `rust`, and `desktop` jobs in ci.yml)
   const tasks = [
     runStep("check-case", process.execPath, ["tools/check-case.mjs"], { env }),
+    runStep("chromium-age", process.execPath, ["tools/chromium-pack.mjs", "check"], { env }),
     runStep("look-adopt", process.execPath, ["tools/check-look-adoption.mjs", "--structure"], { env }),
     runStep("build-tests", process.execPath, ["--test", "tools/build.test.mjs"], { env }),
     runStep("build-js", process.execPath, ["tools/build-js.mjs", "--quiet"], { env }),

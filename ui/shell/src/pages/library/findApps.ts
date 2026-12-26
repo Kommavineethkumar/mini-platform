@@ -72,6 +72,8 @@ function findWords(e: Findable, q: string, words: readonly string[]): Found | un
   // One field that holds every word is a better answer than words spread over several.
   const all = (text: string) => words.every((w) => holds(text, w));
   if (all(e.name)) return { rank: 1 };
+  // Exactly what it helps with ("savings") before a description that only holds another form of the word ("save").
+  if (helps.includes(q) && !wordsOf(lower(says)).includes(q)) return { rank: 1.9, why: `Helps with ${q}` };
   if (all(says)) {
     const shown = all(says.slice(0, CARD_CHARS));
     return { rank: 2, ...(shown ? {} : { why: `“${around(says, words)}”` }) };

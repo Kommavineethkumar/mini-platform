@@ -24,8 +24,8 @@ export interface Removed<T> {
   of?: string;
   /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
   failed?: string;
-  /** Where the step went, when that is somewhere else: the notice offers Open before Undo. `label` is the button's whole name. */
-  open?: { label: string; run: () => void };
+  /** Where the step went, when that is somewhere else: the notice offers Open (or `word`) before Undo. `label` is the button's whole name. */
+  open?: { label: string; word?: string; run: () => void };
   /** The screen's status line says this step already, so the notice is not read out as well. */
   said?: boolean;
 }
@@ -80,17 +80,35 @@ export function useUndo<T>(room: Room<T> | null) {
     const o = offer;
     if (!o || seq.current !== o.seq) return false;
     drop();
+    const attempt = seq.current;
     const r = o.room;
-    if (o.removed.restore) return r === room && r.status !== "closed" && r.status !== "access-removed" && !r.readOnly ? o.removed.restore() : false;
-    const [first, ...rest] = o.removed.items;
-    if (!first || r !== room || r.status === "closed" || r.status === "access-removed" || r.readOnly || r.get(first.id) !== undefined) return false;
-    const missing = rest.filter((i) => r.get(i.id) === undefined);
-    if (missing.length === 0) await r.update(first.id, first.value);
-    else await r.batch([first, ...missing].map((i) => ({ op: "set" as const, id: i.id, value: i.value })));
-    return true;
+    if (r !== room || r.status === "closed" || r.status === "access-removed" || r.readOnly) return false;
+    // An in-flight write still belongs to its original room. Do not let a later receipt replace
+    // the notice for a newer removal or for a room that was left, replaced or lost access.
+    try {
+      if (o.removed.restore) {
+        const restored = await o.removed.restore();
+        return restored && seq.current === attempt;
+      }
+      const [first, ...rest] = o.removed.items;
+      if (!first || r.get(first.id) !== undefined) return false;
+      const missing = rest.filter((i) => r.get(i.id) === undefined);
+      if (missing.length === 0) await r.update(first.id, first.value);
+      else await r.batch([first, ...missing].map((i) => ({ op: "set" as const, id: i.id, value: i.value })));
+      return seq.current === attempt;
+    } catch (error) {
+      if (seq.current !== attempt) return false;
+      throw error;
+    }
   }, [offer, room, drop]);
 
-  return { offer: offer && offer.room === room ? offer.removed : null, offerUndo, undo, drop, hold: setHeld };
+  // Other async actions can remember whether Undo still belongs to the same moment.
+  const snapshot = useCallback(() => {
+    const n = seq.current;
+    return () => seq.current === n;
+  }, []);
+
+  return { offer: offer && offer.room === room ? offer.removed : null, offerUndo, undo, drop, hold: setHeld, snapshot };
 }
 
 /** Whether a key press belongs to a field, which has an undo of its own for what is typed in it. */
@@ -99,13 +117,14 @@ const inField = (at: EventTarget | null): boolean => at instanceof HTMLElement &
 interface UndoProps { text: string; said?: boolean; open?: Removed<unknown>["open"]; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }
 
 /** The notice in a slot that opens to its height, so the screen below eases down to make room rather than jumping, and closes
- *  again as the notice fades when it is put away. A second removal only changes the words in place. */
+ *  again as the notice fades when it is put away. In a session the slot is in `.creative-undo-float` (styles.css), which lies over
+ *  the foot of the board, and nothing moves. A second removal only changes the words in place. */
 export function UndoNotice(props: UndoProps) {
   return <NoticeSlot class="creative-undo-slot"><UndoBanner {...props} /></NoticeSlot>;
 }
 
 /** The notice itself: the words, an Undo button and a way to put it away. While it shows, Ctrl+Z (Command+Z on a Mac) is its Undo. */
-export function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }: UndoProps) {
+function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }: UndoProps) {
   const undoNow = useRef(onUndo);
   undoNow.current = onUndo;
   useEffect(() => {
@@ -122,7 +141,7 @@ export function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }
   return (
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role={said ? "note" : "status"} dismissLabel="Dismiss"
       onDismiss={onDismiss} action={<>
-        {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>Open</Button>}
+        {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>{open.word ?? "Open"}</Button>}
         <Button size="sm" title={`Undo (${formatShortcut(UNDO_KEYS)})`} onClick={onUndo}>Undo</Button>
       </>}
       attrs={{

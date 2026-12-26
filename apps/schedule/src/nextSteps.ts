@@ -3,7 +3,7 @@
 // everyone on this schedule reads in each event already, so nobody sees more here. NextStepsDialog.tsx draws it.
 //
 // A step that became a task is not here: the Board says how that one goes.
-import { dueSaid, type LeftReader, type NextStep } from "./cameOfIt";
+import { dueSaid, stepDone, type LeftReader, type NextStep } from "./cameOfIt";
 import { samePerson } from "./freeTime";
 import { dayFromKey, startOfDay, startOnDay, type Person, type ScheduleEvent } from "./model";
 
@@ -21,7 +21,7 @@ export interface NextSteps {
   mine: StepOf[];
   /** Asked of others: what this person wrote down for them, or came of a meeting this person hosts. */
   others: StepOf[];
-  /** The person's own that are tasks on the Board. */
+  /** The person's own that are tasks on the Board, and not known to be finished there. */
   onBoard: number;
 }
 /** What is due comes first, the earliest first; then the rest, from the latest meeting on. */
@@ -29,7 +29,7 @@ const inOrder = (a: StepOf, b: StepOf): number =>
   (a.step.due ?? "9999").localeCompare(b.step.due ?? "9999") || b.start - a.start || a.step.at - b.step.at || (a.step.id < b.step.id ? -1 : 1);
 
 export function nextSteps(all: readonly StepOf[], me: Person): NextSteps {
-  const open = all.filter((s) => !s.step.done), own = open.filter((s) => samePerson(s.step.who, me)), task = (s: StepOf) => s.step.task?.state === "made";
+  const open = all.filter((s) => !stepDone(s.step)), own = open.filter((s) => samePerson(s.step.who, me)), task = (s: StepOf) => s.step.task?.state === "made";
   return {
     mine: own.filter((s) => !task(s)).sort(inOrder), onBoard: own.filter(task).length,
     others: open.filter((s) => !samePerson(s.step.who, me) && !task(s) && (s.step.by === me.id || s.hostedBy === me.id)).sort(inOrder),

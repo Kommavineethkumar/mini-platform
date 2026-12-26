@@ -1,0 +1,1 @@
+minor: Narrow a long list of shared chats to what waits for you, what is yours or what you follow. What a row asks of you is no longer cut off with larger text, and an answer you sent from another device shows in the form.

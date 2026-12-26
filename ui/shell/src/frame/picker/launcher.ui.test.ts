@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, paletteOpen, palettePress, paletteRow, paletteSeed, toasts } from "../../state/store";
+import { apps, layout, paletteOpen, palettePress, paletteRow, paletteSeed, toasts } from "../../state/store";
 import { protection } from "../../state/lock";
 import { rowWantsKey, runBinding, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
@@ -144,13 +144,13 @@ describe("an app's screen", () => {
     answer = (i) => (i.cursor ? { screen: "list", items: [{ id: "0", title: "Book 0" }, { id: "9", title: "Book 9" }] } : { ...books(3), next: "p2" });
     await openShelf(); await key("ArrowDown"); await flush();
     expect(titles(shown()!)).toEqual(["Book 0", "Book 1", "Book 2", "Book 9"]);
-    expect(calls[1]!.input).toEqual({ cursor: "p2" });
+    expect(calls[1].input).toEqual({ cursor: "p2" });
   });
 
   it("runs a row's action by its key, stays, and asks for the screen again", async () => {
     await openShelf(); await key("ArrowDown"); await key("A", { ctrlKey: true, shiftKey: true }); await flush();
     expect(calls.map((c) => c.action)).toEqual(["books.find.v1", "books.add.v1", "books.find.v1"]);
-    expect(calls[1]!.input).toEqual({ title: "Book 1" });
+    expect(calls[1].input).toEqual({ title: "Book 1" });
     expect(paletteOpen.value).toBe(true);
   });
 
@@ -195,7 +195,9 @@ describe("the Actions menu", () => {
     expect(menu.getAttribute("aria-label")).toBe("Actions for Search my shelf");
     expect(titles(menu)).toContain("Give it your own word…");
     await type("hide");
-    expect(titles(menu)).toEqual(["Hide from the launcher"]);
+    expect(titles(menu)).toEqual(["Hide from the command bar"]);
+    await type("zzzz"); // a search that finds nothing is read out, not only shown
+    await vi.waitFor(() => expect(menu.querySelector('[role="status"]')?.textContent).toBe("No action matches."), 2000);
     await key("Escape");
     expect(root.querySelector(".lp-actions")).toBeNull();
     expect(paletteOpen.value).toBe(true);
@@ -209,13 +211,15 @@ describe("the Actions menu", () => {
     expect(shown()).toBeNull();
     await type("bk");
     expect(titles()[0]).toBe("Search my shelf");
-    expect(options()[0]!.querySelector(".lp-alias")!.textContent).toBe("bk");
+    expect(options()[0].querySelector(".lp-alias")!.textContent).toBe("bk");
   });
 
   it("says why an alias cannot be used, and keeps the form", async () => {
     await type("search my shelf"); await modK(); await type("alias"); await key("Enter");
     await type("two words"); await key("Enter"); await flush();
     expect(shown()!.querySelector('[role="alert"]')!.textContent).toMatch(/one word/i);
+    const said = shown()!.querySelector("[data-field] input")!.getAttribute("aria-describedby");
+    expect(document.getElementById(said ?? "")?.textContent).toMatch(/one word/i); // the field says it too, when it is come back to
     expect(saved).toEqual([]);
   });
 
@@ -229,14 +233,24 @@ describe("the Actions menu", () => {
 });
 
 describe("the person's own commands", () => {
-  it("are made in the launcher, and take what follows their alias", async () => {
+  it("are made on a page of their own, which the launcher opens", async () => {
     await type("new command"); await key("Enter");
-    const el = (k: string) => shown()!.querySelector<HTMLInputElement>(`[data-field="${k}"] :is(input,textarea,select)`)!;
-    await type("Docs", el("title"));
-    await act(async () => { el("do").value = "link"; el("do").dispatchEvent(new Event("change", { bubbles: true })); });
-    await type("example.com/?q={input}", el("text")); await type("d", el("alias"));
-    el("alias").focus(); await key("Enter", { ctrlKey: true }); await flush();
-    expect(saved.at(-1)).toEqual({ launcher: { ...NO_LAUNCHER_SETTINGS, aliases: { "own:docs": "d" }, commands: [{ id: "docs", title: "Docs", do: "link", url: "https://example.com/?q={input}" }] } });
+    expect(paletteOpen.value).toBe(false);
+    expect(layout.value.items.at(-1)).toMatchObject({ appId: "core", viewId: "commands", params: { sub: "new" } });
+  });
+
+  it("take what follows their name, and ask for what is still needed", async () => {
+    const asks = [{ key: "title", title: "Which book" }, { key: "day", title: "Day", kind: "day" }];
+    stored = { launcher: { ...NO_LAUNCHER_SETTINGS, aliases: { "own:shelf": "sb" }, commands: [{ id: "shelf", title: "Shelve one", asks, do: "run", action: "books.add.v1", input: { title: "{title} on {day}" } }] } };
+    const { loadLauncherSettings } = await import("../../state/launcherSettings");
+    await act(async () => { await loadLauncherSettings(); });
+    await type("sb Dune 2027-01-02"); await key("Enter"); await flush();
+    expect(calls).toEqual([{ action: "books.add.v1", input: { title: "Dune on 2027-01-02" } }]);
+    await act(async () => { paletteOpen.value = true; }); await flush();
+    await type("shelve one Emma"); await key("Enter"); await flush();
+    expect(calls).toHaveLength(1);
+    expect(shown()!.dataset.place).toBe("form");
+    expect([...shown()!.querySelectorAll<HTMLInputElement>("input")].map((e) => e.value)).toEqual(["Emma", ""]);
   });
 
   it("made by the agent: the first press says what it does and runs nothing until the person agrees", async () => {
@@ -257,7 +271,7 @@ describe("shown by an app or the agent", () => {
   it("opens at the row it names and runs nothing", async () => {
     await act(async () => { paletteRow.value = "launch:dev.t.books/find"; }); await flush();
     expect(titles()[0]).toBe("Search my shelf");
-    expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(options()[0].getAttribute("aria-selected")).toBe("true");
     expect(calls).toEqual([]);
   });
 });
@@ -325,16 +339,16 @@ describe("a key bound to a row", () => {
       await act(async () => { runBinding("row:launch:dev.t.gone/x"); });
       await act(async () => { vi.advanceTimersByTime(3100); });
     } finally { vi.useRealTimers(); }
-    expect(toasts.value.at(-1)!.text).toBe("That row is not in the launcher right now.");
+    expect(toasts.value.at(-1)!.text).toBe("That row is not in the command bar right now.");
     expect([palettePress.value, paletteOpen.value, calls.length]).toEqual([null, true, 0]);
   });
 
   it("is shown on the row, and is set from its Actions menu", async () => {
     await act(async () => { shortcutPrefs.value = { overrides: { "row:launch:dev.t.books/add": { key: "Mod+Shift+J" } }, capsHyper: false }; });
     await type("shel"); await key("ArrowDown");
-    const row = options().find((o) => o.textContent!.includes("Shelve a book") && o.getAttribute("aria-selected") !== "true") ?? options()[0]!;
+    const row = options().find((o) => o.textContent.includes("Shelve a book") && o.getAttribute("aria-selected") !== "true") ?? options()[0];
     await act(async () => { options().find((o) => o !== row)!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
-    expect(options().find((o) => o.textContent!.includes("Shelve a book"))!.textContent).toContain(formatChord("Mod+Shift+J", shortcutOs));
+    expect(options().find((o) => o.textContent.includes("Shelve a book"))!.textContent).toContain(formatChord("Mod+Shift+J", shortcutOs));
     await type("search my shelf", main()); main().focus(); await modK(); await type("keyboard"); await key("Enter"); await flush();
     expect(rowWantsKey.value).toBe("launch:dev.t.books/find");
     expect(paletteOpen.value).toBe(false);

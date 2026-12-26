@@ -12,7 +12,7 @@ export type OnDay = (h: HabitView, day: DayView, to: "done" | "skipped" | "notdo
 function Mark({ day }: { day: Pick<DayView, "state"> }) {
   const mark = useRef<HTMLSpanElement>(null);
   usePop(mark, day.state);
-  return <span ref={mark} class="mark" data-state={day.state} aria-hidden="true">{day.state === "done" && <Icon name="check" size={12} stroke={2.4} />}{(day.state === "skipped" || day.state === "paused") && <span class="dash" />}</span>;
+  return <span ref={mark} class="mark" data-state={day.state} aria-hidden="true">{day.state === "done" && <Icon name="check" size={12} stroke={2.4} />}{(day.state === "skipped" || day.state === "paused" || day.state === "dayoff") && <span class="dash" />}</span>;
 }
 
 /** The menu of a pressed day. `find` gives the day as it is now, so the menu follows what it changes. */
@@ -30,7 +30,7 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
         <div class="menu-head" aria-hidden="true">{longDate(n, today)}</div>
         <MenuItem check={day.state === "done"} onClick={choose("done")}>Done</MenuItem>
         {day.date >= habit.from && <MenuItem check={day.state === "skipped"} onClick={choose("skipped")}>Skipped</MenuItem>}
-        <MenuItem check={day.state === "notdone" || day.state === "open" || day.state === "off"} onClick={choose("notdone")}>Not done</MenuItem>
+        <MenuItem check={day.state === "notdone" || day.state === "open" || day.state === "off" || day.state === "dayoff"} onClick={choose("notdone")}>Not done</MenuItem>
         {counts && <>
           <MenuSep />
           <MenuItem icon="plus" sub={`${day.amount} of ${habit.amount}`} onClick={() => onDay(habit, day, "more")}>Add one</MenuItem>
@@ -43,7 +43,7 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
   return { open, menu };
 }
 
-/** Left and Right go from day to day; only the newest is a stop for Tab (rowStops.ts). */
+/** Left and Right go from day to day; only the newest is a stop for Tab (the kit's rowStops.ts). */
 function moveDays(e: KeyboardEvent): void {
   const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
   if (!by || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

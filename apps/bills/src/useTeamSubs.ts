@@ -7,6 +7,7 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
 import { type Offer, offerKey } from "./keeper";
+import { type Limit, LIMIT_KEY, limitOf, type LimitRow } from "./limit";
 import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, questionKey, ROOM, type Row, rowsOf, runsOn, sameValue, sameWords, type Sub, subKey, tell, seatsKey, trialKey, type Told, useKey, type Value, type Wish } from "./teamSubs";
 import { explain } from "./useBills";
 import { ask, askedAgain, oldNos, refused, type WishRow, wishesOf } from "./wishes";
@@ -36,6 +37,8 @@ export interface TeamSubs {
   me: Me; rows: Row[];
   /** What somebody asks the team to pay for. */
   wishes: WishRow[];
+  /** What the team may pay in a year, where somebody set that. */
+  limit?: LimitRow;
   /** What the list is doing instead of showing. */
   state: "ready" | "opening" | "slow" | "offline" | "removed";
   /** Shown as it was last read here; the Portal does not answer. */
@@ -67,6 +70,8 @@ export interface TeamSubs {
   start: (row: WishRow, told: Told) => Promise<Back>;
   /** Asks everyone whether they use it, or no longer. */
   question: (row: Row, on: boolean) => Promise<Back>;
+  /** Null takes the limit away. */
+  setLimit: (next: Pick<Limit, "amount" | "currency"> | null) => Promise<Back>;
   /** Undefined: I say nothing about it any more. */
   use: (row: Pick<Row, "key">, uses: boolean | undefined) => Promise<void>;
 }
@@ -94,6 +99,8 @@ const again = async (r: Room, key: string, offer: Offer): Promise<void> => { if 
 /** Puts a change in the team's "What changed" list, under the name of the subscription. Everybody there reads it: what was done, never an amount or a note. */
 const did = (key: string, sub: Sub | Wish, words: string): void => { mini.shared?.did?.(words, { key, title: sub.name }); };
 const UNDID = "undid that";
+/** Somebody took back what was theirs: Mini lets go of its name there too. What somebody else takes off the list is told by its name. */
+const tookBack = (key: string): void => { mini.shared?.gone?.(key); };
 
 /** `onLost`: a change that was on its way when the connection dropped, and was then refused. */
 export function useTeamSubs(workspace: string | undefined, today: string, onLost: () => void): TeamSubs {
@@ -103,7 +110,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
   const self = scope?.self, name = clean(self?.name ?? "", 120) || "A teammate";
   const me = useMemo<Me>(() => ({ id: self?.id ?? "", name, manages: !!scope && MANAGES.includes(scope.role), ...(scope && !scope.capabilities.canWrite ? { looks: true } : {}) }), [self?.id, name, scope?.role, scope?.capabilities.canWrite]);
   const entries = here ? rs.entries : [];
-  const rows = useMemo(() => rowsOf(entries, today), [entries, today]), wishes = useMemo(() => wishesOf(entries), [entries]);
+  const rows = useMemo(() => rowsOf(entries, today), [entries, today]), wishes = useMemo(() => wishesOf(entries), [entries]), limit = useMemo(() => limitOf(entries), [entries]);
 
   const waits = !!scope && !unopened && (!here || rs.status === "loading" || rs.status === "closed");
   const [slow, setSlow] = useState(false);
@@ -154,14 +161,14 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
 
   return {
     ...(scope ? { team: placeName(scope) } : {}),
-    me, rows, wishes, viewOnly, can, stale: here && rs.status === "offline",
+    me, rows, wishes, ...(limit ? { limit } : {}), viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),
     share: (told, bill) => run(async (r) => {
       if (entries.length >= COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
       const key = subKey(bill ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told, today), seq = await write(r, key, value, r.get(key)?.seq ?? 0, besideOf(told));
       did(key, value, "shared it");
-      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); for (const id of [seatsKey(key), trialKey(key)]) if (q.get(id)) await q.remove(id).catch(() => { /* cleared away the next time */ }); did(key, value, UNDID); }) };
+      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); for (const id of [seatsKey(key), trialKey(key)]) if (q.get(id)) await q.remove(id).catch(() => { /* cleared away the next time */ }); tookBack(key); }) };
     }),
     // Someone may have decided about it while its words were being typed: that is no reason to type them again.
     change: (row, told) => {
@@ -194,7 +201,9 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       if (entries.length + ops.length > COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
       await r.batch(ops);
       if (all.length === 1 && one) did(one.key, one.sub, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} subscriptions`);
-      return () => run(async (q) => { for (const { id } of ops) if (q.get(id)) await q.remove(id); if (all.length === 1 && one) did(one.key, one.sub, UNDID); });
+      const put = new Map(ops.map(({ id }) => [id, r.get(id)?.seq]));
+      // Whoever asked for one of them since asks for themselves.
+      return () => run(async (q) => { for (const [id, seq] of put) if (seq && q.get(id)?.seq === seq) await q.remove(id, { ifSeq: seq }); if (all.length === 1 && one) did(one.key, one.sub, UNDID); });
     }),
     endOffer: (row) => run(async (r) => {
       const { offer } = row;
@@ -204,8 +213,9 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, seen(row)) });
       for (const id of [pricesKey(row.key), seatsKey(row.key), trialKey(row.key), questionKey(row.key), offerKey(row.key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever wrote it clears it away */ });
-      did(row.key, row.sub, "took it off the list");
-      return () => run(async (q) => { await write(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row); did(row.key, row.sub, UNDID); if (row.offer) await again(q, row.key, row.offer); });
+      if (row.sub.owner.id === me.id) tookBack(row.key); else did(row.key, row.sub, "took it off the list");
+      // Somebody may have put it on the list again since: theirs stays, and the person is told.
+      return () => run(async (q) => { await write(q, row.key, row.sub, 0, row); did(row.key, row.sub, UNDID); if (row.offer) await again(q, row.key, row.offer); });
     }),
     // Whoever asks for it would use it: that is said with it, and can be taken back like any other answer.
     wish: (told) => run(async (r) => {
@@ -214,15 +224,15 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       let seq = 0;
       await r.batch([{ op: "set", id: key, value, ifSeq: 0 }, { op: "set", id: uses, value: { kind: "use", name: me.name, uses: true } }], { onApplied: (i, n) => { if (i === 0) seq = n; } });
       did(key, value, "asked for it");
-      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); did(key, value, UNDID); await q.remove(uses).catch(() => { /* cleared away the next time */ }); }) };
+      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); tookBack(key); await q.remove(uses).catch(() => { /* cleared away the next time */ }); }) };
     }),
     rewish: (row, told) => put(asked(row), ask(row.wish, told), "changed what it says"),
     refuse: (row) => put(asked(row), refused(row.wish, me, today), "said not now"),
     wishAgain: (row) => put(asked(row), askedAgain(row.wish, today), "asked for it again"),
     withdraw: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, asked(row)) });
-      did(row.key, row.wish, "took it off the list");
-      return () => run(async (q) => { await q.update(row.key, row.wish, { ifSeq: q.get(row.key)?.seq ?? 0 }); did(row.key, row.wish, UNDID); });
+      if (row.wish.by.id === me.id) tookBack(row.key); else did(row.key, row.wish, "took it off the list");
+      return () => run(async (q) => { await q.update(row.key, row.wish, { ifSeq: 0 }); did(row.key, row.wish, UNDID); });
     }),
     start: (row, told) => run(async (r) => {
       const next = tell({ owner: { id: me.id, name: me.name } }, told, today), seq = await write(r, row.key, next, seqOf(r, asked(row)), besideOf(told));
@@ -235,7 +245,14 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       const seq = on ? (await r.update(id, { kind: "question", by: { id: me.id, name: me.name }, on: today }, { ifSeq: was?.seq ?? 0 })).seq : 0;
       if (!on && was) await r.remove(id, { ifSeq: was.seq });
       if (on) did(row.key, row.sub, "asked who uses it");
-      return () => run(async (p) => { if (on) await p.remove(id, { ifSeq: seq }); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }, { ifSeq: p.get(id)?.seq ?? 0 }); });
+      return () => run(async (p) => { if (on) await p.remove(id, { ifSeq: seq }); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }, { ifSeq: 0 }); });
+    }),
+    setLimit: (next) => run(async (r) => {
+      const was = limit?.limit, now = r.get(LIMIT_KEY), ifSeq = now && was && sameValue(now.value, was) ? now.seq : limit?.seq ?? 0, say = (words: string) => mini.shared?.did?.(words);
+      const seq = next ? (await r.update(LIMIT_KEY, { kind: "limit", ...next, by: { id: me.id, name: me.name }, on: today }, { ifSeq })).seq : 0;
+      if (!next && now) await r.remove(LIMIT_KEY, { ifSeq });
+      say(!next ? "took away the limit for a year" : was ? "changed the limit for a year" : "set a limit for a year");
+      return () => run(async (q) => { if (was) await q.update(LIMIT_KEY, was, { ifSeq: seq }); else if (next) await q.remove(LIMIT_KEY, { ifSeq: seq }); say("undid the change to the limit"); });
     }),
     // Not told in "What changed": twelve people answering is no news, and whoever decides sees the count on the row.
     use: (row, uses) => run(async (r) => { const id = useKey(row.key, me.id); if (uses === undefined) await r.remove(id); else await r.update(id, { kind: "use", name: me.name, uses }); }),

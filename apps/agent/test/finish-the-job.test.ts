@@ -18,13 +18,13 @@ describe("an answer cut off at its length limit", () => {
     const r = await runTurn(p, { text: "Count", options: opts() });
     expect(r.run).toMatchObject({ status: "done", reason: "end_turn" });
     expect(r.run.segments.filter((s) => s.type === "text")).toEqual([{ type: "text", text: "One, two, three, four." }]);
-    expect(last(p.requests[1]!)).toContain("cut off at its length limit");
+    expect(last(p.requests[1])).toContain("cut off at its length limit");
   });
   it("is asked for once more when the reply ran out before it said anything", async () => {
     const p = platform([[{ type: "thinking", text: "Hmm" }, done("max_tokens")], [text("Four."), done()]]);
     const r = await runTurn(p, { text: "Two and two?", options: opts() });
     expect(r.text).toBe("Four.");
-    expect(last(p.requests[1]!)).toContain("before you said anything");
+    expect(last(p.requests[1])).toContain("before you said anything");
   });
   it("keeps its first part when the connection drops while the rest arrives", async () => {
     const p = platform([[text("One, two, "), done("max_tokens")], [text("thr"), new Error("connection reset")] as unknown as Script, [text("three, four."), done()]]);
@@ -84,7 +84,7 @@ describe("a command still running when the model stops", () => {
     const p = withCommand([[text("Started."), done()], [text("The server keeps running."), done()]], () => "running");
     const r = await runTurn(p, { text: "Start the server", options: opts() });
     expect(r.run.status).toBe("done");
-    expect(last(p.requests[2]!)).toContain("job1 (npm run dev)");
+    expect(last(p.requests[2])).toContain("job1 (npm run dev)");
     expect(p.requests).toHaveLength(3);
   });
   it("that ended while the model wrote is told of, not lost", async () => {
@@ -92,7 +92,7 @@ describe("a command still running when the model stops", () => {
     const p = withCommand([() => { ended = true; return [text("Waiting."), done()]; }, [text("It passed."), done()]], () => (ended ? "exited" : "running"));
     const r = await runTurn(p, { text: "Run the tests", options: opts() });
     expect(r.text).toContain("It passed.");
-    expect(last(p.requests[2]!)).toContain("exited (exit 0)");
+    expect(last(p.requests[2])).toContain("exited (exit 0)");
   });
 });
 
@@ -101,7 +101,7 @@ describe("the step limit", () => {
     const p = platform([...Array.from({ length: 12 }, (_, i) => read(i)), (req) => (req.tail?.includes("used all 12 tool calls") ? [text("Eleven parts are fine, one is not."), done()] : [text("?"), done()])]);
     const r = await runTurn(p, { text: "Check every part", options: opts({ maxSteps: 12 }) });
     expect(p.requests.map((q) => /(\d+) tool calls? left/.exec(q.tail ?? "")?.[1])).toEqual([...Array(9).fill(undefined), "3", "2", "1", undefined]);
-    expect(p.requests[11]!.system).toBe(p.requests[0]!.system);
+    expect(p.requests[11].system).toBe(p.requests[0].system);
     expect(r.run).toMatchObject({ status: "stopped", reason: "max_steps" });
     expect(r.text).toContain("Eleven parts are fine, one is not.");
     expect(r.text).toContain("step limit (12) was reached. Ask me to continue if something is missing.");

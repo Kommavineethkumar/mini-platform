@@ -1,7 +1,7 @@
 // The starter sets and the plan they make: days counted from the one picked, off weekends, never before today, never two meetings
 // at once, and words that read well for any name.
 import { describe, expect, it } from "vitest";
-import { NAME_MAX, STARTER_SETS, cleanName, dayFromKey, dayKey, firstDate, itemLine, planStarter, type PlanItem } from "./starterSets";
+import { NAME_MAX, STARTER_SETS, cleanName, dayFromKey, dayKey, firstDate, itemLine, planLists, planStarter, type PlanItem } from "./starterSets";
 
 // A Thursday, in the middle of the afternoon.
 const NOW = +new Date(2026, 11, 24, 15, 0);
@@ -68,6 +68,17 @@ describe("the words", () => {
       const text = JSON.stringify(planStarter(s, { name, date: "2027-01-28", now: NOW }));
       expect(text).not.toMatch(/[{]name|[{]date|undefined/);
       for (const p of planStarter(s, { name, date: "2027-01-28", now: NOW }) ?? []) expect(p.title.length).toBeLessThanOrEqual(80);
+    }
+  });
+
+  it("lead somebody new to a note the set makes, and every link in a note goes to one of its notes", () => {
+    for (const s of STARTER_SETS) {
+      const items = planStarter(s, { name: "Atlas", date: "2027-01-28", now: NOW }) ?? [], notes = items.flatMap((p) => (p.kind === "note" ? [p] : []));
+      const { steps, topics } = planLists(s, { name: "Atlas" }, items);
+      expect(steps.length, s.id).toBeGreaterThan(0);
+      for (const x of steps) expect(notes.map((n) => n.id), x.text).toContain(x.note?.id);
+      expect(new Set(topics.map((x) => x.topic)).size).toBe(topics.length);
+      for (const n of notes) for (const [, to] of n.text.matchAll(/\[\[(.+?)\]\]/g)) expect(notes.map((x) => x.title), n.title).toContain(to);
     }
   });
 

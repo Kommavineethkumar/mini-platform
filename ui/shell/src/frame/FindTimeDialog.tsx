@@ -1,18 +1,19 @@
 // Find a time with a teammate (docs/design/project-starters.md, "Meet your team"): the next times when neither is busy, in the usual
 // hours of both, and an event in the workspace's Schedule. Nothing is written until "Invite", and the notice takes it back.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import type { Teammate } from "../state/aboutPeople";
 import { aboutOf } from "../state/aboutStore";
-import { dropEvent, putEvent, readTimes } from "../state/firstDayStore";
+import { dropEvent, putEvent, readTimes, readTimesAgain } from "../state/firstDayStore";
 import { helloEvent, helloTimes, type Slot } from "../state/firstDayTimes";
 import { appById, toast } from "../state/store";
 import "./firstDay.css";
 import "./meetTeam.css";
 
 /** Where a meeting can be held in Mini itself. */
-const MEETS_IN = "dev.mini.creative";
+const MEETS_IN = MINI.creative;
 const LENGTHS = [{ value: "15", label: "15 minutes" }, { value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }] as const;
 type Length = (typeof LENGTHS)[number]["value"];
 /** Schedule keeps a title under 200 characters. */
@@ -27,7 +28,7 @@ export function FindTimeDialog({ scope, m, onBack, onClose }: { scope: CollabSco
   useEffect(() => { setFailed(false); readTimes(scope).then((r) => { if (live.current) setRead({ ...r, now: Date.now() }); }, () => { if (live.current) setFailed(true); }); }, [turn]);
 
   const mine = aboutOf(me.id)?.hours, theirs = m.about?.hours;
-  const timesIn = (r: { events: { id: string; value: unknown }[]; busy: NonNullable<typeof read>["busy"]; now: number }) => helloTimes({ ...r, me: { ...me, hours: mine }, them: { id: m.id, name: m.name, hours: theirs }, minutes: Number(length) });
+  const timesIn = (r: { events: { id: string; value: unknown }[]; busy: NonNullable<typeof read>["busy"]; missing: boolean; now: number }) => helloTimes({ ...r, me: { ...me, hours: mine }, them: { id: m.id, name: m.name, hours: theirs }, minutes: Number(length) });
   const times = useMemo(() => (read ? timesIn(read) : null), [read, length, mine, theirs]);
   const slot = times?.slots.find((s) => s.start === start);
 
@@ -36,7 +37,7 @@ export function FindTimeDialog({ scope, m, onBack, onClose }: { scope: CollabSco
     setBusy(true); setError(undefined);
     try {
       // The times were read when this opened: somebody may have taken this one since.
-      const now = read && { ...(await readTimes(scope)), now: read.now };
+      const now = read && { ...(await readTimesAgain(scope, read)), now: read.now };
       if (!now || at.start <= Date.now() || !timesIn(now).slots.some((s) => s.start === at.start)) {
         if (live.current) { setRead(now && { ...now, now: Date.now() }); setStart(null); setError("That time is taken now. Choose another one."); setBusy(false); }
         return;
@@ -56,7 +57,7 @@ export function FindTimeDialog({ scope, m, onBack, onClose }: { scope: CollabSco
       <Button kind="primary" disabled={busy || !slot} onClick={() => { if (slot) void invite(slot); }}>{busy ? "Saving…" : `Invite ${m.name}`}</Button>
     </>}>
       {failed && !read ? <Empty icon="warn" title="Mini could not read the times" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : !times ? <div class="meet-team-wait" role="status" aria-label="Looking for times"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : !times ? <Waiting class="meet-team-wait" role="status" aria-label="Looking for times"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
         : <div class="meet-team-form">
           <Field label="What it is about" value={about} placeholder={`${m.name} and ${me.name}`} disabled={busy} autoFocus onInput={(v) => { setAbout([...v].slice(0, TITLE_MAX).join("")); setError(undefined); }} />
           <Segmented kind="choice" label="How long" items={[...LENGTHS]} value={length} onChange={(v) => { if (!busy) { setLength(v); setStart(null); } }} />

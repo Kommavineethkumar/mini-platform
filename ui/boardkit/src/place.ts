@@ -13,11 +13,6 @@ type Point = readonly [number, number];
 const side = (p: Point, q: Point, r: Point): number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
 /** Whether the lines a-b and c-d cross, not counting ends that touch. */
 export const crosses = (a: Point, b: Point, c: Point, d: Point): boolean => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
-/** How far `p` lies from the middle of the line a-b. Far away when it is beside an end. */
-function offLine(p: Point, a: Point, b: Point): number {
-  const dx = b[0] - a[0], dy = b[1] - a[1], t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
-  return t <= 0.05 || t >= 0.95 ? 9 : Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
-}
 
 /** Aside links hang below the main line and may point anywhere. */
 const aside = (l: Link): boolean => l[2] === "side" || l[2] === "suggest";
@@ -30,35 +25,146 @@ function boardOf(parts: readonly Part[], all: readonly Link[]): Board {
   return { ids: parts.map((p) => p.id), kind, links, hangs, groups };
 }
 
-/** How hard a placing is to read; lower is better. The weights were settled by looking at boards. */
-function cost({ ids, kind, links, hangs, groups }: Board, at: ReadonlyMap<string, Cell>): number {
-  const cells = [...at.values()];
+interface FastBoard {
+  n: number;
+  ids: string[];
+  idToIdx: Map<string, number>;
+  isOption: Uint8Array;
+  topPenalty: Uint8Array;
+  linkA: Int32Array;
+  linkB: Int32Array;
+  linkAside: Uint8Array;
+  groups: Int32Array[];
+}
+
+function compileBoard(board: Board): FastBoard {
+  const { ids, kind, links, hangs, groups } = board;
+  const n = ids.length;
+  const idToIdx = new Map<string, number>();
+  const isOption = new Uint8Array(n);
+  const topPenalty = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const id = ids[i];
+    idToIdx.set(id, i);
+    const k = kind.get(id);
+    if (k === "option" || k === "pick") isOption[i] = 1;
+    let pen = 0;
+    if (k === "out" || k === "suggestion") pen += 2;
+    if (hangs.has(id)) pen += 2;
+    topPenalty[i] = pen;
+  }
+  const m = links.length;
+  const linkA = new Int32Array(m);
+  const linkB = new Int32Array(m);
+  const linkAside = new Uint8Array(m);
+  for (let i = 0; i < m; i++) {
+    const l = links[i];
+    linkA[i] = idToIdx.get(l[0]) ?? -1;
+    linkB[i] = idToIdx.get(l[1]) ?? -1;
+    if (aside(l)) linkAside[i] = 1;
+  }
+  const fastGroups: Int32Array[] = [];
+  for (const g of groups) {
+    const arr: number[] = [];
+    for (const id of g) {
+      const idx = idToIdx.get(id);
+      if (idx !== undefined) arr.push(idx);
+    }
+    fastGroups.push(Int32Array.from(arr));
+  }
+  return { n, ids, idToIdx, isOption, topPenalty, linkA, linkB, linkAside, groups: fastGroups };
+}
+
+function fastCost(fb: FastBoard, xs: Int32Array, ys: Int32Array): number {
+  const { n, isOption, topPenalty, linkA, linkB, linkAside, groups } = fb;
   let width = 0, height = 0;
-  for (const c of cells) { if (c[0] > width) width = c[0]; if (c[1] > height) height = c[1]; }
-  const ends = links.map((l): [Cell, Cell] => [at.get(l[0]) as Cell, at.get(l[1]) as Cell]);
+  for (let i = 0; i < n; i++) {
+    const x = xs[i], y = ys[i];
+    if (x > width) width = x;
+    if (y > height) height = y;
+  }
   let sum = Math.max(0, width - 3) * 0.8 + Math.max(0, width - 4) * 4 + height * 1.5;
-  for (let i = 0; i < ends.length; i++) { // plain loops: this runs some hundred thousand times for a busy board
-    const [a, b] = ends[i], dx = b[0] - a[0], dy = b[1] - a[1], left = Math.min(a[0], b[0]), right = Math.max(a[0], b[0]), top = Math.min(a[1], b[1]), bottom = Math.max(a[1], b[1]);
-    sum += Math.abs(dx) + Math.abs(dy) * 1.15;
-    if (!aside(links[i])) sum += dx < 0 ? 2.5 - dx : dx === 0 ? (dy < 0 ? 2 : 0.4) : 0; // backwards, or straight up
-    for (const p of cells) if (p !== a && p !== b && p[0] >= left && p[0] <= right && p[1] >= top && p[1] <= bottom && offLine(p, a, b) < 0.36) sum += 2.4; // a card in the way
-    for (let j = 0; j < i; j++) { const [c, d] = ends[j]; if (a !== c && a !== d && b !== c && b !== d && crosses(a, b, c, d)) sum += 4; }
+  const m = linkA.length;
+  for (let i = 0; i < m; i++) {
+    const ai = linkA[i], bi = linkB[i];
+    const ax = xs[ai], ay = ys[ai], bx = xs[bi], by = ys[bi];
+    const dx = bx - ax, dy = by - ay;
+    const left = Math.min(ax, bx), right = Math.max(ax, bx);
+    const top = Math.min(ay, by), bottom = Math.max(ay, by);
+    sum += (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) * 1.15;
+    if (!linkAside[i]) sum += dx < 0 ? 2.5 - dx : dx === 0 ? (dy < 0 ? 2 : 0.4) : 0;
+    const denom = dx * dx + dy * dy || 1;
+    for (let k = 0; k < n; k++) {
+      if (k === ai || k === bi) continue;
+      const px = xs[k], py = ys[k];
+      if (px >= left && px <= right && py >= top && py <= bottom) {
+        const t = ((px - ax) * dx + (py - ay) * dy) / denom;
+        if (t > 0.05 && t < 0.95) {
+          const ex = px - ax - t * dx, ey = py - ay - t * dy;
+          if (ex * ex + ey * ey < 0.1296) sum += 2.4; // 0.36 * 0.36
+        }
+      }
+    }
+    for (let j = 0; j < i; j++) {
+      const ci = linkA[j], di = linkB[j];
+      if (ai === ci || ai === di || bi === ci || bi === di) continue;
+      const cx = xs[ci], cy = ys[ci], ddx = xs[di], ddy = ys[di];
+      const s1 = dx * (cy - ay) - dy * (cx - ax);
+      const s2 = dx * (ddy - ay) - dy * (ddx - ax);
+      if ((s1 > 0 && s2 < 0) || (s1 < 0 && s2 > 0)) {
+        const cdx = ddx - cx, cdy = ddy - cy;
+        const s3 = cdx * (ay - cy) - cdy * (ax - cx);
+        const s4 = cdx * (by - cy) - cdy * (bx - cx);
+        if ((s3 > 0 && s4 < 0) || (s3 < 0 && s4 > 0)) sum += 4;
+      }
+    }
   }
-  let last: Cell | undefined; // options stand next to each other, to be compared
-  for (const id of ids) {
-    const cell = at.get(id) as Cell, k = kind.get(id);
-    if (k === "option" || k === "pick") { if (last) sum += (Math.abs(cell[0] - last[0]) + Math.abs(cell[1] - last[1]) * 1.4 - 1) * 0.9; last = cell; }
-    if (cell[1] === 0 && (k === "out" || k === "suggestion")) sum += 2;
-    if (cell[1] === 0 && hangs.has(id)) sum += 2;
-    sum += cell[1] * 0.12;
+  let lastX = -1, lastY = -1;
+  for (let i = 0; i < n; i++) {
+    const x = xs[i], y = ys[i];
+    if (isOption[i]) {
+      if (lastX >= 0) {
+        const odx = x - lastX, ody = y - lastY;
+        sum += ((odx < 0 ? -odx : odx) + (ody < 0 ? -ody : ody) * 1.4 - 1) * 0.9;
+      }
+      lastX = x;
+      lastY = y;
+    }
+    if (y === 0) sum += topPenalty[i];
+    sum += y * 0.12;
   }
-  for (const group of groups) { // a group fills a block of its own, as small as can be
-    const own = group.flatMap((id): Cell[] => { const c = at.get(id); return c ? [c] : []; }), x = own.map((c) => c[0]), y = own.map((c) => c[1]);
-    const left = Math.min(...x), right = Math.max(...x), top = Math.min(...y), bottom = Math.max(...y);
-    const inside = cells.filter((c) => c[0] >= left && c[0] <= right && c[1] >= top && c[1] <= bottom).length - own.length;
-    sum += inside * 9 + (own.length ? (right - left + 1) * (bottom - top + 1) - own.length : 0) * 0.6;
+  for (let g = 0; g < groups.length; g++) {
+    const own = groups[g];
+    const ownLen = own.length;
+    if (ownLen === 0) continue;
+    let left = 1e9, right = -1e9, top = 1e9, bottom = -1e9;
+    for (let k = 0; k < ownLen; k++) {
+      const idx = own[k], x = xs[idx], y = ys[idx];
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+    let inside = -ownLen;
+    for (let k = 0; k < n; k++) {
+      const x = xs[k], y = ys[k];
+      if (x >= left && x <= right && y >= top && y <= bottom) inside++;
+    }
+    sum += inside * 9 + ((right - left + 1) * (bottom - top + 1) - ownLen) * 0.6;
   }
   return sum;
+}
+
+/** How hard a placing is to read; lower is better. The weights were settled by looking at boards. */
+function cost(board: Board, at: ReadonlyMap<string, Cell>): number {
+  const fb = compileBoard(board);
+  const xs = new Int32Array(fb.n), ys = new Int32Array(fb.n);
+  for (let i = 0; i < fb.n; i++) {
+    const c = at.get(fb.ids[i]) as Cell;
+    xs[i] = c[0];
+    ys[i] = c[1];
+  }
+  return fastCost(fb, xs, ys);
 }
 
 /** The longest run of links, which becomes the top row. */
@@ -118,28 +224,79 @@ function start({ ids, kind, links }: Board): Map<string, Cell> {
 }
 
 /** Move one card, or swap two, for as long as that reads better. Only the cards in `free` may move. */
-function improve(board: Board, at: Map<string, Cell>, free: readonly string[]): number {
-  let now = cost(board, at);
+function improve(board: Board, at: Map<string, Cell>, free: readonly string[], compiled?: FastBoard): number {
+  const fb = compiled ?? compileBoard(board);
+  const xs = new Int32Array(fb.n), ys = new Int32Array(fb.n);
+  for (let i = 0; i < fb.n; i++) {
+    const c = at.get(fb.ids[i]) as Cell;
+    xs[i] = c[0];
+    ys[i] = c[1];
+  }
+  const isFree = new Uint8Array(fb.n);
+  const freeIdx = new Int32Array(free.length);
+  let freeLen = 0;
+  for (let i = 0; i < free.length; i++) {
+    const idx = fb.idToIdx.get(free[i]);
+    if (idx !== undefined) {
+      isFree[idx] = 1;
+      freeIdx[freeLen++] = idx;
+    }
+  }
+  const grid = new Int32Array(COLS * ROWS);
+  let now = fastCost(fb, xs, ys);
   for (let round = 0; round < 60; round++) {
-    let low = now - 1e-6, move: [id: string, to: Cell, other: string | undefined, was: Cell] | undefined;
-    const holder = new Map([...at].map(([id, c]) => [`${c}`, id]));
-    for (const id of free) {
-      const was = at.get(id) as Cell;
-      for (let col = 0; col < COLS; col++) for (let row = 0; row < ROWS; row++) {
-        const to: Cell = [col, row], other = holder.get(`${to}`);
-        if (other === id || (other && !free.includes(other))) continue;
-        at.set(id, to);
-        if (other) at.set(other, was);
-        const sum = cost(board, at);
-        if (sum < low) { low = sum; move = [id, to, other, was]; }
-        if (other) at.set(other, to);
-        at.set(id, was);
+    let low = now - 1e-6;
+    let bestId = -1, bestCol = 0, bestRow = 0, bestOther = -1, bestWasX = 0, bestWasY = 0;
+    grid.fill(-1);
+    for (let i = 0; i < fb.n; i++) {
+      const gx = xs[i], gy = ys[i];
+      if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) grid[gx * ROWS + gy] = i;
+    }
+    for (let fi = 0; fi < freeLen; fi++) {
+      const idx = freeIdx[fi];
+      const wasX = xs[idx], wasY = ys[idx];
+      for (let col = 0; col < COLS; col++) {
+        const colBase = col * ROWS;
+        for (let row = 0; row < ROWS; row++) {
+          const other = grid[colBase + row];
+          if (other === idx || (other >= 0 && !isFree[other])) continue;
+          xs[idx] = col;
+          ys[idx] = row;
+          if (other >= 0) {
+            xs[other] = wasX;
+            ys[other] = wasY;
+          }
+          const sum = fastCost(fb, xs, ys);
+          if (sum < low) {
+            low = sum;
+            bestId = idx;
+            bestCol = col;
+            bestRow = row;
+            bestOther = other;
+            bestWasX = wasX;
+            bestWasY = wasY;
+          }
+          if (other >= 0) {
+            xs[other] = col;
+            ys[other] = row;
+          }
+          xs[idx] = wasX;
+          ys[idx] = wasY;
+        }
       }
     }
-    if (!move) break;
-    at.set(move[0], move[1]);
-    if (move[2]) at.set(move[2], move[3]);
+    if (bestId < 0) break;
+    xs[bestId] = bestCol;
+    ys[bestId] = bestRow;
+    if (bestOther >= 0) {
+      xs[bestOther] = bestWasX;
+      ys[bestOther] = bestWasY;
+    }
     now = low;
+  }
+  for (let i = 0; i < fb.n; i++) {
+    const prev = at.get(fb.ids[i]) as Cell;
+    if (prev[0] !== xs[i] || prev[1] !== ys[i]) at.set(fb.ids[i], [xs[i], ys[i]]);
   }
   return now;
 }
@@ -152,10 +309,20 @@ function add(board: Board, keep: Cells): Map<string, Cell> {
   for (const id of fresh) {
     let best: Cell | undefined, low = Number.POSITIVE_INFINITY;
     const seen: Board = { ...board, ids: board.ids.filter((x) => at.has(x) || x === id), links: board.links.filter((l) => (at.has(l[0]) || l[0] === id) && (at.has(l[1]) || l[1] === id)) };
+    const fb = compileBoard(seen);
+    const xs = new Int32Array(fb.n), ys = new Int32Array(fb.n);
+    const curIdx = fb.idToIdx.get(id) as number;
+    for (let i = 0; i < fb.n; i++) {
+      if (i === curIdx) continue;
+      const c = at.get(fb.ids[i]) as Cell;
+      xs[i] = c[0];
+      ys[i] = c[1];
+    }
     for (let col = 0; col < COLS; col++) for (let row = 0; row < ROWS; row++) {
       if (used.has(`${col},${row}`)) continue;
-      at.set(id, [col, row]);
-      const sum = cost(seen, at);
+      xs[curIdx] = col;
+      ys[curIdx] = row;
+      const sum = fastCost(fb, xs, ys);
       if (sum < low) { low = sum; best = [col, row]; }
     }
     const cell: Cell = best ?? [0, Math.max(...[...at.values()].map((c) => c[1])) + 1];
@@ -178,6 +345,7 @@ export function place(parts: readonly Part[], links: readonly Link[], keep?: Cel
   if (keep && known > 0 && known >= board.ids.length / 2) return add(board, keep);
   const first = start(board);
   if (!board.links.length && !board.groups.length) return first;
+  const compiled = compileBoard(board);
   const before = cost(board, first);
   let best = first, low = before, seed = 7;
   const random = (n: number): number => { seed = (seed * 16807) % 2147483647; return Math.floor((seed / 2147483647) * n); };
@@ -188,7 +356,7 @@ export function place(parts: readonly Part[], links: readonly Link[], keep?: Cel
       for (let col = 0; col < 5; col++) for (let row = 0; row < 4; row++) free.push([col, row]);
       for (const id of board.ids) at.set(id, free.splice(random(free.length), 1)[0]);
     } else if (new Set([...at.values()].map(String)).size < board.ids.length) continue;
-    const sum = improve(board, at, board.ids);
+    const sum = improve(board, at, board.ids, compiled);
     if (sum < low - 1e-6) { low = sum; best = at; }
   }
   return before - low < (board.groups.length ? 1e-6 : 2) ? first : close(best); // the rule's own placing is the easiest to follow, so it stays unless another is clearly better

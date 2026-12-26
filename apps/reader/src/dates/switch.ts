@@ -17,4 +17,4 @@ export interface DatesApi {
   coming: ComponentChildren;
 }
 
-export const DATES_OFF = "This date was kept with “Keep a PDF’s dates”, which is off. Turn it on in Settings › Labs to go to it.";
+export const DATES_OFF = "This date was kept with “Keep a PDF’s dates”, which is off. Turn it on in Settings › Advanced › Labs to go to it.";

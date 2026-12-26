@@ -6,7 +6,8 @@
 // favourites are in more than one lane (each lane opens with its own). Its cards are told there, with their lane, and not again below.
 // The board handed in is veiled already while the votes are hidden, so no count and no order made from them is in here.
 import { sourceMarkdown } from "./cardSource";
-import { LEAD } from "./handoff";
+import type { DetailLines } from "./cardDetailRules";
+import { leadFirst } from "./handoff";
 import { cardLine, cardOrigin, heldBy, isLabel, isTask, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, NO_TASKS, oneLine, RECAP_LANE_CARDS, RECAP_TOP, tallyOf, taskBox, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane, type RecapCard, type TaskMark, type TasksFor } from "./model";
 
 export const ACTIONS = "Actions";
@@ -24,24 +25,30 @@ export interface RecapPart {
 /** What is still asked, by card (answers.ts): a question somebody answered is not open. */
 export type StillOpen = (card: string) => boolean;
 const NONE_OPEN: StillOpen = () => false;
+const NO_LINES: DetailLines = () => [];
 
 /** What to tell beside the board itself. */
 export interface Says {
   answers?: AnswersFor;
   tasks?: TasksFor;
+  /** What a card's notes and checklist say, one line each (cardDetails.ts). */
+  details?: DetailLines;
   open?: StillOpen;
   /** Cards something else in the same recap already tells of (action items with their owner), so they are left out here. */
   told?: ReadonlySet<string>;
+  /** What the sized cards come to together (sizes.ts), beside the count of cards in the head. */
+  sized?: string;
   /** When the follow-up is (plans.ts), said once in the head. */
   next?: string;
+  /** Asks to look that are still open (recapLooks.ts), after the open questions. */
+  looking?: string | null;
   /** Sections the labs add, as Markdown: with what was agreed, or after the lanes. */
   more?: { agreed?: string; rest?: string };
 }
 
 /** The parts with something in them, in order. */
 export function recapParts(kind: Kind, board: Board, { open = NONE_OPEN, told }: Pick<Says, "open" | "told"> = {}): RecapPart[] {
-  const order = LEAD[kind];
-  const lanes = [...board.lanes].sort((a, b) => order.indexOf(a.lane.id) - order.indexOf(b.lane.id));
+  const lanes = leadFirst(kind, board.lanes);
   const actions: RecapPart["cards"] = [], questions: RecapPart["cards"] = [];
   const own = lanes.map(({ lane, cards }) => ({
     lane,
@@ -82,14 +89,14 @@ const labelBeside = (part: RecapPart, c: CardView) => {
 /** A part's cards as the recap draws them. */
 export interface RecapGroup { id: string; title: string; stage: RecapPart["stage"]; cards: RecapCard[] }
 
-export function recapGroups(parts: readonly RecapPart[], answers: AnswersFor = NO_ANSWERS): RecapGroup[] {
+export function recapGroups(parts: readonly RecapPart[], answers: AnswersFor = NO_ANSWERS, details: DetailLines = NO_LINES): RecapGroup[] {
   return parts.map((part) => ({
     id: part.id, title: part.title, stage: part.stage,
     cards: part.cards.map(({ lane, c }) => {
-      const origin = cardOrigin(c.card), said = answers(c.id), label = labelBeside(part, c);
+      const origin = cardOrigin(c.card), said = answers(c.id), more = details(c.id), label = labelBeside(part, c);
       return {
         id: c.id, text: oneLine(c.card.text, ROW_WORDS), lane: laneBeside(part, lane), votes: c.votes,
-        ...(label ? { label } : {}), ...(origin ? { origin } : {}), ...(said.length ? { answers: [...said] } : {}),
+        ...(label ? { label } : {}), ...(origin ? { origin } : {}), ...(said.length ? { answers: [...said] } : {}), ...(more.length ? { details: [...more] } : {}),
       };
     }),
   }));
@@ -104,9 +111,9 @@ function placedLine(part: RecapPart, lane: Lane, c: CardView, mark?: TaskMark): 
 }
 
 /** One part as Markdown: its heading, then a row for each card with what people answered under it. */
-export function partText(part: RecapPart, { answers = NO_ANSWERS, tasks = NO_TASKS }: Says = {}): string {
+export function partText(part: RecapPart, { answers = NO_ANSWERS, tasks = NO_TASKS, details = NO_LINES }: Says = {}): string {
   const own = part.id !== "actions" && part.id !== "open" && part.id !== "top";
-  const rows = part.cards.flatMap(({ lane, c }) => [own ? cardLine(c, false, tasks(c.id)) : placedLine(part, lane, c, tasks(c.id)), ...answers(c.id).map((a) => `  - ${a}`)]);
+  const rows = part.cards.flatMap(({ lane, c }) => [own ? cardLine(c, false, tasks(c.id)) : placedLine(part, lane, c, tasks(c.id)), ...details(c.id).map((d) => `  - ${d}`), ...answers(c.id).map((a) => `  - ${a}`)]);
   return `## ${part.title}\n\n${rows.join("\n")}\n`;
 }
 
@@ -114,8 +121,8 @@ export function partText(part: RecapPart, { answers = NO_ANSWERS, tasks = NO_TAS
 export function outlineText(kind: Kind, board: Board, veiled: boolean, day: string, says: Says = {}): string {
   const parts = recapParts(kind, board, says);
   const of = (...stages: RecapPart["stage"][]) => parts.filter((p) => stages.includes(p.stage)).map((p) => partText(p, says));
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
-  return `${[head, ...of("agreed"), says.more?.agreed ?? "", ...of("open", "rest"), says.more?.rest ?? ""].map((s) => s.trim()).filter(Boolean).join("\n\n")}\n`;
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", says.sized ?? "", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
+  return `${[head, ...of("agreed"), says.more?.agreed ?? "", ...of("open"), says.looking ?? "", ...of("rest"), says.more?.rest ?? ""].map((s) => s.trim()).filter(Boolean).join("\n\n")}\n`;
 }
 
 /** Copy summary and Save as file: the outline under the session's title. */

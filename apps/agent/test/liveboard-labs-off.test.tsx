@@ -37,7 +37,7 @@ const OFF: [string, Record<string, unknown>][] = [
 const ALWAYS_OFF = OFF[1][1];
 
 /** The tools a model is given on this host (todo, ask_user, delegate, the task and agent tools, and the host's actions): no board tool. */
-const EXPECTED_TOOLS = ["agent_cancel", "agent_send", "agent_status", "agent_wait", "ask_user", "bash_background", "delegate", "notes__create__v1", "notes__list__v1", "read_output", "task_kill", "task_output", "task_wait", "todo", "todo_update"];
+const EXPECTED_TOOLS = ["agent_cancel", "agent_send", "agent_status", "agent_wait", "ask_user", "bash_background", "delegate", "notes__create__v1", "notes__list__v1", "read_output", "run_script", "task_kill", "task_output", "task_wait", "todo", "todo_update"];
 const BOARD_WORDS = /board_draw|board_respond|live board|liveboard|canvas|changed the board|on a board/i;
 const TODO = { items: [{ text: "Read the notes", status: "in_progress" }, { text: "Add milk", status: "pending" }, { text: "Wrap up", status: "pending" }] };
 const edit = { id: "e1", by: { id: "u_2", name: "Ravi" }, at: 5, kind: "change", after: "Buy oat milk instead" };

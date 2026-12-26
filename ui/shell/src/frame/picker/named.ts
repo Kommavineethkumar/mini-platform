@@ -10,8 +10,22 @@ const FIRST: ReadonlySet<string> = new Set(["calc", "quicklink"]);
 export const namedGroupKey = (kind: PaletteKind): string => `${kind}:named`;
 
 const refOf = (i: PaletteItem): string | undefined => (i.data as { ref?: string } | undefined)?.ref;
+/** A row that adds what was typed, field by field, to an app of the person's (appThings.ts `ThingData.changes`). */
+const understood = (i: PaletteItem): boolean => i.kind === "thing" && (i.data as { changes?: true } | undefined)?.changes === true;
+/** Rows that take any words at all: a quick note, a task, a question. */
+const TAKES_ANY: ReadonlySet<PaletteKind> = new Set(["typed", "verb", "agent", "web"]);
+
+/** An app that made something of the words goes before rows that would take any, also those of the app in front. Nothing that was found is passed. */
+export function understoodFirst(groups: PaletteGroup[]): PaletteGroup[] {
+  const from = groups.findIndex((g) => !FIRST.has(g.kind)), at = groups.findIndex((g) => g.items.some(understood));
+  if (from < 0 || at <= from || !groups.slice(from, at).every((g) => g.items.every((i) => TAKES_ANY.has(i.kind)))) return groups;
+  return [...groups.slice(0, from), groups[at]!, ...groups.slice(from, at), ...groups.slice(at + 1)];
+}
+
 /** `titleMatch` for a row; a file is also named by its name without the ending. */
 const named = (query: string, i: PaletteItem): number => {
+  // "Add to Books: Emma" holds every word that was typed because they were typed: it is not named by them.
+  if (understood(i)) return 0;
   const n = titleMatch(query, i.title);
   return n < 3 && (i.kind === "file" || i.kind === "recent") && titleMatch(query, i.title.replace(/(?!^)\.[^.]+$/, "")) === 3 ? 3 : n;
 };
@@ -39,7 +53,7 @@ export function liftNamed(groups: PaletteGroup[], query: string, picked = false)
   }
   if (!lifted.length) return groups;
   lifted.sort((a, b) => b.best - a.best);
-  const best = lifted[0]!.best, up = lifted.map((x) => x.group), gone = new Set(up.flatMap((g) => g.items));
+  const best = lifted[0].best, up = lifted.map((x) => x.group), gone = new Set(up.flatMap((g) => g.items));
   const rest = groups.map((g) => (LIFTED.has(g.kind) ? { ...g, items: g.items.filter((i) => !gone.has(i)) } : g)).filter((g) => g.items.length);
   const at = rest.findIndex((g) => !FIRST.has(g.kind));
   const head = rest[at], first = head?.items[0];

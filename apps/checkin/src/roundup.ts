@@ -89,8 +89,9 @@ function together(people: readonly Person[]): Pick<RoundUp, "sections" | "asked"
 }
 
 /** The week that starts `back` weeks before the one `now` is in. */
-export function roundUp(feed: readonly Update[], now: number, back: number, shared: boolean): RoundUp {
-  const start = weekStart(now, -back), end = weekStart(now, 1 - back);
+export const roundUp = (feed: readonly Update[], now: number, back: number, shared: boolean): RoundUp => roundUpOf(feed, { start: weekStart(now, -back), end: weekStart(now, 1 - back) }, shared);
+/** Any stretch of time, `end` left out. */
+export function roundUpOf(feed: readonly Update[], { start, end }: { start: number; end: number }, shared: boolean): RoundUp {
   const posts = newestFirst(feed).filter(u => u.createdAt >= start && u.createdAt < end);
   const mine = new Map<string, Update[]>();
   for (const u of posts) { const key = writer(u, shared); mine.set(key, [...(mine.get(key) ?? []), u]); }

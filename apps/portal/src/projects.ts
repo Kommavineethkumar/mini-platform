@@ -28,7 +28,7 @@ export function isoDay(d: Date = new Date()): string {
 }
 export function addDays(day: string, n: number): string {
   const [y, m, d] = day.split("-").map(Number);
-  return isoDay(new Date(y!, m! - 1, d! + n));
+  return isoDay(new Date(y, m - 1, d + n));
 }
 
 export const isMine = (t: OrgTask, meId: string) => {
@@ -187,7 +187,7 @@ export function rollupProjects({ workspaces, tasks, meId, today, orgAdmin = fals
     // Owner decision 3: a manager's direct health wins, then the latest check-in, then the tasks.
     const given = p?.health ?? (isHealth(p?.status) ? p?.status : undefined);
     if (isHealth(given)) { r.health = given; r.healthFrom = "portal"; }
-    else if (isHealth(r.latestUpdate?.health)) { r.health = r.latestUpdate!.health as ProjectHealth; r.healthFrom = "checkin"; }
+    else if (isHealth(r.latestUpdate?.health)) { r.health = r.latestUpdate.health as ProjectHealth; r.healthFrom = "checkin"; }
     else r.health = deriveHealth(r, today);
   }
   return [...rows.values()];
@@ -211,8 +211,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function isDay(s: string | null | undefined): s is string {
   if (!s || !DAY.test(s)) return false;
   const [y, m, d] = s.split("-").map(Number);
-  const t = new Date(Date.UTC(y!, m! - 1, d!));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m! - 1 && t.getUTCDate() === d;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
 export const UPDATE_MAX_TITLE = 200;
@@ -292,7 +292,8 @@ export function sortRows(rows: ProjectRow[], by: RowSort = "attention"): Project
     if (by === "name") return byName(a, b);
     if (by === "date") return (nextDate(a) ?? "9999-12-31").localeCompare(nextDate(b) ?? "9999-12-31") || byName(a, b);
     if (by === "progress") return a.pct - b.pct || byName(a, b);
-    return attention(a) - attention(b) || b.overdue - a.overdue || b.mineOpen - a.mineOpen || byName(a, b);
+    // What is finished asks for nothing, so it stands after all that is still going on.
+    return attention(a) - attention(b) || Number(isClosed(a)) - Number(isClosed(b)) || b.overdue - a.overdue || b.mineOpen - a.mineOpen || byName(a, b);
   });
 }
 
@@ -355,6 +356,16 @@ export function projectStanding(p: Pick<Project, "status" | "targetDate">, today
 }
 
 /** "Due today", "2 days overdue", "Due in 3 days", "Due 14 Mar" for a `YYYY-MM-DD`. */
+/** What stands behind a project's target date once it is near or past: "3 days ago", "in 5 days". Nothing for a date further off, or for a project that is closed. */
+export function targetAway(target: string, today: string, closed: boolean): { words: string; past: boolean } | undefined {
+  const days = Math.round((Date.parse(`${target}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+  if (closed || !Number.isFinite(days) || days > 14) return undefined;
+  if (days === 0) return { words: "today", past: false };
+  if (days === 1) return { words: "tomorrow", past: false };
+  if (days === -1) return { words: "yesterday", past: true };
+  return days < 0 ? { words: `${-days} days ago`, past: true } : { words: `in ${days} days`, past: false };
+}
+
 export function dueText(due: string, today: string): string {
   const days = Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
   if (days === 0) return "Due today";

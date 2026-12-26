@@ -3,16 +3,16 @@
 import type { PacketEntry, PacketTarget } from "./core/share";
 
 export interface PortalApi { request: <T = any>(account: string, method: string, path: string, body?: unknown) => Promise<T> }
-export interface ProjectChoice extends PacketTarget { orgId: string; orgName: string; workspaceId: string; workspaceName: string; versionedPackets?: true; managedPacketClosure?: true; recoverablePacketPrepare?: true; draftOwner?: string }
+export interface ProjectChoice extends PacketTarget { orgId: string; orgName: string; workspaceId: string; workspaceName: string; versionedPackets?: true; managedPacketClosure?: true; recoverablePacketPrepare?: true; draftOwner?: string; /** This person is a guest of the organisation, which takes no pack from a guest. */ guest?: true }
 export interface Sent { id: string; path: string; url: string | null; expiresAt: number | null }
 
 const enc = encodeURIComponent;
 
-/** The Portal projects this person belongs to (the only places a packet can go). */
+/** The Portal projects this person belongs to (the only places a packet can go, but for those where they are a guest). */
 export async function projectChoices(api: PortalApi, account: string): Promise<ProjectChoice[]> {
-  const me = await api.request<{ researchPacketRevisions?: boolean; researchPacketClosure?: number; researchPacketPrepareReceipt?: number; user?: { id?: string }; orgs?: { id: string; name: string; workspaces?: { id: string; name: string; projects?: { id: string; name: string }[] }[] }[] }>(account, "GET", "/me");
+  const me = await api.request<{ researchPacketRevisions?: boolean; researchPacketClosure?: number; researchPacketPrepareReceipt?: number; user?: { id?: string }; orgs?: { id: string; name: string; role?: string; workspaces?: { id: string; name: string; projects?: { id: string; name: string }[] }[] }[] }>(account, "GET", "/me");
   const out: ProjectChoice[] = [];
-  for (const o of me?.orgs ?? []) for (const w of o.workspaces ?? []) for (const p of w.projects ?? []) out.push({ orgId: o.id, orgName: o.name, workspaceId: w.id, workspaceName: w.name, projectId: p.id, projectName: p.name, ...(typeof me.user?.id === "string" && me.user.id ? { draftOwner: me.user.id } : {}), ...(me.researchPacketRevisions === true ? { versionedPackets: true as const } : {}), ...(me.researchPacketRevisions === true && me.researchPacketClosure === 1 ? { managedPacketClosure: true as const } : {}), ...(me.researchPacketRevisions === true && me.researchPacketClosure === 1 && me.researchPacketPrepareReceipt === 1 ? { recoverablePacketPrepare: true as const } : {}) });
+  for (const o of me?.orgs ?? []) for (const w of o.workspaces ?? []) for (const p of w.projects ?? []) out.push({ orgId: o.id, orgName: o.name, workspaceId: w.id, workspaceName: w.name, projectId: p.id, projectName: p.name, ...(o.role === "guest" ? { guest: true as const } : {}), ...(typeof me.user?.id === "string" && me.user.id ? { draftOwner: me.user.id } : {}), ...(me.researchPacketRevisions === true ? { versionedPackets: true as const } : {}), ...(me.researchPacketRevisions === true && me.researchPacketClosure === 1 ? { managedPacketClosure: true as const } : {}), ...(me.researchPacketRevisions === true && me.researchPacketClosure === 1 && me.researchPacketPrepareReceipt === 1 ? { recoverablePacketPrepare: true as const } : {}) });
   return out;
 }
 
@@ -31,7 +31,7 @@ function confirmedReceipt(reply: { packetId: string; receipt?: PacketReceipt } |
   const r = reply?.receipt;
   if (reply?.packetId !== address.packetId || !r || r.revision !== address.baseRevision + 1
     || typeof r.snapshotId !== "string" || !r.snapshotId || typeof r.readable !== "boolean" || !Number.isFinite(r.publishedAt)) {
-    throw new Error("The Portal did not confirm which packet it saved.");
+    throw new Error("The Portal did not confirm which pack it saved.");
   }
   return r;
 }
@@ -66,7 +66,7 @@ export async function reserveReviewedPacket(api: PortalApi, account: string, rev
   const reply = await api.request<(Partial<PacketAddress> & { expiresAt?: unknown }) | null>(
     account, "POST", `${packetPath(review)}/reservations`, { baseRevision: review.baseRevision });
   if (!matchesReview(reply, review) || !isManagedPacketId(reply?.submissionId) || !positiveTime(reply?.expiresAt)) {
-    throw new Error("Portal did not reserve this exact packet review.");
+    throw new Error("Portal did not reserve this exact pack review.");
   }
   return { address: { ...review, submissionId: reply.submissionId }, expiresAt: reply.expiresAt };
 }
@@ -76,7 +76,7 @@ export const isPacketPrepareKey = (key: unknown): key is string =>
 
 async function keyedPreparation(api: PortalApi, account: string, preparation: PacketPreparation, submit: boolean): Promise<PreparedPacketReservation> {
   const { prepareKey, projectId, packetId, baseRevision } = preparation;
-  if (!isPacketPrepareKey(prepareKey)) throw new Error("Mini could not verify the packet preparation key.");
+  if (!isPacketPrepareKey(prepareKey)) throw new Error("Mini could not verify the pack preparation key.");
   const path = `${packetPath(preparation)}/reservations`;
   type Reply = Partial<PacketAddress> & { prepareKey?: unknown; expiresAt?: unknown };
   const reply = submit
@@ -84,7 +84,7 @@ async function keyedPreparation(api: PortalApi, account: string, preparation: Pa
     : await api.request<Reply | null>(account, "GET", `${path}/${enc(prepareKey)}`);
   if (!matchesReview(reply, preparation) || reply?.prepareKey !== prepareKey
     || !isManagedPacketId(reply.submissionId) || !positiveTime(reply.expiresAt)) {
-    throw new Error("Portal did not confirm this exact packet preparation.");
+    throw new Error("Portal did not confirm this exact pack preparation.");
   }
   return { prepareKey, address: { projectId, packetId, baseRevision, submissionId: reply.submissionId }, expiresAt: reply.expiresAt };
 }
@@ -108,7 +108,7 @@ async function managedOutcome(api: PortalApi, account: string, address: PacketAd
       return { state: "closed_without_publication", closedAt: reply.closedAt };
     }
   }
-  throw new Error("Portal did not confirm the outcome of this exact packet send.");
+  throw new Error("Portal did not confirm the outcome of this exact pack send.");
 }
 
 export const lookupManagedPacketOutcome = (api: PortalApi, account: string, address: PacketAddress) =>

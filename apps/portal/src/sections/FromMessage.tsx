@@ -1,20 +1,26 @@
 // "Add to…" on a message: a small form that puts it on a board, in the reader's own Schedule or in their own Notes, each with the
-// way back to the message, or pins it to the top of its conversation. It says who will see it, and adds nothing until its button is pressed.
+// way back to the message, pins it to the top of its conversation, saves it for the reader, or copies the link to it. It says who will see it, and adds nothing until its button is pressed.
 import { useId, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, DateField, Icon, Popover, Segmented, Select, TimeField } from "@mini/kit";
+import { Button, Checkbox, DateField, DateTimeField, Icon, Popover, Segmented, Select, TimeField } from "@mini/kit";
 import { TITLE_MAX } from "@mini/briefs";
 import { whoText, withItems, type Names } from "@mini/sdk/conversations";
 import type { Address, Conversation, Message } from "@mini/types";
 import * as api from "../portal";
 import { addProblem, backLine, boardAt, forWhom, messageLink, noteText, startOf, usualBoard, type AddAs, type Draft } from "../fromMessage";
 import { mini, toPortalError } from "../host";
-import { toast } from "../kitx";
+import { copyText, toast } from "../kitx";
 import { isoDay } from "../projects";
+import { firstPick, remindText, timeOf, timesFrom, type Saved } from "../ownMessages";
+import { atText, fieldTime } from "../polls";
+import { Panel } from "../moves";
 import type { Session } from "../session";
+import { mayWriteTo } from "./answerParts";
 import { openBoard } from "./Projects";
+import { bare } from "../util";
+import { AwayNote } from "./AwayNote";
 import { StatusSays } from "./StatusSays";
 
-const WIDTH = 340;
+const WIDTH = 380;
 export interface PlaceOption { value: string; label: string }
 export interface AddTools {
   s: Session;
@@ -22,9 +28,12 @@ export interface AddTools {
   /** Puts a line in the conversation, or absent where this person cannot write or a reader's own portal has no such board. */
   say?: (body: string) => Promise<unknown>;
   /** What is pinned here, where this person may change that. */
+  /** What this person saved for themselves. Absent on a portal that does not keep it. */
+  saved?: { of: (message: string) => Saved | undefined; set: (message: string, to: { on: boolean; remindAt?: number }) => Promise<void>; see: () => void };
   pinned?: { has: (message: string) => boolean; set: (message: string, on: boolean) => Promise<void> };
 }
-type Sent = { note: string; open?: () => void } | { error: string };
+type Sent = { note: string; open?: () => void; /** What `open` is called, when not "Open". */ verb?: string } | { error: string };
+type Place = AddAs | "pin" | "save";
 const WAITS = "It waits for your approval in Mini.";
 
 /** `stop`: Tab stops at this one; the arrow keys go to the others (`moveBetweenAdds`). */
@@ -34,11 +43,11 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
     const button = e.currentTarget as HTMLElement, r = button.getBoundingClientRect(), row = button.closest(".msg-item");
     const sel = window.getSelection?.(), from = sel && !sel.isCollapsed ? sel.anchorNode : null;
     const said = from && row?.contains(from) && sel?.focusNode && row.contains(sel.focusNode) ? String(sel) : "";
-    setAt(at ? null : { x: r.right - WIDTH, y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
+    setAt(at ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH - 8)), y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
   };
   return <>
     <button type="button" class="msg-add" data-add="add" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
-      aria-label={`Add to an app: the message from ${whoText(m.from, tools.names, tools.me)}`} title="Make a task, an event or a note from this message, or from the words you selected in it, or pin it" onClick={press}>Add to…</button>
+      aria-label={`Add to an app: the message from ${whoText(m.from, tools.names, tools.me)}`} title="Save this message, pin it, or make a task, an event or a note from it or from the words you selected in it" onClick={press}>Add to…</button>
     {at && <Popover x={at.x} y={at.y} width={WIDTH} role="dialog" label="Add this message to an app" modal onClose={() => setAt(null)}>
       <AddForm m={m} tools={tools} draft={at.draft} onDone={() => setAt(null)} />
     </Popover>}
@@ -58,9 +67,14 @@ const VERB: Record<AddAs, string> = { task: "Add task", event: "Add event", note
 const ASKS: Record<AddAs, string> = { task: "What needs doing", event: "What it is", note: "What to keep" };
 
 function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; draft: Draft; onDone: () => void }) {
-  const { s, conv, names, me, boards, say, pinned } = tools;
-  const [as, setAs] = useState<AddAs | "pin">(boards.length ? "task" : "event");
-  const up = pinned?.has(m.id) === true;
+  const { s, conv, names, me, say, pinned, saved } = tools;
+  // A task goes only on a board this person may write on; the way back to the message may be through any place they see.
+  const boards = tools.boards.filter((b) => mayWriteTo(s, b.value));
+  const [as, setAs] = useState<Place>(boards.length ? "task" : "event");
+  const up = pinned?.has(m.id) === true, own = saved?.of(m.id);
+  // Which times a reminder can have stays as it was when the form opened.
+  const [times] = useState(() => timesFrom(Date.now()));
+  const [remind, setRemind] = useState(own?.remindAt ? "pick" : ""), [picked, setPicked] = useState(() => (own?.remindAt ? fieldTime(own.remindAt) : firstPick(Date.now())));
   const [d, setD] = useState(draft);
   const [board, setBoard] = useState(() => usualBoard(conv, mini.context?.workspace ?? "", boards));
   const [who, setWho] = useState("");
@@ -72,6 +86,13 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   const change = (part: Partial<Draft>) => { setError(""); setD((was) => ({ ...was, ...part })); };
   const place = boards.find((b) => b.value === board)?.label ?? "", people = forWhom(conv.members, me);
   const here = boardAt(board, s.org.workspaces);
+  // The conversation's own place, whichever board is picked above: that is where the message is.
+  const home = boardAt(usualBoard(conv, mini.context?.workspace ?? "", tools.boards), s.org.workspaces), way = home && messageLink(conv.id, m.id, home);
+  const copy = async (link: string) => {
+    if (!await copyText(link)) { setError("The link was not copied. Try again."); return; }
+    toast("Link copied. It opens only for people in this conversation.", "ok");
+    onDone();
+  };
 
   const addTask = async (): Promise<Sent> => {
     if (!here) return { error: "Pick a board." };
@@ -85,11 +106,23 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
     await pinned?.set(m.id, !up);
     return { note: up ? "Unpinned for everyone here" : "Pinned for everyone here" };
   };
+  const save = async (): Promise<Sent> => {
+    const t = remind === "pick" ? timeOf(picked, Date.now()) : { at: times.find((x) => x.id === remind)?.at };
+    if ("wrong" in t) return { error: t.wrong };
+    await saved?.set(m.id, { on: true, ...(t.at ? { remindAt: t.at } : {}) });
+    return { note: t.at ? `Saved. Reminds you ${atText(t.at, Date.now())}.` : "Saved. Only you see it.", open: saved?.see, verb: "See saved" };
+  };
+  const unsave = async () => {
+    if (running.current) return;
+    running.current = true; setBusy(true); setError("");
+    try { await saved?.set(m.id, { on: false }); toast("Removed from saved", "ok"); onDone(); }
+    catch (e) { setError(toPortalError(e).message || "That did not go through. Try again."); }
+    finally { running.current = false; setBusy(false); }
+  };
   const addOwn = async (as: "event" | "note"): Promise<Sent> => {
-    const link = here && messageLink(conv.id, m.id, here);
     const r = as === "event"
-      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(link ? { notes: backLine(link) } : {}) })
-      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, link), kind: "note", app: "dev.mini.portal" });
+      ? await mini.invoke("schedule.event.create.v1", { title: d.title.trim(), date: d.day, time: d.time, ...(way ? { notes: backLine(way) } : {}) })
+      : await mini.invoke("notes.create.v1", { text: noteText(d.title, m, whoText(m.from, names, me), names, way), kind: "note", app: "dev.mini.portal" });
     if (r.status === "pending") return { note: WAITS };
     if (r.status !== "ok") return { error: (r as { error?: { message?: string } }).error?.message ?? `The ${as} was not added. Try again.` };
     if (as === "note") return { note: "Added to your Notes." };
@@ -101,18 +134,19 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   };
   const add = async () => {
     if (running.current) return;
-    const problem = as === "pin" ? "" : addProblem(as, d);
+    const problem = as === "pin" || as === "save" ? "" : addProblem(as, d);
     if (problem) { setError(problem); return; }
     running.current = true; setBusy(true); setError("");
     let got: Sent;
-    try { got = await (as === "pin" ? pin() : as === "task" ? addTask() : addOwn(as)); }
-    catch (e) { got = { error: toPortalError(e).message || (as === "pin" ? "That did not go through. Try again." : `The ${as} was not added. Try again.`) }; }
+    try { got = await (as === "pin" ? pin() : as === "save" ? save() : as === "task" ? addTask() : addOwn(as)); }
+    catch (e) { got = { error: toPortalError(e).message || (as === "pin" || as === "save" ? "That did not go through. Try again." : `The ${as} was not added. Try again.`) }; }
     running.current = false; setBusy(false);
     if ("error" in got) { setError(got.error); return; }
-    toast(got.note, "ok", got.open && { label: "Open", run: got.open });
+    toast(got.note, "ok", got.open && { label: got.verb ?? "Open", run: got.open });
     onDone();
   };
-  const seen: Record<AddAs | "pin", string> = {
+  const seen: Record<Place, string> = {
+    save: own ? ["You saved this message.", remindText(own, Date.now())].filter(Boolean).join(" ") + (own.remindAt ? "." : "") : "Keeps the message in your own list. Only you see it, and nobody is told.",
     task: `Everyone on ${place || "the board"} can see it. It links back to this message, which opens only for people in this conversation.`,
     event: "Goes in your Schedule for 30 minutes. Only you see it.",
     note: "Goes in your Notes with the message and who wrote it. Only you see it.",
@@ -120,11 +154,13 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
   };
   return (
     <form class="brief-keep" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-      <Segmented<AddAs | "pin"> kind="choice" label="Add to" value={as} onChange={(next) => { setError(""); setAs(next); }}
-        items={[...(boards.length ? [{ value: "task" as const, label: "Board" }] : []), { value: "event", label: "Schedule" }, { value: "note", label: "Notes" }, ...(pinned ? [{ value: "pin" as const, label: "Pinned" }] : [])]} />
-      {as !== "pin" && <textarea class="inp" autofocus rows={2} maxLength={as === "event" ? TITLE_MAX.event : TITLE_MAX.task} aria-label={ASKS[as]} aria-describedby={id} value={as === "event" ? d.title.slice(0, TITLE_MAX.event) : d.title}
+      <Segmented<Place> kind="choice" label="Add to" value={as} onChange={(next) => { setError(""); setAs(next); }}
+        items={[...(boards.length ? [{ value: "task" as const, label: "Board" }] : []), { value: "event", label: "Schedule" }, { value: "note", label: "Notes" }, ...(saved ? [{ value: "save" as const, label: "Saved" }] : []), ...(pinned ? [{ value: "pin" as const, label: "Pinned" }] : [])]} />
+      {as !== "pin" && as !== "save" && <textarea class="inp" autofocus rows={2} maxLength={as === "event" ? TITLE_MAX.event : TITLE_MAX.task} aria-label={ASKS[as]} aria-describedby={id} value={as === "event" ? d.title.slice(0, TITLE_MAX.event) : d.title}
         onInput={(e) => change({ title: e.currentTarget.value })}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void add(); } }} />}
+      {/* Another place has its own fields, words and button: they settle as one, and the pop-up takes their size. */}
+      <Panel shows={as}>
       {as === "task" && <>
         {boards.length > 1 && <Select label="On" value={board} options={boards} onChange={(v) => { setError(""); setBoard(v); }} />}
         <div class="brief-keep-when">
@@ -132,18 +168,26 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
           <DateField label="Due (optional)" value={d.day} min={isoDay()} onInput={(day) => change({ day })} />
         </div>
         {who && who !== me && <StatusSays s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} place={here?.workspace} />}
+        {who && who !== me && <AwayNote s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} due={d.day}
+          may={(to) => people.some((a) => a === `user:${bare(to.userId)}`)} onGive={(to) => { setError(""); setWho(`user:${bare(to.userId)}`); }} />}
         {say && <Checkbox checked={show} onChange={setShow} label="Show the task in this conversation" />}
       </>}
       {as === "event" && <div class="brief-keep-when">
         <DateField label="Day" value={d.day} min={isoDay()} onInput={(day) => change({ day })} />
         <TimeField label="Time" value={d.time} onInput={(time) => change({ time })} />
       </div>}
+      {as === "save" && <div class="brief-keep-when">
+        <Select label="Remind me" value={remind} options={[{ value: "", label: "No reminder" }, ...times.map((t) => ({ value: t.id, label: t.label })), { value: "pick", label: "Pick a time" }]} onChange={(v) => { setError(""); setRemind(v); }} />
+        {remind === "pick" && <DateTimeField label="Day and time" value={picked} min={fieldTime(Date.now())} onInput={(v) => { setError(""); setPicked(v); }} />}
+      </div>}
       <p id={id} class="brief-keep-who">{seen[as]}</p>
       {error && <p class="brief-keep-error" role="alert"><Icon name="warn" size={12} /> {error}</p>}
       <div class="brief-box-acts">
-        <Button size="sm" onClick={onDone}>Cancel</Button>
-        <Button size="sm" type="submit" kind="primary" disabled={busy}>{as === "pin" ? (up ? "Unpin message" : "Pin message") : busy ? "Adding…" : VERB[as]}</Button>
+        {way && <Button size="sm" kind="ghost" class="msg-copy-link" icon="link" title="Paste it in a task, a note or another conversation" onClick={() => void copy(way)}>Copy link</Button>}
+        {as === "save" && own ? <Button size="sm" disabled={busy} onClick={() => void unsave()}>Remove from saved</Button> : <Button size="sm" onClick={onDone}>Cancel</Button>}
+        <Button size="sm" type="submit" kind="primary" disabled={busy}>{as === "save" ? (own ? "Save reminder" : "Save message") : as === "pin" ? (up ? "Unpin message" : "Pin message") : busy ? "Adding…" : VERB[as]}</Button>
       </div>
+      </Panel>
     </form>
   );
 }

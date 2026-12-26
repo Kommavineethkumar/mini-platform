@@ -32,8 +32,8 @@ export function landingPlace(to: Landing): { card?: string; lane?: string } {
   return "card" in to.on ? { card: to.on.card } : { lane: to.on.area };
 }
 
-/** What a card's id in a session's room can be: what it was made under, or `l:` and a digest for one brought in from last time. */
-export const CARD_ID = /^(?:l:)?[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+/** What a card's id in a session's room can be: what it was made under, or `l:` or `b:` and a digest for one brought in from last time or from the board. */
+export const CARD_ID = /^(?:[bl]:)?[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 /** The card a link to a session is about, or null for a link to the session itself (and for anything that is no card's id). */
 export function cardAsked(params: unknown): string | null {
   const card = typeof params === "object" && params !== null ? (params as { card?: unknown }).card : undefined;

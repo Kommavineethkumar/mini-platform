@@ -50,7 +50,7 @@ export function backgroundOf(body: unknown): BackgroundInfo {
   };
 }
 
-export const LOCKED_MESSAGE = "Your organization has turned off background Mini, so Mini quits with its last window and does not start at login.";
+export const LOCKED_MESSAGE = "Your organisation has turned off background Mini, so Mini quits with its last window and does not start at login.";
 export const NOT_DESKTOP_MESSAGE = "Works only in the Mini app. This Mini is open in a browser.";
 export const DOCK_HELP = "On a Mac, the Dock icon hides while no window is open and comes back with the next one. Click the menu-bar icon or open Mini again to bring a window back.";
 export const WHAT_KEEPS_RUNNING = "Routines, background services, widget data and activities keep running, and notifications still reach your computer. The icon menu shows counts only, never the content of anything, and shows even less while Mini is locked.";
@@ -95,7 +95,7 @@ export function loginView(info: BackgroundInfo): ToggleView {
   if (b) return { on: false, disabled: true, locked: b.locked, sub: b.text };
   const l = info.login;
   if (l && !l.supported) return { on: info.startAtLogin, disabled: !info.startAtLogin, locked: false, sub: l.note ?? "Mini could not find a way to start at login on this computer." };
-  let sub = info.startAtLogin ? "On. Mini starts when you sign in" + (info.keepRunning ? ", without a window." : ", with its window.") : "Off. Mini starts only when you open it.";
+  let sub = info.startAtLogin ? `On. Mini starts when you sign in${info.keepRunning ? ", without a window." : ", with its window."}` : "Off. Mini starts only when you open it.";
   if (info.startAtLogin && l?.status === "needs-approval") sub = l.note ?? "Allow Mini in System Settings > General > Login Items & Extensions.";
   return { on: info.startAtLogin, disabled: false, locked: false, sub };
 }

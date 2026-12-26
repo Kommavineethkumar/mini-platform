@@ -69,7 +69,7 @@ describe("extraction progress reaches the view in coalesced steps", () => {
     await settled(s);
     const at = seen.findIndex((x) => x.preview);
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(seen[at]!.extracted).toBeLessThanOrEqual(PREVIEW_PAGES); // progress shown at that moment never ran ahead of the pages read
+    expect(seen[at].extracted).toBeLessThanOrEqual(PREVIEW_PAGES); // progress shown at that moment never ran ahead of the pages read
     expect(seen.filter((x) => x.preview && !x.model).length).toBeGreaterThan(0);
   });
 

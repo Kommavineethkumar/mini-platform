@@ -80,7 +80,12 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const total = turns.length;
   const turnNow = useRef(focus?.turn ?? total);
   const [turn, setTurn] = useState(turnNow.current);
-  const selectTurn = (next: number) => { turnNow.current = next; setTurn(next); };
+  const selectionRevision = useRef(0);
+  const selectTurn = (next: number) => {
+    if (turnNow.current !== next) selectionRevision.current++;
+    turnNow.current = next;
+    setTurn(next);
+  };
   const [busy, setBusy] = useState(false);
   const action = useRef<"ready" | "rewinding" | "closed">("ready");
   useLayoutEffect(() => () => { action.current = "closed"; }, []);
@@ -185,8 +190,20 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     setError("");
     selectTurn(Math.max(1, Math.min(total, focus.turn)));
     if (!focus.rewind) return;
+    const box = root.current;
+    const doc = box?.ownerDocument;
+    const owner = doc?.activeElement;
+    const revision = selectionRevision.current;
+    let current = true;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
-    raf(() => [...(root.current?.querySelectorAll<HTMLButtonElement>(".mk-rewind button") ?? [])].find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus());
+    raf(() => {
+      // A newer turn is a newer choice even when focus stayed on the same slider.
+      if (!current || action.current !== "ready" || selectionRevision.current !== revision ||
+          !box?.isConnected || root.current !== box || !owner || doc?.activeElement !== owner) return;
+      [...box.querySelectorAll<HTMLButtonElement>(".mk-rewind button")]
+        .find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus();
+    });
+    return () => { current = false; };
   }, [focus?.n]);
   // The kit's value text adds a relative time; the turn and its message are what a screen reader should hear.
   useLayoutEffect(() => { root.current?.querySelector('[role="slider"]')?.setAttribute("aria-valuetext", value); });
@@ -262,7 +279,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
       style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, max(240px, 40%)), 1fr))" /* two columns at most: the full-width section below holds every track open */, gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-        <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
+        <RewindScrubber items={items} value={cur.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
           onChange={(id) => pick(turns.findIndex((t) => t.itemId === id))} onRestore={() => void rewind()} />
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
         {point.rewindItemId && changing.length + takingBack > 0 && <div class="muted" data-leash-before style={{ fontSize: "var(--fs-sm)" }}>{LEASH_BEFORE}</div>}

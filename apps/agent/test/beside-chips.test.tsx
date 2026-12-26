@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// "What's beside this": the split's Browser page and Notes note become chips on the message being written.
+// "What's beside this": the split's Browser page, Notes note and whatever another app has open become chips on the message being written.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BesideView } from "@mini/sdk";
 import { besideChipId, besideNoteId, besideRows, noteChip } from "../src/ui/besideChips";
 import { userContent } from "../src/core/vision";
-import { systemPrompt } from "../src/core/prompt";
+import { attachedRules, systemPrompt } from "../src/core/prompt";
 import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
 
@@ -106,7 +106,11 @@ describe("beside chips: the message and the prompt", () => {
     expect(userContent("hi", [{ kind: "file", label: "a", text: "b" }]) as string).toContain('<context kind="file" label="a">');
   });
   it("tells the model how to write to a note beside", () => {
-    expect(systemPrompt({ model: "m" } as never, [])).toContain("expectedUpdatedAt");
+    const beside = userContent("Shorten it", [{ kind: "doc", label: "Quarterly plan", text: "One", refId: "beside:note:n1", updatedAt: 5 }]);
+    expect(attachedRules([{ role: "user", content: beside }])).toContain("expectedUpdatedAt");
+    // A chat with nothing attached does not carry the words.
+    expect(attachedRules([{ role: "user", content: "Shorten it" }])).toBe("");
+    expect(systemPrompt({ model: "m" } as never, [])).not.toContain("expectedUpdatedAt");
   });
 });
 
@@ -118,7 +122,7 @@ describe("beside chips: the Add menu", () => {
     await act(async () => { add.click(); });
     await settle();
     const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("What's beside this"));
-    expect(row?.textContent).toContain("Quarterly plan, Pricing page");
+    expect(row?.textContent).toContain("Note: Quarterly plan, Page: Pricing page");
     await act(async () => { row?.click(); });
     await settle();
     expect(c.state.attachments).toHaveLength(2);
@@ -140,5 +144,109 @@ describe("a note cut at the limit", () => {
     expect(whole?.updatedAt).toBe(5);
     expect(cut?.text).toBe("abc");
     expect(cut?.updatedAt).toBeUndefined();
+  });
+});
+
+describe("a task, an event, an app, a PDF or a file beside", () => {
+  type Item = Extract<BesideView, { kind: "item" }>["item"];
+  const view = (item: Item, itemId = "i5"): BesideView => ({ kind: "item", itemId, title: item.title ?? "", item });
+  const TASK = view({ kind: "task", id: "t_1", title: "Call the plumber" }), EVENT = view({ kind: "event", id: "e1", day: "2026-12-28", title: "Design review" });
+  const APP = view({ kind: "app", id: "p1", title: "Plant diary" }), PDF = view({ kind: "document", path: "papers/lease.pdf", title: "Lease" }), FILE = view({ kind: "file", path: "src/plan.md", title: "plan.md" });
+  const HERE = [
+    ["teamboard.task.get.v1", "teamboard"], ["schedule.event.get.v1", "schedule"], ["builder.apps.list.v1", "builder"], ["files.read.v1", "files"], ["reader.text.v1", "reader"],
+  ].map(([id, app]) => ({ id, appId: `dev.mini.${app}`, sideEffect: "none" }));
+  const answers: Record<string, unknown> = {
+    "teamboard.task.get.v1": { id: "t_1", title: "Call the plumber", column: "Doing", columnId: "c2", assignee: null, due: "2026-12-26", labels: ["home"], updatedAt: 1, notes: "n".repeat(700), done: false },
+    "schedule.event.get.v1": { id: "e1@2026-12-28", title: "Design review", day: "2026-12-28", start: "2026-12-28T10:00", end: "2026-12-28T11:00", people: ["Asha"], notes: "Bring the sketches" },
+    "builder.apps.list.v1": { apps: [{ draftId: "p2", name: "Other" }, { draftId: "p1", name: "Plant diary", about: "When each plant was watered", version: 3 }] },
+    "files.read.v1": { path: "src/plan.md", text: "# Plan" },
+    "reader.text.v1": { path: "papers/lease.pdf", title: "Lease", pages: [{ page: 1, text: "The rent is due monthly." }], totalPages: 1 },
+  };
+  const here = (views: BesideView[] = [], invoke = async (a: string): Promise<unknown> => ok(answers[a]), actions: unknown[] = HERE) => {
+    const x = start(invoke, views);
+    x.c.set({ actions: actions as never });
+    return x;
+  };
+
+  it("names each by its kind, in the order given, and offers neither a board nor a file that may hold a key", () => {
+    const rows = besideRows([TASK, view({ kind: "board", id: "b1", title: "Sketch" }), EVENT, view({ kind: "file", path: "certs/site.pem", title: "site.pem" }), PDF, FILE, APP], []);
+    expect(rows.map((r) => `${r.what}: ${r.label}`)).toEqual(["Task: Call the plumber", "Event: Design review", "PDF: Lease", "File: plan.md", "App: Plant diary"]);
+  });
+
+  it("reads nothing before the press", async () => {
+    const { c, inv } = here([TASK, FILE]);
+    expect(await c.besideViews()).toHaveLength(2);
+    expect(inv).not.toHaveBeenCalled();
+  });
+
+  it("puts a task on the message by its id, with all its notes, as its '@' pick would be", async () => {
+    const { c, inv } = here();
+    await c.attachBeside(TASK);
+    expect(inv.mock.calls).toEqual([["teamboard.task.get.v1", { id: "t_1" }]]);
+    const [chip] = c.state.attachments;
+    expect(chip).toMatchObject({ kind: "doc", label: "Call the plumber", refId: "pick:task:t_1", untrusted: true, from: { kind: "task", id: "t_1", place: { workspace: "w" } } });
+    expect(chip?.text).toContain("Column: Doing");
+    expect(chip?.text).toContain("n".repeat(700));
+    expect(chip?.text).not.toContain("Finished");
+    expect(chip?.text).not.toContain("cut short");
+    expect(besideRows([TASK], c.state.attachments)[0]?.added).toBe(true);
+  });
+
+  it("puts an event on the message by its id and day, and an app by its id", async () => {
+    const { c, inv } = here();
+    await c.attachBeside(EVENT);
+    await c.attachBeside(APP);
+    expect(inv.mock.calls).toEqual([["schedule.event.get.v1", { id: "e1@2026-12-28" }], ["builder.apps.list.v1", {}]]);
+    expect(c.state.attachments.map((a) => [a.label, a.refId])).toEqual([["Design review", "pick:event:e1:2026-12-28"], ["Plant diary", "pick:app:p1"]]);
+    expect(c.state.attachments[0]?.text).toContain("Time: 10:00 to 11:00");
+    expect(c.state.attachments[1]?.text).toContain("version 3");
+  });
+
+  it("puts a file and a PDF on the message by their path, and does not offer them again", async () => {
+    const { c, inv } = here();
+    await c.attachBeside(FILE);
+    await c.attachBeside(PDF);
+    expect(inv.mock.calls.map(([a, i]) => [a, (i as { path: string }).path])).toEqual([["files.read.v1", "src/plan.md"], ["reader.text.v1", "papers/lease.pdf"]]);
+    expect(c.state.attachments.map((a) => a.label)).toEqual(["plan.md", "lease.pdf"]);
+    expect(besideRows([FILE, PDF], c.state.attachments).map((r) => r.added)).toEqual([true, true]);
+    await c.attachAllBeside();
+    expect(inv).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a PDF where only the Reader is there, and says plainly when nothing reads files", async () => {
+    const reader = here([], undefined, HERE.filter((a) => a.id.startsWith("reader.")));
+    await reader.c.attachBeside(PDF);
+    expect(reader.c.state.attachments.map((a) => a.label)).toEqual(["lease.pdf"]);
+    const none = here([], undefined, []);
+    await none.c.attachBeside(FILE);
+    expect(none.c.state.error).toBe("Could not read “plan.md”: no app here can read files.");
+    expect(none.inv).not.toHaveBeenCalled();
+  });
+
+  it("says one sentence when the app is off, refuses, waits, throws or answers something else, and adds nothing", async () => {
+    const say = async (v: BesideView, invoke: (a: string) => Promise<unknown>, actions: unknown[] = HERE) => { const { c } = here([], invoke, actions); await c.attachBeside(v); expect(c.state.attachments).toEqual([]); return c.state.error; };
+    expect(await say(TASK, async () => ok({}), [])).toBe("Could not read “Call the plumber”: The Board is not here.");
+    expect(await say(TASK, async () => ({ status: "denied", error: { code: "x", message: "You said no." }, invocation: "i" }))).toBe("Could not read “Call the plumber”: You said no.");
+    expect(await say(EVENT, async () => ({ status: "pending", invocation: "i" }))).toBe("Waiting for an answer to read “Design review”.");
+    expect(await say(EVENT, async () => { throw new Error("raw words"); })).toBe("Could not read “Design review”. It may be gone, or Schedule did not answer.");
+    expect(await say(APP, async () => ok({ apps: [{ draftId: "p2", name: "Plant diary" }] }))).toBe("Could not read “Plant diary”. It may be gone, or Builder did not answer.");
+    for (const bad of [null, "x", [], { id: 5 }, { id: "t_2", title: "Another" }]) expect(await say(TASK, async () => ok(bad))).toContain("It may be gone");
+  });
+
+  it("marks an event that only the person can see, when Schedule gives its words, and never takes a busy block", async () => {
+    const event = (o: object) => async () => ok({ ...(answers["schedule.event.get.v1"] as object), ...o });
+    const mine = here([], event({ private: true })).c;
+    await mine.attachBeside(EVENT);
+    expect(mine.state.attachments).toMatchObject([{ private: true, untrusted: true }]);
+    const busy = here([], event({ private: true, busy: true })).c;
+    await busy.attachBeside(EVENT);
+    expect(busy.state.attachments).toEqual([]);
+  });
+
+  it("asks only the app a thing belongs to, whatever other apps call their actions", async () => {
+    const { c, inv } = here([], undefined, [{ id: "teamboard.task.get.v1", appId: "com.example.other", sideEffect: "none" }]);
+    await c.attachBeside(TASK);
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.error).toBe("Could not read “Call the plumber”: The Board is not here.");
   });
 });

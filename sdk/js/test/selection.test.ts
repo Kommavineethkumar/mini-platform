@@ -23,6 +23,9 @@ describe("selectionPayload", () => {
     expect(selectionPayload({ text: "a", whereFrom: true })).toEqual({ text: "a", whereFrom: true });
     expect(selectionPayload({ text: "", whereFrom: true })).toEqual({ text: "" });
     expect(selectionPayload({ text: "a", whereFrom: true, private: true })).toEqual({ text: "", private: true });
+    expect(selectionPayload({ text: "a", addTo: { name: " Harbour\nnotes ", shared: true } })).toEqual({ text: "a", addTo: { name: "Harbour notes", shared: true } });
+    expect(selectionPayload({ text: "a", addTo: { name: "  " } })).toEqual({ text: "a" });
+    expect(selectionPayload({ text: "a", addTo: { name: "Harbour" }, private: true })).toEqual({ text: "", private: true });
   });
   it("never sends the text of a private selection", () => {
     expect(selectionPayload({ text: "secret", rect: { x: 1, y: 2, w: 3, h: 4 }, url: "https://a.example", private: true })).toEqual({ text: "", private: true });

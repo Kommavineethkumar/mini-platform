@@ -3,11 +3,13 @@ import { mini } from "@mini/sdk";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell, useListMotion } from "@mini/kit";
 import { userAddress } from "@mini/types";
 import { bare, dayString, dueInfo, explain, isAssignedTo, isBotTask } from "./core";
-import type { BoardData, Ctx, MyTask } from "./core";
+import type { Ctx, MyTask } from "./core";
 import { apiFor, whoAmI } from "./api";
-import { AssigneeMark, BotRun } from "./parts";
+import { AssigneeMark, BotRun, KeepsFocus } from "./parts";
+import { openElsewhere } from "./openElsewhere";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { dueGroups } from "./dueGroups";
+import { DueRead, useDueRead } from "./DueRead";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
 import { nameHere } from "./everywhere";
@@ -16,9 +18,9 @@ import { useEverywhere } from "./useEverywhere";
 import { NewMark, useNewCommentsMine } from "./NewComments";
 import { HandedToMe } from "./HandedToMe";
 import { HandMany } from "./HandMany";
-import { LineInput } from "./LineInput";
-import { itemOf, lineContext, sentFields, useLine } from "./useLine";
-import { namesById } from "./boardPeople";
+import { BackLine, BackToWork, HandMenu, mayLookBack, toHandMenu } from "./BackToWork";
+import { keepBack, useKept } from "./backStore";
+import { withShut } from "./cameBack";
 import { walkRows } from "./walkRows";
 
 const POLL_PLAIN_MS = 15_000;
@@ -30,17 +32,24 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quickAddUser, setQuickAddUser] = useState("");
+  const reading = useDueRead();
   const [meId, setMeId] = useState("");
-  const [handing, setHanding] = useState(false);
-  const today = dayString(new Date());
-  // What the line can name is this board's, the one a task added here goes to.
-  const [home, setHome] = useState<BoardData | null>(null);
-  const homeDefs = home?.board?.fields ?? [], homePeople = home?.people ?? [];
-  const adds = useMemo(() => lineContext({ tasks: home?.tasks ?? [], defs: homeDefs, people: homePeople, meId: quickAddUser, today }), [home, quickAddUser, today]);
-  const line = useLine(adds);
-  const addBox = useRef<HTMLInputElement>(null);
+  const [handing, setHanding] = useState<"" | "over" | "back">("");
+  /** Every task of the organisation, as "Handed to others" reads it. */
+  const [everyones, setEveryones] = useState<MyTask[] | null>(null);
+  const kept = useKept(ctx, meId);
+  /** The line about the tasks handed over until now was seen or dismissed. */
+  const putAway = () => void keepBack(ctx, meId, (was) => withShut(was, Date.now()));
+  const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
+  const composingInput = useRef<HTMLInputElement>();
+  const finishComposition = (input: HTMLInputElement, commit: boolean) => {
+    if (composingInput.current !== input) return;
+    composingInput.current = undefined;
+    // The finished value can arrive on compositionend before a separate input event.
+    if (commit) setText(input.value);
+  };
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
   const [checkingScope, setCheckingScope] = useState<typeof scope>();
@@ -77,7 +86,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const ticket = ++scope.accessTicket;
     try {
       const [user, board] = await Promise.all([whoAmI(ctx.account ?? ""), api.board({ assignee: "me" })]);
-      if (scope.active && ticket === scope.accessTicket) { setHome(board); setMeId(user.id); setQuickAddUser(board.can.write ? user.id : ""); }
+      if (scope.active && ticket === scope.accessTicket) { setMeId(user.id); setQuickAddUser(board.can.write ? user.id : ""); }
     } catch {
       if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
     }
@@ -106,6 +115,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   }, [load, live]);
 
   const reads = useNewCommentsMine(ctx, tasks, api);
+  const today = dayString(new Date());
   const open = (tasks ?? []).filter((t) => !t.done);
   const checkingEmpty = checkingScope === scope && tasks !== null && open.length === 0;
   const groups = useMemo(() => dueGroups(open, today), [tasks, today]);
@@ -119,16 +129,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
-  const add = async () => {
-    const { text: draft, read } = line.now(), item = itemOf(read, {}, adds);
-    const title = item.title.trim(), fields = sentFields(homeDefs, item.fields);
-    const assignee = userAddress(item.person ?? quickAddUser);
+  const add = async (draft: string) => {
+    const typed = draft.trim(), read = reading.of(typed), title = read?.title ?? typed;
+    const assignee = userAddress(quickAddUser);
     if (!scope.active || !title || submission.current || !assignee) return;
     const previousIds = new Set((scope.confirmed ?? tasks ?? []).map(task => task.id));
     submission.current = true;
     setAdding(true);
     try {
-      const created = await api.createTask({ title, assignee, ...(item.due ? { due: item.due } : {}), ...(item.labels ? { labels: item.labels } : {}), ...(fields ? { fields } : {}) });
+      const created = await api.createTask({ title, assignee, ...(read ? { due: read.due } : {}) });
       if (!scope.active) return;
       const expectedTitle = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
       if (typeof created?.id !== "string" || !created.id.trim() || previousIds.has(created.id) ||
@@ -136,10 +145,9 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
           created.projectId !== (bare(ctx.project) || null)) {
         throw new Error("Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
       }
-      if (line.now().text === draft) line.clear();
-      // One for somebody else is not in this list, so it says where it went.
-      const other = item.person && item.person !== quickAddUser ? namesById(homePeople, quickAddUser).get(item.person) : undefined;
-      mini.ui.toast(other ? `Task added for ${other}.` : hereName ? `Task added in ${hereName}.` : "Task added.");
+      setText(current => current === draft ? "" : current);
+      reading.reset();
+      mini.ui.toast(hereName ? `Task added in ${hereName}.` : "Task added.");
       void load();
     } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
     finally { submission.current = false; setAdding(false); }
@@ -147,23 +155,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const openTask = useCallback((t: MyTask) => {
     if (!scope.active) return false;
-    const workspace = bare(t.scope.workspace.id);
-    const project = bare(t.scope.project?.id);
-    if (!workspace) {
-      mini.ui.toastError("Mini could not tell which board this task belongs to.");
-      return false;
-    }
-    const sameBoard = workspace === bare(ctx.workspace) && project === bare(ctx.project);
-    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board. That board
-    // comes beside this one, so looking at one task does not move the reader away (an older Mini goes there).
-    mini.ui.openView({
-      view: "main", params: { task: t.id },
-      ...(!sameBoard ? { context: {
-        account: ctx.account, org: bare(ctx.org), workspace: ctx.account ? `${ctx.account}/${workspace}` : workspace,
-        ...(project ? { project } : {}),
-      }, beside: true } : {}),
-    });
-    return true;
+    return openElsewhere(ctx, t);
   }, [scope, ctx.account, ctx.org, ctx.workspace, ctx.project]);
 
   const openShownTask = (shown: MyTask) => {
@@ -202,20 +194,29 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         {everywhere ? countEverywhere(every) > 0 && <Badge>{countEverywhere(every)}</Badge> : tasks && !checkingEmpty && open.length > 0 && <Badge>{open.length}</Badge>}
         <WhereChoice every={every} />
         <span class="grow" />
-        {canHand && !everywhere && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setHanding(true)}>Hand over my work</Button>}
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
+        {!everywhere && <HandMenu onHand={canHand ? () => setHanding("over") : undefined} onBack={mayLookBack(kept, meId, everyones) ? () => setHanding("back") : undefined} />}
       </div>
       {quickAddUser && (
         <div class="panel-add">
-          <LineInput line={line} input={addBox} label={addWords} placeholder={addWords} busy={adding}
-            onBlur={() => line.setComposing(false)} onEnter={() => void add()} />
+          <input class="inp" aria-label={addWords} placeholder={addWords} value={text} maxLength={200} readOnly={adding} aria-busy={adding}
+            onInput={(e) => setText((e.target as HTMLInputElement).value)}
+            onCompositionStart={e => { composingInput.current = e.currentTarget; }}
+            onCompositionEnd={e => finishComposition(e.currentTarget, true)} onBlur={e => finishComposition(e.currentTarget, false)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || composingInput.current === e.currentTarget || e.isComposing || e.keyCode === 229 || e.repeat) return;
+              e.preventDefault();
+              void add(e.currentTarget.value);
+            }} />
+          <DueRead read={reading.of(text)} onKeep={reading.keep} />
         </div>
       )}
       <WhereNote every={every} />
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it */}
-      {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <div ref={listRef} class="panel-scroll" onKeyDown={(e) => walkRows(e, listRef.current)}>
+      {/* A task finished elsewhere leaves the list, and "Try again" once it worked: the keyboard that was on it goes on to what is beside it. */}
+      {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <KeepsFocus box={listRef} class="panel-scroll" onKeyDown={(e) => walkRows(e, listRef.current)}>
         {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
+        <BackLine kept={kept} meId={meId} tasks={everyones} onShow={() => setHanding("back")} onDismiss={() => { putAway(); toHandMenu(); }} />
         {meId && open.length > 0 && <HandedToMe api={api} ctx={ctx} meId={meId} tasks={open} asked={asked} onOpen={openTask} />}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {checkingEmpty && <p class="tb-pad muted" role="status">Checking for assigned tasks…</p>}
@@ -245,9 +246,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             })}
           </div>
         ))}
-        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} />}
-      </div>}
-      {handing && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding(false)} />}
+        {tasks !== null && <HandedOver api={api} ctx={ctx} today={today} asked={asked} onOpen={openTask} onBack={refresh} onList={setEveryones} />}
+      </KeepsFocus>}
+      {handing === "back" && <BackToWork api={api} ctx={ctx} meId={meId} today={today} onOpen={openTask} onChanged={refresh} onSeen={putAway} onClose={() => { setHanding(""); toHandMenu(); }} />}
+      {handing === "over" && <HandMany api={api} ctx={ctx} meId={meId} tasks={open} today={today} onChanged={refresh} onClose={() => setHanding("")} />}
     </div>
   );
 }

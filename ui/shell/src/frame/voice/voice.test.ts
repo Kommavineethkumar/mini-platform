@@ -7,7 +7,7 @@ import { MIC_CHIP } from "../../state/island";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, barRadius, centredRoom, clipInsets, clipPath, clipRadius, dockRect, geometry, LIQUID_FLOAT, pillShift, stageClip, titleTaken } from "./geometry";
 import { ModeController, type Box, type ModeEnv } from "./modeController";
-import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, shortcut, watchShortcut } from "./hostState";
+import { firstTimeHere, globalShortcut, markRegistered, NO_SYSTEM_KEYS_TOLD, refusedWords, shortcut, watchShortcut } from "./hostState";
 import { DEFAULT_SHORTCUT } from "./shortcut";
 
 
@@ -144,7 +144,7 @@ describe("the fold curve", () => {
   it("has no overshoot", () => {
     const s = sampleCurve(100);
     expect(Math.max(...s.map((x) => x.value))).toBe(1);
-    expect(s.every((x, i) => i === 0 || x.value >= s[i - 1]!.value)).toBe(true);
+    expect(s.every((x, i) => i === 0 || x.value >= s[i - 1].value)).toBe(true);
   });
 });
 
@@ -184,7 +184,7 @@ describe("island.mode handshake", () => {
     expect(r.posts[0]).toMatchObject({ type: "island.mode", re: "a1", mode: "bar", from: "rest", phase: "start", durationMs: 300, reduceMotion: false, safeLeft: 14, chip: MIC_CHIP });
     expect(r.posts[0].bar).toEqual({ x: 238, y: 0, w: 962, h: 48 });
     expect(r.posts[0].stage.h).toBe(800);
-    r.plays[0]!.done();
+    r.plays[0].done();
     expect(phases(r.posts)).toEqual(["start:rest>bar", "end:rest>bar"]);
     expect(r.posts[1].re).toBeUndefined();
     expect(r.ctl.settled).toBe("bar");
@@ -192,20 +192,20 @@ describe("island.mode handshake", () => {
 
   it("bar → stage: occludes native pages first, gives the stage's box clipped to the strip, and holds occlusion until it folds back", async () => {
     const r = rig();
-    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
     await r.ctl.request("stage", "a2");
     // the native pages are swapped for snapshots before anything covers them, and the stage box starts clipped to the bar strip
     expect(r.log.slice(-3)).toEqual(["occlude:voice-stage", "frames", "box:stage:0"]);
     expect([...r.holds]).toEqual(["voice-stage"]);
-    expect(r.plays[1]!.step).toMatchObject({ from: 0, to: 1, plan: { kind: "unfold", durationMs: 540 } });
+    expect(r.plays[1].step).toMatchObject({ from: 0, to: 1, plan: { kind: "unfold", durationMs: 540 } });
     expect(r.posts.at(-1)).toMatchObject({ re: "a2", phase: "start", mode: "stage", from: "bar", durationMs: 540 });
-    r.plays[1]!.done();
+    r.plays[1].done();
     expect(r.box()).toBe("stage");
     expect([...r.holds]).toEqual(["voice-stage"]);
     await r.ctl.request("bar");
-    expect(r.plays[2]!.step.plan.kind).toBe("fold");
+    expect(r.plays[2].step.plan.kind).toBe("fold");
     expect(r.box()).toBe("stage"); // the box only shrinks once the fold has landed
-    r.plays[2]!.done();
+    r.plays[2].done();
     expect(r.box()).toBe("band");
     expect(r.released).toEqual(["voice-stage"]);
     expect(r.posts.at(-1)).toMatchObject({ phase: "end", mode: "bar" });
@@ -221,23 +221,23 @@ describe("island.mode handshake", () => {
 
   it("retargets mid-fold from where the animation had got to, without snapping", async () => {
     const r = rig();
-    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
     await r.ctl.request("stage"); // unfolding 0 → 1
     await r.ctl.request("bar");   // changes its mind
-    expect(r.plays[1]!.cancelled).toBe(true);
-    expect(r.plays[2]!.step).toMatchObject({ from: 0.4, to: 0, plan: { kind: "fold" } });
+    expect(r.plays[1].cancelled).toBe(true);
+    expect(r.plays[2].step).toMatchObject({ from: 0.4, to: 0, plan: { kind: "fold" } });
     // the cancelled animation's `done` must not land
     const before = r.posts.length;
-    r.plays[1]!.done();
+    r.plays[1].done();
     expect(r.posts).toHaveLength(before);
-    r.plays[2]!.done();
+    r.plays[2].done();
     expect(r.ctl.settled).toBe("bar");
     expect(r.released).toEqual(["voice-stage"]);
   });
 
   it("a stage request that is superseded while the native pages are being swapped never shows the stage", async () => {
     const r = rig();
-    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
     const first = r.ctl.request("stage");
     await r.ctl.request("rest");
     await first;
@@ -250,31 +250,31 @@ describe("island.mode handshake", () => {
   it("rest → stage is staged: it rises into the bar, then unfolds the stage from it", async () => {
     const r = rig();
     await r.ctl.request("stage", "s1");
-    expect(r.plays[0]!.step.plan).toMatchObject({ kind: "enter", during: "band", after: "band" });
+    expect(r.plays[0].step.plan).toMatchObject({ kind: "enter", during: "band", after: "band" });
     expect(r.posts[0]).toMatchObject({ re: "s1", phase: "start", mode: "bar", from: "rest" });
     // asking again for the stage while it is on its way there changes nothing
     await r.ctl.request("stage", "s2");
     expect(r.plays).toHaveLength(1);
     expect(r.posts.at(-1)).toMatchObject({ re: "s2", phase: "start", mode: "stage" });
-    r.plays[0]!.done();
+    r.plays[0].done();
     await new Promise((ok) => setTimeout(ok, 0));
-    expect(r.plays[1]!.step).toMatchObject({ from: 0, to: 1, plan: { kind: "unfold" } });
+    expect(r.plays[1].step).toMatchObject({ from: 0, to: 1, plan: { kind: "unfold" } });
     expect([...r.holds]).toEqual(["voice-stage"]);
-    r.plays[1]!.done();
+    r.plays[1].done();
     expect(r.ctl.settled).toBe("stage");
     expect(phases(r.posts.filter((p) => !p.re))).toEqual(["end:rest>bar", "start:bar>stage", "end:bar>stage"]);
   });
 
   it("rest from the stage is staged: it folds into the bar, un-occludes, then leaves and tells the app it cannot be seen", async () => {
     const r = rig();
-    await r.ctl.request("bar"); r.plays[0]!.done();
-    await r.ctl.request("stage"); r.plays[1]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
+    await r.ctl.request("stage"); r.plays[1].done();
     await r.ctl.request("rest");
-    expect(r.plays[2]!.step.plan).toMatchObject({ kind: "fold", during: "stage", after: "band" });
-    r.plays[2]!.done();
+    expect(r.plays[2].step.plan).toMatchObject({ kind: "fold", during: "stage", after: "band" });
+    r.plays[2].done();
     expect(r.released).toEqual(["voice-stage"]);
-    expect(r.plays[3]!.step.plan).toMatchObject({ kind: "leave", during: "band", after: "none" });
-    r.plays[3]!.done();
+    expect(r.plays[3].step.plan).toMatchObject({ kind: "leave", during: "band", after: "none" });
+    r.plays[3].done();
     expect(r.box()).toBe("none");
     expect(r.log.at(-1)).toBe("visible:false");
     expect(r.ctl.settled).toBe("rest");
@@ -284,7 +284,7 @@ describe("island.mode handshake", () => {
     const r = rig();
     await r.ctl.request("stage");
     await r.ctl.request("bar");
-    r.plays[0]!.done();
+    r.plays[0].done();
     await new Promise((ok) => setTimeout(ok, 0));
     expect(r.plays).toHaveLength(1);
     expect(r.ctl.settled).toBe("bar");
@@ -292,24 +292,24 @@ describe("island.mode handshake", () => {
 
   it("Reduce Motion: rest from the stage is one short fade", async () => {
     const r = rig({ reduce: true });
-    await r.ctl.request("stage"); r.plays[0]!.done();
+    await r.ctl.request("stage"); r.plays[0].done();
     await r.ctl.request("rest");
-    expect(r.plays[1]!.step.plan).toMatchObject({ kind: "leave", during: "stage", after: "none", durationMs: 160 });
-    r.plays[1]!.done();
+    expect(r.plays[1].step.plan).toMatchObject({ kind: "leave", during: "stage", after: "none", durationMs: 160 });
+    r.plays[1].done();
     expect(r.box()).toBe("none");
     expect(r.released).toEqual(["voice-stage"]);
   });
 
   it("Reduce Motion: every change is a short fade", async () => {
     const r = rig({ reduce: true });
-    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
     await r.ctl.request("stage");
     expect(r.posts.at(-1)).toMatchObject({ durationMs: 160, reduceMotion: true });
   });
 
   it("sync tells a reloaded app where things stand, without animating", async () => {
     const r = rig();
-    await r.ctl.request("bar"); r.plays[0]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
     r.ctl.sync();
     expect(r.posts.at(-1)).toMatchObject({ phase: "end", mode: "bar", from: "bar", durationMs: 0 });
     expect(r.posts.at(-1).re).toBeUndefined();
@@ -317,8 +317,8 @@ describe("island.mode handshake", () => {
 
   it("reset (the app went away) releases occlusion and puts everything back", async () => {
     const r = rig();
-    await r.ctl.request("bar"); r.plays[0]!.done();
-    await r.ctl.request("stage"); r.plays[1]!.done();
+    await r.ctl.request("bar"); r.plays[0].done();
+    await r.ctl.request("stage"); r.plays[1].done();
     r.ctl.reset();
     expect(r.box()).toBe("none");
     expect(r.released).toEqual(["voice-stage"]);
@@ -356,6 +356,16 @@ describe("the system-wide shortcut registration", () => {
     try {
       expect(firstTimeHere(NO_SYSTEM_KEYS_TOLD)).toBe(true);
       expect(firstTimeHere(NO_SYSTEM_KEYS_TOLD)).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("says of a key that another app holds that it works inside Mini, once, and of a new one that the old one stays", () => {
+    const kept = new Map<string, string>(), label = (k: string) => k, taken = "Another application already uses that shortcut.";
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+    try {
+      expect(refusedWords("Ctrl+J", "Ctrl+J", taken, label)).toBe("Ctrl+J starts Voice only inside Mini. Another application already uses that shortcut.");
+      expect(refusedWords("Ctrl+J", "Ctrl+J", taken, label)).toBeNull();
+      expect(refusedWords("Ctrl+K", "Ctrl+J", "It is taken", label)).toBe("Ctrl+K could not be used. It is taken. Keeping Ctrl+J.");
+      expect(refusedWords("Ctrl+K", "Ctrl+J", undefined, label)).toBe("Ctrl+K could not be used. Keeping Ctrl+J.");
     } finally { vi.unstubAllGlobals(); }
   });
   it("marking registered twice keeps the same object", () => {

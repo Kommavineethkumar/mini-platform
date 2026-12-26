@@ -56,8 +56,8 @@ it("closes a focused peek when focus later leaves after the pointer", () => {
   act(() => { rail.dispatchEvent(new MouseEvent("mouseenter")); vi.advanceTimersByTime(400); });
   const sheet = root.querySelector<HTMLElement>(".sidebar.sheet")!;
   const buttons = sheet.querySelectorAll<HTMLButtonElement>("button");
-  act(() => { sheet.dispatchEvent(new MouseEvent("mouseenter")); buttons[0]!.focus(); });
-  act(() => { sheet.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); buttons[1]!.focus(); });
+  act(() => { sheet.dispatchEvent(new MouseEvent("mouseenter")); buttons[0].focus(); });
+  act(() => { sheet.dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); buttons[1].focus(); });
   expect(root.querySelector(".sidebar.sheet")).not.toBeNull();
   act(() => root.querySelector<HTMLButtonElement>('.sidebar.rail button')!.focus());
   expect(root.querySelector(".sidebar.sheet")).toBeNull();

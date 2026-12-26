@@ -82,16 +82,16 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     return () => document.removeEventListener("keydown", on);
   }, [onBack]);
   return (
-    <section class="ag-compare" aria-label="Compare branches" data-mini-region="branch-compare" data-mini-region-label="Compare branches">
+    <section class="ag-compare" aria-label="Compare directions" data-mini-region="branch-compare" data-mini-region-label="Compare directions">
       <div class="ag-compare-head">
         <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to chat</Button>
-        <h2 ref={title} tabIndex={-1}>Compare branches</h2>
+        <h2 ref={title} tabIndex={-1}>Compare directions</h2>
         <span style={{ flex: 1 }} />
         {choices.length > 0 && <Select ariaLabel="Compare with" value={missing ? key : selected}
           options={missing ? [{ value: key, label: "Selected thread unavailable" }, ...options] : options} onChange={setKey} />}
       </div>
-      {missing ? <p role="alert">The selected branch or fork is no longer available to compare.</p>
-        : !choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
+      {missing ? <p role="alert">The selected direction or fork is no longer available to compare.</p>
+        : !choices.length ? <p class="muted">This chat has no other direction or fork to compare with.</p>
         : !data ? <p class="muted" role="status">Reading both threads…</p>
         : "error" in data ? <><p role="alert">{data.error}</p><Button size="sm" onClick={retry}>Try again</Button></>
         : (

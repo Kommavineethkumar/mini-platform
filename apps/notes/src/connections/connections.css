@@ -1,12 +1,7 @@
 /* "How your notes connect" (labs): the way in, the page in the editor's place, and the line at the foot of the app. */
-.notes .links-way { flex: none; padding: 0 var(--sp-15) var(--sp-05); }
 .notes .links-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
 .notes .links-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .links-way .rail-row[aria-pressed="true"] .rail-count { color: var(--ink2); }
-/* To-dos, Connections and Today are one short list. */
-.notes .todo-way:has(+ .links-way) { padding-bottom: 1px; }
-.notes .links-way:has(+ .day-way) { padding-bottom: 1px; }
-.notes .links-way + .tags, .notes .links-way + .pad { margin-top: var(--sp-1); }
 
 .notes .links-page { container: links / inline-size; }
 .notes .links-page:focus, .notes .links-tidy:focus { outline: none; }
@@ -117,7 +112,8 @@
 .notes .links-notice .btn { flex: none; }
 @media (forced-colors: active) {
   .notes .links-way .rail-row[aria-pressed="true"] { outline: 1px solid Highlight; }
-  .notes .links-card, .notes .links-middle { border: 1px solid CanvasText; }
+  .notes .links-card, .notes .links-middle, .notes .links-found { border: 1px solid CanvasText; }
+  .notes .links-found > [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
   .notes .links-lines path { stroke: CanvasText; }
 }
 @media (prefers-reduced-motion: no-preference) {

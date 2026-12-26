@@ -172,7 +172,7 @@ class Table<R extends Row> implements Reader<R> {
   }
   private inOrder(sort: string): R[] {
     let s = this.sorted.get(sort);
-    if (!s) this.sorted.set(sort, (s = [...this.all()].sort(this.order(sort))));
+    if (!s) { s = [...this.all()].sort(this.order(sort)); this.sorted.set(sort, s); }
     return s;
   }
 

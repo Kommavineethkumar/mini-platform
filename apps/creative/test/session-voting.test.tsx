@@ -185,7 +185,7 @@ describe("a vote limit", () => {
     const room = await open([card("a")]);
     await click(more());
     await click(item("Voting"));
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "No vote limit", "3 votes each", "5 votes each", "Hide votes until I show them"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "No vote limit", "3 votes each", "5 votes each", "Hide votes for now"]);
     expect(item("No vote limit")?.getAttribute("aria-current")).toBe("true");
     await click(item("3 votes each"));
     expect(room.update).toHaveBeenCalledWith(RULES_ID, expect.objectContaining({ t: "rules", votes: 3, hidden: false }));
@@ -355,7 +355,7 @@ it.each([false, true])("returns Voting Back to its exact row when votes are hidd
   const returned = must(item("Voting"), "current Voting row");
   expect(document.activeElement).toBe(returned);
   await click(returned);
-  expect(item("Hide votes until I show them")).toBeTruthy();
+  expect(item("Hide votes for now")).toBeTruthy();
   await key(document.activeElement ?? document.body, "Escape");
   expect(items()).toHaveLength(0);
   expect(document.activeElement).toBe(trigger);

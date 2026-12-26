@@ -229,7 +229,7 @@ export function viewPointAt(l: Layout, top: number, left: number, room: Size, ho
   if (horizontal) {
     const edge = finite(left, 0);
     // A horizontal spread can straddle the pane, but a saved point belongs to one page, not the whole row.
-    const box = l.boxes.find((b) => b.x + b.w > edge + VISIBLE_TOLERANCE_PX) ?? l.boxes[l.boxes.length - 1]!;
+    const box = l.boxes.find((b) => b.x + b.w > edge + VISIBLE_TOLERANCE_PX) ?? l.boxes[l.boxes.length - 1];
     return { page: box.page, y: l.height > room.h + 1 ? frac(top, box.y, box.h) : 0, x: frac(edge, box.x, box.w) };
   }
   const { page, fy: y } = anchorAt(l, top);

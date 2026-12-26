@@ -2,7 +2,10 @@
 // Read by the person's own view through the read-only actions the manifest names, only while the view is on screen, and kept in
 // this frame's memory for a minute at most: nothing is written anywhere.
 import { mini } from "@mini/sdk";
-import type { Answer, Why } from "./core/together";
+import type { Answer } from "./core/together";
+import { whyOf } from "./core/why";
+
+export { whyOf };
 
 export const KEEP_MS = 60_000;
 
@@ -12,13 +15,6 @@ const kept = new Map<string, Kept>();
 export const place = (): string => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
 export const stopped = (): DOMException => new DOMException("This page has moved on.", "AbortError");
 export const check = (signal: AbortSignal | undefined): void => { if (signal?.aborted) throw stopped(); };
-
-const REFUSED = new Set(["forbidden", "denied_by_rule", "request_denied", "request_expired", "capability_not_granted", "capability_not_declared"]);
-export function whyOf(e: unknown): Why {
-  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
-  if (code === "not_found" && /installed/i.test(String(message))) return "absent";
-  return REFUSED.has(String(code)) ? "refused" : "failed";
-}
 
 /** One action, now. A question that waits for the person's word in Requests is not waited for. */
 export const askNow = (action: string, input: Record<string, unknown>): Promise<Answer> =>

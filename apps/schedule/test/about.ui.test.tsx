@@ -141,10 +141,19 @@ it("offers it for no shared event, and not without Focus", async () => {
   expect(button("Start focus")).toBeUndefined();
 });
 
-it("stands beside Take notes on a personal schedule, where such a time may have notes too", async () => {
+it("is no meeting on a personal schedule either: no notes are offered there, and notes it has already are opened", async () => {
   lab.actions = [{ id: "focus.task.time.v1" }, { id: "notes.meeting.find.v1" }, { id: "notes.meeting.start.v1" }];
+  const acts = () => [...root.querySelectorAll(".next .card-acts button")].map((b) => b.textContent?.trim());
+  let found: object = { last: { noteId: "n_old", day: "2024-02-06", openTodos: 2 } };
+  lab.call.mockImplementation(async (action) => (action === "notes.meeting.find.v1" ? found : {}));
   Object.assign(lab.shared.scope, { kind: "personal" });
   lab.shared.rows = [row("p1", { title: "Launch post", start: on(7, 9), end: on(7, 10), about })];
   await start();
-  await vi.waitFor(() => expect([...root.querySelectorAll(".next .card-acts button")].map((b) => b.textContent?.trim())).toEqual(["Start focus", "Take notes"]));
+  await vi.waitFor(() => expect(lab.call.mock.calls.some(([a]) => a === "notes.meeting.find.v1")).toBe(true));
+  await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  expect(acts()).toEqual(["Start focus"]);
+  expect(root.querySelector(".next .card-said")).toBeNull();
+  found = { note: { noteId: "n_1", openTodos: 0 } };
+  await act(async () => { lab.onVisibility?.(true); await new Promise((r) => setTimeout(r, 10)); });
+  expect(acts()).toEqual(["Start focus", "Open notes"]);
 });

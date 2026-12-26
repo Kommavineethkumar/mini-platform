@@ -114,4 +114,4 @@ export type Permits = Readonly<Record<string, number>>;
 export const PERMIT_MS = 15 * 60_000;
 export const permitKey = (tabId: string, origin: string, permission: string) => `${tabId}|${origin}|${permission}`;
 export const grantPermit = (p: Permits, key: string, now: number): Permits => ({ ...Object.fromEntries(Object.entries(p).filter(([, at]) => now - at < PERMIT_MS)), [key]: now });
-export const hasPermit = (p: Permits, key: string, now: number): boolean => typeof p[key] === "number" && now - p[key]! < PERMIT_MS;
+export const hasPermit = (p: Permits, key: string, now: number): boolean => typeof p[key] === "number" && now - p[key] < PERMIT_MS;

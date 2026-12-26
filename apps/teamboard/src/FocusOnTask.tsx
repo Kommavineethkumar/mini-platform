@@ -3,7 +3,7 @@
 // line says so. No Focus here, or one that refuses or answers oddly: no control, no line, and nothing said about it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { FOCUS_TIME, focusHere, focusOpen, focusedWords, readFocused, type Focused } from "./focusTask";
 
@@ -17,7 +17,7 @@ export function useFocusTask({ task, done, shared }: { task: { id: string; title
     const look = async () => {
       const mine = ++turn.current;
       const current = () => turn.current === mine && was === place();
-      const here = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(focusHere, () => false);
+      const here = await Promise.resolve().then(() => actionsHere(mini)).then(focusHere, () => false);
       if (!current()) return;
       const answer = here ? await Promise.resolve().then(() => mini.invoke(FOCUS_TIME, { task: task.id })).then((r) => (r.status === "ok" ? r.output : null), () => null) : null;
       if (current()) setRead({ here, focused: readFocused(answer, Date.now()) });

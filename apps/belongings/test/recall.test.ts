@@ -39,7 +39,12 @@ it("waits for whoever has it until it is back or they said when", () => {
 it("is over once it left those hands, also when the ask is still there", () => {
   const ask = at("b:1", recall()), back = at("i:1", setDown(drill, DAY), "u2"), on = at("i:1", handTo(drill, boss, DAY));
   expect([first([back, ask]).recall, first([on, ask]).recall]).toEqual([undefined, undefined]);
-  expect([leftOver([back, ask], "u1"), leftOver([on, ask], "u1"), leftOver([ask], "u1"), leftOver([back, ask], "u2"), leftOver([at("i:1", drill), ask], "u1")]).toEqual([[ask], [ask], [ask], [], []]);
+  expect([leftOver([back, ask], "u1", DAY), leftOver([on, ask], "u1", DAY), leftOver([ask], "u1", DAY), leftOver([back, ask], "u2", DAY), leftOver([at("i:1", drill), ask], "u1", DAY)]).toEqual([[ask], [ask], [ask], [], []]);
+});
+it("was about the time before when they have taken it again since", () => {
+  const ask = at("b:1", recall()), taken = (since: string) => at("i:1", { ...drill, holder: { ...by(ben), since } });
+  expect(["2026-12-24", "2026-12-25", "2026-12-26"].map((d) => !!first([taken(d), ask]).recall)).toEqual([true, true, false]);
+  expect([leftOver([taken("2026-12-25"), ask], "u1", DAY), leftOver([taken("2026-12-26"), ask], "u1", DAY)]).toEqual([[], [ask]]);
 });
 it("says who asks whom, and is found by it", () => {
   const r = first([at("i:1", drill), at("b:1", recall())]);

@@ -227,7 +227,7 @@ describe("every offer of time", () => {
     expect(workDay(at(7, 0), rosa).to).toBe(at(7, 12));
   });
   it("views with several people's calendars keep the common hours", () => {
-    expect(said(openTogether([{ person: me, me: true, events: [], busy: [] }], at(5, 0), at(5, 7)))).toEqual(["5 8:00-18:00"]);
+    expect(said(openTogether([{ person: me, me: true, events: [], busy: [], away: false }], at(5, 0), at(5, 7)))).toEqual(["5 8:00-18:00"]);
   });
 });
 

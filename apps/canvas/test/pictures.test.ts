@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pictureSource, readSentPicture, type SentPicture, type SmallPicture } from "@mini/sdk/picture";
 import { exportSvg, type SvgOptions } from "../src/exportSvg";
 import { validShape, type BoxShape, type Doc, type DocOp, type ShapeId } from "../src/model";
-import { CAPTION_H, captionOf, drawPicture, mayHoldPictures, onPicture, pastedCaption, pictureCards, pictureFiles, pictureOf, pictureRect, pictureSize } from "../src/pictures";
+import { CAPTION_H, captionOf, drawPicture, mayHoldPictures, missedWords, onPicture, pastedCaption, pictureCards, pictureFiles, pictureOf, pictureRect, pictureSize } from "../src/pictures";
 import { reshapable } from "../src/reshape";
 import { readSentPictureBoard, sentBoardOps, sentSentence, sentSize } from "../src/sentBoard";
 import { sourceOf, splitSources } from "../src/shapeSource";
@@ -43,7 +43,7 @@ describe("a picture sent to a board", () => {
     const { shape } = put(sent());
     for (const picture of [{ ...small, src: "https://a.example/x.png" }, { ...small, w: 5000 }, "x", [small], { ...small, onload: "x" }])
       expect(pictureOf({ ...shape, picture })).toBeNull();
-    expect(pictureOf({ ...shape, kind: "ellipse" })).toBeNull();
+    for (const kind of ["frame", "text"] as const) expect(pictureOf({ ...shape, kind })).toBeNull();
   });
 });
 
@@ -58,9 +58,18 @@ describe("pasted and dropped pictures", () => {
     expect(captionOf(`${"a ".repeat(100)}.png`).length).toBeLessThanOrEqual(120);
   });
   it("takes only pictures from what was dropped", () => {
-    const files = [new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.pdf", { type: "application/pdf" }), new File(["x"], "c.svg", { type: "image/svg+xml" })];
-    expect(pictureFiles({ files }).map((f) => f.name)).toEqual(["a.png"]);
+    const files = [new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "b.pdf", { type: "application/pdf" }), new File(["x"], "c.svg", { type: "image/svg+xml" }), new File(["x"], "IMG_1.HEIC", { type: "image/heic" }), new File(["x"], "IMG_2.heic"), new File(["x"], "notes.txt"), new File(["x"], "d.heic.zip", { type: "application/zip" })];
+    // A drawing comes in as a board (bring/read.ts). A photo from a phone is tried too: it opens on some computers, and is said by name where it does not.
+    expect(pictureFiles({ files }).map((f) => f.name)).toEqual(["a.png", "IMG_1.HEIC", "IMG_2.heic"]);
     expect(pictureFiles(null)).toEqual([]);
+  });
+  it("says which pictures did not open, and what to do", () => {
+    expect(missedWords(["IMG_1.heic"], 1)).toBe("IMG_1.heic could not be opened. Save it as a PNG or JPEG, then add it again.");
+    expect(missedWords([""], 1)).toBe("The picture could not be opened. Save it as a PNG or JPEG, then add it again.");
+    expect(missedWords(["a.heic"], 3)).toBe("1 of 3 pictures could not be opened: a.heic. Save it as a PNG or JPEG, then add it again.");
+    expect(missedWords(["a.heic", "b.heic"], 2)).toBe("None of the pictures could be opened: a.heic and b.heic. Save them as PNG or JPEG, then add them again.");
+    expect(missedWords(["a.heic", "b.heic", "c.psd", "d.psd"], 9)).toBe("4 of 9 pictures could not be opened: a.heic and 3 more. Save them as PNG or JPEG, then add them again.");
+    expect(missedWords([`${"x".repeat(90)}.heic`], 1).length).toBeLessThan(110);
   });
   it("lights up for a drag that can hold a picture, and leaves any other file alone", () => {
     const item = (type: string) => ({ kind: "file", type });

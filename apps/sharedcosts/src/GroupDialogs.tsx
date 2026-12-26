@@ -5,6 +5,7 @@ import { currencyOptions } from "./CostForm";
 import { addDays, dayInWords, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
 import { costs, type Desk, type GroupFull, messageOf } from "./shared";
+import { useSaving } from "./useSaving";
 import { countWord } from "./words";
 
 const FRESH = "";
@@ -14,11 +15,11 @@ export function NewGroupDialog({ name: given = "", sub, currency: usual, trip, o
   onSave: (g: { name: string; people: string[]; currency: string }) => Promise<void>; onClose: () => void;
 }) {
   const [name, setName] = useState(given), [typed, setTyped] = useState(trip?.people.join(", ") ?? ""), [currency, setCurrency] = useState(usual), [use, setUse] = useState(FRESH);
-  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null), { busy, begin, end } = useSaving();
   const people = splitNames(typed);
   async function save(): Promise<void> {
-    setBusy(true);
-    try { await (use ? trip?.onUse(use) : onSave({ name, people, currency })); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    if (!begin()) return;
+    try { await (use ? trip?.onUse(use) : onSave({ name, people, currency })); } catch (e) { setError(messageOf(e)); end(); }
   }
   return (
     <Dialog title={trip ? "Split what this trip costs" : "Add group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : sub} width={420} typed={[name, typed, currency, use]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Add group"}</BusyButton></>}>
@@ -40,12 +41,12 @@ export function NewGroupDialog({ name: given = "", sub, currency: usual, trip, o
 
 export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFull; onSave: (g: { name?: string; currency?: string }) => Promise<void>; onClose: () => void }) {
   const had = useRef(g), [name, setName] = useState(g.name), [currency, setCurrency] = useState(g.currency);
-  const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), fixed = g.entries.length > 0 || !!g.shared;
+  const [error, setError] = useState<string | null>(null), { busy, begin, end } = useSaving(), fixed = g.entries.length > 0 || !!g.shared;
   async function save(): Promise<void> {
-    setBusy(true);
+    if (!begin()) return;
     // Only what was changed: a teammate may have given the group another name meanwhile.
     const { name: hadName, currency: hadCurrency } = had.current;
-    try { await onSave({ ...(name === hadName ? {} : { name }), ...(currency === hadCurrency ? {} : { currency }) }); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    try { await onSave({ ...(name === hadName ? {} : { name }), ...(currency === hadCurrency ? {} : { currency }) }); } catch (e) { setError(messageOf(e)); end(); }
   }
   return (
     <Dialog title="Name and currency" width={400} typed={[name, currency]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
@@ -61,7 +62,7 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
 
 /** The day everyone settles up by. Whoever still owes then reads it in the group and in their Schedule. */
 export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; group: GroupFull; /** "" for no day. */ onSave: (day: string) => Promise<void>; onClose: () => void }) {
-  const had = useRef(g.settleBy), [day, setDay] = useState(g.settleBy && g.settleBy >= desk.today ? g.settleBy : addDays(desk.today, 7)), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const had = useRef(g.settleBy), [day, setDay] = useState(g.settleBy && g.settleBy >= desk.today ? g.settleBy : addDays(desk.today, 7)), [error, setError] = useState<string | null>(null), { busy, begin, end } = useSaving();
   async function save(to: string): Promise<void> {
     if (!isDay(to) || to < desk.today) { setError("Pick today or a day after it."); return; }
     await keep(to);
@@ -73,8 +74,8 @@ export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; gro
       setError(`${g.settleBy ? `Someone else just set another day: ${dayInWords(g.settleBy, desk.today)}.` : "There is no day any more: someone else took it away, or everyone is even."} Press again to go ahead with yours.`);
       return;
     }
-    setBusy(true);
-    try { await onSave(to); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    if (!begin()) return;
+    try { await onSave(to); } catch (e) { setError(messageOf(e)); end(); }
   }
   return (
     <Dialog title="Settle up by" sub={`${g.shared ? "Everyone in the group sees the day, and whoever still owes has it in their Schedule." : "The day shows here and in your Schedule, until nobody owes anything."} Mini moves no money.`} width={400} typed={[day]} onClose={onClose} footer={
@@ -96,13 +97,18 @@ export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; gro
 export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk; group: GroupFull; /** In a shared group: the person is not who they said. */ onNotMe: () => void; onClose: () => void }) {
   const [names, setNames] = useState<Record<string, string>>({}), [fresh, setFresh] = useState("");
   const [error, setError] = useState<{ id: string; help: string } | null>(null), [said, setSaid] = useState("");
-  const adding = useRef<HTMLDivElement>(null), busy = useRef(false);
+  const adding = useRef<HTMLDivElement>(null), busy = useRef<{ id: string; done: Promise<unknown> } | null>(null);
 
   async function run(id: string, work: () => Promise<{ message: string }>): Promise<boolean> {
-    if (busy.current) return false;
-    busy.current = true;
-    setError(null);
-    try { const r = await work(); setSaid(r.message); await desk.refresh(); return true; } catch (e) { setError({ id, help: messageOf(e) }); return false; } finally { busy.current = false; }
+    // Leaving a name saves it, so the press that left it comes while that is under way: it waits. A second press of the same is one too many.
+    while (busy.current) { if (busy.current.id === id) return false; await busy.current.done; }
+    const all = async (): Promise<boolean> => {
+      setError(null);
+      try { const r = await work(); setSaid(r.message); await desk.refresh(); return true; } catch (e) { setError({ id, help: messageOf(e) }); return false; } finally { busy.current = null; }
+    };
+    const done = all();
+    busy.current = { id, done };
+    return done;
   }
   /** A new name is kept with Enter or on leaving the field; an empty one puts the old name back. */
   async function rename(id: string, was: string): Promise<void> {

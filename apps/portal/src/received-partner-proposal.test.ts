@@ -194,7 +194,7 @@ it("requires confirmation and checks the exact recorded acceptance after a missi
 
 it.skipIf(Boolean(process.env.MINI_P69_RECEIVER_BASE && !process.env.MINI_P69_COUNTER_CASE))("confirms and recovers one exact counteroffer without accepting the original terms", async () => {
   const base = process.env.MINI_P69_RECEIVER_BASE;
-  let stored: any;
+  let stored: unknown;
   request.mockImplementation(async (_a, method, path, body) => {
     if (path.endsWith("/counter")) {
       if (base) await receiver(base, method, path, body);
@@ -589,9 +589,9 @@ it.each([1, 2])("retries a saved original result decision marker of type %i with
   });
   await show();
   await click("Check for partner proposal");
-  await vi.waitFor(() => expect(topic()).toContain("The private approval check is unavailable."));
+  await vi.waitFor(() => expect(topic()).toContain("Mini could not look on this device for an approval you sent before."));
   const calls = request.mock.calls.length;
-  await click("Retry saved result check");
+  await click("Look for the approval again");
   await vi.waitFor(() => expect(button(v === 1 ? "Check recorded approval" : "Check recorded changes")?.disabled).toBe(false));
   expect(reads).toBe(2);
   expect(request.mock.calls).toHaveLength(calls);
@@ -623,8 +623,8 @@ it("retries a saved revised approval locally without opening or approving an art
   await click("Check for partner proposal");
   await vi.waitFor(() => expect(reads).toBe(1));
   const calls = request.mock.calls.length;
-  await vi.waitFor(() => expect(button("Retry saved revised approval check")?.disabled).toBe(false));
-  const retry = mustButton("Retry saved revised approval check");
+  await vi.waitFor(() => expect(button("Look for the version 2 approval again")?.disabled).toBe(false));
+  const retry = mustButton("Look for the version 2 approval again");
   await act(() => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(button("Check revised result approval")?.disabled).toBe(false));
   expect(reads).toBe(2);
@@ -639,7 +639,7 @@ it.each(["original", "revision"] as const)("shows pending local result checks in
     [`partner-revision-approval:${createHash("sha256").update(JSON.stringify([...parts, 2])).digest("hex")}`, "revision"],
   ]);
   const other = kind === "original" ? "revision" : "original";
-  const retry = (name: string) => name === "original" ? "Retry saved result check" : "Retry saved revised approval check";
+  const retry = (name: string) => name === "original" ? "Look for the approval again" : "Look for the version 2 approval again";
   const clue = "Looking for unfinished result checks on this device…";
   const readers = new Map<string, { succeed: () => void; fail: () => void }>();
   const calls: string[] = [];
@@ -1212,7 +1212,7 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes"); await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));
-    const key = [...store.keys()][0]!;
+    const key = [...store.keys()][0];
     const pending = store.get(key) as Record<string, unknown>;
     expect(pending).toMatchObject({ v: 2, resultDigest });
     expect(button("Stop checking this change request")).toBeUndefined();

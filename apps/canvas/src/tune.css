@@ -34,6 +34,7 @@
 .canvas-app .tune-helper > button { display: block; width: 48px; height: 48px; padding: 0; border: 0; border-radius: var(--r-round); background: none; }
 .canvas-app .tune-helper > button:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .tune-helper img { display: block; }
+.canvas-app .stop-point img { display: block; transition: translate var(--dur-fast) var(--ease); }
 .canvas-app .tune-helper:is([data-state="working"], [data-state="asking"]) img { animation: tune-bob 1.6s ease-in-out infinite; } /* style-ok: a slow bob, while it works */
 .canvas-app .tune-helper[data-state="waiting"] img { opacity: .7; }
 .canvas-app .tune-says { position: absolute; right: 54px; bottom: 6px; width: max-content; max-width: 210px; transform-origin: 100% 100%; padding: 7px 11px; border-radius: 11px; background: #17181c; color: #fbf7e6; opacity: 0; visibility: hidden; transition: opacity var(--dur-base), visibility var(--dur-base); animation: tune-tell 7s; } /* style-ok: the kit's ink, in both themes; 7s to read a new word */
@@ -43,9 +44,9 @@
 .canvas-app .tune-helper:is(:hover, [data-open]) .tune-says, .canvas-app .tune-helper:has(:focus-visible) .tune-says { opacity: 1; visibility: visible; animation: none; }
 .canvas-app .tune-says p { margin: 0; font-size: calc(14px * var(--text-scale)); line-height: calc(18px * var(--text-scale)); font-weight: var(--fw-semibold); overflow-wrap: anywhere; } /* style-ok: board units */
 .canvas-app .tune-says button { display: none; margin: 5px 0 1px; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale)); text-decoration: underline; } /* style-ok: board units */
+.canvas-app .tune-aim button { position: absolute; padding: 0; border: 0; border-radius: var(--r-2xl); background: none; outline: 2px dashed var(--accent); outline-offset: 4px; opacity: .55; cursor: copy; }
 .canvas-app .tune-helper:is(:hover, :focus-within, [data-open]) .tune-says button { display: block; }
 .canvas-app .tune-aim { position: absolute; inset: 0; z-index: 7; cursor: copy; } /* style-ok: over the board and under the pill */
-.canvas-app .tune-aim button { position: absolute; padding: 0; border: 0; border-radius: var(--r-2xl); background: none; outline: 2px dashed var(--accent); outline-offset: 4px; opacity: .55; cursor: copy; }
 .canvas-app .tune-aim button:is(:hover, :focus-visible) { outline-style: solid; outline-width: 3px; opacity: 1; }
 .canvas-app .tune-held { position: fixed; z-index: 9; translate: -50% -50%; pointer-events: none; } /* style-ok: in the hand, over the pill */
 /* The ring round the agent's face is its memory, with a tick at the mark. */
@@ -59,7 +60,6 @@
 @media (forced-colors: active) { .canvas-app :is(.tune-knob, .tune-says, .tune-robot, .tune-line) { border: 1px solid ButtonText; } .canvas-app .tune-line i { background: Highlight; } }
 /* Where it stops and asks (useStops.tsx): a small barrier on a cable, and a tray with the amount and the list of cables. */
 .canvas-app .stop-point { position: absolute; z-index: 4; display: grid; place-items: center; width: 50px; height: 44px; margin: -22px 0 0 -25px; padding: 0; border: 0; background: none; cursor: pointer; animation: canvas-fade var(--dur-fast) var(--ease); } /* style-ok: over the cables, under the robots and the pill */
-.canvas-app .stop-point img { display: block; transition: translate var(--dur-fast) var(--ease); }
 .canvas-app .stop-point:hover img { translate: 0 -2px; }
 .canvas-app .stop-point i { width: 18px; height: 18px; border: 3px solid #17181c; border-radius: var(--r-round); background: #ffc91f; box-shadow: 0 0 0 3px #fbf7e6; transition: scale var(--dur-fast) var(--ease); } /* style-ok: the kit's yellow and ink, in both themes */
 .canvas-app .stop-point:hover i { scale: 1.25; }

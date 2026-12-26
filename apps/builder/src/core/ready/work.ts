@@ -1,11 +1,9 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // The ready-made apps for work (spec.ts says what each part is). Their words follow the briefs of the same names in core/examples.ts,
 // so "Use this app" and "Describe my own version" are about the same thing.
-import { js, on, type ReadySpec, STYLES } from "./spec";
+import { js, NOTE_LOOK, NOTES, on, type ReadySpec, STYLES } from "./spec";
 
-const NOTES = (one: string) => ({ one: "note", many: "notes", title: "text", fields: { [one]: `link!: ${one}s`, date: "date", text: "long!" } });
 const working = (n: number) => js(`inWorkdays(${n})`);
-const NOTE_LOOK = { words: true, sub: js('(r) => line(dateWords(r.date), r.addedBy)') };
 
 const tracker: ReadySpec = {
   id: "tracker", name: "Project tracker", icon: "kanban", style: STYLES.tracker,
@@ -111,7 +109,8 @@ const desk: ReadySpec = {
 }`),
   helpers: js(`const isOpen = (r) => r.status !== "Done";
 const URGENCY = ["Urgent", "Normal", "Can wait"];
-const mostUrgent = (a, b) => URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urgency) || byDate("due")(a, b);`),
+const urgency = (r) => URGENCY.indexOf(r.urgency) + 1 || 99;
+const mostUrgent = (a, b) => urgency(a) - urgency(b) || byDate("due")(a, b);`),
   widget: js(`(own) => {
   const open = own("requests").filter(isOpen).sort(mostUrgent);
   return open.length

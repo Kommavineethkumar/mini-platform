@@ -32,13 +32,14 @@ export async function openBook(bytes: Uint8Array): Promise<TableFile> {
   };
 }
 
-export function TestGrid(p: { sheet: FileSheet; rows: readonly number[]; sort: RowSort | null; onSort: (s: RowSort | null) => void; onEdit?: (r: number, c: number, t: string) => void; onAddRow?: () => void; onColumn?: (c: number, a: HTMLElement) => void; lit?: ReadonlySet<number> }) {
+export function TestGrid(p: { sheet: FileSheet; rows: readonly number[]; sort: RowSort | null; onSort: (s: RowSort | null) => void; onEdit?: (r: number, c: number, t: string) => void; onAddRow?: () => void; rowLink?: (r: number) => { label: string; onOpen: () => void } | undefined; onColumn?: (c: number, a: HTMLElement) => void; lit?: ReadonlySet<number> }) {
   return <div>
     <table>
       <thead><tr>{p.sheet.columns.map((c, i) => <th key={i}><button type="button" onClick={() => p.onSort(p.sort?.column === i ? null : { column: i, down: false })}>{c.name}</button>{p.onColumn && <button type="button" aria-label={`More for ${c.name}`} onClick={(e) => p.onColumn?.(i, e.currentTarget)} />}</th>)}</tr></thead>
       <tbody>{p.rows.map((r) => <tr key={r} data-lit={p.lit?.has(r) || undefined}>{p.sheet.columns.map((_, c) => <td key={c}>{p.onEdit
         ? <input data-cell={`${r}:${c}`} value={p.sheet.text(r, c)} onChange={(e) => p.onEdit?.(r, c, e.currentTarget.value)} /> : p.sheet.text(r, c)}</td>)}</tr>)}</tbody>
     </table>
+    {p.rows.map((r) => { const link = p.rowLink?.(r); return link && <button key={r} type="button" onClick={link.onOpen}>{`${link.label} (row ${r + 1})`}</button>; })}
     {p.onAddRow && <button type="button" onClick={p.onAddRow}>Add a row</button>}
   </div>;
 }

@@ -98,7 +98,7 @@ export function useFolderNote(host: NoteHost): { /** Instead of "Choose a file t
   const shown = read?.path === note.path && read.workspace === workspace ? read : undefined;
   if (shown && "none" in shown) return { page: null, offer: null, rows };
   if (shown && "failed" in shown) return { page: <EmptyPanel fill kind="error" title={`Could not read ${note.name}`} body={shown.failed} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />, offer: null, rows };
-  const bar = <div class="preview-meta note-bar"><Icon name="file" size={13} /><strong>{note.name}</strong><span class="note-of">About {folder ? folder.slice(folder.lastIndexOf("/") + 1) : "this workspace"}</span><Button size="sm" onClick={() => host.open(note.path)}>Open</Button></div>;
+  const bar = <div class="preview-meta note-bar"><Icon name="doc" size={13} /><strong>{note.name}</strong><span class="note-of">About {folder ? folder.slice(folder.lastIndexOf("/") + 1) : "this workspace"}</span><Button size="sm" onClick={() => host.open(note.path)}>Open</Button></div>;
   return {
     offer: null, rows,
     page: <section class="note" aria-label="About this folder" aria-busy={!shown || undefined}>

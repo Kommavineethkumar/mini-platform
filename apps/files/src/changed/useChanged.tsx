@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { EmptyPanel, Segmented } from "@mini/kit";
+import { holderOf } from "@mini/kit/src/gitFolders";
 import { explain } from "../api";
 import type { Preview } from "../core";
 import { opensAsText } from "../handoff/sends";
@@ -12,7 +13,8 @@ import type { MoreRow } from "../MoreMenu";
 import { askChanges, askPaths } from "./ask";
 import { DiffPane } from "./DiffPane";
 import { FileHistory } from "./FileHistory";
-import { filesWord, listText, markOf, whereWords, type ChangedRow } from "./model";
+import { patchSince } from "./gitHere";
+import { filesWord, listText, markOf, NOT_IN_GIT, whereWords, type ChangedRow } from "./model";
 import { TIMED, type FilesGit } from "./useFilesGit";
 import { sinceCommit } from "./versions";
 import "./changed.css";
@@ -74,6 +76,11 @@ export function useChanged(host: ChangedHost): Changed {
   useEffect(() => () => { live.current = false; }, []);
   useEffect(() => { if (history && (!git.on || history.workspace !== workspace)) setHistory(undefined); }, [git.on, workspace, history]);
 
+  /** Of several projects: the one this path is in, and those in the folder on screen. */
+  const kept = (path: string) => !git.projects.length || holderOf(path, git.projects) !== null;
+  const inside = git.projects.filter((d) => !folder || d.startsWith(`${folder}/`)), several = inside.length > 1 && !kept(`${folder}/`);
+  const of = several ? inside.filter((d) => (counts.get(d) ?? 0) > 0) : [];
+
   const change = selection === null ? undefined : changes.get(selection);
   const gone = change?.mark === "deleted" && !preview;
   // A new file is new in every line: the file itself shows that.
@@ -90,7 +97,7 @@ export function useChanged(host: ChangedHost): Changed {
     const paths = askPaths(here), from = workspace;
     setHanding(true);
     try {
-      const patch = paths.length ? (await mini.git.diff({ base: "HEAD", includeUntracked: true, paths })).patch ?? "" : "";
+      const patch = paths.length ? (await patchSince("HEAD", paths)).patch : "";
       if (!live.current || from !== mini.context?.workspace) return;
       const sent = askChanges(patch, here, folder, host.draft() !== undefined);
       if (sent) await mini.intents.send(sent); // what went wrong there, Mini has said itself
@@ -115,13 +122,14 @@ export function useChanged(host: ChangedHost): Changed {
     line: () => covers ? line.current : undefined,
     history: (path) => {
       const c = changes.get(path);
-      return git.ready && c?.mark !== "new" && !c?.folder ? [{ key: "git-history", label: "History of this file", icon: "history", onSelect: () => setHistory({ workspace, path, ...(c?.from ? { was: c.from } : {}) }) }] : [];
+      return git.ready && kept(path) && c?.mark !== "new" && !c?.folder ? [{ key: "git-history", label: "History of this file", icon: "history", onSelect: () => setHistory({ workspace, path, ...(c?.from ? { was: c.from } : {}) }) }] : [];
     },
     empty: !viewing ? null : why && !git.ready ? <EmptyPanel size="compact" fill icon={why.kind === "access" ? "lock" : why.kind === "failed" ? "warn" : "info"} title="No changes to show" body={why.words}
         action={why.kind === "access" ? { label: "Open in Library", onClick: host.library } : why.kind === "failed" ? { label: "Try again", icon: "refresh", onClick: git.refresh } : undefined} />
-      : git.ready && !here.length ? <EmptyPanel size="compact" fill icon="check" title={folder ? "Nothing in this folder has changed" : "Nothing has changed"} body="Everything is as in your last commit." />
+      : git.ready && !here.length && !inside.length && !kept(`${folder}/`) ? <EmptyPanel size="compact" fill icon="info" title="No changes to show" body={NOT_IN_GIT.words} />
+      : git.ready && !here.length ? <EmptyPanel size="compact" fill icon="check" title={folder ? "Nothing in this folder has changed" : "Nothing has changed"} body={several ? "Every project here is as in its last commit." : "Everything is as in your last commit."} />
       : !git.rows ? <p class="muted" role="status">Reading what changed…</p> : null,
-    summary: `${filesWord(here.length)} changed since your last commit${here.length > TIMED ? `. Only the first ${TIMED} are in order of time.` : ""}`,
+    summary: `${filesWord(here.length)} changed ${!several ? "since your last commit" : of.length === 1 ? `in ${of[0]} since its last commit` : `in ${of.length} projects, each since its last commit`}${here.length > TIMED ? `. Only the first ${TIMED} are in order of time.` : ""}`,
     layer: history && history.workspace === workspace && git.on && <FileHistory path={history.path} was={history.was} onClose={() => setHistory(undefined)} />,
   };
 }

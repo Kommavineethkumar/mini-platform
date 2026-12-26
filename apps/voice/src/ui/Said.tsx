@@ -6,10 +6,10 @@ import { ANSWER_MOST, type Answer } from "../core/teamHandoff";
 import { MESSAGE_MOST, MESSAGES_KEEP, shortOf, TO_MOST, type TeamMessage } from "../core/teamSay";
 import { Answers, count, FEW, LATER, problem, Removed, StatusLine, TakeAway, WAITING, Written } from "./Handoffs";
 import { Group } from "./DebriefParts";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, notesWithNews } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
-import { tell } from "./tell";
+import { tell, tookBack } from "./tell";
 import { HandOver, useHandOver, WhoFor } from "./WhoFor";
 import type { SaidView } from "./useSaid";
 
@@ -93,7 +93,7 @@ function SayDialog({ v, onClose, onSent }: { v: SaidView; onClose: () => void; o
   const { refused: _, ...words } = draft, { toId: _id, ...unpicked } = words;
   return (
     <Dialog width={480} title="Say something to the team" onClose={onClose}
-      sub={<>Everyone in <bdi>{team.name}</bdi> can read it, with your name, also when it is for one person. Only the words go, never a recording.</>}
+      sub={<>Everyone in <bdi>{team.name}</bdi> can read it, with your name, also when it is for one person. They get only the words, never a recording.</>}
       footer={<><Button onClick={onClose}>{draft.text.trim() || speaking ? "Keep for later" : "Cancel"}</Button><Button kind={draft.text.trim() ? "primary" : ""} icon="send" disabled={!draft.text.trim() || busy || speaking || !v.canWrite} busy={busy} onClick={() => void send()}>Send to the team</Button></>}>
       <div class="say-form">
         <SpeakBox label="Your message" value={draft.text} max={MESSAGE_MOST} speech={v.speech} disabled={busy} onStart={v.listen.pause} onBusy={setSpeaking} onLeft={v.addLate} onText={(text) => { setErr(""); v.write({ ...words, text }); }} />
@@ -155,7 +155,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
           <p class="sub">{m.forMe ? "For you, and everyone here can read it" : m.to ? <>For <bdi>{m.to}</bdi>, and everyone here can read it</> : "For everyone"} · {m.waiting ? WAITING : <span class="num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>}</p>
         </header>
         <p class="ho-text say-words" dir="auto">{m.text}</p>
-        {handOver && <div class="ho-acts"><HandOver names={[m.to]} onClick={handOver} /><span class="sub">They get a notification.</span></div>}
+        {handOver && <div class="ho-acts"><HandOver names={[m.to]} onClick={handOver} /></div>}
         {v.listen.can && <div class="ho-acts"><ListenButton listen={v.listen} id={m.key} name={nameOf(m)} /></div>}
         <ListenNotes listen={v.listen} />
         {(m.answers.length > 0 || v.canWrite) && (
@@ -165,7 +165,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
             {editing ? (
               <div class="ho-form">
                 <SpeakBox label={`Your answer to “${short}”`} focus value={text} max={ANSWER_MOST} speech={v.speech} disabled={busy} onStart={v.listen.pause} onBusy={setSpeaking} onLeft={() => (letGo.current ? null : v.addLateAnswer(m.key, mine?.text ?? ""))} onText={(t) => { setNote(""); v.writeAnswer(m.key, t); }} />
-                <p class="sub">Everyone in {team.name} can read it. Only the words go, never a recording.</p>
+                <p class="sub">Everyone in {team.name} can read it. They get only the words, never a recording.</p>
                 <div class="btns"><Button size="sm" kind={text.trim() ? "primary" : ""} disabled={!text.trim() || busy || speaking} busy={busy} onClick={() => void share()}>Share answer</Button><Button size="sm" kind="ghost" onClick={() => stopEditing(true)}>Cancel</Button></div>
               </div>
             ) : v.canWrite && !mine && <div class="ho-acts"><Button class="say-answer" size="sm" onClick={edit}>{kept?.text.trim() ? "Finish your answer" : "Answer"}</Button></div>}
@@ -175,7 +175,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
         )}
         {m.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setTaking(true)}>Take back</Button></div>}
       </article>
-      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={() => team.takeBack(m.key)} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
+      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={async () => { await team.takeBack(m.key); tookBack(m.key); }} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
     </div>
   );
 }

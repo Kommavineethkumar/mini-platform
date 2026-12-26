@@ -231,7 +231,7 @@ describe("websites in the Mini Browser (phase 3)", () => {
     expect(draft.value!.store.sites["example.com"]).toEqual({ "auto:main>ul": { gap: 3, padding: { t: 6 } } });
     expect(draft.value!.store.apps[BROWSER]).toBeUndefined(); // never as the Browser's own chrome
     say(b.win, { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.changes", changes: [{ id: "auto:a", patch: { order: 1 } }, { id: "auto:b", patch: { order: 0 } }] } });
-    expect(Object.keys(draft.value!.store.sites["example.com"]!)).toEqual(["auto:main>ul", "auto:a", "auto:b"]);
+    expect(Object.keys(draft.value!.store.sites["example.com"])).toEqual(["auto:main>ul", "auto:a", "auto:b"]);
     say(b.win, { type: "layoutEdit.page", site: "example.com", msg: { type: "layoutEdit.selected", region: { id: "auto:main>ul", label: "List", owner: "evil.com", path: [], box: { x: 0, y: 0, w: 9, h: 9 }, padding: { t: 0, r: 0, b: 0, l: 0 }, margin: { t: 0, r: 0, b: 0, l: 0 }, gap: 0, border: 0, radius: 0, bold: false, reorderable: true, auto: true } } });
     expect(selection.value).toMatchObject({ owner: "site", site: "example.com", itemId: "b1", region: { owner: "example.com" } });
     expect(summarize(unsaved.value)).toEqual(["example.com"]);

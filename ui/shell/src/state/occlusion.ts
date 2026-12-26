@@ -354,7 +354,7 @@ let pendingSwap: number | null = null;
 async function acknowledge({ seq, pages, waitForHide }: OcclusionMsg) {
   if (pendingSwap !== seq) return;
   const imgs = pages.map((p) => document.querySelector<HTMLImageElement>(`img[data-occlusion="${CSS.escape(p.id)}"]`));
-  await Promise.all(imgs.map((i) => (i && i.decode ? i.decode().catch(() => {}) : Promise.resolve())));
+  await Promise.all(imgs.map((i) => (i?.decode ? i.decode().catch(() => {}) : Promise.resolve())));
   await new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())));
   if (pendingSwap !== seq) return;
   postDesktop({ type: "occlusionPainted", seq });

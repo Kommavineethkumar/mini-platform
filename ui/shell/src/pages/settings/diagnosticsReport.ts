@@ -89,7 +89,7 @@ export function diagnosticsSummary(i: DiagnosticsInput): DiagnosticsSummary {
 export function diagnosticsReport(i: DiagnosticsInput, now: number): string {
   const sum = diagnosticsSummary(i);
   const out: string[] = [];
-  out.push("Mini diagnostics (Settings › Diagnostics)");
+  out.push("Mini diagnostics (Settings › Advanced › Diagnostics)");
   out.push(`Created ${new Date(now).toISOString().replace(/\.\d+Z$/, "Z")}`);
   out.push("");
   out.push("Host");

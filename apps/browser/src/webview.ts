@@ -13,7 +13,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "sharing" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed"
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "peekLink" | "peekDismiss" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "sharing" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed" | "contextMenu"
     /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
     | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
@@ -29,6 +29,8 @@ export interface WebviewEvent {
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
+  /** `navigated` (Chromium pack): the page there is the site's own (`true`) or the engine's error page for an address that did not open. */
+  opened?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
   progress?: number; audible?: boolean;
   /** `sharing`: whether the page shares its screen (a live `getDisplayMedia` video track), latest wins. */
@@ -49,6 +51,11 @@ export interface WebviewEvent {
   seq?: number; level?: string;
   /** `loadError` when the engine went away (reason `helper_restarted`): `crashed`, and how many of the page's dialogs and requests it dropped. */
   crashed?: boolean; promptsDropped?: number;
+  /**
+   * `contextMenu`, on a page created with `pageMenu`: where the pointer was, in page CSS pixels of a page `vw` × `vh` large. Without
+   * `x` and `y` a key asked for the menu (`byKey`). `selected`: words are selected there.
+   */
+  x?: number; y?: number; vw?: number; vh?: number; byKey?: boolean; selected?: boolean; linkUrl?: string; srcUrl?: string; mediaType?: string;
 }
 
 /**
@@ -112,7 +119,8 @@ export interface OverlayArgs {
 
 export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
-export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string }
+/** `isEditable`: a text field. `menuTaken` (asked with `menu`): the page has a menu of its own for this right-click. */
+export interface HitTest { linkUrl?: string; srcUrl?: string; mediaType?: string; selectionText?: string; isEditable?: boolean; menuTaken?: boolean }
 
 // Every op on one page goes through the SDK's handle for it (`mini.webview.attach(id).call`); the few store-wide ops
 // with no page id (syncCookies, setStorePolicy) are not page ops and go to `host.webview` directly.
@@ -126,14 +134,16 @@ export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
   // Through the SDK's `mini.webview.create` (no container, so no iframe fallback: `unsupported_role` reaches pages.ts).
   // The page is then driven by id; the SDK handle is dropped, which leaves nothing behind (it listens only when subscribed).
-  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string }): Promise<WebviewCreated> => {
+  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string; startHold?: string[] }): Promise<WebviewCreated> => {
     const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
       // organization's rule); an engine that cannot ignores it and the download runs as before.
       holdDownloads: true,
+      // The Browser draws the right-click menu of the person's own pages (nativePageMenu.ts).
+      pageMenu: !a.agent,
       ...(a.project ? { project: a.project } : {}),
-      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}),
+      ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}), ...(a.startHold ? { startHold: a.startHold } : {}),
     });
     return made.created ?? { id: made.id };
   },
@@ -167,8 +177,9 @@ export const wv = {
       return "unknown";
     }
   },
-  hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
-  edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
+  /** `menu`: it is for a right-click just made there, so the answer also says whether the page took it (`menuTaken`). */
+  hitTest: (id: string, x: number, y: number, menu = false) => call<HitTest>("hitTest", { id, x, y, ...(menu ? { menu } : {}) }),
+  edit: (id: string, action: "copy" | "cut" | "paste" | "selectAll", text?: string) => call<{ text?: string }>("edit", { id, command: action, action, ...(text !== undefined ? { text } : {}) }),
   /** `radius`: bottom-corner radius of the page in shell CSS px (macOS rounds the page container; other hosts ignore it). Omitted when unknown, so an older host sees the same message as before. */
   setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => {
     const bounds = toBounds(b);
@@ -177,7 +188,8 @@ export const wv = {
     }
     return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
   },
-  show: (id: string) => call("show", { id }),
+  /** `front`: above the window's other pages too (a live piece over the page it lies on). A desktop without it only shows the page. */
+  show: (id: string, opts?: { front?: boolean }) => call("show", opts?.front ? { id, front: true } : { id }),
   /** `reason: "occluded"`: the window is off screen or behind another; the host throttles the page and never hibernates it for that. */
   hide: (id: string, opts?: { reason?: "occluded" }) => call("hide", opts?.reason ? { id, reason: opts.reason } : { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
@@ -242,7 +254,7 @@ export const wv = {
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
   /**
-   * Clear browsing data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
+   * Clear cookies and site data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
    * or the origins named, from `since` on or for all time; in `engine`, else the host's default. An engine that cannot do what
    * was asked refuses with `unsupported` and `detail.reason` (core/clearData.ts says it in words); it never pretends.
    */

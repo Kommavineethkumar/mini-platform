@@ -1,15 +1,19 @@
 // Skills (the shell's bar "Browse skills", the Agent's own ⌘K): every skill "/" lists here, each with a Try button. Try
 // opens a new chat and sends `/name`, with the page being viewed attached when the box is ticked (`Controller.trySkill`).
-// The list is the same one "/" shows. Edit opens a skill's description and steps in two boxes; on a starter skill Save makes the
+// The list is the same one "/" shows, after the ones that wait to be read; a row's More holds Edit or Read, Turn off, Reset and
+// Remove (SkillKeep.tsx). Edit opens a skill's description and steps in two boxes; on a starter skill Save makes the
 // person's own copy and Reset to original removes it (`Controller.openSkillEdit`, `controllerSkillEdit.ts`). Add a skill (or a
 // drop anywhere on the list) reads a skill file or package and shows it to review before it is saved (`controllerSkillAdd.ts`).
 import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, useFieldId, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { editOrigin, sourceLabel, usable } from "../core/skills";
+import { offSkills, waitingSkills } from "../core/skillChoices";
+import { OWN_SKILLS_SOURCE, editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
-import { dragHasFiles } from "./images";
+import { SKILL_ADD_WORDS } from "./controllerSkillAdd";
+import { dragHasFiles, fileNotHanded } from "./images";
 import { firstControl, keepFocus } from "./keyFocus";
+import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills, skillWords } from "./SkillKeep";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
 import type { PackedSkill } from "../core/skillPackage";
 import type { SkillAddState, SkillEditState } from "./uiState";
@@ -18,6 +22,7 @@ import type { SkillAddState, SkillEditState } from "./uiState";
 const FIRST_ROWS = 8;
 const TITLE_CUT = 40;
 
+/** A skill's name as words: "draft-reply" reads "Draft reply". What is typed after "/" stands beside it. */
 const oneLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -173,6 +178,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const listedSkills = usable(s.skills ?? []);
   // A skill just added from a file comes first, so its Try is in sight.
   const skills = sheet.added ? [...listedSkills].sort((a, b) => Number(b.name === sheet.added) - Number(a.name === sheet.added)) : listedSkills;
+  const waiting = waitingSkills(s.skills ?? []), off = offSkills(s.skills ?? []);
   const picker = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
@@ -182,12 +188,15 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     if (!el) return;
     let depth = 0;
     const enter = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); depth++; setOver(true); } };
-    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
+    // While it is dragged, a file that will not be handed over looks like a link, so either may be let go here. A text box takes a drop by itself.
+    const maybe = (e: DragEvent) => c.state.skillsSheet.canEdit === true && Array.from(e.dataTransfer?.types ?? []).includes("text/uri-list") && !(e.target instanceof Element && e.target.closest("input, textarea"));
+    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer) || maybe(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
     const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
     const drop = (e: DragEvent) => {
       depth = 0;
       setOver(false);
-      if (!dragHasFiles(e.dataTransfer)) return;
+      if (fileNotHanded(e.dataTransfer)) { e.preventDefault(); c.set({ skillsSheet: { ...c.state.skillsSheet, error: SKILL_ADD_WORDS.notHanded } }); return; }
+      if (!dragHasFiles(e.dataTransfer)) { if (maybe(e)) e.preventDefault(); return; }
       e.preventDefault();
       void c.addSkillFile(takeSkillDrop(e.dataTransfer));
     };
@@ -207,7 +216,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       const said = gone.textContent?.trim() ?? "";
       const named = (l: string) => [...(row ?? el).querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(l));
       if (row && said.startsWith("Reset to")) return firstControl([row.querySelector("fieldset"), row]);
-      if (row) return (/^Keep/.test(said) ? named("Reset /") : named("Edit /")) ?? firstControl([row]);
+      if (row) return named("More for /") ?? named("Read /") ?? firstControl([row]);
       const rows = [...el.querySelectorAll<HTMLElement>(".skill-list > li")];
       if (said.startsWith("Show all")) return firstControl([rows[FIRST_ROWS]]);
       const add = [...el.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Add a skill");
@@ -218,7 +227,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const found = q ? skills.filter((k) => k.name.toLowerCase().includes(q) || (k.description ?? "").toLowerCase().includes(q)) : skills;
   const shown = all || q || skills.length <= FIRST_ROWS ? found : found.slice(0, FIRST_ROWS);
   const list = useRef<HTMLUListElement>(null);
-  useListMotion(list, shown.map((k) => k.id), { view: q, layout: `${sheet.edit?.name ?? ""}|${sheet.reset?.name ?? ""}` });
+  useListMotion(list, shown.map((k) => k.id), { view: q, layout: `${sheet.edit?.name ?? ""}|${sheet.reset?.name ?? ""}|${sheet.read?.id ?? ""}|${sheet.remove?.name ?? ""}` });
   // The kit's sheet hears Escape before anything inside it, so Escape asks this first: it backs out of an open editor or
   // reset question, and only then closes the sheet. While a save is running it does nothing.
   // It reads the live state: the kit keeps the handler it was first given.
@@ -227,9 +236,13 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     if (now.add) c.cancelSkillAdd();
     else if (now.edit) c.cancelSkillEdit();
     else if (now.reset) c.cancelResetSkill();
+    else if (now.remove) c.skillKeep.cancelRemove();
+    else if (now.read) c.skillKeep.close();
     else c.closeSkills();
   };
-  const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working" || sheet.add?.phase === "saving";
+  // An app by its own name, where the list of actions knows it.
+  const appNamed = (source: string) => (source.startsWith("app:") ? s.actions?.find((a) => a.appId === source.slice(4))?.appName : undefined);
+  const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working" || sheet.add?.phase === "saving" || sheet.remove?.phase === "working" || !!sheet.read?.working;
   const footer = sheet.canEdit && !sheet.add ? (
     <>
       <input ref={picker} type="file" accept={SKILL_ACCEPT} hidden aria-hidden="true" tabIndex={-1} onChange={(e) => {
@@ -242,7 +255,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     </>
   ) : undefined;
   return (
-    <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
+    <Sheet title="Skills" sub={skills.length || !waiting.length ? "Pick one to try. It starts a new chat." : "Read one and turn it on, then it is ready to try."} width={520} onClose={close} label="Agent skills" footer={footer}>
       <div ref={area} hidden />
       {over && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
       {sheet.page && (
@@ -251,13 +264,20 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       {sheet.error && <ErrorNote error={sheet.error} />}
       {sheet.add?.phase === "choose" && sheet.add.choices && <SkillChoices c={c} choices={sheet.add.choices} />}
       {sheet.add && sheet.add.phase !== "choose" && <SkillAdd key={sheet.add.draft?.description ?? "reading"} c={c} add={sheet.add} />}
-      {sheet.notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{sheet.notice}</div>}
+      {sheet.notice && (
+        <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+          {sheet.notice}{sheet.removed && <Button size="sm" kind="ghost" label={`Undo: bring back /${sheet.removed.name}`} disabled={busy} onClick={() => void c.skillKeep.undoRemove()}>Undo</Button>}
+        </div>
+      )}
+      <WaitingSkills c={c} skills={waiting} read={sheet.read} busy={busy} />
+      {waiting.length > 0 && skills.length > 0 && <div class="skill-head">Ready to use</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
+      <span class="visually-hidden" role="status">{q ? `${found.length} skill${found.length === 1 ? "" : "s"} found` : ""}</span>
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
-      ) : !skills.length ? (
-        <Empty icon="wand" title="No skills yet" sub={sheet.canEdit ? "Add a skill file, or ask the Agent to save one." : "Put a folder with a SKILL.md in your skills folder, or ask the Agent to save one."} />
-      ) : !found.length ? (
+      ) : !skills.length && !waiting.length && !off.length ? (
+        <Empty icon="wand" title="No skills yet" sub={sheet.canEdit ? "Finish a task in a chat, then choose Save as a skill under the answer. Or add a skill file." : "Skills are saved in your personal workspace."} />
+      ) : !skills.length ? null : !found.length ? (
         <Empty icon="wand" title="No skill matches" sub="Try another word." />
       ) : (
         <ul ref={list} class="skill-list">
@@ -269,19 +289,16 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
               <li key={k.id} data-flip-key={k.id}>
                 <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div class="skill-name">/{k.name}</div>
+                    <div><span class="skill-name">{skillWords(k.name)}</span> <span class="muted skill-cmd">/{k.name}</span></div>
                     {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
-                    <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}</div>
+                    {k.source !== OWN_SKILLS_SOURCE && <div class="muted skill-from">From {appNamed(k.source) ?? sourceLabel(k.source, k.scope)}</div>}
                   </div>
-                  {origin && !editing && (
-                    <Button size="sm" kind="ghost" label={`Edit /${k.name}`} disabled={busy} onClick={() => void c.openSkillEdit(k.name)}>Edit</Button>
-                  )}
                   <Button size="sm" label={`Try /${k.name}`} disabled={busy} onClick={() => void c.trySkill(k.name)}>{sheet.trying === k.name ? "Trying…" : "Try"}</Button>
+                  {!editing && !resetting && <SkillMore c={c} skill={k} {...(origin ? { origin } : {})} disabled={busy} />}
                 </div>
                 {editing && <SkillEditor c={c} edit={editing} />}
-                {origin === "copy" && !editing && !resetting && (
-                  <div><Button size="sm" kind="ghost" label={`Reset /${k.name} to original`} disabled={busy} onClick={() => c.askResetSkill(k.name)}>Reset to original</Button></div>
-                )}
+                {sheet.read?.id === k.id && <SkillReader c={c} read={sheet.read} skill={k} />}
+                {sheet.remove?.name === k.name && k.source === "profile" && <RemoveQuestion c={c} remove={sheet.remove} />}
                 {resetting && (
                   <fieldset aria-label={`Reset /${k.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: "var(--sp-1) 0 0", padding: 0, border: 0, minWidth: 0 }}>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Go back to Mini's version of /{k.name}? Your changes will be removed.</div>
@@ -297,6 +314,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
         </ul>
       )}
       {!all && !q && found.length > shown.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show all {found.length}</Button>}
+      <OffSkills c={c} skills={off} busy={busy} />
     </Sheet>
   );
 }

@@ -39,7 +39,7 @@ describe("Notes", () => {
     setTimeout(() => { ready = true; }, 8);
     await settle();
     expect(noter).toHaveBeenCalledWith({ id: "ev1", onlyMe: true, day: "2024-02-05" });
-    expect(f.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_9" } }]]);
+    expect(f.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_9", write: true } }]]);
     expect(f.end).not.toHaveBeenCalled();
     expect(f.say).not.toHaveBeenCalled();
   });

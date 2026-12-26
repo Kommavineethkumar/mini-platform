@@ -58,7 +58,7 @@ describe("Activity's Who filter, per agent (AGT-56)", () => {
     expect(shown()[0]).toContain("Claude Code created a note");
   });
 
-  it("opens on one agent from a link (Settings › Connected agents)", async () => {
+  it("opens on one agent from a link (Settings › Agent › Connected agents)", async () => {
     await mount({ who: "ext:ag_cu" });
     expect(who().value).toBe("ext:ag_cu");
     expect(shown()).toHaveLength(1);
@@ -73,7 +73,7 @@ describe("Activity's quiet head", () => {
     expect(root.textContent).toContain("Mini keeps 90 days.");
     expect(root.textContent).not.toContain("Kept 90 days");
     const exp = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Export list");
-    expect(exp?.getAttribute("title")).toBe("Save the events shown as a JSON file");
+    expect(exp?.getAttribute("title")).toBe("Save what the list shows as a file");
     expect(root.querySelectorAll(".card").length).toBeGreaterThan(0);
   });
 

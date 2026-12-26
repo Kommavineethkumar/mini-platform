@@ -16,8 +16,8 @@ export function Spark({ s, w = 44, h = 16 }: { s: NonNullable<SbEntry["spark"]>;
   if (s.values.length < 2) return null;
   const pts = sparkPoints(s.values, w, h, 2.5, s.max);
   const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-  const [lx, ly] = pts[pts.length - 1]!;
-  const area = `${pts[0]![0].toFixed(1)},${h} ${line} ${lx.toFixed(1)},${h}`;
+  const [lx, ly] = pts[pts.length - 1];
+  const area = `${pts[0][0].toFixed(1)},${h} ${line} ${lx.toFixed(1)},${h}`;
   const color = TINT[s.tint ?? "accent"] ?? TINT.accent;
   return (
     <svg class="sb-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ flex: "none", color }}>

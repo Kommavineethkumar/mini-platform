@@ -74,7 +74,6 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const menuItems = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"] .l')].map((x) => x.textContent?.trim());
-const menuRow = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent?.trim() === name);
 
 const user = (id: string, text: string, attachments?: Extract<ConvItem, { kind: "user" }>["attachments"]): ConvItem => ({ kind: "user", id, text, at: 1, ...(attachments ? { attachments } : {}) });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -138,7 +137,7 @@ describe("The branch a regenerated answer goes on", () => {
     const third = branchForRegenerate(conv, "m2b", { now: 20, newId });
     expect(third).toMatchObject({ ok: true, branch: { label: "Answer 3", parentBranchId: MAIN_BRANCH_ID, forkedAtItemId: "m2" } });
     conv.items.push(user("m2c", "Write a note"), runItem("i2c", "r2c"));
-    const v = turnBranches(conv, "m2c", 2);
+    const v = turnBranches(conv, "m2c");
     expect(v?.members.map((m) => m.label)).toEqual(["Main", "Answer 2", "Answer 3"]);
     expect(v?.index).toBe(2);
     expect(texts(branchOf(conv, second.branch.id).items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2b"]);
@@ -191,7 +190,7 @@ describe("Regenerate on the last answer", () => {
     expect(texts(main.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2"]);
     expect(JSON.stringify(main.history)).toContain("First try.");
     expect((await c.store.getRun("r2"))?.segments).toEqual([{ type: "text", text: "First try." }]);
-    expect(turnBranches(saved, again.id, 2)).toEqual({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: saved.activeBranchId, label: "Answer 2" }], index: 1 });
+    expect(turnBranches(saved, again.id)).toMatchObject({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: saved.activeBranchId, label: "Answer 2" }], index: 1 });
     expect(c.state.info).toBe("The earlier answer is kept. Use the arrows beside your message to go back to it.");
     // Going back shows the first answer again, and the new one is kept in turn.
     expect(await c.switchChatBranch(MAIN_BRANCH_ID)).toBe(true);
@@ -255,19 +254,26 @@ describe("Regenerate on the last answer", () => {
 
 // ------------------------------------------------------------------------------------------------------------------ the UI
 
-describe("Regenerate in the answer's ⋯ menu", () => {
-  it("is offered on the last answer only, asks again, and the message then steps between the two answers", async () => {
+const AGAIN = '[aria-label="Ask again for a new answer. This one is kept"]';
+
+describe("Asking again under an answer", () => {
+  it("is one button on the last answer only, asks again, and the message then steps between the two answers", async () => {
     const { c } = await setup();
     await seed(c, chat());
     await show(c);
     const menus = () => root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(menus()[0]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Try with another model…", "Keep this answer", "Pin to the top", "Save to Notes", "Send to…", "Read aloud", "More…", "Try another direction", "Fork from here"]);
+    // Past ten rows the rarer ones wait behind "More…" and open in place.
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent?.startsWith("More…")) ?? null);
+    expect(menuItems()).toEqual(expect.arrayContaining(["Try with another model…", "Save as a picture or file…", "Save as a skill…", "Fork from here"]));
     await click(menus()[0]);
     await click(menus()[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Regenerate", "Fork from here"]);
-    expect(menuRow("Regenerate")?.querySelector(".s")?.textContent).toBe("Ask again for a new answer. This one is kept.");
-    await click(menuRow("Regenerate"));
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Try with another model…", "Keep this answer", "Pin to the top", "Save to Notes", "Send to…", "Read aloud", "More…", "Try another direction", "Fork from here"]);
+    await click(menus()[1]);
+    expect(root.querySelectorAll(AGAIN)).toHaveLength(1);
+    expect([...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Retry"))).toEqual([]);
+    await click(root.querySelector(AGAIN));
     await idle(c);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     // What the chat shows: the line a screen reader was told last ("The agent answered: Second try.") stays in its hidden region.
@@ -287,8 +293,7 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     const bot = await setup();
     await seed(bot.c, chat({ bot: true }));
     await show(bot.c);
-    await click([...root.querySelectorAll('[aria-label="More actions for this answer"]')].at(-1));
-    expect(menuItems()).not.toContain("Regenerate");
+    expect(root.querySelector(AGAIN)).toBeNull();
     expect(paletteCommands(bot.c, bot.c.state).some((x) => x.id === "chat.regenerate")).toBe(false);
 
     const { c, calls } = await setup();

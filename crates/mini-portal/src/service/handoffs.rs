@@ -278,6 +278,18 @@ fn effective_status(h: &HandoffRow, now: i64) -> HandoffStatus {
 
 /// The handoff as `viewer` may see it: evidence they cannot open is listed by id only, marked `accessible: false`.
 fn view(tx: &mut Tx<'_>, viewer: &User, h: &HandoffRow, now: i64) -> MiniResult<Value> {
+    if !in_project(tx, viewer, h) {
+        // The answer to a decline or withdrawal by someone no longer in the project: where the offer stands, in the usual
+        // shape, without what the project's people wrote.
+        return Ok(json!({
+            "id": h.id, "orgId": h.org_id, "projectId": h.project_id, "runId": h.run_id,
+            "from": user_brief(tx, &h.from_user_id)?, "to": user_brief(tx, &h.to_user_id)?,
+            "status": effective_status(h, now), "version": h.version,
+            "task": "", "note": "", "completedSteps": [], "evidence": [], "decision": {"question": "", "options": []},
+            "nextSteps": [], "localOnlySteps": [], "choice": null, "continueStep": null, "reason": null,
+            "createdAt": h.created_at, "expiresAt": h.expires_at, "decidedAt": h.decided_at, "decidedBy": null,
+        }));
+    }
     let mut evidence = Vec::new();
     for id in evidence_ids(h) {
         if can_open(tx, viewer, &h.org_id, &id)? {
@@ -346,7 +358,7 @@ pub fn offer(tx: &mut Tx<'_>, user: &User, org_key: &str, input: OfferIn) -> Out
     }
     for id in &summary.evidence {
         if !can_open(tx, user, &org.id, id)? {
-            let e = MiniError::forbidden("Evidence must be organization snapshots you can open.")
+            let e = MiniError::forbidden("Evidence must be organisation snapshots you can open.")
                 .with_detail(json!({"reason": "evidence_not_accessible", "snapshotIds": [id]}));
             return refuse(tx, &org.id, user, target, "offer", e);
         }
@@ -398,18 +410,29 @@ pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let now = now_ms();
     let mut sent = Vec::new();
     for h in tx.handoffs_sent(&org.id, &user.id)? {
-        sent.push(view(tx, user, &h, now)?);
+        if in_project(tx, user, &h) {
+            sent.push(view(tx, user, &h, now)?);
+        }
     }
     let mut received = Vec::new();
     for h in tx.handoffs_received(&org.id, &user.id)? {
-        received.push(view(tx, user, &h, now)?);
+        if in_project(tx, user, &h) {
+            received.push(view(tx, user, &h, now)?);
+        }
     }
     Ok(json!({"sent": sent, "received": received}))
 }
 
-/// The handoff `id` of the org, when `user` is one of its two people (anyone else: not found).
+/// Whether `user` can open the project the handoff is about, as things stand now.
+fn in_project(tx: &mut Tx<'_>, user: &User, h: &HandoffRow) -> bool {
+    perm::can(tx, user, Perm::ViewProject, &Target::Project(h.project_id.clone())).unwrap_or(false)
+}
+
+/// The handoff `id` of the org, when `user` is one of its two people and an active member (anyone else: not found).
 fn find_for(tx: &mut Tx<'_>, user: &User, org_id: &str, id: &str) -> MiniResult<HandoffRow> {
+    let member = perm::can(tx, user, Perm::ReadOrg, &Target::Org(org_id.to_string()))?;
     tx.handoff_by_id(id)?
+        .filter(|_| member)
         .filter(|h| h.org_id == org_id && (h.from_user_id == user.id || h.to_user_id == user.id))
         .ok_or_else(|| MiniError::not_found("Handoff not found."))
 }
@@ -418,6 +441,9 @@ fn find_for(tx: &mut Tx<'_>, user: &User, org_id: &str, id: &str) -> MiniResult<
 pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let h = find_for(tx, user, &org.id, id)?;
+    if !in_project(tx, user, &h) {
+        return Err(MiniError::not_found("Handoff not found."));
+    }
     Ok(json!({"handoff": view(tx, user, &h, now_ms())?}))
 }
 
@@ -506,7 +532,7 @@ pub fn prepare_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &st
     }
     if let Some(previous) = tx.handoff_preparation_by_request(id, &key)? {
         if previous.canceled_at.is_some() {
-            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was canceled."));
+            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was cancelled."));
         }
         if previous.instruction != instruction {
             return Err(refusal(ErrorCode::Conflict, "preparation_changed", "This request already names a different reviewed step."));

@@ -467,7 +467,7 @@ describe("Approvals queue", () => {
 
     let complete!: (value: unknown) => void;
     state.readProject = () => new Promise(resolve => { complete = resolve; });
-    const retry = buttons("Retry project access")[0]!;
+    const retry = buttons("Retry project access")[0];
     try {
       await act(() => { retry.click(); retry.click(); });
       await vi.waitFor(() => expect(complete).toBeDefined());

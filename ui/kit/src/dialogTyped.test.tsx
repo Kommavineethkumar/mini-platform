@@ -22,7 +22,7 @@ function Form({ start, onClose }: { start: string; onClose: () => void }) {
 const dialogs = () => root.querySelectorAll('[role="dialog"]').length;
 const input = () => root.querySelector("input")!;
 const opener = () => root.querySelector<HTMLButtonElement>("#opener")!;
-const escape = () => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+const pressEscape = () => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 const type = (v: string) => act(() => { input().value = v; input().dispatchEvent(new Event("input", { bubbles: true })); });
 const press = (label: string) => act(() => { [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!.click(); });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
@@ -31,12 +31,12 @@ const open = (start?: string) => { act(() => { render(<Host start={start} />, ro
 describe("a dialog that is told what its form holds", () => {
   it("closes at once while nothing was typed, or when what was typed was put back", () => {
     open("Lamp");
-    escape();
+    pressEscape();
     expect(dialogs()).toBe(0);
     act(() => { opener().click(); });
     type("Lamps");
     type("Lamp");
-    escape();
+    pressEscape();
     expect(dialogs()).toBe(0);
     expect(document.activeElement).toBe(opener());
   });
@@ -44,12 +44,12 @@ describe("a dialog that is told what its form holds", () => {
   it("asks on Escape, on the ✕ and on a press beside it, and Escape goes back to the form with its text", () => {
     open();
     type("Washing machine");
-    for (const out of [escape, () => press("Close"), () => act(() => { root.querySelector<HTMLElement>(".dialog-backdrop, .mini-scrim, [class*=scrim]")!.click(); })]) {
+    for (const out of [pressEscape, () => press("Close"), () => act(() => { root.querySelector<HTMLElement>(".dialog-backdrop, .mini-scrim, [class*=scrim]")!.click(); })]) {
       out();
       expect(dialogs()).toBe(2);
       expect(root.textContent).toContain("Leave without saving?");
       expect(root.querySelectorAll('[role="dialog"]')[1]!.contains(document.activeElement)).toBe(true);
-      escape();
+      pressEscape();
       expect(dialogs()).toBe(1);
       expect(input().value).toBe("Washing machine");
       expect(root.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true);
@@ -59,7 +59,7 @@ describe("a dialog that is told what its form holds", () => {
   it("goes back to what opened the form once it is discarded, and Cancel never asks", async () => {
     open();
     type("Washing machine");
-    escape();
+    pressEscape();
     press("Discard");
     await settle();
     expect(dialogs()).toBe(0);
@@ -68,5 +68,40 @@ describe("a dialog that is told what its form holds", () => {
     type("Sofa");
     press("Cancel");
     expect(dialogs()).toBe(0);
+  });
+
+  it("does not ask in a form it changed to from a list, until something in it changed", () => {
+    const shut = vi.fn();
+    const draw = (typed?: boolean | null) => act(() => { render(<Dialog title="Rules" typed={typed} onClose={shut}><input /></Dialog>, root); });
+    for (const list of [undefined, null, false]) {
+      draw(list);
+      draw(false);
+      input().focus();
+      pressEscape();
+      expect(dialogs()).toBe(1);
+      expect(shut).toHaveBeenCalledTimes(1);
+      draw(true);
+      pressEscape();
+      expect(dialogs()).toBe(2);
+      expect(shut).toHaveBeenCalledTimes(1);
+      act(() => { render(null, root); });
+      shut.mockClear();
+    }
+  });
+
+  it("tells the shell while something typed is not saved, so that quitting asks first, and when that is over", () => {
+    const said: unknown[] = [];
+    vi.stubGlobal("parent", { postMessage: (m: { type: string; on?: boolean }) => { if (m.type === "unsaved") said.push(m.on); } });
+    open();
+    expect(said).toEqual([]);
+    type("Wash");
+    type("Washing machine");
+    expect(said).toEqual([true]);
+    pressEscape();
+    press("Discard");
+    type("");
+    expect(said).toEqual([true, false]);
+    press("Cancel");
+    expect(said).toEqual([true, false]);
   });
 });

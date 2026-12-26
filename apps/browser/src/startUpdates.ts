@@ -3,9 +3,9 @@
 // `putStartUpdates`, and hands over an empty list when nothing is left. Kept in memory only: whoever finds the news keeps it.
 // Never news of a private or an agent's tab.
 import { computed, signal } from "@preact/signals";
-import type { Tab } from "./core/types";
+import { backLine } from "./core/snoozeChange";
 import { pageTitle } from "./core/url";
-import { tabs } from "./state";
+import { dispatch, tabs } from "./state";
 import { activate } from "./tabActions";
 
 export interface StartUpdate {
@@ -34,29 +34,17 @@ export function putStartUpdates(from: string, rows: readonly StartUpdate[]): voi
   lists.value = rows.length ? { ...rest, [from]: rows } : rest;
 }
 
-/** Pages that came back from Snooze while this view was open, with when they did. */
-const returned = signal<Readonly<Record<string, number>>>({});
-
-/** Snoozed tabs are back (state.ts `wakeSnoozed`). Each is news until it is looked at, closed or snoozed again. */
-export function noteReturned(back: readonly Pick<Tab, "id" | "private" | "agent">[], now = Date.now()): void {
-  const news = back.filter((t) => !t.private && !t.agent);
-  if (news.length) returned.value = { ...returned.peek(), ...Object.fromEntries(news.map((t) => [t.id, now])) };
-}
-
-const letGo = (id: string) => { const { [id]: _was, ...rest } = returned.peek(); returned.value = rest; };
-
-const backRows = computed<StartUpdate[]>(() => {
-  const when = returned.value;
-  if (!Object.keys(when).length) return [];
-  return tabs.value.tabs.flatMap((t) => {
-    const at = when[t.id];
-    if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
-    return [{
-      id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
-      open: () => activate(t.id), dismiss: () => letGo(t.id),
-    }];
-  });
-});
+/** Pages back from Snooze. When they came back is on the tab itself, so they are news also when no Browser view was open at the time. */
+const backRows = computed<StartUpdate[]>(() => tabs.value.tabs.flatMap((t) => {
+  // A page that waited for a change says what is new on it.
+  const waited = t.snoozeBack, at = waited?.at ?? t.backAt;
+  if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
+  return [{
+    id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
+    ...(waited ? { what: backLine(waited) } : {}),
+    open: () => activate(t.id), dismiss: () => dispatch({ type: "snoozeSeen", id: t.id, what: waited ? "snoozeBack" : "backAt" }),
+  }];
+}));
 
 export type StartNews = StartUpdate & { /** Its name among all of them, new again when the news is. */ key: string };
 
@@ -67,4 +55,4 @@ export const startUpdates = computed<StartNews[]>(() =>
     .sort((a, b) => b.at - a.at));
 
 /** Tests: start again. */
-export function resetStartUpdates(): void { lists.value = {}; returned.value = {}; }
+export function resetStartUpdates(): void { lists.value = {}; }

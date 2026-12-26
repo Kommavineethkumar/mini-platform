@@ -50,7 +50,7 @@ it("asks only the apps that were picked, and shows a trip on each of its days", 
   await start();
   expect([...asked("trips"), ...asked("bills")]).toEqual([]);
   await openPicker();
-  expect(dialog()?.textContent).toContain("TripsNot shown");
+  expect([...dialog()?.querySelectorAll(".ad-row") ?? []].map((r) => r.textContent)).toEqual(["Bills", "Trips"]);
   await click(toggle("Trips"), "the switch for Trips");
   await settle();
   expect(asked("trips")[0]?.[1]).toEqual({ from: "2024-01-05", to: "2025-02-05" });

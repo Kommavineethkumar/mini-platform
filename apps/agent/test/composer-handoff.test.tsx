@@ -128,6 +128,22 @@ describe("a hand-off draft in a new chat and a starter", () => {
     c.dispose();
   });
 
+  it("keeps the keyboard in the box when the first message makes the chat, beside other apps too", async () => {
+    const { mini } = stubMini();
+    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    await c.load({ openLast: false });
+    const Beside = () => { const s = useCtl(c); return <Composer key={s.conv?.id ?? "new"} c={c} s={s} compact />; };
+    await act(async () => { render(<Beside />, root); });
+    const box = () => must(root.querySelector("textarea")), first = box();
+    first.focus();
+    await act(() => { first.value = "hello there"; first.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(c);
+    expect(box()).not.toBe(first);
+    expect(document.activeElement).toBe(box());
+    c.dispose();
+  });
+
   it("does not show a typed first message again once its chat exists", async () => {
     const { mini, requests } = stubMini();
     const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);

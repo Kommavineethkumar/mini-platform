@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, ProgressLine } from "@mini/kit";
 import { WHY_LINE, batchLine, countOf } from "../core/fileBatch";
 import { closeSaving, oddOnes, saveAgain, saving, stopSaving } from "../pageFiles";
+import { Scrolls } from "./Scrolls";
 import "./PageFiles.css";
 
 /** When everything was saved, the line leaves by itself after this long, unless the pointer or the keyboard is on it. */
@@ -54,7 +55,7 @@ export function SavingFiles({ onDownloads }: { onDownloads: () => void }) {
       {!done && <ProgressLine value={(c.saved + c.failed) / c.all} label="Files saved" />}
       {/* Said when it begins, when it is stopped and when it ends, not for each file. */}
       <span class="sr-only" role="status">{s.phase === "saving" ? (c.all === 1 ? "Saving 1 file" : `Saving ${c.all} files`) : line}</span>
-      {done && which && <ul class="pf-failed">{failed.map((i) => <li key={i.file.id}><span class="pf-name">{i.file.words || i.file.name}</span> <span class="pf-why">{WHY_LINE[i.why ?? "failed"]}</span></li>)}</ul>}
+      {done && which && <Scrolls as="ul" class="pf-failed" label="Files that failed" of={failed.length}>{failed.map((i) => <li key={i.file.id}><span class="pf-name">{i.file.words || i.file.name}</span> <span class="pf-why">{WHY_LINE[i.why ?? "failed"]}</span></li>)}</Scrolls>}
       {done && odd.length > 0 && <p class="pf-note">{`${odd.slice(0, 3).join(", ")}${odd.length > 3 ? ` and ${odd.length - 3} more` : ""} ${odd.length === 1 ? "is a program" : "are programs"}, not what the page named. Don't open ${odd.length === 1 ? "it" : "them"} unless you trust the site.`}</p>}
     </section>
   );

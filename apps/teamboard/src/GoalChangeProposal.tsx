@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, TextArea } from "@mini/kit";
+import { AskLeave, Button, Checkbox, Dialog, ErrorNote, TextArea } from "@mini/kit";
 import { viewClient } from "./api";
 import { GoalProposalSharing } from "./GoalProposalSharing";
 import { bare, explain, type Ctx } from "./core";
@@ -210,15 +210,11 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   const offPage = options ? selected.filter(row => !options.orders.some(current => current.workOrderId === row.workOrderId)) : [];
 
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
-    onClose={close} footer={discard ? <>
-      <span role="status">Discard your unsent goal proposal?</span>
-      <Button onClick={() => {
+    onClose={close} footer={discard ? <AskLeave question="Discard your unsent goal proposal?" stay="Keep editing" leave="Discard proposal" onStay={() => {
       if (discardReview.current !== discard) return;
       setDiscard();
       returnToDraft();
-    }}>Keep editing</Button>
-      <Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard proposal</Button>
-    </> : <Button disabled={busy} onClick={close}>Close</Button>}>
+    }} onLeave={() => { if (discardReview.current === discard) leave(); }} /> : <Button disabled={busy} onClick={close}>Close</Button>}>
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
@@ -258,8 +254,10 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         <ul>{review.preview.impact.map(i => <li key={i.workOrderId}>
           {selected.find(s => s.workOrderId === i.workOrderId)?.label} · {i.recipient.name} · {words[i.disposition] ?? "Needs review"}
         </li>)}</ul>
-        <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
-        <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+        <div class="work-acts">
+          <Button disabled={busy || !!discard} onClick={() => { if (!discardReview.current) setReview(undefined); }}>Edit goal proposal</Button>
+          <Button disabled={busy || !!discard} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+        </div>
       </> : ready && <div class="pf-goal">
         <Button size="sm" disabled={busy || goalComposing} onClick={openLatest}>Open latest proposal</Button>
         <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}

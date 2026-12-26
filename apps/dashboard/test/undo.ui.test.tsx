@@ -130,7 +130,7 @@ describe("Undo", () => {
     expect(root.querySelector(".mini-toast")).toBeNull();
   });
 
-  it("a reset can be taken back, and a dashboard the organization fixed offers nothing", async () => {
+  it("a reset can be taken back, and a dashboard the organisation fixed offers nothing", async () => {
     await mount();
     await act(async () => { modal.value = { t: "reset" }; });
     await vi.waitFor(() => { if (!btn("Use the default", document.body)) throw new Error("no dialog yet"); });
@@ -142,7 +142,7 @@ describe("Undo", () => {
 
     const s = await mount(false, host({ orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }));
     await act(async () => { s.remove(s.doc.value?.items[0]?.id ?? ""); s.did("Clock and date removed."); });
-    expect(el(".mini-toast").textContent).toContain("Your organization sets this dashboard");
+    expect(el(".mini-toast").textContent).toContain("Your organisation sets this dashboard");
     expect(btn("Undo")).toBeUndefined();
   });
 });

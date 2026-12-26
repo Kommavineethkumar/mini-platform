@@ -67,7 +67,7 @@ it("moves on from an input that is removed, and from an action that leaves the l
   expect(focused()).toBe(named("Remove the question “One”"));
   await press(focused());
   expect(focused()).toBe(named("Add a question"));
-  const pattern = need(all(".rc-checks > div").find((d) => d.title === "gone.*")?.querySelector("input"), "pattern");
+  const pattern = need(all(".rc-checks div").find((d) => d.title === "gone.*")?.querySelector("input"), "pattern");
   await press(pattern);
   expect(pattern.isConnected).toBe(false);
   expect(focused().closest(".rc-checks")).not.toBeNull();
@@ -102,9 +102,9 @@ it("goes back to Preview when the preview is closed", async () => {
   const p = (practice: unknown): PracticeApi => ({ on: true, running: false, practice: practice as PracticeApi["practice"], stale: false, ready: false, start() {}, stop() {}, clear: () => void draw(both(p(null))) });
   const both = (x: PracticeApi) => <><PracticePanel p={x} /><PracticeButton p={x} disabled={false} /></>;
   await draw(both(p({ inputs: {}, recipe: "", actions: [], steps: [], error: null, result: null })));
-  await press(named("Close the preview"));
+  await press(named("Close the test run"));
   await settle();
-  expect(focused()).toBe(named("Preview"));
+  expect(focused()).toBe(named("Test run"));
 });
 
 it("walks the notes to choose from with the arrow keys, from the search and back to it", async () => {

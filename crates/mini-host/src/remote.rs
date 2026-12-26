@@ -169,7 +169,8 @@ struct ActivePairing {
     scope: String,
     selected_apps: Vec<String>,
     device_ttl_ms: i64,
-    direct_port: u16,
+    /// The network port phones on a direct link use; none while phones come through the relay only.
+    direct_port: Option<u16>,
     public_host_url: Option<String>,
     relay_url: Option<String>,
     relay_session_id: Option<String>,
@@ -213,6 +214,8 @@ pub struct Hub {
     pairing_generation: AtomicU64,
     change_notify: Arc<Notify>,
     sse_tx: broadcast::Sender<String>,
+    /// Held while a snapshot for the phones is built and sent, so that one built earlier is never sent after a newer one.
+    phone_order: Mutex<()>,
     state_readers: AtomicUsize,
 }
 
@@ -237,6 +240,7 @@ impl Default for Hub {
             pairing_generation: AtomicU64::new(0),
             change_notify: Arc::new(Notify::new()),
             sse_tx,
+            phone_order: Mutex::new(()),
             state_readers: AtomicUsize::new(0),
         }
     }
@@ -453,6 +457,7 @@ pub async fn execute_remote_command_for(
                 task: None,
                 wait_ms: 15_000,
                 stain: None,
+                private: None,
                 claim: None,
                 idempotency_key: None,
                 attended: false,
@@ -1158,12 +1163,11 @@ async fn build_pairing_status(state: &S) -> Value {
     };
 
     let direct_url = p
-        .public_host_url
-        .clone()
-        .or_else(|| {
-            addresses
-                .first()
-                .map(|ip| format!("http://{ip}:{}", p.direct_port))
+        .direct_port
+        .and_then(|port| {
+            p.public_host_url
+                .clone()
+                .or_else(|| addresses.first().map(|ip| format!("http://{ip}:{port}")))
         })
         .map(|base| format!("{base}/remote/{}#pair={}", p.session_id, p.pair_code));
     let pairing_url = if p.mode == "relay" {
@@ -1251,6 +1255,21 @@ fn mark_relay_session_ended(state: &S, relay_session_id: &str) {
     }
 }
 
+/// What the relay is sent for the session `relay_session_id`: only what its phones may see. Every phone of a pairing has
+/// the pairing's own access, so that is the whole of it. The relay narrows each phone's copy too.
+fn relay_snapshot(state: &S, relay_session_id: &str) -> Result<Value, ApiError> {
+    let (scope, apps) = state
+        .remote
+        .pairing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|p| p.relay_session_id.as_deref() == Some(relay_session_id))
+        .map(|p| (p.scope.clone(), p.selected_apps.clone()))
+        .ok_or_else(|| forbidden("This pairing has ended."))?;
+    Ok(remote_access::snapshot(build_snapshot(state)?, &scope, &apps))
+}
+
 fn spawn_relay_pump(
     state: S,
     relay_url: String,
@@ -1282,7 +1301,7 @@ fn spawn_relay_pump(
             probe::wake();
             // Coalesce rapid bursts of events into one snapshot push (~60ms).
             tokio::time::sleep(Duration::from_millis(60)).await;
-            let Ok(snapshot) = build_snapshot(&s_push) else {
+            let Ok(snapshot) = relay_snapshot(&s_push, &sid_push) else {
                 continue;
             };
             let digest = snapshot_digest(&snapshot);
@@ -1822,9 +1841,14 @@ async fn http_start_pairing(
     let pair_code = generate_pair_code();
     let pair_code_hash = sha256_hex(normalise_pair_code(&pair_code).as_bytes());
     let assets = load_remote_ui_assets(&s);
-    let snapshot = build_snapshot(&s)?;
+    let snapshot = remote_access::snapshot(build_snapshot(&s)?, &scope, &req.selected_apps);
     let (stop_tx, stop_rx) = watch::channel(false);
-    let direct_port = start_direct_listener(s.clone(), stop_rx.clone()).await?;
+    // The relay needs no port open here: only a direct link, or a direct address given beside the relay, does.
+    let direct_port = if relay_url.is_none() || public_host_url.is_some() {
+        Some(start_direct_listener(s.clone(), stop_rx.clone()).await?)
+    } else {
+        None
+    };
 
     let Some(resolved_relay_url) = relay_url else {
         let session_id = random_hex("rs", 16);
@@ -2299,11 +2323,18 @@ async fn http_direct_events(
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     let (device_id, token_hash) = verify_direct_client(&s, &session_id, &headers, Some(&query))?;
-    let initial = direct_snapshot(&s)?;
+    // Listening starts before the first snapshot is built, and no other is built meanwhile: nothing is missed or comes twice.
+    let (mut rx, initial) = {
+        let _in_order = s
+            .remote
+            .phone_order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        (s.remote.sse_tx.subscribe(), direct_snapshot(&s)?)
+    };
     // What this phone was last sent: a snapshot that matches it is skipped.
     let mut sent_digest = snapshot_digest(&initial);
     let initial = serde_json::to_string(&initial).unwrap_or_else(|_| "{}".into());
-    let mut rx = s.remote.sse_tx.subscribe();
     let s2 = s.clone();
     let sid2 = session_id.clone();
 
@@ -2563,6 +2594,11 @@ pub(crate) fn broadcast_remote_update(state: &S, reason: &str) {
     state.remote.notify_changed();
     if state.remote.sse_tx.receiver_count() > 0 {
         // Built once, scoped to the pairing, for every phone. Each phone skips it if it says what that phone already has.
+        let _in_order = state
+            .remote
+            .phone_order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Ok(snap) = direct_snapshot(state) {
             let _ = state.remote.sse_tx.send(format!(
                 "{SNAPSHOT_PREFIX}{:016x}:{snap}",
@@ -2865,7 +2901,8 @@ mod tests {
             .unwrap()
             .as_ref()
             .unwrap()
-            .direct_port;
+            .direct_port
+            .unwrap();
         let client = reqwest::Client::new();
         assert_eq!(
             client
@@ -3708,6 +3745,43 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn a_snapshot_built_earlier_never_reaches_a_phone_after_a_newer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let mut phone = state.remote.sse_tx.subscribe();
+        let step = AtomicU64::new(0);
+        // The shell, the host's own events and pairing all send from tasks of their own.
+        for _ in 0..12 {
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| {
+                        {
+                            let mut shell = state.remote.shell.lock().unwrap();
+                            let n = step.fetch_add(1, Ordering::SeqCst);
+                            *shell = Some(ShellMirror {
+                                status_items: vec![json!({ "appId": "step", "n": n })],
+                                updated_at: Some(now_ms()),
+                                ..Default::default()
+                            });
+                        }
+                        broadcast_remote_update(state, "shell");
+                    });
+                }
+            });
+            let mut last = None;
+            while let Ok(m) = phone.try_recv() {
+                let snap: Value =
+                    serde_json::from_str(&m[SNAPSHOT_PREFIX.len() + 17..]).unwrap();
+                let n = snap["shell"]["statusItems"][0]["n"].as_u64().unwrap();
+                assert!(last <= Some(n), "{n} came after {last:?}");
+                last = Some(n);
+            }
+            assert_eq!(last, Some(step.load(Ordering::SeqCst) - 1), "the newest comes last");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn phones_get_each_change_once_and_the_current_state_after_reconnecting() {
         let dir = tempfile::tempdir().unwrap();
         let (host, _stop, sid, headers) = paired_host(dir.path()).await;
@@ -3908,6 +3982,121 @@ mod tests {
             p.relay_session_id = Some("rs_1".into());
         }
         url
+    }
+
+    /// Mini's window with a view of Notes and one of Terminal open, and Terminal in front.
+    fn show_notes_and_terminal(state: &S) {
+        let view = |app: &str, title: &str| json!({ "id": app, "appId": app, "viewId": "main", "slot": "pane", "title": title });
+        *state.remote.shell.lock().unwrap() = Some(ShellMirror {
+            active_app_id: Some("dev.mini.terminal".into()),
+            open_views: vec![view("dev.mini.notes", "Picnic list"), view("dev.mini.terminal", "Garden server")],
+            updated_at: Some(now_ms()),
+            ..Default::default()
+        });
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_relay_is_sent_only_what_the_paired_phones_may_see() {
+        for (scope, notes, terminal) in [
+            ("full", true, true),
+            ("read_only", true, true),
+            ("selected_apps", true, false),
+            ("approvals_only", false, false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (host, _stop, _sid, _headers) = paired_host_with(dir.path(), None, Some(scope), &["dev.mini.notes"]).await;
+            let state = &host.state;
+            show_notes_and_terminal(state);
+            let pushes: Arc<Mutex<Vec<Value>>> = Arc::default();
+            let sink = pushes.clone();
+            let relay = Router::new()
+                .route(
+                    "/portal/v1/relay/sessions/rs_1/state",
+                    put(move |Json(body): Json<Value>| async move {
+                        sink.lock().unwrap().push(body["snapshot"].clone());
+                        Json(json!({ "ok": true, "devices": [] }))
+                    }),
+                )
+                .route(
+                    "/portal/v1/relay/sessions/rs_1/host/poll",
+                    get(|| async {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        Json(json!({ "commands": [], "devices": [] }))
+                    }),
+                );
+            let url = fake_relay(state, relay).await;
+            let (stop_tx, stop_rx) = watch::channel(false);
+            spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+            state.remote.notify_changed();
+            until("the first push", || !pushes.lock().unwrap().is_empty()).await;
+            let sent = pushes.lock().unwrap()[0].clone();
+            assert_eq!(sent.to_string().contains("Picnic list"), notes, "{scope}: {}", sent["shell"]);
+            assert_eq!(sent.to_string().contains("Garden server"), terminal, "{scope}: {}", sent["shell"]);
+            assert_eq!(sent["version"], 1, "{scope}");
+            let _ = stop_tx.send(true);
+        }
+    }
+
+    /// Starting a relay pairing opens no port on the network, and its first upload is as narrow as the ones after. The
+    /// relay address has to be one a phone could reach, so this needs a network interface, as the direct link does.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_relay_pairing_listens_only_beside_a_direct_address_and_starts_with_what_its_phones_may_see() {
+        let Some(ip) = remote_access::lan_ipv4().first().copied() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        show_notes_and_terminal(state);
+        let created: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = created.clone();
+        let relay = Router::new()
+            .route(
+                "/portal/v1/relay/sessions",
+                post(move |Json(body): Json<Value>| async move {
+                    sink.lock().unwrap().push(body);
+                    Json(json!({ "sessionId": "rs_1", "hostSecret": "secret" }))
+                })
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+            )
+            .route("/portal/v1/relay/sessions/rs_1", delete(|| async { Json(json!({ "ok": true })) }))
+            .route("/portal/v1/relay/sessions/rs_1/state", put(|| async { Json(json!({ "ok": true, "devices": [] })) }))
+            .route(
+                "/portal/v1/relay/sessions/rs_1/host/poll",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    Json(json!({ "commands": [], "devices": [] }))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind((ip, 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+        let start = |public_host_url: Option<String>| {
+            http_start_pairing(
+                State(state.clone()),
+                crate::auth::resolve(state, host.shell_token()).unwrap_or_else(|e| panic!("{}", e.0.message)),
+                JsonBody(StartPairingBody {
+                    mode: Some("relay".into()),
+                    relay_url: Some(url.clone()),
+                    public_host_url,
+                    scope: Some("selected_apps".into()),
+                    selected_apps: vec!["dev.mini.notes".into()],
+                    ..Default::default()
+                }),
+            )
+        };
+        let port = || state.remote.pairing.lock().unwrap().as_ref().unwrap().direct_port;
+
+        let status = start(None).await.unwrap_or_else(|e| panic!("{}", e.0.message)).0;
+        assert_eq!(status["mode"], "relay");
+        assert!(status["pairingUrl"].as_str().unwrap().starts_with(&format!("{url}/remote/rs_1#pair=")));
+        assert!(status["directPairingUrl"].is_null(), "{status}");
+        assert_eq!(port(), None);
+        let first = created.lock().unwrap()[0]["snapshot"].to_string();
+        assert!(first.contains("Picnic list") && !first.contains("Garden server"));
+
+        let status = start(Some("http://phone-test.example".into())).await.unwrap_or_else(|e| panic!("{}", e.0.message)).0;
+        assert!(status["directPairingUrl"].as_str().unwrap().starts_with("http://phone-test.example/remote/rs_1#pair="));
+        assert!(port().is_some());
+        stop_existing_pairing(state).await;
     }
 
     fn relay_error(state: &S) -> Option<String> {

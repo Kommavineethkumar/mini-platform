@@ -34,8 +34,8 @@ export interface Listing {
 
 /** A Browser Labs switch an offer depends on: the manifest key, the lab's id in Settings › Labs and its name. */
 export interface LabRef {
-  key: "labsXray" | "labsDownloads" | "labsLookAgain" | "labsGathered" | "labsRewrite";
-  id: "xray" | "downloads" | "lookagain" | "gathered" | "rewrite";
+  key: "labsXray" | "labsDownloads" | "labsGathered" | "labsRewrite";
+  id: "xray" | "downloads" | "gathered" | "rewrite";
   name: string;
 }
 
@@ -82,7 +82,6 @@ export interface Kind {
 const LAB = {
   xray: { key: "labsXray", id: "xray", name: "X-ray" },
   downloads: { key: "labsDownloads", id: "downloads", name: "Downloads land" },
-  lookagain: { key: "labsLookAgain", id: "lookagain", name: "What changed on a page" },
   gathered: { key: "labsGathered", id: "gathered", name: "Gathered highlights" },
   rewrite: { key: "labsRewrite", id: "rewrite", name: "The web, rewritten for you" },
 } as const satisfies Record<string, LabRef>;
@@ -119,7 +118,7 @@ export const KINDS: readonly Kind[] = [
     id: "tabs", label: "Tab manager",
     does: "groups, saves or puts to sleep the tabs you have open",
     words: ["tab manager", "tab", "tabs", "onetab", "one tab", "tab suspender", "the great suspender", "suspend tabs", "session buddy", "session manager", "toby", "workona", "tab wrangler", "tab groups"],
-    offers: [{ via: "builtin", name: "Snooze", how: "The Browser puts tabs you are not using to sleep on its own, and Snooze this tab in More puts one away until tonight, tomorrow or next week.", target: { kind: "menu", label: "Snooze this tab is in More." } }],
+    offers: [{ via: "builtin", name: "Snooze", how: "The Browser puts tabs you are not using to sleep on its own, and Snooze this tab in More puts one away until any time you pick, once or again and again.", target: { kind: "menu", label: "Snooze this tab is in More." } }],
   },
   {
     id: "reader", label: "Reader view",
@@ -168,7 +167,8 @@ export const KINDS: readonly Kind[] = [
     does: "tells you when a web page changes",
     words: ["page monitor", "website monitor", "change detection", "page changes", "website changes", "distill", "visualping", "monitor changes", "watch a page"],
     offers: [
-      { via: "lab", name: "What changed", how: "Mini keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
+      { via: "builtin", name: "Watch this page", how: "Mini looks at the page for you, also with the Browser closed, and tells you when it says what you wait for or anything new.", target: { kind: "menu", label: "Watch this page is in More." } },
+      { via: "builtin", name: "Watched pages", how: "Mini checks a page by itself and tells you, or shows what changed since your last visit.", target: { kind: "menu", label: "Watched pages" } },
       { via: "recipe", name: "Watch a web page", how: "A recipe that compares a page's text on a schedule while the Browser is open.", target: { kind: "recipe", id: "watch-page" } },
     ],
   },
@@ -288,10 +288,14 @@ const titleCase = (s: string) => s.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
 /**
  * What a listing says, from the read script's answer. The answer counts only when it is for the same listing as the tab's address
- * (a page that moved on is ignored); otherwise, or when the page could not be read, the name comes from the tab's title or the
- * address's slug and nothing else is known.
+ * (a page that moved on is ignored) and no longer loading. A still-loading reply after the retry limit is unread: only
+ * its address can supply a name, since both its own metadata and the tab's title may be provisional. Otherwise, when
+ * the page could not be read, the name comes from the tab's title or the address's slug and nothing else is known.
  */
 export function readListing(raw: unknown, link: ListingLink, tabTitle = ""): Listing {
+  if (stillLoading(raw)) {
+    return { store: link.store, name: titleCase(link.slug) || "This extension", description: "", categories: [], fromPage: false };
+  }
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   const fallbackName = nameFromTitle(tabTitle) || titleCase(link.slug) || "This extension";
   if (!r || !sameListing(listingOf(typeof r.url === "string" ? r.url : null), link)) {

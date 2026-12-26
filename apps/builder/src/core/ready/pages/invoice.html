@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice maker</title>
+<style>
+body { --good: #2c7a4b; --off: color-mix(in srgb, var(--text) 8%, transparent); --sheet: #ffffff; --ink: #1d2430; --soft-ink: #5a6473; --rule: #d9dee6; --stamp: #2c7a4b; }
+:root.dark body, :root[data-theme="dark"] body { --good: #63c088; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.example span { flex: 1 1 200px; }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.inputs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.inputs .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; container-type: inline-size; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) 68px 96px 34px; gap: 6px; align-items: center; }
+.line .field { padding: 0 10px; }
+.number { text-align: end; font-variant-numeric: tabular-nums; }
+.line .button { width: 34px; min-height: 34px; padding: 0; color: var(--muted); }
+.line-head { color: var(--muted); font-size: 12px; }
+@container (max-width: 380px) {
+  .line { grid-template-columns: 68px minmax(0, 1fr) 34px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .line > :first-child { grid-column: 1 / 3; }
+  .line > .button { grid-column: 3; grid-row: 1; }
+  .line-head { display: none; }
+}
+textarea.field { min-height: 74px; padding-block: 9px; resize: vertical; }
+#mine > summary { font-weight: 600; cursor: pointer; min-height: 28px; }
+#mine[open] > summary { margin-bottom: 12px; }
+#mine > div { display: grid; gap: 12px; }
+
+/* The invoice, as the person who pays it sees it. It is paper, so it stays white in the dark too. */
+.sheet { position: relative; display: grid; gap: 26px; padding: clamp(20px, 5cqi, 44px); border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .16), 0 14px 36px rgba(0, 0, 0, .12); overflow: hidden; }
+.sheet::before { content: ""; position: absolute; inset: 0 0 auto; height: 7px; background: var(--accent); }
+.holder { container-type: inline-size; min-width: 0; display: grid; gap: 12px; }
+.sheet p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet .quiet-ink { color: var(--soft-ink); font-size: 12.5px; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 28px; }
+.top > div { min-width: 0; max-width: 100%; }
+.top h2 { margin: 0 0 4px; font-size: 21px; color: var(--ink); overflow-wrap: anywhere; }
+.top .word { font-size: 27px; font-weight: 700; letter-spacing: -.02em; }
+.facts { display: grid; grid-template-columns: auto auto; gap: 3px 14px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.facts dt { color: var(--soft-ink); }
+.facts dd { margin: 0; text-align: end; }
+.goods { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.goods th { padding: 0 0 7px; border-bottom: 1.5px solid var(--ink); color: var(--soft-ink); font-size: 12px; font-weight: 500; text-align: end; }
+.goods td { padding: 9px 0; border-bottom: 1px solid var(--rule); text-align: end; vertical-align: top; }
+.goods :is(th, td) + :is(th, td) { padding-inline-start: 12px; }
+.goods :is(th, td):first-child { text-align: start; overflow-wrap: anywhere; }
+.sums { display: grid; grid-template-columns: auto auto; justify-content: end; gap: 5px 28px; margin: 0; font-variant-numeric: tabular-nums; }
+.sums dd { margin: 0; text-align: end; }
+.sums .all { padding-top: 8px; margin-top: 3px; border-top: 1.5px solid var(--ink); font-size: 19px; font-weight: 700; }
+.stamp { position: absolute; inset-block-start: 118px; inset-inline-end: 34px; padding: 4px 16px; border: 3px solid var(--stamp); border-radius: 8px; color: var(--stamp); font-size: 22px; font-weight: 700; transform: rotate(-9deg); opacity: .82; }
+@container (max-width: 430px) { .goods .each { display: none; } .stamp { inset-block-start: 24px; font-size: 17px; } }
+
+/* All of them. */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.figure { display: grid; gap: 2px; padding: 14px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--border); }
+.figure strong { font-size: 24px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.figure[data-late] strong { color: var(--danger); }
+.paper-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+.paper-row:first-child { border-top: 0; }
+.paper-row .open { min-height: 34px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.paper-row .open b { display: block; font-weight: 600; }
+.paper-row .open:hover b { text-decoration: underline; }
+.paper-row .open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.paper-row .sum { font-weight: 600; font-variant-numeric: tabular-nums; }
+.is-late { color: var(--danger); }
+.is-paid { color: var(--good); }
+@media (min-width: 900px) {
+  .desk { grid-template-columns: minmax(340px, 1fr) minmax(0, 1.2fr); gap: 22px; }
+  .holder { position: sticky; top: 12px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar">
+    <div class="grow"><h1>Invoice maker</h1><p class="sub" id="headline"></p></div>
+    <button class="button primary" type="button" id="new">New invoice</button>
+  </header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="write" aria-selected="true">Invoice</button>
+    <button type="button" role="tab" data-view="all" aria-selected="false">All invoices</button>
+  </nav>
+
+  <section data-tab="write">
+    <p class="example" id="example" hidden><span>This is an example. Change anything, or start with your own.</span><button class="button" type="button" id="own">Start my own</button></p>
+    <div class="desk">
+      <form class="inputs" id="form" autocomplete="off" novalidate>
+        <details class="panel" id="mine" style="display:block"><summary>From: <span id="mine-name"></span></summary><div>
+          <label class="label">Your name or business<input class="field" id="me-name" data-me="name" maxlength="80"></label>
+          <label class="label">Address and tax number<textarea class="field" id="me-about" data-me="about" rows="3" maxlength="400"></textarea></label>
+          <label class="label">How to pay you<textarea class="field" id="me-pay" data-me="pay" rows="3" maxlength="400" placeholder="Bank and account, or a payment link"></textarea></label>
+        </div></details>
+        <section class="panel" aria-labelledby="to-title"><h2 id="to-title">Who pays</h2>
+          <label class="label">Customer<input class="field" id="to" data-key="to" maxlength="80" list="known" placeholder="Name or company"></label><datalist id="known"></datalist>
+          <label class="label">Their address<textarea class="field" id="about" data-key="about" rows="2" maxlength="400"></textarea></label>
+          <div class="pair">
+            <label class="label">Number<input class="field" id="no" data-key="no" maxlength="30"></label>
+            <label class="label">Date<input class="field" type="date" id="date" data-key="date"></label>
+            <label class="label">Pay by<input class="field" type="date" id="due" data-key="due"></label>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="for-title"><h2 id="for-title">What for</h2>
+          <div id="lines" style="display:grid;gap:8px"></div>
+          <button class="button" type="button" id="add" style="justify-self:start">Add a line</button>
+          <div class="pair">
+            <label class="label">Discount, in %<input class="field number" id="off" data-num="off" inputmode="decimal"></label>
+            <label class="label">Tax, in %<input class="field number" id="tax" data-num="tax" inputmode="decimal"></label>
+            <label class="label">Currency<select class="field" id="currency"></select></label>
+          </div>
+          <label class="label">A line to say thank you<input class="field" id="note" data-key="note" maxlength="200"></label>
+          <p class="form-error" id="error" role="alert" hidden></p>
+        </section>
+      </form>
+      <div class="holder">
+        <div class="toolbar"><button class="button primary" type="button" id="print">Print or save PDF</button><button class="button" type="button" id="paid"></button><span class="grow"></span>
+          <button class="button quiet" type="button" id="copy">Use again</button><button class="button quiet" type="button" id="drop">Remove</button></div>
+        <article class="sheet" id="sheet" aria-label="The invoice as your customer sees it"></article>
+      </div>
+    </div>
+  </section>
+
+  <section data-tab="all" hidden>
+    <div class="figures" id="figures"></div>
+    <div class="toolbar" id="find-bar"><input class="field grow" id="find" type="search" placeholder="Find a customer or number" aria-label="Find an invoice"><select class="field" id="only" aria-label="Show" style="width:auto"><option value="all">All</option><option value="open">Not paid yet</option><option value="late">Late</option><option value="paid">Paid</option></select></div>
+    <div class="panel" id="list"></div>
+  </section>
+  <p class="unseen" id="said" aria-live="polite"></p>
+</main>
+<dialog class="dialog" id="text-out" aria-labelledby="text-title"><h2 id="text-title">Copy this message</h2><textarea class="field" id="text-box" rows="8" readonly aria-label="A friendly reminder"></textarea><button class="button" type="button" id="text-close">Close</button></dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
+const here = REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// ---- Dates, kept as 2026-03-31 so they sort as text ------------------------------------------
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const inDays = (n, from) => { const d = from ? new Date(`${from}T12:00`) : new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => inDays(0);
+const between = (a, b) => Math.round((new Date(`${b}T12:00`) - new Date(`${a}T12:00`)) / 864e5);
+const said = (date) => (date ? new Date(`${date}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "");
+
+// ---- What is kept ----------------------------------------------------------------------------
+let me = load("me", null) || { name: "Your name", about: "", pay: "" };
+let invoices = load("invoices", null);
+let currentId = load("current", null), view = load("view", "write"), only = "all";
+const lineOf = (what, qty, price) => ({ what, qty, price });
+if (!Array.isArray(invoices)) invoices = [
+  { id: "example", demo: true, no: "2026-014", date: inDays(-3), due: inDays(11), to: "Harbor Coffee", about: "18 Quay Street", lines: [lineOf("Menu design, three pages", 1, 480), lineOf("Photos of the new cakes", 6, 35), lineOf("Printed menus", 40, 2.4)], off: 0, tax: 10, note: "Thank you. It was a pleasure to work with you.", cur: here, paid: "" },
+];
+const now = () => invoices.find((v) => v.id === currentId) || invoices[0];
+/** The next number: the last one with its last figures one up, "2026-014" to "2026-015". */
+function nextNo() {
+  const last = [...invoices].reverse().find((v) => !v.demo && /\d/.test(v.no));
+  if (!last) return `${new Date().getFullYear()}-001`;
+  let no = last.no;
+  do no = no.replace(/(\d+)(?=\D*$)/, (n) => String(Number(n) + 1).padStart(n.length, "0")); while (invoices.some((v) => v.no === no));
+  return no;
+}
+function blank() {
+  const last = [...invoices].reverse().find((v) => !v.demo);
+  return { id: uid(), no: nextNo(), date: today(), due: inDays(14), to: "", about: "", lines: [lineOf("", 1, 0)], off: 0, tax: last ? last.tax : 0, note: last ? last.note : "Thank you.", cur: last ? last.cur : now() ? now().cur : here, paid: "" };
+}
+if (!invoices.length) invoices.push(blank());
+const touchedYet = (v) => v.demo || v.to.trim() || v.lines.some((l) => l.what.trim() || l.price);
+
+// ---- The sum: every figure comes from here ----------------------------------------------------
+const digitsOf = (cur) => new Intl.NumberFormat("en", { style: "currency", currency: cur }).resolvedOptions().maximumFractionDigits;
+const money = (n, cur) => new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(n || 0);
+function sumOf(v) {
+  const unit = 10 ** digitsOf(v.cur), round = (n) => Math.round((n + Number.EPSILON) * unit) / unit;
+  const each = v.lines.map((l) => round((l.qty || 0) * (l.price || 0)));
+  const goods = round(each.reduce((n, x) => n + x, 0)), off = round(goods * Math.min(100, v.off || 0) / 100), tax = round((goods - off) * (v.tax || 0) / 100);
+  return { each, goods, off, tax, all: round(goods - off + tax) };
+}
+/** Paid, late or waiting, in words a person says. */
+function stateOf(v) {
+  if (v.paid) return { is: "paid", words: `Paid on ${said(v.paid)}` };
+  const n = v.due ? between(today(), v.due) : 1;
+  if (v.due && n < 0) return { is: "late", words: `${count(-n, "day", "days")} late` };
+  return { is: "open", words: !v.due ? "Waiting" : n === 0 ? "Due today" : `Due in ${count(n, "day", "days")}` };
+}
+/** Sums by currency, as invoices in two currencies do not add up. */
+function together(list) {
+  const by = {};
+  for (const v of list) by[v.cur] = (by[v.cur] || 0) + sumOf(v).all;
+  const sums = Object.entries(by).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  return sums.length ? sums.map(([cur, n]) => money(n, cur)).join(" and ") : money(0, now().cur);
+}
+/** A typed number, with a point or a comma; null for what is not one. */
+function read(text) {
+  let t = String(text).replace(/[\s']/g, "");
+  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : null;
+}
+const written = (n) => (n ? String(Math.round(n * 10000) / 10000) : "");
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false && k !== ""));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+
+function keep() {
+  save("invoices", invoices);
+  save("current", currentId);
+  save("me", me);
+  // Only invoices the person wrote are on the widget.
+  const open = invoices.filter((v) => !v.demo && !v.paid && sumOf(v).all > 0).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
+  save("widget", open.length ? { value: together(open), label: "Still to be paid", caption: count(open.length, "invoice", "invoices"), items: open.slice(0, 6).map((v) => ({ title: v.to || v.no, subtitle: stateOf(v).words, badge: money(sumOf(v).all, v.cur) })) } : null);
+}
+/** After a change by the person the example is theirs. */
+function touched() {
+  const v = now();
+  if (v.demo) { delete v.demo; $("example").hidden = true; }
+  keep();
+  drawSheet();
+}
+function before() { const was = JSON.stringify([invoices, currentId]); return () => { [invoices, currentId] = JSON.parse(was); keep(); draw(); }; }
+
+// ---- The sheet --------------------------------------------------------------------------------
+const pair = (word, value, name) => (value ? [el("dt", { class: name }, word), el("dd", { class: name }, value)] : []);
+function drawSheet() {
+  const v = now(), s = sumOf(v), state = stateOf(v), lines = v.lines.map((l, i) => [l, s.each[i]]).filter(([l]) => l.what.trim() || l.price);
+  $("mine-name").textContent = me.name || "your name";
+  $("sheet").replaceChildren(
+    el("div", { class: "top" }, el("div", null, el("h2", null, me.name || "Your name"), el("p", { class: "quiet-ink" }, me.about)), el("div", null, el("p", { class: "word" }, "Invoice"), el("dl", { class: "facts" }, pair("Number", v.no), pair("Date", said(v.date)), pair("Pay by", said(v.due))))),
+    el("div", null, el("p", { class: "quiet-ink" }, "For"), el("p", null, el("strong", null, v.to || "Your customer")), el("p", null, v.about)),
+    el("table", { class: "goods" }, el("thead", null, el("tr", null, el("th", { scope: "col" }, "What"), el("th", { scope: "col" }, "How many"), el("th", { scope: "col", class: "each" }, "Each"), el("th", { scope: "col" }, "Together"))),
+      el("tbody", null, lines.length ? lines.map(([l, sum]) => el("tr", null, el("td", null, l.what || "Something"), el("td", null, written(l.qty) || "0"), el("td", { class: "each" }, money(l.price, v.cur)), el("td", null, money(sum, v.cur)))) : el("tr", null, el("td", { colspan: 4 }, "Add what it is for, and it shows here.")))),
+    el("dl", { class: "sums" }, s.off || s.tax ? pair("Sum", money(s.goods, v.cur)) : [], s.off ? pair(`Discount, ${written(v.off)}%`, `−${money(s.off, v.cur)}`) : [], s.tax ? pair(`Tax, ${written(v.tax)}%`, money(s.tax, v.cur)) : [], pair("To pay", money(s.all, v.cur), "all")),
+    me.pay ? el("div", null, el("p", { class: "quiet-ink" }, "How to pay"), el("p", null, me.pay)) : "",
+    v.note ? el("p", { class: "quiet-ink" }, v.note) : "",
+    v.paid ? el("span", { class: "stamp" }, "Paid") : "");
+  $("paid").textContent = v.paid ? "Not paid after all" : "Mark as paid";
+  $("headline").textContent = `${v.no || "No number"}${v.to ? ` for ${v.to}` : ""}. ${state.words}.`;
+}
+function check() {
+  const wrong = document.querySelectorAll('#form [aria-invalid="true"]').length > 0;
+  $("error").hidden = !wrong;
+  $("error").textContent = wrong ? "Use a number, like 12 or 12.50. The last one that fitted is still used." : "";
+}
+function number(input, set) {
+  input.addEventListener("input", () => {
+    const n = input.value.trim() === "" ? 0 : read(input.value);
+    input.setAttribute("aria-invalid", String(n === null));
+    check();
+    if (n === null) return;
+    set(n);
+    touched();
+  });
+}
+function drawLines() {
+  const v = now();
+  $("lines").replaceChildren(el("div", { class: "line line-head", "aria-hidden": "true" }, el("span", null, "What"), el("span", { class: "number" }, "How many"), el("span", { class: "number" }, "Price each"), el("span")), ...v.lines.map((l, i) => {
+    const qty = el("input", { class: "field number", value: written(l.qty), inputmode: "decimal", placeholder: "0", "aria-label": `How many, line ${i + 1}` }), price = el("input", { class: "field number", value: written(l.price), inputmode: "decimal", placeholder: "0", "aria-label": `Price each, line ${i + 1}` });
+    number(qty, (n) => { l.qty = n; });
+    number(price, (n) => { l.price = n; });
+    price.addEventListener("keydown", (e) => { if (e.key === "Enter" && i === v.lines.length - 1) { e.preventDefault(); addLine(); } });
+    const out = el("button", { class: "button quiet", type: "button", title: "Take out", "aria-label": `Take out ${l.what || `line ${i + 1}`}`, onclick: () => {
+      const undo = before();
+      v.lines = v.lines.filter((x) => x !== l);
+      if (!v.lines.length) v.lines.push(lineOf("", 1, 0));
+      touched();
+      drawLines();
+      $("add").focus();
+      undoToast(`${l.what || "Line"} taken out`, undo);
+    } });
+    out.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+    return el("div", { class: "line" }, el("input", { class: "field", value: l.what, maxlength: 120, placeholder: "Work or product", "aria-label": `What, line ${i + 1}`, oninput: (e) => { l.what = e.target.value; touched(); } }), qty, price, out);
+  }));
+}
+function addLine() { now().lines.push(lineOf("", 1, 0)); keep(); drawLines(); $("lines").querySelector(".line:last-child input").focus(); }
+function drawForm() {
+  const v = now();
+  for (const f of document.querySelectorAll("[data-key]")) f.value = v[f.dataset.key] || "";
+  for (const f of document.querySelectorAll("[data-num]")) { f.value = written(v[f.dataset.num]) || "0"; f.removeAttribute("aria-invalid"); }
+  for (const f of document.querySelectorAll("[data-me]")) f.value = me[f.dataset.me] || "";
+  $("currency").value = v.cur;
+  $("known").replaceChildren(...[...new Set(invoices.map((x) => x.to).filter(Boolean))].map((name) => el("option", { value: name })));
+  $("example").hidden = !v.demo;
+  check();
+  drawLines();
+}
+for (const f of document.querySelectorAll("[data-key]")) f.addEventListener("input", () => { now()[f.dataset.key] = f.value; touched(); });
+for (const f of document.querySelectorAll("[data-me]")) f.addEventListener("input", () => { me[f.dataset.me] = f.value; keep(); drawSheet(); });
+for (const f of document.querySelectorAll("[data-num]")) number(f, (n) => { now()[f.dataset.num] = Math.min(100, n); });
+// A customer from before brings the address along.
+$("to").addEventListener("change", () => {
+  const v = now(), known = [...invoices].reverse().find((x) => x !== v && x.to === v.to && x.about);
+  if (known && !v.about) { v.about = known.about; $("about").value = v.about; touched(); }
+});
+// A new date keeps the days to pay in.
+$("date").addEventListener("change", () => { const v = now(); if (v.date && (!v.due || v.due < v.date)) { v.due = inDays(14, v.date); $("due").value = v.due; touched(); } });
+$("form").addEventListener("submit", (e) => e.preventDefault());
+$("add").addEventListener("click", addLine);
+$("currency").append(...CURRENCIES.map((c) => { let word = c; try { word = `${c}, ${new Intl.DisplayNames(undefined, { type: "currency" }).of(c)}`; } catch { /* The code says it too. */ } return el("option", { value: c }, word); }));
+$("currency").addEventListener("change", (e) => { now().cur = e.target.value; touched(); });
+
+// ---- What can be done with one ------------------------------------------------------------------
+function open(v, focus) {
+  if (!invoices.includes(v)) invoices.push(v);
+  invoices = invoices.filter((x) => x === v || touchedYet(x));
+  currentId = v.id;
+  keep();
+  draw();
+  openView("write");
+  if (focus) $("to").focus();
+}
+function fresh() {
+  if (me.name === "Your name" || !me.name) $("mine").setAttribute("open", "");
+  open(blank(), true);
+}
+$("new").addEventListener("click", fresh);
+$("own").addEventListener("click", () => { const undo = before(); invoices = invoices.filter((v) => !v.demo); if (!invoices.length) currentId = null; fresh(); undoToast("Example removed", undo); });
+$("copy").addEventListener("click", () => {
+  const v = now(), days = v.due && v.date ? Math.max(0, between(v.date, v.due)) : 14;
+  const twin = { ...JSON.parse(JSON.stringify(v)), id: uid(), date: today(), due: inDays(days), paid: "" };
+  delete twin.demo;
+  twin.no = nextNo();
+  open(twin, true);
+  undoToast(`${twin.no} has the same lines, from today`);
+});
+$("drop").addEventListener("click", () => {
+  const undo = before(), v = now();
+  invoices = invoices.filter((x) => x !== v);
+  if (!invoices.length) invoices.push(blank());
+  currentId = invoices[invoices.length - 1].id;
+  keep();
+  draw();
+  undoToast(`${v.no || "Invoice"} removed`, undo);
+});
+function pay(v) {
+  const undo = before();
+  v.paid = v.paid ? "" : today();
+  if (v.demo) delete v.demo;
+  keep();
+  draw();
+  undoToast(v.paid ? `${v.no || "Invoice"} is paid` : `${v.no || "Invoice"} is not paid yet`, undo);
+}
+$("paid").addEventListener("click", () => pay(now()));
+$("print").addEventListener("click", async () => {
+  const v = now();
+  try {
+    const how = await mini.print($("sheet"), `${v.no} ${v.to}`.trim());
+    if (how === "saved") undoToast("Saved as a file. Open it to print it.");
+  } catch { undoToast("It could not be printed here. Try again once the app is open in Mini."); }
+});
+/** A friendly line to send when one is late. */
+async function remind(v) {
+  const text = `Hello ${v.to || "there"},\n\nInvoice ${v.no} from ${said(v.date)} over ${money(sumOf(v).all, v.cur)} was due on ${said(v.due)}, and I have not seen the payment yet. Could you have a look? If it is on its way already, thank you.\n${me.pay ? `\n${me.pay}\n` : ""}\nKind regards\n${me.name}`;
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch { done = false; }
+  if (done) { undoToast("Reminder copied. Paste it into a mail."); return; }
+  $("text-box").value = text;
+  if ($("text-out").showModal) $("text-out").showModal(); else $("text-out").setAttribute("open", "");
+  $("text-box").select();
+}
+$("text-close").addEventListener("click", () => $("text-out").close());
+
+// ---- All of them ----------------------------------------------------------------------------------
+function drawAll() {
+  const year = today().slice(0, 4), open = invoices.filter((v) => !v.paid), late = open.filter((v) => stateOf(v).is === "late"), paid = invoices.filter((v) => v.paid.startsWith(year));
+  $("figures").replaceChildren(...[["Still to be paid", open, false], ["Late", late, late.length > 0], [`Paid in ${year}`, paid, false]].map(([word, list, hot]) => el("div", { class: "figure", "data-late": hot }, el("span", { class: "sub" }, word), el("strong", null, together(list)), el("span", { class: "sub" }, count(list.length, "invoice", "invoices")))));
+  const q = $("find").value.trim().toLowerCase();
+  const list = invoices.filter((v) => (only === "all" || stateOf(v).is === only || (only === "open" && !v.paid)) && `${v.to} ${v.no} ${v.lines.map((l) => l.what).join(" ")}`.toLowerCase().includes(q)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.no.localeCompare(a.no));
+  $("find-bar").hidden = invoices.length < 2 && !q && only === "all";
+  $("list").replaceChildren(...(list.length ? list.map((v) => {
+    const state = stateOf(v), name = v.to || "No customer yet";
+    return el("div", { class: "paper-row" },
+      el("button", { class: "open", type: "button", onclick: () => { currentId = v.id; keep(); draw(); openView("write"); $("to").focus(); } }, el("b", null, name), el("span", { class: "sub" }, `${v.no}${v.demo ? ", example" : ""} · `, el("span", { class: `is-${state.is}` }, state.words))),
+      el("span", { class: "sum" }, money(sumOf(v).all, v.cur)),
+      el("div", { class: "toolbar" }, state.is === "late" ? el("button", { class: "button", type: "button", "aria-label": `Copy a reminder for ${name}`, onclick: () => remind(v) }, "Remind") : "", el("button", { class: "button quiet", type: "button", "aria-label": v.paid ? `${v.no} is not paid after all` : `Mark ${v.no} as paid`, onclick: () => pay(v) }, v.paid ? "Not paid" : "Paid")));
+  }) : [el("div", { class: "empty" }, el("h2", null, "None here"), el("p", null, q ? "No invoice has these words." : "Pick All to see the others."))]));
+}
+$("find").addEventListener("input", drawAll);
+$("only").addEventListener("change", (e) => { only = e.target.value; drawAll(); });
+
+function openView(name, focus) {
+  view = name === "all" ? "all" : "write";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+  if (view === "all") drawAll();
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); openView(view === "all" ? "write" : "all", true); } });
+}
+function draw() { drawForm(); drawSheet(); drawAll(); }
+currentId = now().id;
+draw();
+openView(view);
+</script>
+</body>
+</html>

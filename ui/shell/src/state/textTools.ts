@@ -27,14 +27,25 @@ const breakOf = (text: string): string => BREAK.exec(text)?.[0] ?? "\n";
 const linesOf = (text: string): string[] => text.split(BREAK);
 const eachLine = (text: string, f: (line: string) => string): string => linesOf(text).map(f).join(breakOf(text));
 
-/** What the line and list tools act on: the lines that hold something, or, for one line, its parts between commas. */
-function partsOf(text: string): { parts: string[]; commas: boolean } {
-  const lines = linesOf(text).map((l) => l.trimEnd()).filter((l) => l.trim());
-  if (lines.length !== 1) return { parts: lines, commas: false };
-  const line = lines[0] ?? "";
+/** One line's parts between commas, and what stands between them. A comma inside double quotes that open a part parts nothing. */
+function commaParts(line: string): { parts: string[]; between: string } {
+  const at: number[] = [];
+  let quoted = false, from = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
+    if (c === '"') quoted = !quoted && !line.slice(from, i).trim() && line.includes('"', i + 1);
+    else if (!quoted && /[,，、]/.test(c)) { at.push(i); from = i + 1; }
+  }
   // "1,000, 2,000" is two numbers: where commas have a space after them, only those part anything.
-  const commas = line.split(/[,，、]\s/.test(line) ? /[,，、]\s+/ : /[,，、]/).map((p) => p.trim()).filter(Boolean);
-  return commas.length > 1 ? { parts: commas, commas: true } : { parts: lines, commas: false };
+  const spaced = at.filter((i) => /\s/.test(line.charAt(i + 1))), cuts = spaced.length ? spaced : at;
+  return { parts: [...cuts, line.length].map((end, i) => line.slice(i ? (cuts[i - 1] ?? 0) + 1 : 0, end).trim()).filter(Boolean), between: `${line.charAt(cuts[0] ?? line.length)}${spaced.length ? " " : ""}` };
+}
+
+/** What the line and list tools act on: the lines that hold something, or, for one line, its parts and the comma `between` them. */
+function partsOf(text: string): { parts: string[]; between?: string } {
+  const lines = linesOf(text).map((l) => l.trimEnd()).filter((l) => l.trim());
+  const one = lines.length === 1 ? commaParts(lines[0] ?? "") : null;
+  return one && one.parts.length > 1 ? one : { parts: lines };
 }
 
 let order: Intl.Collator | undefined;
@@ -42,21 +53,34 @@ let order: Intl.Collator | undefined;
 export function sortLines(text: string): TextResult {
   order ??= new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const sorts = order;
-  const { parts, commas } = partsOf(text);
+  const { parts, between } = partsOf(text);
   if (parts.length < 2) return no("There is only one line, so there is nothing to sort.");
-  return yes([...parts].sort((a, b) => sorts.compare(a.trim(), b.trim())).join(commas ? ", " : breakOf(text)));
+  return yes([...parts].sort((a, b) => sorts.compare(a.trim(), b.trim())).join(between ?? breakOf(text)));
 }
 
 export function dropRepeats(text: string): TextResult {
-  const { parts, commas } = partsOf(text);
+  const { parts, between } = partsOf(text);
   if (parts.length < 2) return no("There is only one line, so nothing is repeated.");
   // The empty lines stay where they are.
-  const all = commas ? parts : linesOf(text);
+  const all = between ? parts : linesOf(text);
   const seen = new Set<string>();
   const kept = all.filter((l) => { const k = l.trim(); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; });
   const gone = all.length - kept.length;
-  const what = commas ? "word" : "line";
-  return yes(kept.join(commas ? ", " : breakOf(text)), gone ? `Took out ${many(gone, `repeated ${what}`)}.` : `No ${what} is repeated.`);
+  const what = between ? "word" : "line";
+  return yes(kept.join(between ?? breakOf(text)), gone ? `Took out ${many(gone, `repeated ${what}`)}.` : `No ${what} is repeated.`);
+}
+
+/** Every line that holds something, exactly as it is. */
+export function dropEmptyLines(text: string): TextResult {
+  const all = linesOf(text), kept = all.filter((l) => l.trim()), gone = all.length - kept.length;
+  return yes(kept.join(breakOf(text)), gone ? `Took out ${many(gone, "empty line")}.` : "No line is empty.");
+}
+
+/** The last line first. */
+export function reverseLines(text: string): TextResult {
+  const { parts, between } = partsOf(text);
+  if (parts.length < 2) return no("There is only one line, so there is nothing to turn round.");
+  return yes([...parts].reverse().join(between ?? breakOf(text)));
 }
 
 const MARK = /^(\s*)(?:[-*+•‣◦–]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
@@ -109,7 +133,7 @@ export const lowerCase = (text: string): TextResult => yes(text.toLocaleLowerCas
 const shouts = (text: string): boolean => /\p{Lu}/u.test(text) && !/\p{Ll}/u.test(text);
 const WORD = /[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
 /** Capitals inside the word are how it is written: iPhone, NASA, McKay. */
-const ownCapitals = (w: string): boolean => /\p{L}.*\p{Lu}/u.test(w);
+const ownCapitals = (w: string): boolean => /^\P{L}*\p{L}.*\p{Lu}/u.test(w);
 const capital = (w: string): string => { const first = String.fromCodePoint(w.codePointAt(0) ?? 32); return first.toLocaleUpperCase() + w.slice(first.length); };
 /** Small words stay small inside an English title. */
 const SMALL = new Set("a an and as at but by for from in into nor of on or per the to up via vs with".split(" "));
@@ -119,12 +143,15 @@ export function titleCase(text: string): TextResult {
   return yes(eachLine(text, (line) => {
     const words = [...line.matchAll(WORD)];
     const last = words.length - 1;
-    let i = -1;
+    let i = -1, after = 0;
     return line.replace(WORD, (w, at: number) => {
       i++;
+      // Only the signs between this word and the one before it say whether it opens a sentence.
+      const between = line.slice(after, at);
+      after = at + w.length;
       if (!loud && ownCapitals(w)) return w;
       const low = w.toLocaleLowerCase();
-      const opens = i === 0 || i === last || /[.!?:]["'”’)\]]*\s+["'“‘([]*$/.test(line.slice(0, at));
+      const opens = i === 0 || i === last || /[.!?:]["'”’)\]]*\s+["'“‘([]*$/.test(between);
       return !opens && SMALL.has(low) ? low : capital(low);
     });
   }));
@@ -173,7 +200,7 @@ export function withoutMarks(text: string, inline: (line: string) => string): Te
     const cells = /^\s*\|.*\|\s*$/.test(words) ? words.trim().slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim()).join("\t") : words;
     out.push(inline(cells));
   }
-  const done = out.join(breakOf(text)).replace(/((?:\r\n|\r|\n){2})(?:\r\n|\r|\n)+/g, "$1").replace(/^(?:\r\n|\r|\n)+|(?:\r\n|\r|\n)+$/g, "");
+  const done = out.join(breakOf(text)).replace(/((?:\r\n|\r(?!\n)|\n){2})(?:\r\n|\r|\n)+/g, "$1").replace(/^(?:\r\n|\r|\n)+|(?:\r\n|\r|\n)+$/g, "");
   return yes(done, done === text ? "There was no formatting in it." : undefined);
 }
 
@@ -233,6 +260,9 @@ function tokens(text: string): Tok[] {
   return out;
 }
 
+/** The most that spreading a text over lines may add to it, in characters. */
+const SPREAD_MAX = 4_000_000;
+class TooDeep extends Error {}
 /** The JSON written again, from its own marks: long numbers and escapes stay exactly as they were. */
 function writeJson(text: string, spread: boolean): string {
   const list = tokens(text), open: string[] = [];
@@ -241,7 +271,9 @@ function writeJson(text: string, spread: boolean): string {
     return new Broken(text.trimEnd().length, o ? `it ends before the ${open.length > 1 ? "last " : ""}“${o}” is closed. A “${o === "{" ? "}" : "]"}” is missing` : "it ends too early");
   };
   const out: string[] = [];
-  const line = (n: number) => { if (spread) out.push(`\n${"  ".repeat(n)}`); };
+  // Every level indents what is in it, so text nested very deep would grow far beyond what a window can hold.
+  let room = SPREAD_MAX;
+  const line = (n: number) => { if (!spread) return; room -= 2 * n + 1; if (room < 0) throw new TooDeep(); out.push(`\n${"  ".repeat(n)}`); };
   // What may come next: a value, a name, the ":" after a name, or what follows a finished value.
   let want: "value" | "name" | "colon" | "after" = "value";
   let fresh = false; // straight after "{" or "["
@@ -280,7 +312,7 @@ function writeJson(text: string, spread: boolean): string {
 
 function json(text: string, spread: boolean): TextResult {
   try { return yes(writeJson(text, spread)); }
-  catch (e) { if (e instanceof Broken) return no(`This JSON is broken. ${place(text, e.at)}: ${e.said}.`); throw e; }
+  catch (e) { if (e instanceof TooDeep) return no("It is nested too deep to spread over lines. Shrink it instead."); if (e instanceof Broken) return no(`This JSON is broken. ${place(text, e.at)}: ${e.said}.`); throw e; }
 }
 export const formatJson = (text: string): TextResult => json(text, true);
 export const shrinkJson = (text: string): TextResult => json(text, false);

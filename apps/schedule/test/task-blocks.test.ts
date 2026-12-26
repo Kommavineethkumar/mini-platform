@@ -114,9 +114,11 @@ describe("the panel's lists", () => {
     expect(others.map((t) => t.id)).toEqual(["monday", "undated"]);
   });
   it("count the ones of the week with no time ahead", () => {
-    expect(withoutTime(tasks, [], week, now).map((t) => t.id)).toEqual(["sunday", "fri"]);
+    expect(withoutTime(tasks, [], week, now).map((t) => t.id)).toEqual(["overdue", "fri", "sunday"]);
+    // What is only late is no news about the week.
+    expect(withoutTime([task("overdue", { due: "2024-01-30" })], [], week, now)).toEqual([]);
     const blocks = blocksOf([mine("a", forTask("fri")), mine("b", { ...forTask("sunday"), start: at(6, 9), end: at(6, 10) })], false, now);
-    expect(withoutTime(tasks, blocks, week, now).map((t) => t.id)).toEqual(["sunday"]);
+    expect(withoutTime(tasks, blocks, week, now).map((t) => t.id)).toEqual(["overdue", "sunday"]);
     expect(setAside(blocks, "fri", now)).toHaveLength(1);
   });
 });
@@ -135,6 +137,8 @@ describe("words", () => {
   it("count in the singular and the plural", () => {
     expect(noTimeSaid(1, true)).toBe("1 task due this week has no time set aside.");
     expect(noTimeSaid(4, false)).toBe("4 tasks due in the week shown have no time set aside.");
+    expect(noTimeSaid(4, true, { earlier: true })).toBe("4 tasks due this week or earlier have no time set aside.");
+    expect(noTimeSaid(2, false, { earlier: true, board: true })).toBe("2 Board tasks due by the end of the week shown have no time set aside.");
     expect(slippedSaid(1)).toContain("its task is");
     expect(slippedSaid(2)).toContain("their tasks are");
   });

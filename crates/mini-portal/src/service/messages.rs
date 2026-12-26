@@ -259,7 +259,7 @@ fn check_member(tx: &mut Tx<'_>, org_id: &str, scope: &ConversationScope, a: &Ad
 /// (the same refusal a task gets, `bot_not_shared`).
 fn check_bot_shared(tx: &mut Tx<'_>, user: &User, org_id: &str, a: &Address) -> MiniResult<()> {
     if crate::service::bots::hidden_from(tx, &user.id, org_id, a)? {
-        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner writes to them.").with_detail(json!({"code": "bot_not_shared"})));
+        return Err(MiniError::invalid("Bots are not shared in this organisation: only their owner writes to them.").with_detail(json!({"code": "bot_not_shared"})));
     }
     Ok(())
 }
@@ -296,7 +296,7 @@ fn outside_members<'a>(
         }
         if matches!(peer, Peer::Remote(_)) && fed.host.is_none() {
             return Err(federation::coded(
-                MiniError::invalid("This portal has no public HTTPS address, so it reaches only the other organizations on it."),
+                MiniError::invalid("This portal has no public HTTPS address, so it reaches only the other organisations on it."),
                 "federation_unavailable",
                 json!({"address": a}),
             ));
@@ -309,14 +309,14 @@ fn outside_members<'a>(
     let any = out.values().flatten().next().cloned();
     if kind == ConversationKind::Channel {
         return Err(federation::coded(
-            MiniError::invalid("A channel is for this organization: write to people outside it by mail or direct message."),
+            MiniError::invalid("A channel is for this organisation: write to people outside it by mail or direct message."),
             "federation_kind",
             json!({"address": any}),
         ));
     }
     if *scope != ConversationScope::Org {
         return Err(federation::coded(
-            MiniError::invalid("Mail with people outside this organization is org-wide, not in a workspace or project."),
+            MiniError::invalid("Mail with people outside this organisation is org-wide, not in a workspace or project."),
             "federation_scope",
             json!({"address": any}),
         ));
@@ -343,7 +343,7 @@ fn outside_members<'a>(
 }
 
 fn unknown_member(a: &Address) -> MiniError {
-    coded(MiniError::invalid(format!("{a} cannot join: nobody in this organization who can see it answers for that address.")), "unknown_member", json!({"address": a}))
+    coded(MiniError::invalid(format!("{a} cannot join: nobody in this organisation who can see it answers for that address.")), "unknown_member", json!({"address": a}))
 }
 
 // ---------------------------------------------------------------- clean input
@@ -792,7 +792,7 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
     // Who is in a conversation is decided where it started; another org's or portal's inbox refuses anyone else.
     if !input.add.is_empty() && tx.fed_copy_origin(&conv.id)?.is_some() {
         return Err(coded(
-            MiniError::forbidden("This conversation started outside this organization: only the people there can add someone to it."),
+            MiniError::forbidden("This conversation started outside this organisation: only the people there can add someone to it."),
             "not_origin",
             json!({}),
         ));
@@ -826,6 +826,54 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
         audit(tx, Some(&org.id), Some(user), "conversation.members", "conversation", &conv.id, json!({"added": add.len(), "removed": remove.len()}))?;
     }
     answer(tx, user, &conv)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameIn {
+    pub title: String,
+}
+
+/// `PATCH …/{id} {title}`: another name for a channel, from whoever may change who is in it. The event is there when the
+/// name changed. An open channel keeps its own: apps and people join one by asking for its title, so with another it would
+/// be started again beside this one.
+pub fn rename(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: RenameIn) -> MiniResult<(Value, Option<MessageDraft>)> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
+    if !sees_scope(tx, user, &org.id, &conv.scope)? {
+        return Err(not_found());
+    }
+    let (_, scope_target) = scope_target(&org.id, &conv.scope);
+    let admin = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    // Also for whoever started it: taken out, they do not read it any more, so its name is not theirs to change.
+    if !admin && !answers_for(user, &tx.conversation_members(&conv.id)?) {
+        return Err(not_a_member("You are not in this conversation."));
+    }
+    if !admin && !(conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?) {
+        let error = MiniError::forbidden("Only the person who started this channel or an org admin can rename it.");
+        return Err(coded(error, "not_allowed", json!({})));
+    }
+    if conv.kind != ConversationKind::Channel {
+        return Err(MiniError::invalid("Only a channel can be renamed."));
+    }
+    if conv.open {
+        return Err(MiniError::invalid("This channel is found by its name, so the name stays."));
+    }
+    // The people where it started would go on reading the old name.
+    if tx.fed_copy_origin(&conv.id)?.is_some() {
+        let error = MiniError::forbidden("This conversation started outside this organisation: only the people there can rename it.");
+        return Err(coded(error, "not_origin", json!({})));
+    }
+    let title = clean_title(Some(input.title))?.ok_or_else(|| MiniError::invalid("Give the channel a title."))?;
+    if conv.title.as_deref() == Some(title.as_str()) {
+        return Ok((answer(tx, user, &conv)?, None));
+    }
+    tx.conversation_rename(&conv.id, &title)?;
+    conv.title = Some(title);
+    audit(tx, Some(&org.id), Some(user), "conversation.renamed", "conversation", &conv.id, json!({}))?;
+    // Everyone in a channel reads it from its start, so its first message stands for all of them, also before there is one.
+    let event = draft_of(&conv, &user.id, conv.head.max(1), json!({"conversation": conv.id}));
+    Ok((answer(tx, user, &conv)?, Some(event)))
 }
 
 /// One received federation message in a DM, read as the caller's human address, not a bot they own.
@@ -879,6 +927,15 @@ pub fn history(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, q: History
         messages.push(v);
     }
     Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
+}
+
+/// `GET …/{id}/messages/{message}`: one message as it reads now, for whoever may read it there: a link to it shows its words.
+/// One from before they joined is not found, as one that never was.
+pub fn one(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message: &str) -> MiniResult<Value> {
+    let Open { conv, members } = open(tx, user, org_key, id)?;
+    let floor = floor(user, &members);
+    let m = tx.message_by_id(message)?.filter(|m| m.conversation_id == conv.id && m.seq > floor).ok_or_else(not_found)?;
+    Ok(json!({"message": message_json(&m)}))
 }
 
 /// Zero-allocation byte counter that short-circuits as soon as serialized JSON exceeds `limit`.
@@ -1037,7 +1094,10 @@ pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Messag
         removed_at: None,
     };
     tx.message_insert(&m)?;
-    tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    // What a rule of the team wrote for them is not a sign that they were here: what they had not read stays unread.
+    if m.via.as_deref() != Some(crate::tasks::BY_RULE) || members.iter().any(|x| x.address == from && x.read_seq >= conv.head) {
+        tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    }
     if !outside.is_empty() {
         let org = match org_opt {
             Some(o) => o,

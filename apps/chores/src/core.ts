@@ -4,7 +4,7 @@
 // day, so it never drifts. History is a list of days (one entry a day, oldest first) with the notes kept beside it by day. Every date
 // is kept, up to LOG_MAX (over ten years of a daily chore) and the newest NOTES_MAX notes; past that the oldest go. A full record
 // stays well under the 1 MB a stored value may hold.
-import { addDays, addMonths, addRhythm, agoText, aheadText, dateText, daysBetween, gapText, isDay, monthOf, monthsText, rhythmText, type Unit } from "./days";
+import { addDays, addMonths, addRhythm, agoText, aheadText, beginsWithDate, dateText, daysBetween, gapText, isDay, monthOf, monthsText, rhythmText, type Unit } from "./days";
 
 export const CHORES_MAX = 300;
 export const LOG_MAX = 4000;
@@ -194,7 +194,10 @@ export function rowOf(c: Chore, today: string): ChoreRow {
 /** The middle one of the last dozen gaps, so one long break or one early turn does not change the answer. */
 export function usualGap(log: readonly string[]): string | undefined {
   const days = log.slice(-13);
-  if (days.length < 3) return undefined;
+  return days.length < 3 ? undefined : middleGap(days);
+}
+/** The middle one of the gaps between these days, in order, as a rhythm. There are two days or more. */
+export function middleGap(days: readonly string[]): string {
   const gaps = days.slice(1).map((d, i) => daysBetween(days[i] ?? d, d)).sort((a, b) => a - b);
   const mid = gaps.length >> 1;
   const middle = gaps.length % 2 ? (gaps[mid] ?? 1) : ((gaps[mid - 1] ?? 1) + (gaps[mid] ?? 1)) / 2;
@@ -228,7 +231,7 @@ export function reminderText(rows: readonly ChoreRow[], turns = 0): string | nul
   return !turns ? own || null : own ? `${own}, and it is your turn on ${shared}` : `It is your turn on ${shared} due today`;
 }
 /** "in 9 days" and "tomorrow" stand by themselves; a date takes "on". */
-const onOr = (when: string): string => (/^\d/.test(when) ? `on ${when}` : when);
+const onOr = (when: string): string => (beginsWithDate(when) ? `on ${when}` : when);
 
 export const nextRow = (rows: readonly ChoreRow[]): ChoreRow | undefined => rows.filter((r) => r.status === "soon" || r.status === "later").sort(compareRows)[0];
 

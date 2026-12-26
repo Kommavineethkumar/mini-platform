@@ -3,7 +3,7 @@
 // measured. Nothing here turns a lab off or hides it: Settings › Labs says "not used in N days" on the row and the switch stays
 // where it was. Day numbers only, no titles or content, and nothing leaves the device.
 import { effect, type Signal } from "@preact/signals";
-import { labA11yPreview, labBar, labCairn, labChromeOnDemand, labCommons, labFocusDim, labGlance, labGravity, labIntentTile, labIslandControls, labKin, labLanes, labMise, labPoint, labPointerTail, labQuiet, labReceipt, labRecdo, labRehearse, labRim, labSayIt, labSeasons, labsKnown, labTape, labTide, labKeepWidget, labWidgetGlance, labWipe, labZoomOut } from "./labSignals";
+import { labA11yPreview, labBar, labCairn, labChromeOnDemand, labCommons, labFocusDim, labGlance, labGravity, labIntentTile, labIslandControls, labKin, labLanes, labMise, labPoint, labPointerTail, labQuiet, labReceipt, labRecdo, labRehearse, labRim, labSeasons, labsKnown, labTape, labTide, labKeepWidget, labWidgetGlance, labWipe, labZoomOut } from "./labSignals";
 import type { LabId } from "./labs";
 import { usageInfo } from "./usage";
 
@@ -33,7 +33,6 @@ const REPORTING: { id: LabId; prefix?: string; only?: readonly string[]; on: Sig
   { id: "pointertail", prefix: "pointertail.", on: labPointerTail },
   { id: "intenttile", prefix: "intenttile.", on: labIntentTile },
   { id: "wipe", only: ["theme.wipe"], on: labWipe },
-  { id: "sayit", prefix: "sayit.", on: labSayIt },
   { id: "islandcc", prefix: "islandcc.", on: labIslandControls },
   { id: "keepwidget", prefix: "keepwidget.", on: labKeepWidget },
   { id: "widgetglance", prefix: "widgetglance.", on: labWidgetGlance },
@@ -60,14 +59,29 @@ type Mark = { since: number; last?: number };
 const day = (now: number) => Math.floor(now / DAY_MS);
 const store = typeof localStorage === "undefined" ? undefined : localStorage;
 
+let cachedRaw: string | null | undefined;
+let cachedMarks: Record<string, Mark> = {};
+
 function read(): Record<string, Mark> {
   try {
-    const v: unknown = JSON.parse(store?.getItem(KEY) ?? "{}");
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Mark>) : {};
-  } catch { return {}; }
+    const raw = store?.getItem(KEY) ?? null;
+    if (raw === cachedRaw) return cachedMarks;
+    const v: unknown = JSON.parse(raw ?? "{}");
+    cachedRaw = raw;
+    cachedMarks = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Mark>) : {};
+    return cachedMarks;
+  } catch {
+    cachedRaw = undefined;
+    return {};
+  }
 }
 function write(marks: Record<string, Mark>): void {
-  try { store?.setItem(KEY, JSON.stringify(marks)); } catch { /* private window: this session only */ }
+  try {
+    const raw = JSON.stringify(marks);
+    store?.setItem(KEY, raw);
+    cachedRaw = raw;
+    cachedMarks = marks;
+  } catch { /* private window: this session only */ }
 }
 
 const counting = (): boolean => usageInfo.value?.enabled !== false;
@@ -133,5 +147,7 @@ export function watchLabUse(now: () => number = Date.now): () => void {
 
 /** Forget every record (a test, or the person clearing usage). */
 export function clearLabUse(): void {
+  cachedRaw = undefined;
+  cachedMarks = {};
   try { store?.removeItem(KEY); } catch { /* nothing to forget */ }
 }

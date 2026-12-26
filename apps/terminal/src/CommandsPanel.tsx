@@ -1,10 +1,10 @@
 // Labs: Commands in this session. What was run in the pane with the keyboard, newest first: pressing one goes to it in the
 // output, its small menu copies it or puts it back at the prompt, and Select turns several into a snippet or a list of steps.
 // Everything shown is the in-memory log of this session (cmdLog.ts); nothing here runs a command.
-import { Button, Chip, EmptyPanel, Icon, ListRow, MenuItem, Popover } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon, LinkButton, ListRow, MenuItem, Popover } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { byFolder, ending, endingLine, failed, inRunOrder, listed, shortCommand, untoldReason, type CmdEntry } from "./cmdLog";
-import { PathHead, SidePanel, since } from "./SidePanel";
+import { BY_KEY, PathHead, SidePanel, since } from "./SidePanel";
 
 /** A search field is worth its space from this many commands on. */
 export const SEARCH_FROM = 9;
@@ -19,6 +19,8 @@ export interface CommandsPanelProps {
   onGo(e: CmdEntry): void;
   onCopyCommand(e: CmdEntry): void;
   onCopyOutput(e: CmdEntry): void;
+  /** Both, as one Markdown code block. */
+  onCopyBoth(e: CmdEntry): void;
   /** Never presses Enter. */
   onPutAtPrompt(e: CmdEntry): void;
   /** Labs, Cover secrets on screen: how a command is shown. What is copied is the real one. */
@@ -51,7 +53,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), running ? 1000 : 20_000); return () => clearInterval(t); }, [running, p.entries.length]);
 
   // Select and its end turn every row into another control. If the keyboard was on one (or on a button that went), it goes to the row in turn.
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null);
   const selecting = ticked !== null, was = useRef(selecting);
   useLayoutEffect(() => {
     if (was.current === selecting) return;
@@ -71,6 +73,12 @@ export function CommandsPanel(p: CommandsPanelProps) {
   const menuEntry = menu ? p.entries.find((e) => e.n === menu.n) : undefined;
   const toggle = (n: number) => { const next = new Set(ticked); if (!next.delete(n)) next.add(n); setTicked(next); };
   const pick = (act: (e: CmdEntry) => void) => () => { setMenu(null); if (menuEntry) act(menuEntry); };
+
+  /** Every command again. The link that was pressed goes, so the keyboard goes to the search field, or to the first row. */
+  const showAll = () => {
+    setQuery(""); setFailedOnly(false);
+    if (field.current) field.current.focus(); else requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("[data-prow][tabindex='0']")?.focus());
+  };
 
   const row = (e: CmdEntry) => {
     const { kind, icon } = ending(e);
@@ -95,11 +103,17 @@ export function CommandsPanel(p: CommandsPanelProps) {
   return (
     <SidePanel title="Commands" over={p.over} focus={p.focus} onClose={p.onClose}
       note={selecting ? `${chosen.length} selected` : p.entries.length ? (rows.length === p.entries.length ? String(rows.length) : `${rows.length} of ${p.entries.length}`) : undefined}
-      onEscape={() => { if (!selecting) return false; setTicked(null); return true; }}
+      onEscape={() => {
+        if (query && document.activeElement === field.current) { setQuery(""); return true; }
+        if (!selecting) return false;
+        setTicked(null);
+        return true;
+      }}
       actions={canSelect && <Button size="sm" kind="ghost" pressed={selecting} onClick={() => setTicked(selecting ? null : new Set())}>{selecting ? "Stop selecting" : "Select"}</Button>}
       bar={(search || failures > 0) && (
         <div class="spanel-bar">
-          {search && <input class="inp" type="text" value={query} aria-label="Search commands in this session" placeholder="Search commands" spellcheck={false} autocomplete="off" onInput={(e) => setQuery(e.currentTarget.value)} />}
+          {search && <input ref={field} class="inp" type="text" value={query} aria-label="Search commands in this session" placeholder="Search commands" spellcheck={false} autocomplete="off" onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key !== "ArrowDown" || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; const first = list.current?.querySelector<HTMLElement>("[data-prow]"); if (first) { e.preventDefault(); first.focus(BY_KEY); } }} />}
           {failures > 0 && <Chip pressed={onlyFailed} count={failures} onClick={() => setFailedOnly(!onlyFailed)}>Failed only</Chip>}
         </div>
       )}
@@ -109,7 +123,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
       </>}>
       <div ref={list}>
         {!p.entries.length && <EmptyPanel icon="term" size="compact" title={EMPTY[p.shell].title} body={EMPTY[p.shell].body} />}
-        {p.entries.length > 0 && !rows.length && <div class="spanel-none" role="status">No commands match.</div>}
+        {p.entries.length > 0 && !rows.length && <div class="spanel-none"><span role="status">No commands match.</span> <LinkButton onClick={showAll}>Show all commands</LinkButton></div>}
         {groups.map((g, i) => (
           // Counted from the oldest: a new command must not draw the rows under it anew, or the one with the keyboard loses it.
           <section key={groups.length - i} aria-label={g.folder ?? undefined}>
@@ -122,9 +136,10 @@ export function CommandsPanel(p: CommandsPanelProps) {
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label="Command">
           {menuEntry.command !== null && <MenuItem icon="copy" onClick={pick(p.onCopyCommand)}>Copy command</MenuItem>}
           <MenuItem icon="doc" onClick={pick(p.onCopyOutput)}>Copy output</MenuItem>
+          {menuEntry.command !== null && <MenuItem icon="code" onClick={pick(p.onCopyBoth)}>Copy command and output</MenuItem>}
           {p.onFilterOutput && <MenuItem icon="filter" onClick={pick(p.onFilterOutput)}>Filter the output…</MenuItem>}
           {menuEntry.command !== null && <MenuItem icon="term" onClick={pick(p.onPutAtPrompt)} sub="It does not run until you press Enter">Put at the prompt</MenuItem>}
-          {p.onShare && <MenuItem icon="users" onClick={pick(p.onShare)}>Share…</MenuItem>}
+          {p.onShare && <MenuItem icon="share" onClick={pick(p.onShare)}>Share…</MenuItem>}
         </Popover>
       )}
     </SidePanel>

@@ -29,7 +29,7 @@ export interface Work {
   meet(): Promise<void>;
 }
 
-export function useWork(view: ReviewView, marks: TasksApi["marks"]): Work {
+export function useWork(view: ReviewView, marks: TasksApi["marks"], resolved?: (comment: string) => boolean): Work {
   const here = useActionsHere(true, WANTED);
   const live = useRef(true), viewNow = useRef(view);
   viewNow.current = view;
@@ -80,7 +80,9 @@ export function useWork(view: ReviewView, marks: TasksApi["marks"]): Work {
 
   // ---- going over the rest together -------------------------------------------------------------------------------------------
   const plans = front && here.has(ACTIONS.openTimes);
-  const toMeet = useMemo(() => { const notes = openNotes(view, settled); return plans && notes.length > 1 ? notes : null; }, [plans, view, settled]);
+  // A comment that somebody resolved needs no going over either.
+  const over = view.comments.filter((n) => resolved?.(n.id)).map((n) => n.id).join(" ");
+  const toMeet = useMemo(() => { const notes = openNotes(view, new Set([...settled, ...over.split(" ")])); return plans && notes.length > 1 ? notes : null; }, [plans, view, settled, over]);
   const meeting = useRef(false);
   const meet = useCallback(async () => {
     if (meeting.current || !toMeet) return;

@@ -1,13 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { RenderableProps } from "preact";
-import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
+import { Button, KV, Pill, Section, Select, TextArea, Toggle } from "@mini/kit";
+import { FitTable } from "../fitTable";
+import { newerValues } from "@mini/types/newerValues";
+import { NewerNote, SAVED_FIRST } from "../newer";
 import * as api from "../portal";
 import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
 import { TableRows } from "../moves";
 import { useSession } from "../session";
 import type { MeOrg } from "../types";
 import { bare, fmtTime } from "../util";
-import { draftFromPolicy, isEntry, peerRows, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
+import { draftFromPolicy, isEntry, normOrgFederation, peerRows, policyBody, policyDirty, policySummary, validatePolicy, type FederationPolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
 
 const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.example.com/org-slug (one org), local/org-slug (an org on this portal), local (all of them) or * (anyone).";
 
@@ -53,10 +56,10 @@ function Peers({ v }: { v: OrgFederation }) {
         No peers yet. {v.canEdit ? "Add a portal or organisation to Allow and save." : "An owner or admin can add one."}
       </div>
         : !visible.length ? <p class="muted" role="status">No matches in this saved allow list.</p> : (
-        <Table label="Federation peers" rows={visible.map((r) => ({ ...r, key: r.entry }))} columns={[
-          { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },
-          { key: "covers", title: "Covers", render: (r) => <span class="muted">{r.covers}</span> },
-          { key: "policy", title: "Policy", render: (r) => <Pill kind={r.tone}>{r.policy}</Pill> },
+        <FitTable at={520} label="Federation peers" rows={visible.map((r) => ({ ...r, key: r.entry }))} columns={[
+          { key: "peer", title: "Peer", render: (r) => <span class="mono" style={{ overflowWrap: "anywhere" }}>{r.peer}</span> },
+          { key: "covers", title: "Covers", narrow: "bare", render: (r) => <span class="muted">{r.covers}</span> },
+          { key: "policy", title: "Policy", narrow: "keep", render: (r) => <Pill kind={r.tone}>{r.policy}</Pill> },
         ]} />
       )}</TableRows>
     </Section>
@@ -76,6 +79,9 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
   const [busy, wrap] = useBusy();
   const setDraft = (next: PolicyDraft) => { latestDraft.current = next; paintDraft(next); };
   useEffect(() => setDraft(draftFromPolicy(v.policy)), [v.policy]);
+  // A teammate's newer policy, once it was refused for it and shown. The next save is made from it.
+  const [met, setMet] = useState<FederationPolicy>();
+  useEffect(() => setMet(undefined), [v.policy]);
   const errors = useMemo(() => validatePolicy(d), [d]);
   const dirty = policyDirty(d, v.policy);
   const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => {
@@ -88,7 +94,16 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
     try {
       await wrap(async () => {
         let next: OrgFederation | undefined;
-        await run({ done: "Federation settings saved" }, async () => (next = await api.putOrgFederation(org, policyBody(current))));
+        const from = met ?? v.policy;
+        await run({ done: "Federation settings saved", fail: e => {
+          const now = newerValues(e);
+          if (!now) return undefined;
+          const theirs = normOrgFederation({ policy: now.policy }).policy, was = draftFromPolicy(from), their = draftFromPolicy(theirs);
+          setMet(theirs);
+          // What this person did not touch becomes theirs, since these are saved together.
+          setDraft({ enabled: current.enabled === was.enabled ? their.enabled : current.enabled, allow: current.allow === was.allow ? their.allow : current.allow, deny: current.deny === was.deny ? their.deny : current.deny });
+          return SAVED_FIRST;
+        } }, async () => (next = await api.putOrgFederation(org, policyBody(current), from.updatedAt ?? 0)));
         if (next) onSaved(next);
       });
     } finally { writing.current = false; }
@@ -96,6 +111,7 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
   return (
     <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}
       right={<Button disabled={busy || !dirty || !!errors.allow || !!errors.deny} describedBy={[errors.allow && allowId, errors.deny && denyId].filter(Boolean).join(" ") || undefined} onClick={save}>Save federation settings</Button>}>
+      <NewerNote rows={met ? [{ label: "Exchange mail", now: met.enabled ? "on" : "off" }, { label: "Allow", now: met.allow.join(", ") || "nobody" }, { label: "Deny", now: met.deny.join(", ") || "nobody" }] : []} />
       <Toggle label="Exchange mail and direct messages with the portals and organisations below" on={d.enabled} disabled={busy} onChange={(x) => set("enabled", x)} />
       <div style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         <div>

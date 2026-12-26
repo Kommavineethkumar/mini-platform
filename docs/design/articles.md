@@ -28,6 +28,33 @@ their pictures, without a connection.
 * The article is set in a serif face at a comfortable measure, drawn from typed blocks.
 * A post whose site sends only its first lines says so and offers **Get the whole post**.
 
+## Front page, cards and list
+
+New can be laid out in three ways, chosen under **Layout** beside the line that counts the posts, and remembered on this device (`ui/front/`).
+
+* **List** is the page as described above, and what a person starts with. It asks a site for nothing but its posts.
+* **Front page** has one lead, up to three stories beside it, and the rest in columns by day. Five posts or fewer all stand at the top. A post
+  without a picture is set larger, with more of its first lines. Only the top has pictures, so a page asks for four of them, or five.
+* **Cards** gives every post the same room, with its picture, by day. Posts with a watched word come first in both.
+* **What leads** (`ui/front/arrange.ts`) is worked out on this device, with no model, and the page says it: "On top: new today, from a site you often
+  open". A watched word wins. Then a post from today counts 3 (from the last two days 1), a site that is often opened 3, one long enough
+  to sit down with 2, a site that posts once a week or less 1, and a picture 1. A few words with no more behind them lose 3. The stories beside it are the next
+  ones, of other sites and about other things while there are such.
+* **Often opened** (`ui/front/opened.ts`) is a count for each site, of posts opened from a list, halved every 30 days: three make it often. It
+  stays on this device, with no titles and no addresses.
+* **It keeps its place.** The page is arranged when posts come or go and when a day ends, not when one is read. What was read is dimmed where
+  it stands, and leads no more the next time.
+* It is as calm as the list: a day shows three posts of a site and twelve in all, and the rest behind one row; the same last line ends it. The
+  front page and the cards take the whole window, and an article opens over them. Rows, menus and keys are those of the list, and the left and
+  right arrows go to the post before and after.
+* **Pictures** (`core/face.ts`, `ui/front/Shot.tsx`). A post keeps the address of the picture its site names for it, or of the first real one in its
+  text; posts kept by older versions get theirs when their site next sends something. The picture is fetched through the host
+  (`articles.picture.fetch.v1`: 5 MB at most, four at a time) once it stays near the view for a moment, and drawn at 720 px on its long side, 1400 for
+  the lead. That is a request to the site, or to where it keeps its pictures, for a post nobody has opened yet, which is why the list is what
+  a person starts with. A copy that is kept on the device is used first.
+* **Without a connection** nothing is asked for, and the page is set in type. A picture that does not come leaves the first letter of its site.
+* The layout knows nothing about which posts there are: `arrange` gets a list and says where each one goes.
+
 ## Sites that offer nothing to follow
 
 Many sites have no feed. Add then looks at the page itself, finds the list of headlines on it, and shows the same preview, with one
@@ -51,7 +78,34 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
   person's reader opening one page that they chose, as a bookmark would, and nothing is passed on. A site that refuses us (403, 429) is
   left alone longer each time.
 * **What it cannot do.** Posts that only a page's script draws, release notes that are all on one page, and dates without a year.
+* Only to know that a site has something new, beside the other pages a person watches, the Browser's Watch this page does it with these same readers
+  ([new-posts.md](new-posts.md)).
 * The Browser offers "Follow this site" only on a page that names a feed. For other sites, Add is the way.
+
+## Videos and podcasts
+
+A video channel and a podcast offer their posts like any site. What comes is a description and something to play, so it is shown as that.
+
+* **What counts as one** (`core/playsIn.ts`). YouTube names its video; a player named for the post (PeerTube, Vimeo) or a file of sound or video
+  attached to it does too. It stays an article when its text is one: at least 100 words for each minute of the recording (a text that was
+  read out has about 150, notes have far fewer), and from 150 words on, or 400 when no length is given or a player is named. An episode
+  with a number is always an episode. A video in the text or loosely beside it changes nothing. Posts kept by older versions stay as
+  they are until their site sends something new; they are then filled in, and stay read.
+* **Time is not mixed.** Reading, and watching and hearing, are said apart: "24 new from 7 sites, about 38 minutes to read and 3 to watch or
+  hear (at least 1 h 54 min)". "At least" when a site gives no length for some, as YouTube does for all. No length is guessed.
+* **Opening one** shows its picture, one button (**Watch** or **Listen**) and the description or notes. Times at the start or end of a line
+  lead to that moment on YouTube, whose addresses can say so. A video opens on its page; an episode opens its sound file, because its page is
+  often only that of the show. "Get the whole post", minutes to read, how far it was read, and reading aloud are not there for it.
+* **No player here.** An app may only load through the host, 10 MB a request and a whole answer at a time, which is less than most episodes;
+  loading from the sites themselves would tell each of them who is listening, and needs a wider permission. The Browser plays them already, and has
+  controls for what plays in another tab.
+* **Saving, and ready offline,** keep the notes and the picture, or the address when there are no notes, never the page of the player. The
+  copy says that watching needs a connection. Pressing Watch or Listen on a saved one puts it under Finished.
+* **The short version** shows its title and length, and asks for no line: descriptions are half advertising.
+* **Leaving them out** needs no setting: a video is found by the word "video" and an episode by "podcast", whatever the title says, and Fewer
+  like this offers that word. It also finds articles that mention it, as every word does.
+* **Adding.** The page of a channel, an @name or a show works when it names its posts. A YouTube address with the channel's id also works when
+  the page does not. An address whose page cannot be read at all (not on the public web, not there, refused) offers no Save page.
 
 ## From the Browser
 
@@ -59,6 +113,14 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
   thing to learn. The page is read as the person sees it, so a page behind a sign-in is kept too.
 * **Follow this site** opens Add with the feed the page names. Nothing is followed until the person presses Follow there.
 * Private tabs are never handed over.
+
+## From Notes
+
+"Keep copies" in a note's sources saves the words of the pages it quotes here (`core/copies.ts`), so that a quote can still be checked when its
+page has changed or gone ([sources.md](sources.md), "In Notes"). It is a saved page like any other, without pictures: Saved says "Kept for a
+note" on it, and it is opened and removed there. The worker reads the page with the same extractor as the view, over a small document of its
+own (`core/pageDom.ts`). A quote from beside the article, or from far down a very long page, is put after it. A copy that is there is never replaced
+unasked. Notes hears ids, dates and which quotes were found, never a text.
 
 ## Moving in and out
 
@@ -71,11 +133,17 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
 * **It does not flood New.** A site followed by itself brings its three latest posts. One brought with others brings at most its newest,
   and only when that is from the last two days (`quiet`, `FRESH_ON_BRING`): the person has mostly seen the rest in the reader they come
   from. Older posts wait under the site.
-* **Take your sites with you** saves the same kind of file, `my-sites.opml`: names and addresses, nothing of what was read. It is an
+* **Take your sites with you** saves the same kind of file, `my-sites.opml`: names, addresses and topics, nothing of what was read. It is an
   ordinary download, so it needs no permission.
 
 ## In the article
 
+* **Look** (a button in the bar, or T) sets how every article is read here (`src/ui/page/`): the typeface (Book, the reading face; Plain,
+  the system's; Easy to read, a face made to be told apart when the device has one, else Verdana, with more room and no slanted
+  quotations), the size, the room between lines, the width of the text and the colour of the page (like Mini, light, sepia or dark).
+  A press shows at once, the line at the top of the screen stays there, and one press goes back to the usual look. Nothing is
+  downloaded for it. A page with its own colour takes the kit's light or dark set for its bars too, and highlights and found words have
+  inks for each paper; pictures have always had white behind them. + and - still change the size.
 * **Find in this article** (Cmd+F, Ctrl+F) paints its marks over the text (CSS highlights, or boxes where the engine has none), so the
   article's nodes do not change and a word is found across a bold span. Jumping between matches is not counted as reading.
 * **A passage knows its page.** Words selected in an article go to Mini's selection card with the page's address and title
@@ -112,7 +180,7 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   press gives. A press on a mark offers the colours, Copy, a note, and Remove with Undo. Each mark is also a button for the keyboard.
 * **One article, one record** (`marks:<id>`), under the id its saved copy has, which comes from the address. So a post, its copy in Saved, the
   copy saved again and the whole text fetched from the page show the same highlights.
-* **Found by its words** (`core/anchor.ts`), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
+* **Found by its words** (`@mini/sdk/passage`, which the Agent's highlights use too), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
   and accents do not count. When up to three letters in ten changed, the closest passage is marked; a short one must be there as it was.
   When it is gone, nothing is marked, and the words stay in the list.
 * **What is kept when the article is not:** the words, the note, the title, the site and the address, until the person removes the highlight.
@@ -126,9 +194,31 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   Reader keep, found by their words too, and a press quotes one with the article's address. Each opens here at its place. Only the person
   and Notes are answered; followed sites, their posts and the copies made to be ready offline are not listed.
 
-## Listen
+## A reading list the team shares
 
-* **Listen** (or L) reads the article aloud from where the person is: the title, headings, paragraphs, points of lists, and "Picture:" with its
+In a team workspace or project, **Share with <place>…** in an article's menu puts it on one list that everyone there sees. In a personal
+workspace none of this shows and no room is opened.
+
+* **What goes along** is the title, the site, the address, the person's name and, if they write one, a line on why (280 characters). The
+  dialog shows the address in full before anything is sent, because an address can carry a code of the person's own. The text, the
+  highlights, the notes and how far somebody read never go.
+* **One page, one entry** (`core/teamReading.ts`): the room `reading` keeps it under the id its saved copy has, so the same page is there once,
+  whoever shares it. The address goes without its tracking and its "#", and an entry whose id is not made from its own address is not shown.
+* **The way in** stands at the top of Saved (and in New for a person who follows nothing), once there is something on the list. What a person has not
+  read comes first, newest first. What they shared themselves does not wait for them.
+* **Opening one** shows the copy the person keeps, else the post of a site they follow, else the page, fetched then and not kept. **Save** keeps
+  it as always. Nothing on the list is fetched before it is opened.
+* **"I've read this"** is a press, at the end of the article or in the row's menu, and a second press takes it back. Opening or scrolling says
+  nothing. Only a person's own word counts: a mark written by anyone else is not shown.
+* **Taking one off** is for who shared it and for the place's owner, admins and managers, with Undo. The marks come back with it, and go for good
+  when the next article is shared. At most 300 articles.
+* Mini gives a shared article a discussion, its link and the faces of who has it open, as it does for any item of a team. **Discuss**, after
+  the article's last line, opens that discussion and says how many messages it has. An article that is not on the list is never named to it.
+* The Agent cannot read the list, for the same reason as the rest of Articles.
+
+## Read aloud
+
+* **Read aloud** (or L; "Listen" is only the button of a podcast) reads the article aloud from where the person is: the title, headings, paragraphs, points of lists, and "Picture:" with its
   caption. Not code, tables, addresses, or a picture's description. The bar under the article has pause, one paragraph back and on, speed, stop.
 * **Not through Voice.** `voice.speak.v1` is for a short answer: it returns before it has spoken, takes 1200 letters, opens Voice, and may
   listen afterwards. Articles uses what Voice itself speaks with, `speechSynthesis`, in its own view, so it needs no permission. The voice
@@ -187,6 +277,21 @@ your words today", which shows them with the word that did it.
 * **No notices.** A notice for a watched word was planned. The `notify` capability is granted without asking and cannot be declined, so
   Articles does not ask for it. When it can be optional, it can be offered for each word, off by default.
 
+## Topics
+
+* **A name with a colour** for the sites and saved pages a person wants to read together (`src/ui/topics/`). There is nothing on screen
+  until the first one is made: "..." then **Topics**, or **Put in a topic** on a site or a saved page. After that a bar over the lists
+  has **All** and each topic, with how much of each is in the list. New (as a list, the front page or cards), Saved, Sites and Search
+  show the topic that is chosen. The choice is for this visit, so nobody comes back to a New that quietly leaves posts out.
+* **What is in one**: the sites and pages a person ticks, many at once if they like, and whatever has one of its **words in the title**,
+  from any site. The words are looked for as "Your words" are (`core/wordMatch.ts`), when a list is shown, so a new word also finds what
+  is here already. A saved page goes with its site and its title until the person chooses for the page itself.
+* Renaming, joining two, removing one and every tick can be taken back, and what another window changed since stays
+  (`undone` in `model.ts`). Removing a topic removes no site and no page.
+* **Moving in and out**: folders of another reader's file become topics, and topics are folders in `my-sites.opml`. The words stay here.
+* One record on this device (`view:topics`), 40 topics at most. No action, widget or agent reads it. `topics` of a post in `core/types.ts` is
+  something else: what the site says the post is about.
+
 ## Words
 
 Follow, unfollow, site, post, saved page. Watch for, leave out, your words. Not feed, RSS, Atom, OPML, import, subscription, unread count, offline cache, filter, mute, keyword or rule; those stay in
@@ -200,7 +305,7 @@ search keywords and under "Technical details", and ".opml" in small print where 
   plain words and checked http(s) addresses come out. A headline that reads like an instruction is a headline.
 * Only http and https links are kept. A link opens in the Browser and shows where it goes.
 * The host makes every request, with no cookies, to public addresses only (`publicOnly`).
-* Pictures are fetched by the host when a person opens or saves something, checked by their first bytes, and kept as pictures (never
+* Pictures are fetched by the host when a person opens or saves something, or scrolls to them on the front page or the cards, checked by their first bytes, and kept as pictures (never
   SVG). What the view keeps is redrawn on this device first. One- and two-pixel pictures are left out: they exist to count readers.
 * The Agent and outside agents cannot use these actions yet. Whether they may read what a person follows is the person's
   decision, not ours.

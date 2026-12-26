@@ -6,8 +6,8 @@
 //! has loaded. Every change emits `sidebar.changed {appId, workspace}` to the shell.
 //!
 //! Inputs are validated and normalised: unknown fields are dropped, text is trimmed and cut to a
-//! length, icons are a small `data:` image or a path inside the app's package, thumbnails a `data:`
-//! image of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
+//! length, icons are a small `data:` image or a path inside the app's package, moving icons a `data:`
+//! image of at most 48 KB, thumbnails one of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
 
 use crate::apps;
 use crate::state::{HostState, S};
@@ -22,6 +22,8 @@ const SEP: char = '\u{1f}';
 
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_ICON_BYTES: usize = 8 * 1024;
+/// `iconMotion`, the icon as it moves: with the still icon it stays within `MAX_DELTA_BYTES`, so a row that has one is sent as it is.
+pub const MAX_ICON_MOTION_BYTES: usize = 48 * 1024;
 pub const MAX_THUMBNAIL_BYTES: usize = 64 * 1024;
 /// All of one app's entries in one workspace, serialised.
 pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
@@ -164,6 +166,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         }
         out.insert("icon".into(), json!(icon));
     }
+    if let Some(motion) = opt_text(o, "iconMotion", MAX_ICON_MOTION_BYTES + 1)? {
+        // The still formats an icon may have besides (JPEG, ICO) never move.
+        let moves = ["image/gif", "image/png", "image/webp", "image/svg+xml"].iter().any(|t| motion.strip_prefix("data:").is_some_and(|m| m.starts_with(t)));
+        if !(moves && data_image(&motion, MAX_ICON_MOTION_BYTES, true)) {
+            return Err(bad(format!("entry {id}: iconMotion must be a GIF, PNG, WebP or SVG data: URL of at most 48 KB")));
+        }
+        out.insert("iconMotion".into(), json!(motion));
+    }
     if let Some(url) = opt_text(o, "url", MAX_URL + 1)? {
         let lower = url.to_ascii_lowercase();
         let ok = url.len() <= MAX_URL
@@ -212,6 +222,10 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(b) = opt_bool(o, "pinned")? {
         out.insert("pinned".into(), json!(b));
     }
+    // `archived` (additive): the app put the thing away. The shell leaves the row out of the sidebar, and its search still finds it.
+    if opt_bool(o, "archived")? == Some(true) {
+        out.insert("archived".into(), json!(true));
+    }
     // `private` (additive, see mini_contract::sidebar_privacy): a mark the shell uses to show a neutral placeholder while Presenting or locked.
     if let Some(b) = opt_bool(o, "private")? {
         out.insert("private".into(), json!(b));
@@ -219,6 +233,17 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     for k in ["openedAt", "lastActiveAt", "snoozedUntil"] {
         if let Some(t) = opt_time(o, k)? {
             out.insert(k.into(), json!(t));
+        }
+    }
+    if let Some(r) = snooze_repeat(o.get("snoozeRepeat")).map_err(|m| bad(format!("entry {id}: {m}")))? {
+        out.insert("snoozeRepeat".into(), r);
+    }
+    // `snoozeChange` (additive): the snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest.
+    match o.get("snoozeChange") {
+        None | Some(Value::Null) => {}
+        Some(c) => {
+            let latest = c.get("latest").and_then(Value::as_bool).ok_or_else(|| bad(format!("entry {id}: snoozeChange.latest must be true or false")))?;
+            out.insert("snoozeChange".into(), json!({ "latest": latest }));
         }
     }
     // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
@@ -320,6 +345,43 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         Some(_) => return Err(bad(format!("entry {id}: actions must be a list"))),
     }
     Ok(Value::Object(out))
+}
+
+/// `snoozeRepeat` (additive): the row comes back again and again at a time of the day, on some days of the week (0 is Sunday; none:
+/// every day) or once a month. Read as `readRepeat` in sdk/types/snoozeRepeat.ts reads it. Unknown fields are dropped.
+fn snooze_repeat(v: Option<&Value>) -> Result<Option<Value>, &'static str> {
+    let r = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(r)) => r,
+        Some(_) => return Err("snoozeRepeat must be an object"),
+    };
+    let time = |s: &str| -> bool {
+        let b = s.as_bytes();
+        b.len() == 5
+            && b[2] == b':'
+            && [0, 1, 3, 4].iter().all(|i| b[*i].is_ascii_digit())
+            && s[..2].parse::<u8>().is_ok_and(|h| h < 24)
+            && s[3..].parse::<u8>().is_ok_and(|m| m < 60)
+    };
+    let at = r.get("at").and_then(Value::as_str).filter(|s| time(s)).ok_or("snoozeRepeat.at must be a time such as 09:00")?;
+    let days = r.get("days").filter(|d| !d.is_null());
+    let month_day = r.get("monthDay").filter(|d| !d.is_null());
+    match (days, month_day) {
+        (Some(_), Some(_)) => Err("snoozeRepeat takes days or monthDay, not both"),
+        (None, None) => Ok(Some(json!({ "at": at }))),
+        (None, Some(d)) => match d.as_u64() {
+            Some(d @ 1..=31) => Ok(Some(json!({ "at": at, "monthDay": d }))),
+            _ => Err("snoozeRepeat.monthDay must be 1 to 31"),
+        },
+        (Some(list), None) => {
+            const WRONG: &str = "snoozeRepeat.days must be a list of days, 0 (Sunday) to 6";
+            let list = list.as_array().filter(|l| !l.is_empty()).ok_or(WRONG)?;
+            let mut days = list.iter().map(|d| d.as_u64().filter(|d| *d < 7).ok_or(WRONG)).collect::<Result<Vec<_>, _>>()?;
+            days.sort_unstable();
+            days.dedup();
+            Ok(Some(if days.len() == 7 { json!({ "at": at }) } else { json!({ "at": at, "days": days }) }))
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8)
@@ -502,6 +564,18 @@ fn entries_arg(args: &Value) -> MiniResult<Vec<Value>> {
 /// Max delta payload size sent inline on `sidebar.changed` so small updates skip `GET /api/v1/sidebar` completely.
 const MAX_DELTA_BYTES: usize = 64 * 1024;
 
+/// A patch that gives a row its place in the list and nothing else: `{id, order}`. An app with hundreds of rows sends one for every
+/// row under a row that came or went, so it is applied without reading the row again, and told to the shell without the row.
+fn place_only(patch: &Value) -> Option<(&str, f64)> {
+    let o = patch.as_object().filter(|o| o.len() == 2)?;
+    Some((o.get("id")?.as_str()?, o.get("order")?.as_f64().filter(|n| n.is_finite())?))
+}
+
+/// What a row's `order` takes in its stored JSON.
+fn order_bytes(order: Option<&Value>) -> usize {
+    order.map_or(0, |v| v.to_string().len() + r#","order":"#.len())
+}
+
 fn enrich_for_shell(app: &InstalledApp, entry: &Value) -> Value {
     let mut e = entry.clone();
     e["appId"] = json!(app.id);
@@ -539,6 +613,28 @@ impl SidebarBucket {
         Self { entries, index, entry_bytes, total_bytes, updated_at, dirty: false, flush_scheduled: false }
     }
 
+    /// Take out the rows named in `ids`; answers those it held.
+    fn drop_rows(&mut self, ids: &std::collections::HashSet<&str>) -> Vec<String> {
+        let mut removed: Vec<String> = Vec::new();
+        let mut kept = Vec::with_capacity(self.entries.len());
+        let mut kept_bytes = Vec::with_capacity(self.entry_bytes.len());
+        for (e, sz) in self.entries.drain(..).zip(self.entry_bytes.drain(..)) {
+            if let Some(i) = e["id"].as_str().filter(|i| ids.contains(i)) {
+                removed.push(i.to_string());
+                self.total_bytes = self.total_bytes.saturating_sub(sz);
+            } else {
+                kept.push(e);
+                kept_bytes.push(sz);
+            }
+        }
+        self.entries = kept;
+        self.entry_bytes = kept_bytes;
+        if !removed.is_empty() {
+            self.index = self.entries.iter().enumerate().filter_map(|(i, e)| Some((e["id"].as_str()?.to_string(), i))).collect();
+        }
+        removed
+    }
+
     fn approx_row_bytes(&self) -> usize {
         // `{"entries":[...],"updatedAt":1700000000000}` overhead + commas
         self.total_bytes + self.entries.len() + 48
@@ -550,9 +646,21 @@ impl SidebarBucket {
     }
 }
 
+/// A change is on the disk this long after it at the latest, with all that came meanwhile (and at once when Mini quits). The whole list
+/// is written each time, about 2 MB for 500 tabs with their icons and previews, and a page that keeps changing its title changes it all
+/// day. What a crash in between loses, the app publishes again when it opens.
+const FLUSH_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredRow<'a> {
+    entries: &'a [Value],
+    updated_at: i64,
+}
+
 /// Persist one `(app, workspace)` sidebar bucket to SQLite if still dirty.
 fn flush_one(state: &HostState, app: &str, workspace: &str) {
-    let snapshot = {
+    let row = {
         let mut cache = state.caches.sidebar.lock().unwrap();
         let key = (app.to_string(), workspace.to_string());
         let Some(bucket) = cache.get_mut(&key) else { return };
@@ -561,15 +669,14 @@ fn flush_one(state: &HostState, app: &str, workspace: &str) {
             return;
         }
         bucket.dirty = false;
-        (bucket.entries.clone(), bucket.updated_at)
+        // Written out as it stands: a copy of hundreds of rows only to read it once takes longer than the writing.
+        if bucket.entries.is_empty() { None } else { serde_json::to_string(&StoredRow { entries: &bucket.entries, updated_at: bucket.updated_at }).ok() }
     };
     let key = row_key(app, workspace);
-    if snapshot.0.is_empty() {
-        let _ = state.store.kv_delete(NAMESPACE, &key);
-    } else {
-        let row = json!({ "entries": snapshot.0, "updatedAt": snapshot.1 });
-        let _ = state.store.kv_set(NAMESPACE, &key, &row);
-    }
+    let _ = match row {
+        None => state.store.kv_delete(NAMESPACE, &key).map(|_| ()),
+        Some(row) => state.store.kv_set_raw_json(NAMESPACE, &key, &row),
+    };
 }
 
 /// Flush all dirty sidebar buckets synchronously (called on clean HostState drop).
@@ -602,7 +709,7 @@ fn schedule_flush(state: &HostState, app: &str, workspace: &str) {
         let app = app.to_string();
         let ws = workspace.to_string();
         rt.spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(FLUSH_AFTER).await;
             let Some(st) = weak.upgrade() else { return };
             let _ = tokio::task::spawn_blocking(move || flush_one(&st, &app, &ws)).await;
         });
@@ -713,7 +820,16 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
         "upsert" => {
             let incoming = args.get("entries").and_then(Value::as_array).ok_or_else(|| bad("entries must be a list"))?;
             if incoming.len() > MAX_ENTRIES { return Err(bad("Too many sidebar entries.")); }
-            let (count, changed_entries) = {
+            // Rows that only move are set apart, unless the call names a row twice: then the last patch decides, in turn.
+            let names: std::collections::HashSet<&str> = incoming.iter().filter_map(|p| p.get("id").and_then(Value::as_str)).collect();
+            let once = names.len() == incoming.len();
+            // Rows that go in the same step, so that no window draws the list between the two. A row that is also given stays.
+            let dropping = match args.get("remove") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(ids)) => Some(ids.iter().filter_map(Value::as_str).filter(|i| !names.contains(i)).collect::<std::collections::HashSet<&str>>()),
+                Some(_) => return Err(bad("remove must be a list of ids")),
+            };
+            let (count, changed_entries, places, removed) = {
                 let mut cache = state.caches.sidebar.lock().unwrap();
                 let bucket = ensure_loaded(&mut cache, state, app_id, ws)?;
                 // Normalize & validate all patches before mutating the cached bucket so failures remain atomic.
@@ -721,7 +837,20 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                 let mut staged_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::with_capacity(incoming.len());
                 let mut delta_count = 0usize;
                 let mut delta_bytes: isize = 0;
+                let mut moves: Vec<(usize, Value, usize)> = Vec::new();
+                let mut places = Map::new();
                 for patch in incoming {
+                    if let Some((id, order)) = place_only(patch).filter(|_| once) {
+                        if let Some(&bi) = bucket.index.get(id) {
+                            let order = json!(order);
+                            let old = order_bytes(bucket.entries[bi].get("order"));
+                            let new_sz = bucket.entry_bytes[bi] + order_bytes(Some(&order)) - old;
+                            delta_bytes += new_sz as isize - bucket.entry_bytes[bi] as isize;
+                            places.insert(id.to_string(), order.clone());
+                            moves.push((bi, order, new_sz));
+                            continue;
+                        }
+                    }
                     let id = id_str(patch.get("id"), "id")?;
                     let prev_in_stage = staged_idx.get(&id).copied();
                     let prev_in_bucket = bucket.index.get(&id).copied();
@@ -761,7 +890,9 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                         staged_idx.insert(id, si);
                     }
                 }
-                let next_len = bucket.entries.len() + delta_count;
+                let going: Vec<usize> = dropping.iter().flatten().filter_map(|i| bucket.index.get(*i).copied()).collect();
+                delta_bytes -= going.iter().map(|&bi| bucket.entry_bytes[bi] as isize).sum::<isize>();
+                let next_len = bucket.entries.len() + delta_count - going.len();
                 if next_len > MAX_ENTRIES {
                     return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
                 }
@@ -776,10 +907,21 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                             None => check.push(e.clone()),
                         }
                     }
+                    for (bi, order, _) in &moves {
+                        check[*bi]["order"] = order.clone();
+                    }
+                    for &bi in &going {
+                        check[bi] = Value::Null;
+                    }
+                    check.retain(|e| !e.is_null());
                     let row = json!({ "entries": check, "updatedAt": now_ms() });
                     if serde_json::to_vec(&row).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_TOTAL_BYTES {
                         return Err(bad("These entries are larger than 4 MB together; use smaller icons and thumbnails."));
                     }
+                }
+                for (bi, order, new_sz) in moves {
+                    bucket.entries[bi]["order"] = order;
+                    bucket.entry_bytes[bi] = new_sz;
                 }
                 let mut changed_entries = Vec::with_capacity(staged.len());
                 for (id, prev_bi, e, new_sz) in staged {
@@ -797,14 +939,26 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
                         }
                     }
                 }
-                bucket.total_bytes = next_total_bytes;
+                bucket.total_bytes = next_total_bytes + going.iter().map(|&bi| bucket.entry_bytes[bi]).sum::<usize>();
+                let removed = dropping.as_ref().filter(|_| !going.is_empty()).map(|ids| bucket.drop_rows(ids)).unwrap_or_default();
                 bucket.updated_at = now_ms();
                 bucket.dirty = true;
-                (bucket.entries.len(), changed_entries)
+                (bucket.entries.len(), changed_entries, places, removed)
             };
             schedule_flush(state, app_id, ws);
-            emit_changed(state, app_id, ws, Some(json!({ "op": "upsert", "entries": changed_entries })));
-            Ok(json!({ "count": count }))
+            // A shell that does not know `change` reads the list again, as for any change it cannot apply.
+            let delta = if places.is_empty() && removed.is_empty() {
+                json!({ "op": "upsert", "entries": changed_entries })
+            } else {
+                json!({ "op": "change", "entries": changed_entries, "places": places, "ids": removed })
+            };
+            emit_changed(state, app_id, ws, Some(delta));
+            let mut answer = json!({ "count": count });
+            // Said only when asked for: a host from before `remove` says nothing, so the app knows to send it on its own.
+            if dropping.is_some() {
+                answer["removed"] = json!(removed.len());
+            }
+            Ok(answer)
         }
         "remove" => {
             let ids = args.get("ids").and_then(Value::as_array).ok_or_else(|| bad("ids must be a list"))?;
@@ -812,29 +966,8 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
             let (count, removed) = {
                 let mut cache = state.caches.sidebar.lock().unwrap();
                 let bucket = ensure_loaded(&mut cache, state, app_id, ws)?;
-                let mut removed: Vec<String> = Vec::new();
-                let mut new_entries = Vec::with_capacity(bucket.entries.len());
-                let mut new_bytes = Vec::with_capacity(bucket.entry_bytes.len());
-                let mut new_total = 0usize;
-                for (e, sz) in bucket.entries.drain(..).zip(bucket.entry_bytes.drain(..)) {
-                    if let Some(i) = e["id"].as_str().filter(|i| id_set.contains(i)) {
-                        removed.push(i.to_string());
-                    } else {
-                        new_total += sz;
-                        new_entries.push(e);
-                        new_bytes.push(sz);
-                    }
-                }
-                bucket.entries = new_entries;
-                bucket.entry_bytes = new_bytes;
-                bucket.total_bytes = new_total;
+                let removed = bucket.drop_rows(&id_set);
                 if !removed.is_empty() {
-                    bucket.index.clear();
-                    for (idx, e) in bucket.entries.iter().enumerate() {
-                        if let Some(id) = e["id"].as_str() {
-                            bucket.index.insert(id.to_string(), idx);
-                        }
-                    }
                     bucket.updated_at = now_ms();
                     bucket.dirty = true;
                 }
@@ -920,6 +1053,24 @@ mod kin_tests {
     use super::*;
 
     #[test]
+    fn a_moving_icon_is_a_bounded_picture_of_a_kind_that_can_move() {
+        let with = |motion: Value| normalize(&json!({"id":"web", "kind":"tab", "title":"Web", "iconMotion": motion}));
+        for mime in ["image/gif", "image/png", "image/webp", "image/svg+xml"] {
+            let motion = format!("data:{mime};base64,AAAA");
+            assert_eq!(with(json!(motion)).unwrap()["iconMotion"], motion);
+            let longest = format!("{motion}{}", "A".repeat(MAX_ICON_MOTION_BYTES - motion.len()));
+            assert_eq!(with(json!(longest)).unwrap()["iconMotion"], longest);
+            assert!(with(json!(format!("{longest}A"))).is_err());
+        }
+        for no in ["data:image/jpeg;base64,AAAA", "data:image/x-icon;base64,AAAA", "data:text/html,<b>", "icon.gif", "https://a.example/x.gif"] {
+            assert!(with(json!(no)).is_err(), "{no}");
+        }
+        assert!(with(Value::Null).unwrap().get("iconMotion").is_none());
+        // With its still icon, such a row still travels in the event itself.
+        assert!(MAX_ICON_MOTION_BYTES + MAX_ICON_BYTES < MAX_DELTA_BYTES);
+    }
+
+    #[test]
     fn ico_favicons_are_allowed_only_as_bounded_icons() {
         for mime in ["image/x-icon", "image/vnd.microsoft.icon"] {
             let icon = format!("data:{mime};base64,AAABAA==");
@@ -965,6 +1116,49 @@ mod kin_tests {
             (json!({"start": -1, "end": 2}), "start must be a time"),
             (json!({"start": 1, "end": "2"}), "end must be a time"),
             (json!({"start": 1, "end": 1e15}), "end must be a time"),
+        ] {
+            let e = with(bad.clone()).unwrap_err();
+            assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn a_snooze_until_the_page_changes_says_whether_it_has_a_latest_day() {
+        let archived = |v: Value| normalize(&json!({"id":"s", "kind":"item", "title":"Launch", "archived":v}));
+        assert_eq!(archived(json!(true)).unwrap().get("archived"), Some(&json!(true)));
+        assert_eq!(archived(json!(false)).unwrap().get("archived"), None);
+        assert!(archived(json!("yes")).is_err());
+        let with = |c: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"Tickets", "snoozedUntil":1, "snoozeChange":c}));
+        assert_eq!(with(json!({"latest": true, "since": 5})).unwrap().get("snoozeChange"), Some(&json!({"latest": true})));
+        assert_eq!(with(json!({"latest": false})).unwrap().get("snoozeChange"), Some(&json!({"latest": false})));
+        assert_eq!(with(json!(null)).unwrap().get("snoozeChange"), None);
+        for wrong in [json!(true), json!({}), json!({"latest": "yes"})] {
+            assert_eq!(with(wrong).unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        }
+    }
+
+    #[test]
+    fn a_repeating_snooze_is_a_time_on_some_days_or_once_a_month() {
+        let with = |r: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"News", "snoozeRepeat":r}));
+        let kept = |r: Value| with(r).unwrap().get("snoozeRepeat").cloned();
+        assert_eq!(kept(json!({"at": "09:00", "by": "Ben"})), Some(json!({"at": "09:00"})));
+        assert_eq!(kept(json!({"at": "23:59", "days": [5, 1, 1]})), Some(json!({"at": "23:59", "days": [1, 5]})));
+        assert_eq!(kept(json!({"at": "09:00", "days": [0, 1, 2, 3, 4, 5, 6]})), Some(json!({"at": "09:00"})), "all seven is every day");
+        assert_eq!(kept(json!({"at": "09:00", "days": null, "monthDay": 31})), Some(json!({"at": "09:00", "monthDay": 31})));
+        assert_eq!(kept(json!(null)), None);
+        for (bad, says) in [
+            (json!("09:00"), "must be an object"),
+            (json!({}), "at must be a time"),
+            (json!({"at": "9:00"}), "at must be a time"),
+            (json!({"at": "24:00"}), "at must be a time"),
+            (json!({"at": "09:60"}), "at must be a time"),
+            (json!({"at": "0é:0"}), "at must be a time"),
+            (json!({"at": "09:00", "days": []}), "days must be a list"),
+            (json!({"at": "09:00", "days": [7]}), "days must be a list"),
+            (json!({"at": "09:00", "days": 1}), "days must be a list"),
+            (json!({"at": "09:00", "monthDay": 0}), "monthDay must be 1 to 31"),
+            (json!({"at": "09:00", "days": [1], "monthDay": 1}), "not both"),
         ] {
             let e = with(bad.clone()).unwrap_err();
             assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
@@ -1109,10 +1303,7 @@ mod kin_tests {
         assert_eq!(check_entry_kin(&private).unwrap(), None);
     }
 
-    #[test]
-    fn sidebar_upsert_500_emits_inline_delta_and_is_fast() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+    fn install_browser(state: &HostState, dir: &std::path::Path) {
         let manifest: mini_contract::Manifest = serde_json::from_value(json!({
             "schema": "mini.app/1",
             "id": "dev.mini.browser",
@@ -1124,8 +1315,8 @@ mod kin_tests {
         let app = InstalledApp {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
-            dir: dir.path().to_path_buf(),
-            manifest,
+            dir: dir.to_path_buf(),
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1134,6 +1325,31 @@ mod kin_tests {
             installed_at: 1,
         };
         state.store.app_upsert(&app).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_change_just_before_mini_stops_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let running = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+        let state = running.state.clone();
+        install_browser(&state, dir.path());
+        let tab = |title: &str| json!({ "entries": [{ "id": "t_1", "kind": "tab", "title": title, "order": 0 }] });
+        handle(&state, "dev.mini.browser", &Context::default(), "set", &tab("First")).unwrap();
+        handle(&state, "dev.mini.browser", &Context::default(), "upsert", &tab("Last")).unwrap();
+        let key = row_key("dev.mini.browser", &Context::default().workspace);
+        assert!(state.store.kv_get(NAMESPACE, &key).unwrap().is_none(), "written later, not with each change");
+        // `state` is still held here, as a request that hangs would hold it: the stop writes, not only the drop.
+        running.stop().await.unwrap();
+        let row = state.store.kv_get(NAMESPACE, &key).unwrap().unwrap();
+        assert_eq!(row["entries"][0]["title"], "Last");
+        assert!(row["updatedAt"].is_i64());
+    }
+
+    #[test]
+    fn sidebar_upsert_500_emits_inline_delta_and_is_fast() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        install_browser(&state, dir.path());
         let ctx = Context::default();
         let initial: Vec<Value> = (0..500)
             .map(|i| json!({
@@ -1179,5 +1395,46 @@ mod kin_tests {
         let ev_rm = rx.try_recv().unwrap();
         assert_eq!(ev_rm.payload["op"], "remove");
         assert_eq!(ev_rm.payload["ids"], json!(["t_0"]));
+
+        // Every row under it moves up: hundreds of places fit in the event, and each row keeps all else it had.
+        let title = |list: &[Value], id: &str| list.iter().find(|e| e["id"] == id).unwrap()["title"].clone();
+        let before = load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0;
+        let mut patches: Vec<Value> = (1..500).map(|i| json!({ "id": format!("t_{i}"), "order": i - 1 })).collect();
+        patches.remove(0);
+        patches.push(json!({ "id": "t_new", "kind": "tab", "title": "New", "order": 498 }));
+        patches.push(json!({ "id": "t_new2", "kind": "tab", "title": "New", "order": 499 }));
+        let t0 = std::time::Instant::now();
+        let answer = handle(&state, "dev.mini.browser", &ctx, "upsert", &json!({ "entries": patches, "remove": ["t_1", "t_2", "never"] })).unwrap();
+        println!("{{\"bench\":\"rust.sidebar_place_499\",\"ms\":{:.3}}}", t0.elapsed().as_secs_f64() * 1000.0);
+        let ev = rx.try_recv().unwrap();
+        // The list was one short of full: the two new rows fit because one goes. A row both given and taken out stays.
+        assert_eq!(answer, json!({ "count": 500, "removed": 1 }));
+        assert_eq!(ev.payload["op"], "change");
+        assert_eq!(ev.payload["ids"], json!(["t_1"]));
+        assert_eq!(ev.payload["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(ev.payload["places"].as_object().unwrap().len(), 498);
+        assert_eq!(ev.payload["places"]["t_499"], 498.0);
+        let after = load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0;
+        assert_eq!(after.len(), 500);
+        assert_eq!(after.iter().find(|e| e["id"] == "t_499").unwrap()["order"], 498.0);
+        assert_eq!(title(&after, "t_7"), title(&before, "t_7"));
+        {
+            // The sizes kept for the 4 MB limit are still those of the rows.
+            let cache = state.caches.sidebar.lock().unwrap();
+            let bucket = &cache[&("dev.mini.browser".to_string(), ctx.workspace.clone())];
+            let sizes: Vec<usize> = bucket.entries.iter().map(|e| serde_json::to_vec(e).unwrap().len()).collect();
+            assert_eq!(bucket.entry_bytes, sizes);
+            assert_eq!(bucket.total_bytes, sizes.iter().sum::<usize>());
+        }
+
+        // A place for a row the host does not hold is refused, and changes nothing.
+        let lost = json!({ "entries": [{ "id": "t_3", "order": 40 }, { "id": "gone", "order": 3 }] });
+        assert!(handle(&state, "dev.mini.browser", &ctx, "upsert", &lost).is_err());
+        assert_eq!(load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0, after);
+        // Named twice, the last word on a row stands.
+        let twice = json!({ "entries": [{ "id": "t_3", "order": 40 }, { "id": "t_3", "kind": "tab", "title": "Again", "order": 41 }] });
+        handle(&state, "dev.mini.browser", &ctx, "upsert", &twice).unwrap();
+        let row = load(&state, "dev.mini.browser", &ctx.workspace).unwrap().0.into_iter().find(|e| e["id"] == "t_3").unwrap();
+        assert_eq!((row["title"].clone(), row["order"].clone()), (json!("Again"), json!(41.0)));
     }
 }

@@ -1,4 +1,4 @@
-// Look again (Labs), the links on a page: the runtime. Once a tab's page has been read (src/lookAgain.ts, the same reading that
+// Look again, the links on a page: the runtime. Once a tab's page has been read (src/lookAgain.ts, the same reading that
 // keeps its text), the Browser reads the page's links (core/lookAgainLinks.ts LINKS_SCRIPT, read only), reads the Look again index
 // once, and for each link whose page Mini kept in the tab's profile (at most LINK_LOOKUPS) one local read of what it kept
 // (src/lookAgainBar.ts readChange). The pages holding changes the person has not looked at are listed by the address bar

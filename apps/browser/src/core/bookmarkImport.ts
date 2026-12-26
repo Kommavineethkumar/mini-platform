@@ -6,6 +6,7 @@
 //   </DL><p>
 // Pure: a small tag scanner and JSON.parse, no DOM, so it runs anywhere and never executes or loads anything from the file.
 import { addFolder, bookmarkUrlKey } from "./bookmarks";
+import { savedPages } from "./savedPages";
 import type { BookmarksState } from "./types";
 import { hostOf, parseUrl } from "./url";
 
@@ -59,7 +60,7 @@ function attrs(raw: string): Record<string, string> {
   const out: Record<string, string> = {};
   const re = /([a-z_:][a-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(raw))) out[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+  while ((m = re.exec(raw))) out[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
   return out;
 }
 
@@ -119,7 +120,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
   const folderFor = (): string | null => {
     const path = stack.filter((f): f is NonNullable<Frame> => !!f);
     let i = 0;
-    while (i < path.length && path[i]!.container) i++;
+    while (i < path.length && path[i].container) i++;
     return path[i]?.name || null;
   };
 
@@ -128,7 +129,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
   let m: RegExpExecArray | null;
   while ((m = TAG.exec(src))) {
     const close = m[1] === "/";
-    const tag = m[2]!.toLowerCase();
+    const tag = m[2].toLowerCase();
     if (tag === "dl") {
       if (close) stack.pop();
       else { stack.push(pending ?? null); pending = undefined; }
@@ -140,7 +141,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
     const rest = src.slice(TAG.lastIndex);
     const e = end.exec(rest);
     const text = e ? rest.slice(0, e.index) : rest;
-    if (e && e[0].startsWith("</")) TAG.lastIndex += e.index + e[0].length;
+    if (e?.[0].startsWith("</")) TAG.lastIndex += e.index + e[0].length;
     else TAG.lastIndex += e ? e.index : rest.length;
     const at = attrs(m[3] ?? "");
 
@@ -238,6 +239,13 @@ export function parseBookmarkFile(text: string, opts: { existing?: Iterable<stri
   if (/^\uFEFF?\s*\{/.test(text.slice(0, 16))) {
     if (text.length > MAX_INPUT) return empty();
     try { return fromJson(JSON.parse(text.replace(/^\uFEFF/, "")), opts); } catch { /* not JSON after all: try it as a web page below */ }
+  }
+  // Pocket's, Instapaper's and Readwise's lists of saved pages (savedPages.ts).
+  const saved = text.length > MAX_INPUT ? null : savedPages(text);
+  if (saved) {
+    const out = collector(opts);
+    for (const p of saved) out.add(p.url, clean(p.title, MAX_TITLE), clean(p.folder, MAX_FOLDER), [clean(p.folder, MAX_FOLDER)], p.at);
+    return out.done();
   }
   return parseBookmarkHtml(text, opts);
 }

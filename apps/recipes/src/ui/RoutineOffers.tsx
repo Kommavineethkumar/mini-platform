@@ -1,15 +1,16 @@
 // What to begin a routine from. With none yet it is the Routines tab: up to three recipes that suit a schedule, each one press
 // from its routine sheet with the days and time filled in (`suggested`), and the way to all the others. With the lab on
 // (`labsWhen`), the ready-made ones that something starts (../ready/starts.ts) are in the same list, and behind one quiet row
-// where there are routines already.
+// where there are routines already. The ones for what happens in the everyday apps (../ready/happened.ts) need no lab.
 import { Button, Empty, Icon, LinkButton } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Recipe } from "../core";
 import { scheduleThese, usesAgent } from "../gallery";
-import type { Start } from "../ready/starts";
+import { eventWhen } from "../events";
+import type { Happened } from "../ready/happened";
+import { type Start, startWords as ownWords } from "../ready/starts";
 import { scheduleWords } from "../routineWords";
 import { watchesPage } from "../watchPage";
-import { kindWords, whenWords } from "../when";
 import type { ActionInfo } from "./api";
 import { useLab } from "./useLab";
 
@@ -17,8 +18,9 @@ interface Offer { id: string; title: string; says: string; agent: boolean; pick:
 /** In sight before "Show more". */
 const FIRST = 6;
 
-const startWords = ({ when: w, what }: Start): string => (w.on === "file" ? `When ${what ?? kindWords(w.match)} arrives in a folder` : whenWords(w));
-const startOffers = (starts: readonly Start[], pick: (s: Start) => void): Offer[] =>
+export type Begin = Start | Happened;
+const startWords = (s: Begin): string => ("event" in s ? `When ${eventWhen(s.event)}` : ownWords(s));
+const startOffers = <T extends Begin>(starts: readonly T[], pick: (s: T) => void): Offer[] =>
   starts.map((s) => ({ id: s.id, title: s.title, says: startWords(s), agent: usesAgent(s.recipe), pick: () => pick(s) }));
 
 function Offers({ offers }: { offers: readonly Offer[] }) {
@@ -45,7 +47,7 @@ function Offers({ offers }: { offers: readonly Offer[] }) {
   );
 }
 
-export function RoutineOffers({ recipes, actions, starts = [], onOffer, onStart, onBrowse }: { recipes: readonly Recipe[]; actions: readonly ActionInfo[]; /** None with the lab off. */ starts?: readonly Start[]; onOffer: (r: Recipe) => void; onStart?: (s: Start) => void; onBrowse: () => void }) {
+export function RoutineOffers({ recipes, actions, starts = [], onOffer, onStart, onBrowse }: { recipes: readonly Recipe[]; actions: readonly ActionInfo[]; starts?: readonly Begin[]; onOffer: (r: Recipe) => void; onStart?: (s: Begin) => void; onBrowse: () => void }) {
   const watching = useLab("labsPageWatch");
   const offers: Offer[] = [
     ...scheduleThese({ recipes: watching ? recipes : recipes.filter((r) => !watchesPage(r)), actions, routines: [] }).map((r) => ({ id: r.id, title: r.title, says: r.suggested ? scheduleWords(r.suggested) : "", agent: usesAgent(r), pick: () => onOffer(r) })),
@@ -62,12 +64,22 @@ export function RoutineOffers({ recipes, actions, starts = [], onOffer, onStart,
 }
 
 /** The ready-made ones where there are routines: one row, until it is opened. */
-export function StartsFold({ starts, onStart }: { starts: readonly Start[]; onStart: (s: Start) => void }) {
+export function StartsFold({ starts, onStart }: { starts: readonly Begin[]; onStart: (s: Begin) => void }) {
   return (
     <details class="rc-more st-fold">
       <summary>Start from a ready-made one</summary>
       <div class="rc-more-body"><Offers offers={startOffers(starts, onStart)} /></div>
     </details>
+  );
+}
+
+/** The ready-made ones that a search on the Recipes tab found too: each opens the sheet it opens under Routines. */
+export function StartsFound({ starts, onStart }: { starts: readonly Start[]; onStart: (s: Start) => void }) {
+  return (
+    <section class="rc-sec st-found" aria-labelledby="rc-sec-starts">
+      <div class="rc-sec-h"><h2 id="rc-sec-starts">Ready-made routines</h2></div>
+      <Offers offers={startOffers(starts, onStart)} />
+    </section>
   );
 }
 

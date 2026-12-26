@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Address, Message } from "@mini/types";
 import { bodyOf, canCorrect, isOwn, wordsOf } from "./changing";
 import type { Session } from "./session";
+import { forgetUnsent } from "./unsent";
 
 const me = "user:amy" as Address;
 type Msg = Record<string, unknown> & { id: string; seq: number; from: string; body: string };
@@ -43,6 +44,7 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 beforeAll(async () => { await Promise.all([import("./session"), import("./sections/Messages")]); }, 60_000);
 beforeEach(() => {
+  forgetUnsent();
   Object.assign(world, { can: true, refuse: false, asked: [], sent: [], on: {}, list: [msg(1, "user:bea", "Friday or Monday?"), msg(2, "user:amy", "Friday, @{user:bea}"), msg(3, "user:amy", "Which hall?", { subject: "question" }), msg(4, "user:bea", "The small one", { replyTo: "m2" })] });
   document.body.append(root);
 });
@@ -102,6 +104,22 @@ it("keeps the words on Escape or when nothing changed, and keeps the box when th
   expect(root.textContent).toContain("offline");
   await write(" ");
   expect(named("Save")[0]?.disabled).toBe(true);
+});
+
+it("keeps a half-changed message while another conversation is open, and lets it go on Cancel", async () => {
+  await mount();
+  await press(button("m2"));
+  await write("Monday, @Bea Lund, if the hall");
+  act(() => render(null, root));
+  await mount();
+  expect(box()?.value).toBe("Monday, @Bea Lund, if the hall");
+  expect(document.activeElement).not.toBe(box());
+  await press(named("Cancel", root.querySelector(".msg-edit") ?? root)[0]);
+  act(() => render(null, root));
+  await mount();
+  expect(box()).toBeNull();
+  await press(button("m2"));
+  expect(box()?.value).toBe("Friday, @Bea Lund");
 });
 
 it("takes a message back after asking once, and leaves only a line", async () => {

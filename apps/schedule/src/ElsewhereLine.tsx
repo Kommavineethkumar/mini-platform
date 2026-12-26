@@ -1,6 +1,6 @@
 // The line under the header while a search has matches at other times (elsewhere.ts): each is one press from the day it is on.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Chip } from "@mini/kit";
+import { Chip, useMakesRoom } from "@mini/kit";
 import { whenFound } from "./elsewhere";
 import { iconFor } from "./about";
 import type { Occurrence } from "./model";
@@ -23,6 +23,8 @@ export function ElsewhereLine({ found, query, none, now, onGo }: {
     opened.current = false;
     line.current?.querySelectorAll("button")[FEW]?.focus();
   }, [all]);
+  // The chips it brought fade in, and the schedule under the line slides when they take another row.
+  useMakesRoom(line, all ? "all" : "few", all ? `button:nth-of-type(n + ${FEW + 1})` : ":not(*)");
   // One chip more than the few is shown as itself: "1 more" would take its place.
   const shown = found.slice(0, all ? MANY : found.length === FEW + 1 ? FEW + 1 : FEW);
   const rest = found.length - shown.length;

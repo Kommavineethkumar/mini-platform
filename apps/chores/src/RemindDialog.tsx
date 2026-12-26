@@ -1,12 +1,10 @@
 // "Remind me in the morning": a switch and a time. What it may say and when is in remind.ts.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle } from "@mini/kit";
+import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle, textPx } from "@mini/kit";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
+import { saveReminder } from "./reminderAction";
 import { explain } from "./useChores";
-
-/** A time as the person's own clock writes it: "9:00 AM" or "09:00". */
-export const clock = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** The reminder as it is set, here or in Settings, with its place in Mini's schedule kept right while this view is open. */
 export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
@@ -20,17 +18,15 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
     return () => { for (const off of offs) off(); };
   }, []);
   const change = useCallback(async (next: Reminder) => {
-    // On only once Mini has taken it; off whatever Mini says, since the setting alone keeps it silent.
-    if (next.on) await keepReminder(mini.cap, next);
-    await mini.updateSettings({ remind: next.on, remindAt: next.at });
-    if (!next.on) await keepReminder(mini.cap, next).catch(() => {});
+    await saveReminder(next);
     setReminder(next);
   }, []);
   return [reminder, change];
 }
 
 export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /** There are shared chores too, and it says when one waits for this person. */ team: boolean; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(was.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(was.at);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,9 +42,9 @@ export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /*
       <form class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub={`Says how many chores are due${team ? ", and when it is your turn on a shared one. Nothing on other days." : ", and nothing on a day when none is."} Only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
-          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />}
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isClock(at)} describedBy="remind-says" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="remind-says" error={error} />
       </form>
     </Dialog>
   );

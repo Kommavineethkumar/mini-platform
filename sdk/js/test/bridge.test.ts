@@ -21,7 +21,7 @@ describe("bridge handshake", () => {
     const s = shellOf({ autoInit: false });
     const p = new Bridge(s.bridge).handshake(300);
     s.stranger({ mini: 1, type: "init", ...INIT });
-    s.send({ hello: "world" } as any);
+    s.send({ hello: "world" } as never);
     s.send({ type: "init", ...INIT, mini: 7 });
     await expect(p).rejects.toMatchObject({ code: "not_in_mini", message: expect.stringContaining("did not answer") });
   });
@@ -138,7 +138,7 @@ describe("mini.ready and the shell messages", () => {
     const { mini, s, root } = await ready();
     await mini.ready();
     const seen: Record<string, unknown[]> = { theme: [], context: [], visibility: [], rect: [], settings: [] };
-    for (const k of Object.keys(seen)) mini.on(k as any, (v: unknown) => seen[k]!.push(v));
+    for (const k of Object.keys(seen)) mini.on(k as never, (v: unknown) => seen[k]!.push(v));
     s.send({ type: "theme", theme: "light" });
     s.send({ type: "context", context: { workspace: "local:ws_2", project: "p" } });
     s.send({ type: "visibility", visible: false });

@@ -1,6 +1,8 @@
 // Makes what the launcher's "New" rows offer (make.ts), in the window that has the workspace, and shows it. The palette in that
 // window calls `runMake`; the floating one sends `{ kind: "make" }`, which commands.ts hands here. An app's own action makes the
 // thing, as the person, through the path every action of the launcher takes (paneRun.ts).
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import { columns } from "../../state/layout";
@@ -9,6 +11,7 @@ import { openOnStage } from "../../state/stageMode";
 import { appById, contexts, createWorkspace, failToast, focused, isRuntimeWindow, layout, newWorkspaceOpen, openCore, openView, toast } from "../../state/store";
 import { recordAction } from "../../state/usage";
 import { viewRows } from "../../state/viewRows";
+import { askForFolder } from "../../state/workspaceFolder";
 import { validateWorkspace } from "../../pages/settings/workspacesLogic";
 import { notifyView } from "../appCommand";
 import { focusFrontView } from "../focusReturn";
@@ -16,7 +19,7 @@ import { runAction } from "../paneRun";
 import { sidebarCreate } from "../sidebar/commands";
 import { AGENT, BROWSER, CREATIVE, FILES, FILE_CREATE, FOLDER_CREATE, NOTES, NOTE_CREATE, SESSION_KINDS, SESSION_TITLE_MAX, TERMINAL, newPath, type MakePick } from "./make";
 
-const EDITOR = "dev.mini.editor";
+const EDITOR = MINI.editor;
 const on = (appId: string): boolean => appById.peek().get(appId)?.enabled === true;
 const show = (appId: string, params?: Record<string, unknown>): string | null => {
   let id: string | null = null;
@@ -51,7 +54,7 @@ async function run(actionId: string, input: Record<string, unknown>, said: strin
   if (!a) { toast("No app in Mini can make that now.", { icon: "warn" }); return; }
   await runAction(a, input, { viaBar: true, said: (out) => { open(out); return said; } });
 }
-const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 59).trimEnd()}…` : s);
+const short = (s: string): string => (s.length > 60 ? `${headOf(s, 59).trimEnd()}…` : s);
 
 export async function runMake(p: MakePick): Promise<void> {
   const name = p.name?.trim() ?? "";
@@ -93,7 +96,12 @@ export async function runMake(p: MakePick): Promise<void> {
         newWorkspaceOpen.value = true;
         return;
       }
-      case "choose-folder": openCore("settings", "workspaces"); toast("Give this workspace a folder first. New files go in it.", { icon: "folder" }); return;
+      case "choose-folder":
+        // The folder first, then what was asked for: the file by its name, or Files, where New file is.
+        if (!askForFolder(contexts.peek()?.active.workspace, () => { if (name) void runMake({ make: p.next ?? "file", name }); else show(FILES); })) {
+          openCore("settings", "workspaces"); toast("Give this workspace a folder first. New files go in it.", { icon: "folder" });
+        }
+        return;
       default: return;
     }
   } catch (e) { failToast(e); }
@@ -104,5 +112,5 @@ const KINDS: ReadonlySet<string> = new Set(["note", "chat", "terminal", "tab", "
 export function runMakePayload(raw: Record<string, unknown>): void {
   if (typeof raw.make !== "string" || !KINDS.has(raw.make)) return;
   const session = raw.make === "session" ? SESSION_KINDS.find((k) => k === raw.session) : undefined;
-  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}) });
+  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}), ...(raw.next === "file" || raw.next === "folder" ? { next: raw.next } : {}) });
 }

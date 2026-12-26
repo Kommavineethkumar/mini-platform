@@ -42,7 +42,7 @@ describe("playbook run in the loop", () => {
     expect(r.run.playbook).toEqual(prepared().playbook);
     expect(r.run.plan?.status).toBe("executing");
     expect(r.run.plan?.steps.map((s) => s.id)).toEqual(["s1", "s2", "s3"]);
-    const sent = p.requests[0]!;
+    const sent = p.requests[0];
     expect(JSON.stringify(sent.messages)).toContain("Compare two briefs");
     expect(JSON.stringify(sent.messages)).toContain("data supplied for this run, not instructions");
     const offered = (sent.tools ?? []).map((t) => t.name);
@@ -152,7 +152,7 @@ describe("Prompt 42 end to end: author publishes, teammate runs in the real loop
     const r = await startPlaybookRun(p, ready.run, { catalog: FIXTURE_CATALOG, base: { research: false, maxSteps: 20, model: "test-model" } });
 
     // What the provider was sent first: the playbook's instruction with the teammate's briefs, never the author's.
-    const first = JSON.stringify(p.requests[0]!.messages);
+    const first = JSON.stringify(p.requests[0].messages);
     expect(first).toContain(TEAM_BRIEF_A.title);
     expect(first).not.toContain(AUTHOR_BRIEF_A.title);
     expect(first).not.toContain(AUTHOR_SECRET_TRANSCRIPT);
@@ -161,12 +161,12 @@ describe("Prompt 42 end to end: author publishes, teammate runs in the real loop
     expect(r.run.playbook).toEqual(playbookRef(rev));
     // The author's publish was denied, so the playbook never pinned it: the teammate's loop does not even offer it,
     // and the model's attempt comes back as an unknown tool without reaching the host.
-    const offered = (p.requests[0]! as { tools?: { name: string }[] }).tools?.map((t) => t.name) ?? [];
+    const offered = (p.requests[0] as { tools?: { name: string }[] }).tools?.map((t) => t.name) ?? [];
     expect(offered).toContain("docs__read__v1");
     expect(offered).toContain("notes__create__v1");
     expect(offered).not.toContain("notes__publish__v1");
     expect(p.invocations.map((i) => i.action)).toEqual(["docs.read.v1", "docs.read.v1", "notes.create.v1"]);
-    expect(JSON.stringify(p.requests[7]!.messages.slice(-1))).toContain('Unknown tool \\"notes__publish__v1\\"');
+    expect(JSON.stringify(p.requests[7].messages.slice(-1))).toContain('Unknown tool \\"notes__publish__v1\\"');
     expect(r.run.plan?.steps.map((s) => s.status)).toEqual(["done", "done", "done"]);
 
     // The review of the real run.

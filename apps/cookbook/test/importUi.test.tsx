@@ -7,13 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({ host: null as unknown as TestHost, fail: 0, calls: 0 }));
+const h = vi.hoisted(() => ({ host: null as unknown as TestHost, fail: 0, calls: 0, handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (action === "cookbook.import.v1" && ++h.calls === h.fail) throw new Error("Mini is not answering.");
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
   };
-  return { mini: { call, typed: () => ({ call }), on: () => () => undefined, onViewParams: () => () => undefined, ui: { setTitle: () => undefined } } };
+  return { mini: { handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => { delete h.handled[name]; }; }, call, typed: () => ({ call }), on: () => () => undefined, onViewParams: () => () => undefined, ui: { setTitle: () => undefined } } };
 });
 import { App } from "../src/App";
 
@@ -42,6 +42,8 @@ const give = async (...files: [name: string, body: BlobPart][]) => {
   Object.defineProperty(input, "files", { configurable: true, value: files.map(([name, body]) => new File([body], name)) });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
 };
+/** A file handed over by Mini's "Bring something in". */
+const bring = async (name: string, body: BlobPart, id = "1") => { let said: unknown; await act(async () => { said = h.handled["file.bring"]?.({ id, file: new File([body], name) }); }); await settle(); return said; };
 const text = () => document.body.textContent ?? "";
 const dishes = async () => (await h.host.run<{ dishes: { name: string }[] }>(worker, "cookbook.dishes.search.v1", { limit: 1000 })).dishes.map((d) => d.name);
 const recipe = (name: string, over = {}) => ({ "@type": "Recipe", name, recipeIngredient: ["1 egg", "salt"], recipeInstructions: ["Boil."], totalTime: "PT10M", ...over });
@@ -92,4 +94,13 @@ it("exports all dishes, or the open one, and reads its own file back", async () 
   await press(/^Dal/); await press("More"); await press("Export"); await press("To read (Markdown)"); await press("Save recipe");
   expect(names[2]).toBe("Dal.md");
   expect(await saved[2]?.text()).toContain("# Dal\n");
+});
+it("shows a file brought in from Mini in the same window, and adds nothing by itself", async () => {
+  expect(await bring("a.json", JSON.stringify([recipe("Egg"), recipe("Soup")]))).toEqual({ taken: true });
+  expect(text()).toContain("2 dishes to add.");
+  expect(await dishes()).toEqual([]);
+  // the same press asked about twice is one press
+  await press("Cancel");
+  expect(await bring("a.json", JSON.stringify([recipe("Egg")]))).toEqual({ taken: true });
+  expect(text()).not.toContain("to add.");
 });

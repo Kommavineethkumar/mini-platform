@@ -133,6 +133,41 @@ describe("while the meeting runs", () => {
     expect(came()).toEqual(["What came of it: On Monday · You"]);
   });
 
+  it("keeps what is being written when somebody removes what it is about", async () => {
+    lab.talk.rows = [point(1, {}, ben), point(2)];
+    await start();
+    await openEvent();
+    await press("What came of “Point 1”?");
+    await fill(line(), "On Mon");
+    await theirs([{ op: "del", id: pid(1, ben) }]);
+    // As a decision of its own, still open to be finished.
+    expect(line().value).toBe("On Mon");
+    expect(document.activeElement).toBe(line());
+    expect(talk().textContent).toContain("was removed");
+    await fill(line(), "On Monday");
+    await keyDown("Enter");
+    expect(lab.talk.rows.map((r) => (r.value as { text?: string }).text)).toContain("On Monday");
+
+    const field = () => document.querySelector<HTMLInputElement>('.talk [aria-label="Your point"]');
+    await menu("More for “Point 2”", "Edit");
+    await fill(need(field(), "the point"), "My better words");
+    await theirs([{ op: "del", id: pid(2) }]);
+    expect(document.querySelector<HTMLTextAreaElement>(".talk textarea")?.value).toBe("My better words");
+  });
+
+  it("keeps a next step that is being changed when somebody removes it", async () => {
+    lab.talk.rows = [step(1)];
+    await start();
+    await openEvent();
+    await menu("More for “Step 1”", "Edit");
+    await fill(next(), "Call the printer today");
+    await theirs([{ op: "del", id: sid(1) }]);
+    expect(next().value).toBe("Call the printer today");
+    expect(document.activeElement).toBe(next());
+    await keyDown("Enter");
+    expect(steps()[0]).toContain("Call the printer today");
+  });
+
   it("takes an outcome away, and back", async () => {
     lab.talk.rows = [point(1), tick(1), outcome(1, {}, ben)];
     await start();
@@ -250,9 +285,37 @@ describe("a task on the Board", () => {
     expect(made).toEqual([["teamboard.task.create.v1", { title: "Step 1", notes: "From “Planning”, Wed, Feb 7.", assignee: `user:${ben.id}`, due: "2024-02-09" }]]);
     expect(kept(taskId(sid(1)))).toEqual({ state: "made", task: "t1", name: "Rico" });
     expect(said()).toBe("“Step 1” is on the Board.");
-    await press("On the Board: open “Step 1”");
+    await press("On the Board. Open “Step 1”");
     expect(lab.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
     expect(await menu("More for “Step 1”")).toEqual(["Remove"]);
+  });
+
+  it("says how the task stands, for everyone who has the meeting open, and strikes the step through once it is finished there", async () => {
+    let column = "Doing", asked = 0, answers = true;
+    lab.talk.rows = [step(1, { who: { id: ben.id, name: "Ben" }, due: "2024-02-09" }), step(2), { id: taskId(sid(1)), seq: 90, by: ben.id, value: { state: "made", task: "t1", name: "Ben" } } as never];
+    lab.call.mockImplementation(async (action) => {
+      if (action !== "teamboard.tasks.list.v1") return {};
+      asked++;
+      if (!answers) throw new Error("No answer.");
+      return { board: { columns: [{ id: "doing", name: "Doing" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Step 1", column, columnId: column.toLowerCase(), due: "2024-02-12" }] };
+    });
+    await start();
+    expect(asked).toBe(0);
+    await openEvent();
+    expect(button("On the Board: Doing. Open “Step 1”")?.textContent).toBe("On the Board: Doing");
+    expect(steps()).toEqual(["Step 1 · Ben, by Mon, Feb 12", "Step 2 · You"]);
+    // Asked again when the event is opened again; a Board that does not answer changes nothing.
+    await keyDown("Escape");
+    answers = false;
+    await openEvent();
+    expect(asked).toBe(2);
+    expect(button("On the Board: Doing. Open “Step 1”")).toBeTruthy();
+    await keyDown("Escape");
+    answers = true; column = "Done";
+    await openEvent();
+    expect(button("Done on the Board. Open “Step 1”")).toBeTruthy();
+    expect(talk().querySelectorAll(".talk-step-words.done")).toHaveLength(1);
+    expect(kept(`d${sid(1).slice(1)}`)).toBeUndefined();
   });
 
   it("says why when the Board does not take it, and can be tried again", async () => {

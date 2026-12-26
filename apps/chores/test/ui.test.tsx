@@ -11,14 +11,18 @@ import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
+const drawn = vi.hoisted(() => [] as string[]);
+/** The words a row says are made each time it is drawn. */
+vi.mock("../src/days", async (real) => { const days = await real<typeof import("../src/days")>(); return { ...days, spokenDates: (said: string) => { drawn.push(said.split(",")[0] ?? ""); return days.spokenDates(said); } }; });
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.chores" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
     typed: () => ({ call }), call,
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -95,6 +99,32 @@ describe("a chore marked done", () => {
   });
 });
 
+describe("a long list", () => {
+  it("draws only the row that changed again", async () => {
+    for (let i = 0; i < 30; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week", lastDone: "2026-12-20" });
+    await mount();
+    drawn.length = 0;
+    await press("Add chore");
+    await key(await type("What needs doing", "Descale the kettle"), "Enter");
+    expect(group("Due")).toContain("Descale the kettle");
+    expect([...new Set(drawn)]).toEqual(["Descale the kettle"]);
+    drawn.length = 0;
+    await press("Mark Chore 7 done");
+    expect(has("Chore 7, marked done")).toBe(true);
+    expect([...new Set(drawn)]).toEqual(["Chore 7"]);
+  });
+
+  it("does what its list asks for now, from a row that was drawn long ago", async () => {
+    for (const name of ["Sweep", "Mop"]) await run("chores.add.v1", { name, rhythm: "1 week", lastDone: "2026-12-20" });
+    await mount();
+    await press("Mark Sweep done");
+    await press("Mark Mop done");
+    await press("Mop, marked done");
+    expect((await run("chores.last.v1", { name: "Mop" }) as unknown as { total: number }).total).toBe(2);
+    expect(has("Sweep, marked done")).toBe(true);
+  });
+});
+
 describe("first run", () => {
   it("offers one thing to do, and adds a chore with Enter", async () => {
     await mount();
@@ -110,15 +140,44 @@ describe("first run", () => {
     await press("Undo");
     expect(text()).toContain("When did I last do that?");
   });
-  it("asks when a starter was last done instead of guessing", async () => {
+  it("asks when a starter was last done instead of guessing, and the answer adds it", async () => {
     await mount();
     await press("Change the water filter");
-    expect(dialog()?.textContent).toContain("Last done");
-    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === "Today")?.click(); });
-    await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle();
+    expect(text()).toContain("Change the water filter · Every 3 months");
+    expect(text()).toContain("When did you last do it?");
+    await press("Today");
     expect(group("Later")).toContain("Due 24 Mar");
-    expect(text()).toContain("Nothing due");
     expect(text()).toContain("Next: Change the water filter, on 24 Mar");
+  });
+  it("adds one from a line with Enter, says when it is due, and keeps the line for the next one", async () => {
+    await mount(); await settle(20);
+    const field = () => root.querySelector<HTMLInputElement>(".ch-start input");
+    expect(document.activeElement).toBe(field());
+    await key(await type("What needs doing, and how often", "Water the plants every 3 days, last done Monday"), "Enter"); await settle(20);
+    expect(group("Due")).toContain("Water the plants");
+    expect(group("Due")).toContain("Due today");
+    expect(field()?.value).toBe("");
+    expect(document.activeElement).toBe(field());
+    await type("What needs doing, and how often", "Polish the taps weekly"); await press("I don't know");
+    expect(group("Due")).toContain("Polish the taps");
+    // The next time there are chores, and nothing to start with.
+    await act(async () => { render(null, root); }); await mount();
+    expect(field()).toBeNull();
+  });
+  it("says beside the line why it cannot be added, and keeps it", async () => {
+    await mount();
+    await key(await type("What needs doing, and how often", "Water the plants every 900 days"), "Enter");
+    expect(root.querySelector('.ch-start [role="alert"]')?.textContent).toContain("How often can be from 1 to");
+    expect(root.querySelector<HTMLInputElement>(".ch-start input")?.value).toBe("Water the plants every 900 days");
+  });
+  it("is ready to type in when it is asked to start, and leaves a list with chores as it is", async () => {
+    shell.view.params = { startWith: "first" };
+    await mount(); await settle(20);
+    expect(document.activeElement).toBe(root.querySelector(".ch-start input"));
+    await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days" });
+    await act(async () => { render(null, root); }); await mount(); await act(async () => { send("params", { startWith: "first" }); }); await settle(20);
+    expect(root.querySelector(".ch-start")).toBeNull();
+    expect(document.activeElement).toBe(document.body);
   });
   it("keeps what was typed when something is wrong, and says it beside it", async () => {
     await mount();
@@ -128,12 +187,64 @@ describe("first run", () => {
   });
   it("adds several ideas in one press", async () => {
     await mount();
-    await press("Pick from ideas");
+    await press("More ideas");
     for (const n of ["Wash the bed sheets", "Service the car"]) await act(async () => { [...document.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(n))?.querySelector("input")?.click(); });
     await press("Add 2 chores");
     expect(text()).toContain("2 due");
     await press("More"); await press("Ideas");
     expect([...document.querySelectorAll<HTMLInputElement>("label.mini-check input:disabled")]).toHaveLength(2);
+  });
+});
+
+describe("adding from the form", () => {
+  it("reads how often and the last time from the words, and names the chore without them", async () => {
+    await mount();
+    await press("Add chore");
+    const name = await type("What needs doing", "Water the plants every 3 days, last done Monday");
+    expect(dialog()?.textContent).toContain("It is added as “Water the plants”, every 3 days, last done 21 Dec.");
+    expect(dialog()?.querySelector<HTMLInputElement>(".ch-every input")?.value).toBe("3");
+    await key(name, "Enter");
+    expect(group("Due")).toContain("Water the plantsDue today · every 3 days · last done 21 Dec");
+  });
+  it("leaves what was chosen by hand alone, and keeps all the words when that is wanted", async () => {
+    await mount();
+    await press("Add chore");
+    await type("Every how many", "5");
+    await type("What needs doing", "Read the paper daily");
+    expect(dialog()?.querySelector<HTMLInputElement>(".ch-every input")?.value).toBe("5");
+    await press("Keep all of it as the name");
+    expect(dialog()?.textContent).not.toContain("It is added as");
+    await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle();
+    expect(group("Due")).toContain("Read the paper dailyNot done yet · every 5 months");
+  });
+  it("goes back to where it began when the words are taken out again", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Sweep every 2 weeks, done yesterday"); await type("What needs doing", "Sweep");
+    expect(dialog()?.querySelector<HTMLInputElement>(".ch-every input")?.value).toBe("1");
+    expect(dialog()?.textContent).toContain("It starts under Due");
+  });
+  it("stays open for the next one, in the same place, and says what was added", async () => {
+    await mount();
+    await press("Add chore");
+    await press("More details");
+    await type("Place or group", "Garage");
+    await type("What needs doing", "Sweep the floor weekly");
+    await press("Add and start another"); await settle(20);
+    expect(dialog()?.textContent).toContain("Added: Sweep the floor");
+    const name = document.activeElement as HTMLInputElement;
+    expect(name.value).toBe("");
+    await key(await type("What needs doing", "Check the tyres"), "Enter");
+    expect(dialog()).toBeNull();
+    const { chores } = await run("chores.list.v1", {}) as unknown as { chores: { name: string; place: string; rhythm: string }[] };
+    expect(chores.map((c) => `${c.name}, ${c.place}, ${c.rhythm}`).sort()).toEqual(["Check the tyres, Garage, every month", "Sweep the floor, Garage, every week"]);
+  });
+  it("closes without a question once everything typed was added", async () => {
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "Sweep"); await press("Add and start another"); await settle(20);
+    await key(document.activeElement ?? root, "Escape");
+    expect(dialog()).toBeNull();
   });
 });
 
@@ -262,9 +373,46 @@ describe("the list", () => {
     await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
     expect(root.querySelectorAll(".ch-card > li")).toHaveLength(1);
     await type("Search chores", "zzz");
-    expect(text()).toContain("No chores fit");
+    expect(text()).toContain("No chores fit “zzz”");
     await press("Show all");
     expect(root.querySelectorAll(".ch-card > li")).toHaveLength(11);
+  });
+  it("adds what was looked for and is not there, in the place on show", async () => {
+    for (let i = 0; i < 8; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week" });
+    await mount();
+    const places = document.querySelector<HTMLSelectElement>('select[aria-label="Place"]');
+    await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await type("Search chores", "clean the oven");
+    await press("Add “Clean the oven”");
+    await key(await type("What needs doing", "Clean the oven"), "Enter");
+    expect((await run("chores.last.v1", { name: "Clean the oven" }) as unknown as { chore: { place: string } }).chore.place).toBe("Kitchen");
+    expect(text()).toContain("Clean the oven");
+  });
+  it("shows a paused chore that is searched for, without a second press", async () => {
+    for (let i = 0; i < 8; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week" });
+    await mount();
+    await press("More for Service the boiler"); await press("Pause");
+    expect(button("Paused (1)").getAttribute("aria-expanded")).toBe("false");
+    await type("Search chores", "boiler");
+    expect(button("Paused (1)").getAttribute("aria-expanded")).toBe("true");
+    await type("Search chores", "");
+    expect(button("Paused (1)").getAttribute("aria-expanded")).toBe("false");
+  });
+  it("takes a note on what was just marked done, from its message", async () => {
+    await mount();
+    await press("Mark Change the water filter done");
+    await press("Add a note");
+    expect(dialog()?.textContent).toContain("Note on today");
+    await key(await type("Note", "Type C-150"), "Enter");
+    expect(text()).toContain("Note kept: Change the water filter");
+    expect((await run("chores.last.v1", { name: "water" }) as unknown as { history: unknown[] }).history[0]).toEqual({ date: "2026-12-24", note: "Type C-150" });
+  });
+  it("says the day beside words that count from today", async () => {
+    await mount();
+    await press("Change the water filter");
+    expect(dialog()?.querySelector(".ch-state")?.textContent).toBe("Due 3 days ago · Mon 21 Dec");
+    await press("Close"); await press("Service the boiler");
+    expect(dialog()?.querySelector(".ch-state")?.textContent).toBe("Due 1 Nov 2027");
   });
   it("corrects an entry of the history and removes one, with undo", async () => {
     wide = true;
@@ -320,6 +468,14 @@ describe("the list", () => {
 });
 
 describe("bringing in a file", () => {
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await mount();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["Task,Days,Last done\nVacuum,7,2026-12-20\n"], "list.csv") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("1 chore to add.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Chores first." });
+  });
   it("starts on the empty screen, adds a list, and takes it back from the window later", async () => {
     const choose = async (content: string) => {
       const input = document.querySelector<HTMLInputElement>("input[type=file]");
@@ -339,6 +495,7 @@ describe("bringing in a file", () => {
     await press("More"); await press("Import chores");
     expect(words()).toContain("Last import: 1 chore from list.csv");
     await press("Take them back");
+    expect([...document.querySelectorAll(".mini-toast button")].map((b) => b.textContent)).not.toContain("Undo");
     expect(words()).toContain("Took back 1 chore from list.csv.");
     expect(words()).toContain("When did I last do that?");
   });
@@ -352,7 +509,9 @@ describe("the morning reminder", () => {
     expect(plan.entries.size).toBe(0);
     await press("More"); await press("Remind me in the morning");
     expect(dialog()?.textContent).toContain("Only while Mini is open.");
-    await toggle();
+    await type("Time", ""); await press("Save");
+    const time = document.querySelector('[role="dialog"] input[type="time"]');
+    expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);
     await key(await type("Time", "07:30"), "Enter");
     expect(dialog()).toBeNull();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
@@ -367,7 +526,7 @@ describe("the morning reminder", () => {
   it("stays off, and says why, when Mini does not allow it", async () => {
     host.revoke("schedule");
     await mount();
-    await press("More"); await press("Remind me in the morning"); await toggle(); await press("Save");
+    await press("More"); await press("Remind me in the morning"); await press("Save");
     expect(dialog()?.textContent).toContain("Chores is not allowed to use reminders and schedules");
     expect(shell.settings).toEqual({});
   });
@@ -432,5 +591,91 @@ describe("to a screen reader (a11y)", () => {
     expect(dialog()?.querySelectorAll('ul[role="list"] > li')).toHaveLength(1);
     await press("Bring back Mop");
     expect(statuses()).toEqual(["Brought back: Mop"]);
+  });
+  it("reads the history again when the first try failed", async () => {
+    const real = shell.call;
+    shell.call = (a, i) => (a === "chores.last.v1" ? Promise.reject(new Error("Mini was busy.")) : real(a, i));
+    wide = true;
+    await run("chores.add.v1", { name: "Change the water filter", rhythm: "6 months" });
+    await mount();
+    await press("Change the water filter");
+    expect(text()).toContain("The history could not be read");
+    shell.call = real;
+    await press("Try again");
+    expect(text()).not.toContain("could not be read");
+    expect(root.querySelector(".ch-page")?.textContent).toContain("History");
+  });
+  it("says while it is typed that a name is taken, and brings the keyboard to a missing number", async () => {
+    await run("chores.add.v1", { name: "Change the water filter", rhythm: "6 months" });
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "change the WATER filter ");
+    expect(dialog()?.textContent).toContain("You have a chore with this name already.");
+    await type("What needs doing", "Change the air filter");
+    expect(dialog()?.textContent).not.toContain("with this name already");
+    await type("Every how many", "");
+    await key(await type("What needs doing", "Change the air filter"), "Enter");
+    expect(dialog()?.textContent).toContain("Say how often");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Every how many");
+  });
+});
+
+describe("the year", () => {
+  const picture = () => root.querySelector(".ch-page .ch-year");
+  it("shows on a chore's page the days it was done, in words too, and says the usual gap once", async () => {
+    wide = true;
+    const { chore } = await run("chores.add.v1", { name: "Mop", rhythm: "1 week", lastDone: "2026-12-01" });
+    await mount();
+    await press("Mop");
+    expect(picture()?.querySelector("p")?.textContent).toBe("Done once.");
+    for (const date of ["2026-11-10", "2026-11-17", "2026-11-24"]) await run("chores.done.v1", { id: chore.id, date });
+    send("visibility", true); await settle(80);
+    expect(picture()?.querySelector("p")?.textContent).toBe("Done 4 times, usually every week.");
+    expect(picture()?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("When it was done: 3 in November and 1 in December.");
+    expect([...(picture()?.querySelectorAll("i[data-done]") ?? [])].map((i) => i.getAttribute("title"))).toEqual(["10 November 2026", "17 November 2026", "24 November 2026", "1 December 2026"]);
+    expect(root.querySelector(".ch-page")?.textContent).not.toContain("Really done");
+  });
+  it("shows months for a chore done rarely, and no picture for one with no days", async () => {
+    wide = true;
+    await run("chores.add.v1", { name: "Service the boiler", rhythm: "1 year", lastDone: "2026-03-01" });
+    await run("chores.add.v1", { name: "Sweep the attic", rhythm: "1 year" });
+    await mount();
+    await press("Service the boiler");
+    expect([...(picture()?.querySelectorAll(".ch-month") ?? [])].map((m) => m.textContent).join(" ")).toBe("Jan Feb 1Mar Apr May Jun Jul Aug Sep Oct Nov Dec");
+    await press("Sweep the attic");
+    expect(root.querySelector(".ch-page h3")?.textContent).toBe("History");
+    expect(picture()).toBeNull();
+  });
+  it("shows every chore from the More menu, another year, and opens one from there with the keyboard", async () => {
+    const mop = await run("chores.add.v1", { name: "Mop", rhythm: "1 week", lastDone: "2026-11-24" });
+    await run("chores.done.v1", { id: mop.chore.id, date: "2026-12-01" });
+    await run("chores.add.v1", { name: "Service the boiler", rhythm: "1 year", lastDone: "2025-03-01" });
+    await run("chores.add.v1", { name: "Air the beds", rhythm: "1 week", lastDone: "2026-12-20" });
+    await mount();
+    await press("More"); await press("The year");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Done 3 times in 2026, across 2 chores.");
+    expect(dialog()?.querySelector(".ch-yr-sums")?.getAttribute("aria-label")).toBe("All together: 1 in November, 2 in December");
+    expect(has("Mop, done 2 times: 1 in November and 1 in December")).toBe(true);
+    button("Air the beds, done once").focus();
+    await key(button("Air the beds, done once"), "ArrowDown");
+    expect(nameOf(document.activeElement as Element)).toContain("Mop, done 2 times");
+    await press("No dates in 2026 (1)");
+    expect(has("Service the boiler")).toBe(true);
+    await press("2025");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Done once in 2025.");
+    await press("Service the boiler, done once");
+    expect(dialog()?.textContent).toContain("History");
+    expect(dialog()?.textContent).toContain("Service the boiler");
+  });
+  it("says what to do when nothing has a date yet, and reads again after a failure", async () => {
+    await run("chores.add.v1", { name: "Mop", rhythm: "1 week" });
+    await mount();
+    const real = shell.call;
+    shell.call = (a, i) => (a === "chores.year.v1" ? Promise.reject(new Error("Mini was busy.")) : real(a, i));
+    await press("More"); await press("The year");
+    expect(dialog()?.textContent).toContain("Mini was busy.");
+    shell.call = real;
+    await press("Try again");
+    expect(dialog()?.textContent).toContain("No dates yet");
   });
 });

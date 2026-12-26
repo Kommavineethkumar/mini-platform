@@ -6,10 +6,10 @@ import { byteCapacity, encodeQr, formatBits, functionModules, maskAt, pickVersio
 // GF(256) with the QR polynomial, by exp/log tables (the encoder multiplies bitwise: a different implementation).
 const EXP = new Array<number>(512);
 const LOG = new Array<number>(256);
-{ let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; } for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]!; }
-const mul = (a: number, b: number) => (a === 0 || b === 0 ? 0 : EXP[LOG[a]! + LOG[b]!]!);
+{ let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; } for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]; }
+const mul = (a: number, b: number) => (a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]]);
 /** The codeword polynomial (highest degree first) evaluated at α^i. Zero for every i < ec when the block is valid. */
-function syndrome(cw: number[], i: number): number { let y = 0; const a = EXP[i]!; for (const c of cw) y = mul(y, a) ^ c; return y; }
+function syndrome(cw: number[], i: number): number { let y = 0; const a = EXP[i]; for (const c of cw) y = mul(y, a) ^ c; return y; }
 
 const BLOCKS: Record<number, { ec: number; data: number[] }> = {
   1: { ec: 7, data: [19] }, 2: { ec: 10, data: [34] }, 3: { ec: 15, data: [55] }, 4: { ec: 20, data: [80] }, 5: { ec: 26, data: [108] },
@@ -17,7 +17,7 @@ const BLOCKS: Record<number, { ec: number; data: number[] }> = {
 };
 
 function readFormat(q: QrCode): number {
-  const m = q.modules, b = (x: number, y: number) => (m[y]![x] ? 1 : 0);
+  const m = q.modules, b = (x: number, y: number) => (m[y][x] ? 1 : 0);
   let bits = 0;
   const seq: [number, number][] = [];
   for (let i = 0; i <= 5; i++) seq.push([8, i]);
@@ -29,8 +29,8 @@ function readFormat(q: QrCode): number {
 function readFormatCopy(q: QrCode): number {
   const m = q.modules, n = q.size;
   let bits = 0;
-  for (let i = 0; i < 8; i++) bits |= (m[8]![n - 1 - i] ? 1 : 0) << i;
-  for (let i = 8; i < 15; i++) bits |= (m[n - 15 + i]![8] ? 1 : 0) << i;
+  for (let i = 0; i < 8; i++) bits |= (m[8][n - 1 - i] ? 1 : 0) << i;
+  for (let i = 8; i < 15; i++) bits |= (m[n - 15 + i][8] ? 1 : 0) << i;
   return bits;
 }
 
@@ -44,25 +44,25 @@ function decode(q: QrCode): string {
       for (let j = 0; j < 2; j++) {
         const x = right - j;
         const y = ((right + 1) & 2) === 0 ? q.size - 1 - vert : vert;
-        if (fn[y]![x]) continue;
-        bits.push((q.modules[y]![x]! !== maskAt(q.mask, x, y)) ? 1 : 0);
+        if (fn[y][x]) continue;
+        bits.push((q.modules[y][x] !== maskAt(q.mask, x, y)) ? 1 : 0);
       }
     }
   }
-  const { ec, data } = BLOCKS[q.version]!;
+  const { ec, data } = BLOCKS[q.version];
   const total = data.reduce((a, b) => a + b, 0) + ec * data.length;
   const cw: number[] = [];
   for (let i = 0; i < total; i++) cw.push(bits.slice(i * 8, i * 8 + 8).reduce((n, b) => (n << 1) | b, 0));
   const blocks = data.map(() => [] as number[]);
   let k = 0;
   const maxData = Math.max(...data);
-  for (let i = 0; i < maxData; i++) data.forEach((len, bi) => { if (i < len) blocks[bi]!.push(cw[k++]!); });
+  for (let i = 0; i < maxData; i++) data.forEach((len, bi) => { if (i < len) blocks[bi].push(cw[k++]); });
   const dataBlocks = blocks.map((b) => [...b]);
-  for (let i = 0; i < ec; i++) blocks.forEach((b) => b.push(cw[k++]!));
+  for (let i = 0; i < ec; i++) blocks.forEach((b) => b.push(cw[k++]));
   for (const b of blocks) for (let i = 0; i < ec; i++) expect(syndrome(b, i), `syndrome ${i}`).toBe(0);
   const stream = dataBlocks.flat().flatMap((byte) => Array.from({ length: 8 }, (_, i) => (byte >>> (7 - i)) & 1));
   let p = 0;
-  const take = (n: number) => { let v = 0; for (let i = 0; i < n; i++) v = (v << 1) | stream[p++]!; return v; };
+  const take = (n: number) => { let v = 0; for (let i = 0; i < n; i++) v = (v << 1) | stream[p++]; return v; };
   expect(take(4)).toBe(0b0100);
   const len = take(q.version < 10 ? 8 : 16);
   return new TextDecoder().decode(new Uint8Array(Array.from({ length: len }, () => take(8))));
@@ -72,7 +72,7 @@ function expectFinder(q: QrCode, x0: number, y0: number) {
   for (let dy = 0; dy < 7; dy++) {
     for (let dx = 0; dx < 7; dx++) {
       const d = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
-      expect(q.modules[y0 + dy]![x0 + dx], `finder ${x0},${y0} at ${dx},${dy}`).toBe(d !== 2);
+      expect(q.modules[y0 + dy][x0 + dx], `finder ${x0},${y0} at ${dx},${dy}`).toBe(d !== 2);
     }
   }
 }
@@ -103,10 +103,10 @@ describe("QR encoder", () => {
       expectFinder(q, q.size - 7, 0);
       expectFinder(q, 0, q.size - 7);
       // Separators are light.
-      for (let i = 0; i < 8; i++) { expect(q.modules[7]![i]).toBe(false); expect(q.modules[i]![7]).toBe(false); }
+      for (let i = 0; i < 8; i++) { expect(q.modules[7][i]).toBe(false); expect(q.modules[i][7]).toBe(false); }
       // Timing patterns alternate between the finders.
-      for (let i = 8; i < q.size - 8; i++) { expect(q.modules[6]![i]).toBe(i % 2 === 0); expect(q.modules[i]![6]).toBe(i % 2 === 0); }
-      expect(q.modules[q.size - 8]![8]).toBe(true); // dark module
+      for (let i = 8; i < q.size - 8; i++) { expect(q.modules[6][i]).toBe(i % 2 === 0); expect(q.modules[i][6]).toBe(i % 2 === 0); }
+      expect(q.modules[q.size - 8][8]).toBe(true); // dark module
     }
   });
 
@@ -123,8 +123,8 @@ describe("QR encoder", () => {
     const vb = versionBits(big.version);
     for (let i = 0; i < 18; i++) {
       const a = big.size - 11 + (i % 3), b = Math.floor(i / 3);
-      expect(big.modules[b]![a]).toBe(((vb >>> i) & 1) === 1);
-      expect(big.modules[a]![b]).toBe(((vb >>> i) & 1) === 1);
+      expect(big.modules[b][a]).toBe(((vb >>> i) & 1) === 1);
+      expect(big.modules[a][b]).toBe(((vb >>> i) & 1) === 1);
     }
   });
 

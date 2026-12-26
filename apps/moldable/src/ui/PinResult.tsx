@@ -1,6 +1,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { Banner, Button, Dialog, ErrorNote, Spinner } from "@mini/kit";
 import { cutSaid, entryOf, secretIn, type PinEntry } from "../core/pins";
+import { answersMark } from "../core/questions";
 import type { Session } from "../core/session";
 import { PinnedCopy, useDrawn } from "./Pins";
 import type { DoneRun } from "./snippetRuns";
@@ -20,7 +21,7 @@ interface Props {
 /** Shows exactly what goes to the team, before anything leaves this device: what is drawn here is what is sent. */
 export function PinResult({ run, session, team, offline, again, onPin, onClose }: Props) {
   const spec = useDrawn(run, session);
-  const goes = useMemo(() => spec && entryOf(spec, run.source), [spec, run]);
+  const goes = useMemo(() => spec && entryOf(spec, run.source, answersMark(run.used)), [spec, run]);
   const secret = useMemo(() => spec && secretIn(spec), [spec]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -35,11 +36,12 @@ export function PinResult({ run, session, team, offline, again, onPin, onClose }
     <Dialog title={again ? "Replace my pin" : "Pin this result"} width={560} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !goes || !!secret} onClick={() => void pin()}>{again ? "Replace my pin" : "Pin the result"}</Button></>}>
       <div class="sf-share">
-        <p class="sf-p">Everyone in {team} sees this copy under the snippet. It stays as it is when you run the script again.{again && " It takes the place of the one you pinned before."}</p>
+        <p class="sf-p" data-tells>Everyone in {team} sees this copy under the snippet. It stays as it is when you run the script again.{again && " It takes the place of the one you pinned before."}</p>
         {goes ? <PinnedCopy copy={goes} label="What everyone sees" /> : <p class="sf-muted" role="status"><Spinner size={12} /> Drawing it…</p>}
         <dl class="sf-goes">
           <dt>Shared</dt><dd>What you see above, as words and numbers{cut && `: ${cut[0]?.toLowerCase()}${cut.slice(1)}`}</dd>
           <dd>Your name, as the person who pinned it</dd>
+          {goes?.given && <dd>Which answers on the page it was made with, to say when they change</dd>}
           <dt>Not shared</dt><dd>The files your scripts read</dd>
           {cut && <dd>The rest of the result</dd>}
           {run.value !== undefined && run.printed.length > 0 && <dd>The lines the script printed</dd>}

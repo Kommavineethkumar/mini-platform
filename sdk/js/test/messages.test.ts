@@ -41,7 +41,7 @@ function fakePortal() {
       if (!self.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
       const [p = "", query = ""] = path.split("?");
       const q = new URLSearchParams(query);
-      if (self.gone.has(q.get("org") ?? "")) throw new MiniApiError("upstream_error", "Not connected to the portal of this organization.", 502);
+      if (self.gone.has(q.get("org") ?? "")) throw new MiniApiError("upstream_error", "Not connected to the portal of this organisation.", 502);
       if (p === "/api/v1/messages/conversations" && method === "POST") {
         self.posts.push({ path: p, body });
         // the portal's title limit (crates/mini-portal/src/service/messages.rs MAX_TITLE_CHARS)
@@ -93,6 +93,7 @@ function setup(opts: { kv?: ReturnType<typeof fakeKv>; portal?: ReturnType<typeo
   const portal = opts.portal ?? fakePortal();
   const listeners = new Map<string, Set<(e: MiniEvent) => void>>();
   let n = 0;
+  const waits: number[] = [];
   const target = { account: "acc_1", org: "org_1", self: ME };
   const messages = makeMessages({
     kv, request: (method, path, body) => portal.request(method, path, body),
@@ -100,10 +101,11 @@ function setup(opts: { kv?: ReturnType<typeof fakeKv>; portal?: ReturnType<typeo
     hostEvent: (type, cb) => { const s = listeners.get(type) ?? new Set(); s.add(cb); listeners.set(type, s); return () => { s.delete(cb); }; },
     newId: () => `${opts.ids ?? "c"}_${++n}`,
     now: opts.now ?? (() => 1000),
+    waits: (count) => { waits.push(count); },
   });
   const hostEmit = (type: string, payload: Record<string, unknown>) => listeners.get(type)?.forEach((cb) => cb({ type, at: 1, ...payload }));
   const queued = () => (kv.store.get(MESSAGES_QUEUE_KEY) as QueuedSend[] | undefined) ?? [];
-  return { kv, portal, messages, hostEmit, queued, target };
+  return { kv, portal, messages, hostEmit, queued, target, waits };
 }
 
 const bodies = (ms: ChatMessage[]) => ms.map((m) => `${m.body}${m.pending ? "…" : ""}`);
@@ -287,6 +289,21 @@ describe("mini.messages offline queue", () => {
     expect(a.queued()).toEqual([]);
   });
 
+  it("keeps both messages when two windows queue one at the same moment, also after both are closed", async () => {
+    const kv = fakeKv();
+    // Every call takes a moment on its way to the host, as in the app.
+    const slow = <F>(f: F): F => (async (...a: unknown[]) => { await tick(); const r = await (f as (...a: unknown[]) => Promise<unknown>)(...a); await tick(); return r; }) as F;
+    kv.get = slow(kv.get.bind(kv)); kv.set = slow(kv.set.bind(kv)); kv.compareExchange = slow(kv.compareExchange.bind(kv));
+    const portal = fakePortal();
+    portal.add("cnv_1");
+    portal.up = false;
+    const a = setup({ kv, portal, ids: "a" }), b = setup({ kv, portal, ids: "b" });
+    const [fromA, fromB] = await Promise.all([a.messages.open("cnv_1").send({ body: "see you at six" }), b.messages.open("cnv_1").send({ body: "bring the keys" })]);
+    expect([fromA.pending, fromB.pending]).toEqual([true, true]);
+    // Both said "waiting to send". Mini is closed; the next start finds both.
+    expect(a.queued().map((i) => i.body).sort()).toEqual(["bring the keys", "see you at six"]);
+  });
+
   it("drops a send the portal refuses for good and reports it; the sends behind it still go", async () => {
     const t = setup();
     t.portal.add("cnv_1");
@@ -337,6 +354,40 @@ describe("mini.messages offline queue", () => {
     expect(r.pending).toBe(true);
     await tick();
     expect(t.portal.attempts).toBe(tries);
+  });
+});
+
+describe("mini.messages when this computer cannot keep the queue", () => {
+  it("gives an unsent message back to its sender when storage is full, never calling it waiting", async () => {
+    const { kv, portal, messages, queued } = setup();
+    portal.add("cnv_1");
+    portal.up = false;
+    const { set, compareExchange } = kv;
+    kv.set = kv.compareExchange = async () => { throw new MiniApiError("internal", "database or disk is full"); };
+    const h = messages.open("cnv_1");
+    await expect(h.send({ body: "the only copy" })).rejects.toThrow(/storage/);
+    expect(queued()).toEqual([]);
+    expect(await messages.pending()).toEqual([]);
+    // Room again: the next one waits as usual, and the one given back is not sent behind the person's back.
+    Object.assign(kv, { set, compareExchange });
+    expect(bodies([await h.send({ body: "second" })])).toEqual(["second…"]);
+    expect(queued().map((i) => i.body)).toEqual(["second"]);
+    portal.up = true;
+    await messages.flush();
+    expect(portal.sent()).toEqual(["second"]);
+  });
+
+  it("does not write over waiting messages it could not read", async () => {
+    const kv = fakeKv();
+    const waiting = { k: "message", clientId: "old_1", conversation: "cnv_1", body: "waiting since yesterday", at: 1000, target: { account: "acc_1", org: "org_1" } };
+    kv.store.set(MESSAGES_QUEUE_KEY, [waiting]);
+    const get = kv.get;
+    kv.get = (async () => { throw new MiniApiError("timeout", "No answer."); }) as typeof kv.get;
+    const { portal, messages, queued } = setup({ kv });
+    portal.add("cnv_1");
+    await messages.open("cnv_1").send({ body: "new" });
+    kv.get = get;
+    expect(queued()).toEqual([waiting]);
   });
 });
 
@@ -404,8 +455,8 @@ describe("mini.messages delivery", () => {
     const held = new Promise<void>((r) => { release = r; });
     const request = t.portal.request;
     let gets = 0;
-    t.portal.request = async (method: string, path: string, body?: any) => {
-      if (method === "GET" && gets++ === 0) { const answer = await request(method, path, body); await held; return answer as any; }
+    t.portal.request = async (method: string, path: string, body?: unknown) => {
+      if (method === "GET" && gets++ === 0) { const answer = await request(method, path, body); await held; return answer as never; }
       return request(method, path, body);
     };
     const big = t.portal.store("cnv_1", { body: "y".repeat(9000) });
@@ -428,6 +479,36 @@ describe("mini.messages delivery", () => {
     t.hostEmit("portal.message.created", { data: { conversation: "cnv_1", seq: 251, kind: "channel" } });
     await vi.waitFor(() => expect(seen.length).toBe(250));
     expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual(Array.from({ length: 250 }, (_, i) => i + 2));
+  });
+
+  it("sends what waits as soon as the portal's feed is open again, not when the back-off ends", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    t.portal.up = false;
+    await t.messages.open("cnv_1").send({ body: "waits" });
+    t.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: false });
+    t.portal.up = true;
+    await tick();
+    expect(t.queued()).toHaveLength(1); // a feed that stopped says nothing about when to send
+    t.hostEmit("portal.feed", { account: "acc_1", orgId: "org_1", open: true });
+    await vi.waitFor(() => expect(t.queued()).toEqual([]));
+    expect(t.portal.sent()).toEqual(["waits"]);
+  });
+
+  it("says how many wait while the portal is out of reach, and 0 once they went out, also from the next run", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const chat = t.messages.open("cnv_1");
+    await chat.send({ body: "goes at once" });
+    await vi.waitFor(() => expect(t.waits).toEqual([0])); // a send on its way is not one that waits
+    t.portal.up = false;
+    await chat.send({ body: "one" });
+    await chat.send({ body: "two" });
+    await vi.waitFor(() => expect(t.waits).toEqual([0, 1, 2]));
+    t.portal.up = true;
+    const next = setup({ kv: t.kv, portal: t.portal });
+    await vi.waitFor(() => expect(next.queued()).toEqual([]));
+    await vi.waitFor(() => expect(next.waits.at(-1)).toBe(0));
   });
 
   it.each(["portal.resync", "hello", "events.lagged"])("a loaded empty conversation catches up on %s and a later gap", async (signal) => {
@@ -456,7 +537,7 @@ describe("mini.messages delivery", () => {
     expect(c.names?.["user:u2"]).toBe("u2");
     const after = await t.messages.open("cnv_1").members({ remove: ["bot:u1/triage"] });
     expect(after.members.sort()).toEqual(["user:u1", "user:u2"]);
-    await expect(t.messages.open("cnv_1").members({ add: ["u3" as any] })).rejects.toThrow(/add\[0\]/);
+    await expect(t.messages.open("cnv_1").members({ add: ["u3" as never] })).rejects.toThrow(/add\[0\]/);
   });
 
   it("mail creates its conversation and sends, both on retry keys, also from the queue", async () => {
@@ -481,8 +562,8 @@ describe("mini.messages delivery", () => {
     await expect(chat.send({ body: "é".repeat(8 * 1024 + 1) })).rejects.toThrow(/at most 16 KB/);
     await expect(chat.send({ body: "  " })).rejects.toThrow(/Write a message/);
     await expect(chat.send({ body: "x", subject: "s".repeat(257) })).rejects.toThrow(/subject/);
-    await expect(chat.send({ body: "x", from: "u1" as any })).rejects.toThrow(/from must be/);
-    await expect(t.messages.mail.send({ to: ["bot:u2"] as any, subject: "s", body: "x" })).rejects.toThrow(/to\[0\]/);
+    await expect(chat.send({ body: "x", from: "u1" as never })).rejects.toThrow(/from must be/);
+    await expect(t.messages.mail.send({ to: ["bot:u2"] as never, subject: "s", body: "x" })).rejects.toThrow(/to\[0\]/);
     await expect(t.messages.mail.send({ to: [], subject: "s", body: "x" })).rejects.toThrow(/at least one/);
     expect(t.queued()).toEqual([]);
   });
@@ -532,7 +613,7 @@ describe("mini.messages.at", () => {
     t.portal.add("cnv_1");
     const paths: string[] = [];
     const request = t.portal.request.bind(t.portal);
-    t.portal.request = async <R,>(method: string, path: string, body?: any): Promise<R> => {
+    t.portal.request = async <R,>(method: string, path: string, body?: unknown): Promise<R> => {
       paths.push(`${method} ${path}`);
       // the lists are not in the fake portal: an empty one says where the call went
       if (method === "GET" && /\/(conversations|mailbox)\?/.test(path)) return { conversations: [], mail: [] } as R;

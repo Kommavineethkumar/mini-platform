@@ -17,7 +17,7 @@ import { roleName } from "./aboutModel";
 import { useAction, useLoad } from "../common/hooks";
 import { Code, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { activeOrgName, CellName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { readDevMode, setDevMode } from "../../state/developerMode";
 import { askConfirmDevOn } from "./developerModeSection";
 import { RISKS, statusLine, TURNS_ON } from "../../state/developerModeLogic";
@@ -50,9 +50,9 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
           <div><b style={{ fontWeight: "var(--fw-semibold)" }}>What it turns on</b></div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>{TURNS_ON.map((t) => <li>{t}</li>)}</ul>
           <div><b style={{ fontWeight: "var(--fw-semibold)" }}>What it risks.</b> {RISKS}</div>
-          <div>Turning it on restarts the Chromium engine, if it is running. Its open pages reload and its sign-ins are kept. Turning it off restarts it again, without the inspector connection. Your organization can lock this off.</div>
+          <div>Turning it on restarts the Chromium engine, if it is running. Its open pages reload and its sign-ins are kept. Turning it off restarts it again, without the inspector connection. Your organisation can lock this off.</div>
         </div>}
-        control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info || !info.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
+        control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info?.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
       <ErrorNote error={act.error ?? mode.error} />
     </SettingGroup>
   );
@@ -188,9 +188,9 @@ export function Developer(props: PageProps) {
             columns={[
               { key: "n", title: "App", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b> },
               { key: "i", title: "ID", render: (a) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{a.id}</span> },
-              { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
+              { key: "v", title: "Version", render: (a) => <span class="num"><CellName>Version</CellName>{a.version}</span> },
               { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="progress">Dev</Pill> : <span title={capital(sourceText(a.source))}>{sourceShort(a.source)}</span>) },
-              { key: "h", title: "SHA-256", render: (a) => <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{a.sha256.slice(0, 10)}</span> },
+              { key: "h", title: "SHA-256", render: (a) => <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}><CellName>SHA-256</CellName>{a.sha256.slice(0, 10)}</span> },
             ]} />
         </div>
       </SettingGroup>

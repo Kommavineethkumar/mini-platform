@@ -1,9 +1,15 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
-import { CAPTION_H, CAPTION_SIZE, drawPicture, pictureOf } from "./pictures";
+import { partOf } from "./parts";
+import { CAPTION_H, CAPTION_SIZE, drawPicture, PICTURE_KIND, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
+import { codeOf, drawCode } from "./codemap/look";
+import { hintOf, saidOf } from "./codemap/looked";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
-import { ARROW, arrowhead, type ConnectorPath } from "./connector";
+import type { ConnectorPath } from "./connector";
+import { curveBetweenMarks, type Curve } from "./curve";
+import { LINE_PX, SHADOW, dashOf, edgeDash, edgePx, hasShadow, isSheer, lineDashOf, linePx, markOf, radiusOf, sheerAlpha } from "./drawStyle";
+import { markInset, markParts, markSize } from "./marks";
 import { FLOW_HUSH } from "./flow";
 import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
@@ -16,8 +22,11 @@ import { markFits, nameLimit } from "./frameStands";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
-import { drawThing, THING_ROUND, type ThingsNow } from "./thingDraw";
+import { THING_ROUND, thingPaint, type ThingsNow } from "./thingDraw";
+import { stampFrame, stampThing } from "./thingStamp";
 import { thingKey, thingOf } from "./things";
+import { pageOf } from "./pages/page";
+import { drawPage, type PagesNow } from "./pages/pageDraw";
 import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
@@ -25,15 +34,36 @@ import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
+import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
+import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLayout";
+import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
+import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
+import { layoutOf, tableOf } from "./table";
+import { drawArt, isArtKind } from "./art";
+import { innerOf, isMoreKind, MORE_KINDS, outlineOf, wordBox, type MoreKind } from "./moreShapes";
+import { traceSegs } from "./segs";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
+import { isStack, stackOf } from "./autoStack";
+import type { Rubbed } from "./ink/inkEdits";
+import { drawHeld, drawInk, drawParts, GOING_ALPHA, type HeldStroke } from "./ink/paint";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
-  ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
+  /** The board's ground as a colour that hides what is under it: behind a connector's words, inside a handle, words on a dark pill. */
+  ground: string;
+  /** What the board itself is painted with when it is not `ground`: nothing at all under Liquid Glass, where the glass shows through. */
+  stage?: string;
+  ink: string; muted: string; accent: string; sel: string; font: string;
+  /** What waits for the person (`--warn-wash`, `--warn`); without it the colour of work in progress. */
+  warn?: { fill: string; stroke: string };
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
+  /** The colours words can have (wordStyle.ts), dark enough to read on the board and on every fill; without them words are in the plain ink. */
+  inks?: Record<Ink, string>;
+  /** The face code is set in (codemap/look.ts). */
+  mono?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
   hair?: string;
   /** The soft shade (`--scrim-picker`) under a sticky and under a shape in hand; without it the board is drawn flat. */
@@ -49,7 +79,13 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
 
-export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
+/** The theme's colour for each of the inks words can have. */
+export const INK_TOKENS: Record<Ink, string> = { muted: "--muted", danger: "--danger-ink", warn: "--warn-ink", ok: "--ok-ink", progress: "--progress-ink", private: "--private" };
+
+export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[]; /** The cell of a table they are in, by "row.column". */ cell?: { id: ShapeId; cell: string } | null }
+
+/** What an empty stack says in itself. */
+const EMPTY_STACK = "Drop items here";
 
 export interface Scene {
   layout: Layout;
@@ -63,7 +99,7 @@ export interface Scene {
    * A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. Once let
    * go, the same dashed line fades (`alpha`, 0..1) as the drawn connector grows over it, so the line never pulls back.
    */
-  link?: { path: ConnectorPath | null; over: ShapeId | null; alpha?: number } | null;
+  link?: { path: ConnectorPath | null; over: ShapeId | null; alpha?: number; /** How it will be drawn once it is on the board (styling.ts `lastLine`). */ look?: Partial<Connector> } | null;
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
@@ -71,6 +107,8 @@ export interface Scene {
   groupHandles?: boolean;
   /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
   under?: ShapeId | null;
+  /** The places that wait in a stack for what is in hand (autoStack.ts), each in its frame's own space. Live board only. */
+  slots?: readonly { into: ShapeId; box: Rect }[];
   /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
@@ -81,6 +119,8 @@ export interface Scene {
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
+  /** How far the checklists in each frame are, said after its name (checklist.ts). */
+  checked?: ReadonlyMap<ShapeId, Checked>;
   /** Frames with a mark beside their name (FrameState.tsx): the name ends early enough to leave it room. */
   marked?: ReadonlySet<ShapeId>;
   /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
@@ -93,6 +133,8 @@ export interface Scene {
   measure?: readonly Guide[];
   /** Things of other apps (things.ts): how each card's thing is now. Left out, a card shows only what the board holds: a picture for the Agent, an earlier version. */
   things?: ThingsNow | null;
+  /** The web pages on the board (pages/useBoardPages.tsx): their pictures, and the one the person is at. */
+  pages?: PagesNow | null;
   /** Dot vote (Labs, vote.ts): the dots on each shape, and once shown the counts. */
   votes?: readonly VoteMark[];
   /** Focus a frame (Labs, focus.ts): the frame and what it holds, drawn at full strength; the rest at `alpha`. */
@@ -141,6 +183,10 @@ export interface Scene {
   aim?: TimelineAim | null;
   /** Keeping the board in step (Labs, boardInStep.ts): parts just brought in from the app, outlined in the accent as it fades (1 to 0). Live board only. */
   lit?: ReadonlyMap<ShapeId, number>;
+  /** Strokes on their way, mine and everybody else's, which are not on the board yet (ink/useInk.ts). Live board only. */
+  strokes?: readonly HeldStroke[];
+  /** What an eraser in hand has rubbed out so far: drawings that will go are faint, and the others are what is left of them. Live board only. */
+  rubbed?: Rubbed | null;
 }
 
 /** The flow from the selection as drawn this frame. */
@@ -269,9 +315,11 @@ export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
 /** Adds one kind's outline to the current path. */
 export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
+/** The library's shapes (moreShapes.ts), each by its own outline. */
+const MORE_OUTLINES = Object.fromEntries(MORE_KINDS.map((k) => [k, (g: CanvasRenderingContext2D, r: Rect) => traceSegs(g, outlineOf(k, r.w, r.h), r.x, r.y)])) as Record<MoreKind, Outline>;
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box,
+  rect: box, text: box, frame: box, sticky: box, table: box, drawing: box, icon: box, sticker: box, ...MORE_OUTLINES,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -295,9 +343,10 @@ export const OUTLINES: Record<BoxKind, Outline> = {
   },
 };
 
-/** Starts a path with the kind's outline; a kind this build does not know is outlined as a rectangle. */
-function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
+/** Starts a path with the kind's outline, its corners rounded by `round`; a kind this build does not know is outlined as a rectangle. */
+function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect, round = 0) {
   g.beginPath();
+  if (round > 0 && typeof g.roundRect === "function") { g.roundRect(r.x, r.y, r.w, r.h, Math.min(round, r.w / 2, r.h / 2)); return; }
   (Object.hasOwn(OUTLINES, kind) ? OUTLINES[kind] : OUTLINES.rect)(g, r);
 }
 
@@ -305,6 +354,7 @@ function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
 let px: { s: number; x: number; y: number } | null = null;
 /** How the things of other apps are now while a frame is drawn (`Scene.things`). */
 let thingsNow: ThingsNow | null = null;
+let pagesNow: PagesNow | null = null;
 
 /** A line width as a whole number of screen pixels, never less than one; `w` as it is when the frame is not crisp. */
 const crispWidth = (w: number): number => (px ? Math.max(1, Math.round(w * px.s)) / px.s : w);
@@ -338,15 +388,55 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
   return `${name.slice(0, lo).trimEnd()}…`;
 }
 
-/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
-function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number) {
+/** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". A checklist's lines start under each other. */
+function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number, list = false) {
   const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = size * LINE;
   const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-  g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
-  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2;
-  lines.forEach((line, i) => { g.fillText(line, box.x + box.w / 2, crispAt(top + i * step, "y", 0)); });
+  g.fillStyle = pal.ink; g.textAlign = list ? "left" : "center"; g.textBaseline = "middle";
+  const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2, middle = box.x + box.w / 2;
+  const x = list ? checkLeft(lines, middle, (t) => cachedTextWidth(g, t)) : middle;
+  lines.forEach((line, i) => { g.fillText(line, x, crispAt(top + i * step, "y", 0)); });
+  g.restore();
+}
+
+const laidOut = new Map<string, Words>();
+const numbers = new WeakMap<object, number>();
+let lastNumber = 0;
+/** A list of looks by a number: it stays the same list for as long as the shape's marks and words do (wordStyle.ts `looksOf`). */
+const numberOf = (chars: object): number => { const n = numbers.get(chars) ?? ++lastNumber; numbers.set(chars, n); return n; };
+/** `layWords` (wordLayout.ts) with this canvas's letters, kept as `layout` keeps plain lines: laid out once and drawn every frame. */
+function laid(g: CanvasRenderingContext2D, kind: BoxKind, text: string, w: number, h: number, look: WordLook | null, px: number, theme: string): Words {
+  const key = `${px}|${theme}|${kind}|${w}|${h}|${look?.align}|${look?.place}|${look?.font}|${look?.chars ? numberOf(look.chars) : 0}|${text}`;
+  const hit = laidOut.get(key);
+  if (hit) return hit;
+  const face = (f: Parameters<typeof fontCss>[1]): Measure => { const css = fontCss(px, f, theme); return (t) => { g.font = css; return cachedTextWidth(g, t); }; };
+  const made = layWords(kind, text, w, h, look, Object.assign(face({}), { as: face }), px);
+  if (laidOut.size >= 1000) { let drop = 250; for (const k of laidOut.keys()) { laidOut.delete(k); if (--drop <= 0) break; } }
+  laidOut.set(key, made);
+  return made;
+}
+
+/** The words of a shape whose words have marks, a place, a face or a list: each run in its own look, cut off at the box. */
+function drawWords(g: CanvasRenderingContext2D, s: BoxShape, box: Rect, pal: Palette, look: WordLook | null) {
+  const size = textPx(s), words = laid(g, s.kind, s.text ?? "", s.w, s.h, look, size, pal.font), up = s.kind === "text";
+  g.save();
+  g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+  g.textAlign = "left"; g.textBaseline = up ? "top" : "middle";
+  const usual = isSourceLine(s) ? pal.muted : pal.ink, thick = Math.max(1, size / 15);
+  for (const [i, line] of words.lines.entries()) {
+    const top = box.y + words.top + i * words.step, y = up ? top : crispAt(top + words.step / 2, "y", 0), middle = up ? top + size / 2 : y;
+    for (const seg of line.sign ? [line.sign, ...line.segs] : line.segs) {
+      const l = readLook(seg.look), sign = seg === line.sign;
+      g.font = fontCss(size, { bold: l.b, italic: l.i && !sign, font: look?.font }, pal.font);
+      g.fillStyle = (l.ink && pal.inks?.[l.ink]) || usual;
+      g.fillText(seg.text, box.x + seg.x, y);
+      if (sign) continue;
+      if (l.u) g.fillRect(box.x + seg.x, middle + size * 0.45, seg.w, thick);
+      if (l.s) g.fillRect(box.x + seg.x, middle + size * 0.04, seg.w, thick);
+    }
+  }
   g.restore();
 }
 
@@ -386,10 +476,17 @@ function drawLoopMark(g: CanvasRenderingContext2D, at: Pt, colour: string, pal: 
   g.closePath(); g.fill();
 }
 
-/** How many plain widths a connector's line is drawn at: a thick one is twice a plain one. */
-export const lineWeight = (line: Connector["line"]): number => (line === "thick" ? 2 : 1);
-/** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
-export const LINE_DASH: readonly number[] = [4, 3];
+/** The curved line of a connector, added to the current path. */
+function traceCurve(g: CanvasRenderingContext2D, [a, b, c, d]: Curve) {
+  g.moveTo(a.x, a.y);
+  g.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
+}
+/** The whole of a connector's line, from end to end, added to the current path. */
+function traceLine(g: CanvasRenderingContext2D, line: ConnectorPath) {
+  if (line.curve) traceCurve(g, line.curve); else trace(g, line.points);
+}
+/** The dash of the box drawn round a kind this build does not know, and round a selection of several. */
+const LINE_DASH: readonly number[] = [4, 3];
 
 const textWidths = new Map<string, number>();
 const TEXT_WIDTH_CACHE_MAX = 2000;
@@ -424,36 +521,40 @@ export function guideParts(l: Guide, boxes: readonly Rect[], slack: number): [nu
   return out;
 }
 
-/** Where a connector's label stands, with its patch of ground: the context's font must be the label's. */
-function labelBox(g: CanvasRenderingContext2D, text: string, mid: Pt): Rect {
-  const w = cachedTextWidth(g, text) + 8, h = TEXT_SIZE * LINE;
+/** Where a connector's label stands, with its patch of ground: the context's font must be the label's, `size` large. */
+function labelBox(g: CanvasRenderingContext2D, text: string, mid: Pt, size: number): Rect {
+  const w = cachedTextWidth(g, text) + 8, h = size * LINE;
   return { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
 }
 
-/** `points` with an end that has an arrowhead drawn back inside it, so the stroke never blunts the arrow's point. */
-export function shaftOf(points: readonly Pt[], from: boolean, to: boolean): Pt[] {
+/** `points` with `from` and `to` taken off its ends, where a mark stands (marks.ts `markInset`), so the stroke never blunts an arrow's point. */
+export function shaftOf(points: readonly Pt[], from: number, to: number): Pt[] {
   const out = points.map((p) => ({ ...p }));
-  const pull = (tip: Pt | undefined, prev: Pt | undefined) => {
+  const pull = (tip: Pt | undefined, prev: Pt | undefined, most: number) => {
     if (!tip || !prev) return;
-    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y), by = Math.min(ARROW * 0.7, len);
+    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y), by = Math.min(most, len);
     if (!len) return;
     tip.x -= ((tip.x - prev.x) / len) * by; tip.y -= ((tip.y - prev.y) / len) * by;
   };
-  if (to) pull(out[out.length - 1], out[out.length - 2]);
-  if (from) pull(out[0], out[1]);
+  if (to) pull(out[out.length - 1], out[out.length - 2], to);
+  if (from) pull(out[0], out[1], from);
   return out;
 }
 
-/** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
-  const { stroke } = pal.fills[c.stroke], width = crispWidth(Math.max(1.5, 1 / zoom) * lineWeight(c.line));
-  const pts = px ? line.points.map((p) => ({ x: crispAt(p.x, "x", width), y: crispAt(p.y, "y", width) })) : line.points;
+/** What of a connector its drawing looks at. */
+type DrawnLine = Pick<Connector, "stroke" | "fromHead" | "toHead" | "fromMark" | "toMark" | "text" | "textSize" | "line" | "weight" | "dash">;
+
+/** A connector along its line: the stroke, the mark at each end that has one, and its label on a patch of ground at the middle. */
+function drawConnector(g: CanvasRenderingContext2D, c: DrawnLine, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
+  const { stroke } = pal.fills[c.stroke], width = crispWidth((Math.max(LINE_PX.regular, 1 / zoom) * linePx(c)) / LINE_PX.regular);
+  // A curve has no straight part to put on whole pixels: moved there, its pieces would only wobble.
+  const pts = px && !line.curve ? line.points.map((p) => ({ x: crispAt(p.x, "x", width), y: crispAt(p.y, "y", width) })) : line.points;
   const lowDetail = zoom < 0.2;
   if (lowDetail) {
     // Low-LOD fast path: skip save/restore, arrowheads, dashes, and illegible sub-3px labels.
     g.strokeStyle = stroke; g.lineWidth = width;
     g.beginPath();
-    trace(g, pts);
+    if (line.curve) traceCurve(g, line.curve); else trace(g, pts);
     g.stroke();
     return;
   }
@@ -461,21 +562,35 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   // Loops (Labs): a line that goes back is quieter, dashed and soft-cornered, so the forward path reads first.
   if (loop) g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * LOOP_ALPHA;
   g.strokeStyle = stroke; g.fillStyle = stroke; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
+  // The line stops at its words on both sides: on a see-through frame (Liquid Glass) a patch of ground alone let it strike them out.
+  const words = c.text && !editing;
+  if (words) {
+    g.font = `${textPx(c)}px ${pal.font}`;
+    const b = labelBox(g, c.text!, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + markSize(width);
+    g.save(); g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
+  }
   g.beginPath();
-  const shaft = shaftOf(pts, c.fromHead === "arrow", c.toHead === "arrow");
-  if (loop) traceRound(g, shaft, LOOP_ROUND / zoom); else trace(g, shaft);
-  const dashed = c.line === "dashed" || loop;
-  if (dashed) g.setLineDash(LINE_DASH.map((n) => n * width));
+  const size = markSize(linePx(c)), ends = { from: markOf(c, "from"), to: markOf(c, "to") }, inset = { from: markInset(ends.from, size), to: markInset(ends.to, size) };
+  if (line.curve) traceCurve(g, curveBetweenMarks(line.curve, inset.from, inset.to));
+  else if (loop) traceRound(g, shaftOf(pts, inset.from, inset.to), LOOP_ROUND / zoom);
+  else trace(g, shaftOf(pts, inset.from, inset.to));
+  const style = lineDashOf(c), dashed = style !== "solid" || loop;
+  if (dashed) g.setLineDash(dashOf(style === "solid" ? "dashed" : style, width));
   g.stroke();
+  if (words) g.restore();
   if (dashed) g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
-    const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
-    if (!barbs || !tip) continue;
-    g.beginPath(); g.moveTo(tip.x, tip.y); g.lineTo(barbs[0].x, barbs[0].y); g.lineTo(barbs[1].x, barbs[1].y); g.closePath(); g.fill();
+    for (const part of markParts(pts, end, ends[end], size)) {
+      g.beginPath();
+      if ("r" in part) g.arc(part.at.x, part.at.y, part.r, 0, Math.PI * 2);
+      else { trace(g, part.points); if (part.closed) g.closePath(); }
+      if (part.paint === "fill") g.fill();
+      else { if (part.paint === "ground") { g.fillStyle = patch; g.fill(); g.fillStyle = stroke; } g.setLineDash([]); g.stroke(); }
+    }
   }
   if (c.text && !editing) {
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const b = labelBox(g, c.text, line.mid);
+    g.font = `${textPx(c)}px ${pal.font}`;
+    const b = labelBox(g, c.text, line.mid, textPx(c));
     g.fillStyle = patch; g.fillRect(b.x, b.y, b.w, b.h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(c.text, line.mid.x, line.mid.y);
@@ -497,14 +612,33 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
-  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked); return; }
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked, checked); return; }
   // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
-  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked);
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked, checked);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
+}
+
+/**
+ * The soft shadow a shape was given (`shadow`), round it and not under it, so it is the same under a solid fill, a see-through one
+ * and none. It belongs to the shape, so it grows and shrinks with the zoom.
+ */
+function drawShadow(g: CanvasRenderingContext2D, outline: () => void, box: Rect, pal: Palette, zoom: number, dpr: number) {
+  const shade = pal.shadow ?? pal.hair;
+  if (!shade) return;
+  const out = (SHADOW.blur + SHADOW.drop) * 2;
+  g.save();
+  outline();
+  g.rect(box.x - out, box.y - out, box.w + out * 2, box.h + out * 2);
+  g.clip("evenodd");
+  g.shadowColor = shade; g.shadowBlur = SHADOW.blur * zoom * dpr; g.shadowOffsetX = 0; g.shadowOffsetY = SHADOW.drop * zoom * dpr;
+  g.fillStyle = pal.ink;
+  outline();
+  g.fill();
+  g.restore();
 }
 
 /** What a timeline is drawn with: this frame's hairline, its whole screen pixels (not for a turned frame) and its measured words. */
@@ -534,25 +668,68 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
   g.restore();
 }
 
-function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
-  const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
-  if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
+  if (s.kind === "drawing") {
+    if (Math.max(s.w, s.h) * zoom < 0.75) return;
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+    drawInk(g, s, pal, zoom);
+    g.restore();
+    return;
+  }
+  const page = editing ? null : pageOf(s);
+  if (page && Math.max(s.w, s.h) * zoom >= 6) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (up > 0 && pal.shadow) { g.save(); castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr); g.fillStyle = pal.stage ?? pal.ground; g.fillRect(0, 0, s.w, s.h); g.restore(); }
+    drawPage(g, page, s, pal, zoom, dpr, pagesNow);
+    g.restore();
+    return;
+  }
+  const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
+  if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
+    const under = (g: CanvasRenderingContext2D) => {
+      if (up < 0 || !pal.shadow || typeof g.roundRect !== "function") return;
       g.save();
       castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
-      g.fillStyle = pal.ground;
+      g.fillStyle = pal.stage ?? pal.ground;
       g.beginPath();
       g.roundRect(0, 0, s.w, s.h, card ? 18 : Math.min(THING_ROUND, s.h / 3));
       g.fill();
       g.restore();
-    }
-    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!thing && drawThing(g, thing, thingsNow?.states.get(thingKey(thing)), s, pal, zoom, thingsNow?.offered);
+    };
+    const key = thing ? thingKey(thing) : "", paint = thing && thingPaint(g, thing, thingsNow?.states.get(key), s, pal, zoom, thingsNow?.offered, thingsNow?.inside?.get(key));
+    // On the live board a card at rest is laid down from its kept picture; one in hand, turned or in a picture is painted.
+    if (paint && px && up <= 0 && isTranslation(m) && stampThing(g, paint, (into) => { under(into); paint(into); }, s, { x: m[4] * px.s + px.x, y: m[5] * px.s + px.y, scale: px.s, dpr }, up === 0)) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    under(g);
+    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!paint;
+    if (paint) paint(g);
+    g.restore();
+    if (drawn) return;
+  }
+  const code = editing ? undefined : codeOf(s);
+  if (code && Math.max(s.w, s.h) * zoom >= 16) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const drawn = drawCode(g, s, code, pal, zoom, hintOf(s.code) || saidOf(s.text));
     g.restore();
     if (drawn) return;
   }
   const plain = isTranslation(m);
+  const parts = s.kind === "table" && Math.max(s.w, s.h) * zoom >= 16 ? tableParts(s) : null;
+  if (parts) {
+    g.save();
+    if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const at = plain ? { x: m[4], y: m[5] } : { x: 0, y: 0 }, line = crispWidth(hairline(1, zoom, dpr));
+    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+      g.save(); castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr); g.fillStyle = pal.ground; g.beginPath(); g.roundRect(at.x, at.y, s.w, s.h, TABLE_ROUND); g.fill(); g.restore();
+    }
+    drawTable(g, s, parts, at, pal, zoom, { line, x: (v) => (plain ? crispAt(v, "x", line) : v), y: (v) => (plain ? crispAt(v, "y", line) : v), within: (t, room) => nameWithin(t, room, (x) => cachedTextWidth(g, x)) });
+    g.restore();
+    return;
+  }
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
   // Tiny-LOD fast path: when an unrotated shape is < 16px on screen, skip save/restore, rounded paths, clipping, and illegible text.
@@ -568,33 +745,69 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
   }
-  const line = crispWidth(hairline(1, zoom, dpr)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
+  // A picture keeps its box, whatever shape a build that does not know pictures made of it.
+  const picture = pictureOf(s), wide = picture ? 1 : edgePx(s), round = picture ? 0 : radiusOf(s), sheer = !picture && isSheer(s);
+  const line = crispWidth(wide === 1 ? hairline(1, zoom, dpr) : Math.max(wide, 1 / zoom)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
-  path(g, s.kind, box);
-  if (up >= 0 && s.fill !== "none" && pal.shadow) {
+  if (isArtKind(s.kind)) {
+    // An icon's own colour is the strong one of its fill; plain, it is the ink.
+    const ink = s.fill === "none" || s.fill === "neutral" ? pal.ink : pal.fills[s.fill].stroke, lift = up >= 0 && pal.shadow ? () => castShadow(g, pal.shadow as string, Math.min(1, up), zoom, dpr) : undefined;
+    if (!drawArt(g, s, plain ? m[4] : 0, plain ? m[5] : 0, ink, lift)) {
+      g.save(); g.setLineDash([4 / zoom, 4 / zoom]); g.strokeStyle = pal.muted; g.lineWidth = line; g.strokeRect(box.x, box.y, box.w, box.h); g.restore();
+    }
+    if (!plain) g.restore();
+    return;
+  }
+  const outlineOf = () => path(g, picture ? PICTURE_KIND : s.kind, box, round);
+  // In hand every shape casts the board's own shadow; a see-through one cannot, as that is cast by a patch of ground under it.
+  const shaded = !picture && maxPx >= 16 && (up > 0 ? sheer : hasShadow(s));
+  if (shaded) drawShadow(g, outlineOf, box, pal, zoom, dpr);
+  outlineOf();
+  if (!shaded && !sheer && up >= 0 && s.fill !== "none" && pal.shadow) {
     // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
     // itself, as a see-through wash would otherwise show its own shadow through it. A shape in hand casts it longer.
     g.save();
     castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
-    g.fillStyle = pal.ground; g.fill();
+    g.fillStyle = pal.stage ?? pal.ground; g.fill();
     g.restore();
-  } else if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
+  } else if (!shaded && !sheer && s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
     // Without depth (a picture, an export, or a theme with no shade), a sticky note still sits a little above the
     // board: a soft shadow in the theme's hairline colour (the screen's own pixels, so it is as soft at any zoom).
     // Only where it is big enough to see, as drawing a shadow costs more than a fill. Cast by ground, as on the board:
     // cast by the see-through fill, the note was painted twice and stood out twice as strong as on the board.
     g.save();
     g.shadowColor = pal.hair; g.shadowBlur = 8 * dpr; g.shadowOffsetY = 2 * dpr;
-    g.fillStyle = pal.ground; g.fill();
+    g.fillStyle = pal.stage ?? pal.ground; g.fill();
     g.restore();
   }
-  else if (px && s.fill !== "none" && s.fill !== "neutral") {
+  else if (!sheer && px && s.fill !== "none" && s.fill !== "neutral") {
     // A coloured fill is a see-through wash: a patch of what it stands on keeps the words of a shape below from showing through this one's.
     g.fillStyle = patch; g.fill();
   }
-  if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
-  if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
-  if (s.kind === "text" && s.text && showText) {
+  if (s.fill !== "none") {
+    const thin = sheer ? sheerAlpha(s) : 1, was = g.globalAlpha;
+    if (thin < 1) g.globalAlpha = (typeof was === "number" ? was : 1) * thin;
+    g.fillStyle = fill; g.fill();
+    if (thin < 1) g.globalAlpha = was;
+  }
+  const dash = picture || s.stroke === "none" ? [] : edgeDash(s, line, 1.5 / zoom);
+  if (s.stroke !== "none") {
+    if (dash.length) { g.setLineDash(dash); g.lineCap = s.dash === "dotted" ? "round" : "butt"; }
+    g.lineWidth = line; g.strokeStyle = stroke; g.stroke();
+    if (s.kind === "cylinder" && !picture) {
+      // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
+      const cap = capOf(box);
+      g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
+    }
+    if (isMoreKind(s.kind) && !picture) {
+      const inner = innerOf(s.kind, box.w, box.h);
+      if (inner.length) { g.beginPath(); traceSegs(g, inner, box.x, box.y); g.stroke(); }
+    }
+    if (dash.length) { g.setLineDash([]); g.lineCap = "butt"; }
+  }
+  const look = s.text && showText && s.kind !== "frame" && !picture ? wordLook(s) : null, own = !!s.text && showText && s.kind !== "frame" && !picture && laidHere(s.kind, s.text, look);
+  if (s.kind === "text" && own) drawWords(g, s, box, pal, look);
+  else if (s.kind === "text" && s.text && showText) {
     g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
     const size = textPx(s);
     g.font = `${size}px ${pal.font}`;
@@ -607,25 +820,37 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
   if (s.timeline !== undefined && maxPx >= 40) drawTimeline(g, s, exact, pal, zoom, penOf(g, line, plain));
   // While a frame is being named, the field stands where its name is drawn.
-  if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
-    g.fillStyle = pal.muted;
+  // Rows of web pages (Labs) are read by their names from as far away as the board goes, where the row is wide enough for one.
+  if (s.kind === "frame" && (zoom >= FRAME_NAME_ZOOM || (pagesNow !== null && s.w * zoom >= 160)) && !editing) {
+    // A part (parts.ts) has its name in the accent, with a diamond before it: whole for the original, in outline for a copy.
+    const part = partOf(s), named = part ? pal.accent : pal.muted;
+    if (part && s.text !== " ") {
+      const r = 4 / zoom, cx = exact.x - 8 / zoom, cy = exact.y - (FRAME_LABEL.gap + FRAME_LABEL.size / 2) / zoom;
+      g.beginPath(); g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath();
+      if (part.copy) { g.lineWidth = 1.2 / zoom; g.strokeStyle = named; g.stroke(); } else { g.fillStyle = named; g.fill(); }
+    }
+    g.fillStyle = named;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
     // A long name ends in "…" at its frame's right side, so it never runs over the next frame's; on the board it has a
     // patch of ground under it, as a grid dot over a letter reads as an accent.
-    const after = marked && tally ? tallyWidth(tally, (cachedTextWidth(g, String(tally.total)) * zoom * TALLY_SIZE) / FRAME_LABEL.size) : 0;
-    const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : Math.max(s.w, 48 / zoom);
+    const counted = tally ? tallyWidth(tally, (cachedTextWidth(g, String(tally.total)) * zoom * TALLY_SIZE) / FRAME_LABEL.size) : 0;
+    const said = checked ? checkedWords(checked) : "", saidWide = said ? (cachedTextWidth(g, said) * zoom * CHECKED_SIZE) / FRAME_LABEL.size : 0;
+    const listed = said ? checkedWidth(s.w * zoom, saidWide, counted) : 0, after = counted + listed;
+    const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : listed ? s.w - after / zoom : Math.max(s.w, 48 / zoom);
     const name = nameWithin(s.text || FRAME_LABEL.fallback, room, (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
-    if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = pal.muted; }
+    if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = named; }
     g.fillText(name, exact.x, foot);
+    const end = exact.x + cachedTextWidth(g, name);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
+    if (listed) {
+      const at = end + (after - saidWide) / zoom;
+      g.font = `${CHECKED_SIZE / zoom}px ${pal.font}`;
+      if (px) { g.fillStyle = patch; g.fillRect(at, foot - (CHECKED_SIZE + 1) / zoom, (saidWide + 2) / zoom, (CHECKED_SIZE + 1) / zoom); }
+      g.fillStyle = pal.muted;
+      g.fillText(said, at, foot);
+    }
   }
-  if (s.kind === "cylinder" && s.stroke !== "none") {
-    // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
-    const cap = capOf(box);
-    g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
-  }
-  const picture = pictureOf(s);
   if (picture) {
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
@@ -637,9 +862,11 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fillText(nameWithin(s.text.replace(/\s+/g, " "), Math.max(1, box.w - 16), (t) => cachedTextWidth(g, t)), box.w / 2, box.h - CAPTION_H / 2);
     }
     g.restore();
-  } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
+  } else if (s.kind !== "text" && own) drawWords(g, s, box, pal, look);
+  else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
-    label(g, s.text, box, pal, textPx(s));
+    const list = checkText(s);
+    label(g, list ?? s.text, wordBox(s.kind, box), pal, textPx(s), list !== null);
   }
   if (!plain) g.restore();
 }
@@ -877,11 +1104,20 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   g.restore();
 }
 
+/** The four corners of one cell of a table on the board, turned as the table is; null when it has no such cell. */
+function cellOf(layout: Layout, id: ShapeId, cell: string): [Pt, Pt, Pt, Pt] | null {
+  const s = layout.doc.get(id), t = tableOf(s), m = layout.transform(id), [row, col] = cell.split(".");
+  const r = t?.rows.findIndex((x) => x.id === row) ?? -1, c = t?.cols.findIndex((x) => x.id === col) ?? -1;
+  if (!t || !m || r < 0 || c < 0) return null;
+  const l = layoutOf(s as BoxShape, t), [x0 = 0, x1 = 0] = l.xs.slice(c, c + 2), [y0 = 0, y1 = 0] = l.ys.slice(r, r + 2);
+  return [apply(m, { x: x0, y: y0 }), apply(m, { x: x1, y: y0 }), apply(m, { x: x1, y: y1 }), apply(m, { x: x0, y: y1 })];
+}
+
 /** Someone's (or a moment's) mark on a connector: a soft band along the line itself, as a box round a bent line would hold half the board. */
 function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: string, zoom: number) {
   g.save();
   g.strokeStyle = color; g.globalAlpha = 0.45; g.lineWidth = 5 / zoom; g.lineJoin = "round"; g.lineCap = "round";
-  g.beginPath(); trace(g, line.points); g.stroke();
+  g.beginPath(); traceLine(g, line); g.stroke();
   g.restore();
 }
 
@@ -1196,7 +1432,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   g.resetTransform();
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-  g.fillStyle = pal.ground;
+  g.fillStyle = pal.stage ?? pal.ground;
   g.fillRect(0, 0, size.w, size.h);
   if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns, scene.crisp ? dpr : 1);
   const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
@@ -1207,7 +1443,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const growing = scene.growing;
   const lineOf = (id: ShapeId): ConnectorPath | null | undefined => {
     const p = hasMoved ? moved.get(id) : undefined, line = p ? ("path" in p ? p.path : null) : layout.path(id), part = growing?.get(id);
-    return line && part !== undefined ? { ...line, points: partLine(line.points, part) } : line;
+    if (!line || part === undefined) return line;
+    const { curve: _whole, ...rest } = line;
+    return { ...rest, points: partLine(line.points, part) };
   };
   const list: ShapeId[] = [];
   if (layout.index.isFullView(view)) {
@@ -1243,6 +1481,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
   thingsNow = scene.things ?? null;
+  pagesNow = scene.pages ?? null;
+  if (scene.crisp) stampFrame(size.w * size.h * dpr * dpr);
   px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
   g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
@@ -1272,7 +1512,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   /** What a shape, or a connector's words, stand on: the frame that holds it, else the board's ground. */
   const patchOf = (c: BoxShape | Connector): string => {
     const f = c.parent.id !== "root" ? doc.get(c.parent.id) : undefined;
-    return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.ground;
+    return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.stage ?? pal.ground;
   };
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) {
@@ -1282,18 +1522,45 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       return;
     }
     const at = p ? p.m : layout.transform(id)!;
+    const left = scene.rubbed?.left.get(id);
+    if (left && isBox(s)) { g.save(); g.transform(at[0], at[1], at[2], at[3], at[4], at[5]); drawParts(g, s, left, pal, zoom); g.restore(); return; }
+    if (scene.rubbed?.gone.has(id) && isBox(s)) { g.save(); g.globalAlpha = dim * GOING_ALPHA; drawShape(g, s, at, pal, zoom, false, dpr); g.restore(); return; }
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "sticker" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id), scene.checked?.get(id));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id), scene.checked?.get(id));
     if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
+  };
+  /** On a stack, under its items: the places that wait for what is in hand, and in an empty one on the live board, what it is for. */
+  const drawStackMarks = (id: ShapeId, s: BoxShape, m: Mat | undefined): void => {
+    const slots = scene.slots?.filter((x) => x.into === id) ?? [], empty = !slots.length && !!scene.crisp && isStack(s) && !(tree.children.get(id)?.length);
+    if (!m || !(slots.length || empty)) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const round = (r: Rect, by: number) => { g.beginPath(); if (typeof g.roundRect === "function") g.roundRect(r.x, r.y, r.w, r.h, Math.min(by, r.w / 2, r.h / 2)); else g.rect(r.x, r.y, r.w, r.h); };
+    if (slots.length) {
+      g.strokeStyle = pal.accent; g.fillStyle = pal.accent; g.lineWidth = 2 / zoom;
+      round({ x: 0, y: 0, w: s.w, h: s.h }, 0); g.stroke();
+      for (const { box } of slots) {
+        round(box, 6);
+        g.save(); g.globalAlpha *= 0.14; g.fill(); g.restore();
+        g.setLineDash([5 / zoom, 4 / zoom]); g.lineWidth = 1.5 / zoom; g.stroke(); g.setLineDash([]);
+      }
+    } else if (s.w * zoom >= 80 && s.h * zoom >= 40) {
+      const pad = Math.min(stackOf(s)?.pad ?? 0, s.w / 4, s.h / 4), size = 12 / zoom;
+      g.strokeStyle = pal.muted; g.fillStyle = pal.muted; g.lineWidth = 1 / zoom;
+      g.save(); g.globalAlpha *= 0.6; round({ x: pad, y: pad, w: s.w - pad * 2, h: s.h - pad * 2 }, 6); g.setLineDash([4 / zoom, 4 / zoom]); g.stroke(); g.setLineDash([]); g.restore();
+      g.font = `${size}px ${pal.font}`;
+      if (g.measureText(EMPTY_STACK).width <= s.w - pad * 2 - size) { g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(EMPTY_STACK, s.w / 2, s.h / 2); }
+    }
+    g.restore();
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
@@ -1306,6 +1573,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       const m = p ? p.m : layout.transform(id);
       if (m) { g.save(); g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); drawAim(g, s, { x: 0, y: 0, w: s.w, h: s.h }, scene.aim, pal); g.restore(); }
     }
+    if (s.kind === "frame" && isBox(s)) drawStackMarks(id, s, p ? p.m : layout.transform(id));
     // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
     if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();
@@ -1319,6 +1587,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.restore();
   }
   cutTo(NO_CLIP);
+  for (const st of scene.strokes ?? []) drawHeld(g, st, pal, zoom);
   for (const [id, alpha] of scene.lit ?? []) {
     const b = layout.hidden.has(id) ? undefined : boundsOf(id);
     if (!b || !(alpha > 0)) continue;
@@ -1327,12 +1596,20 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.flow) drawFlow(g, scene.flow, lineOf, (id) => (layout.hidden.has(id) ? undefined : boundsOf(id)), pal, zoom);
 
   for (const p of scene.peers) {
-    const color = pal.peers[p.hue % 8]!;
+    const color = pal.peers[p.hue % 8];
     let first = true;
     for (const id of p.selection) {
       // A teammate's stale selection must not outline the parts a frame hides from this view.
       const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
+      // In a table it is the cell that says where they are, not the whole of it.
+      const cell = p.cell?.id === id && !moved.has(id) ? cellOf(layout, id, p.cell.cell) : null;
+      if (cell) {
+        g.save(); g.strokeStyle = color ?? pal.accent; g.lineWidth = 2 / zoom; g.lineJoin = "round";
+        g.beginPath(); cell.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.closePath(); g.stroke(); g.restore();
+        if (first) { tag(g, cell[0].x - 1 / zoom, cell[0].y + 3 / zoom, p.name, color, pal, zoom); first = false; }
+        continue;
+      }
       const line = isConnector(doc.get(id)) ? lineOf(id) : null;
       if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
       // Over a frame the tag stands above the frame's own name, not on it.
@@ -1346,8 +1623,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const aroundLabel = (id: ShapeId, line: ConnectorPath) => {
     const c = doc.get(id);
     if (!c || !isConnector(c) || !c.text || id === editing || zoom < 0.2) return;
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    const b = labelBox(g, c.text, line.mid), r = line.bounds, out = 8 / zoom + ARROW;
+    g.font = `${textPx(c)}px ${pal.font}`;
+    const b = labelBox(g, c.text, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + markSize(linePx(c));
     g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
     // The words' own box takes the mark too, as a long label can cover the whole of a short line.
     g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.stroke();
@@ -1359,8 +1636,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.save();
     g.strokeStyle = pal.accent; g.globalAlpha = UNDER_ALPHA; g.lineWidth = (line ? 5 : 3) / zoom; g.lineJoin = "round";
     cutTo(layout.clipOf(pointed));
-    if (line) { aroundLabel(pointed, line); g.beginPath(); trace(g, line.points); g.stroke(); }
-    else if (s && m) { g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); path(g, at && !isConnector(at) && !isOpaque(at) ? at.kind : "rect", ownBox(s)); g.stroke(); }
+    if (line) { g.lineWidth = Math.max(5 / zoom, linePx(at as Connector) + 3 / zoom); aroundLabel(pointed, line); g.beginPath(); traceLine(g, line); g.stroke(); }
+    else if (s && m) { g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); path(g, at && !isConnector(at) && !isOpaque(at) ? at.kind : "rect", ownBox(s), isBox(at) ? radiusOf(at) : 0); g.stroke(); }
     g.restore();
     cutTo(NO_CLIP);
   }
@@ -1369,7 +1646,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
       g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5 * alpha;
       aroundLabel(id, line);
-      g.beginPath(); trace(g, line.points);
+      g.beginPath(); traceLine(g, line);
       g.stroke(); g.restore();
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       return;
@@ -1416,7 +1693,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.lineWidth = width; g.strokeStyle = pal.accent;
     g.beginPath();
     const words = list.flatMap((id) => { const s = doc.get(id);
-      if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${TEXT_SIZE}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid)] : []; }
+      if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${textPx(s)}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid, textPx(s))] : []; }
       const b = s && isBox(s) && s.kind !== "frame" && s.text ? boundsOf(id) : undefined;
       return b ? [b] : [];
     });
@@ -1444,14 +1721,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       g.save();
       g.strokeStyle = pal.accent; g.lineWidth = JOIN_LINE / zoom; g.lineJoin = "round";
       g.transform(turned[0], turned[1], turned[2], turned[3], turned[4], turned[5]);
-      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own));
+      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own), isBox(joins) ? radiusOf(joins) : 0);
       g.stroke();
       g.restore();
     } else if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
       if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));
-      drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow" }, line, pal, zoom, false);
+      drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow", ...scene.link.look }, line, pal, zoom, false);
       g.restore();
     }
   }

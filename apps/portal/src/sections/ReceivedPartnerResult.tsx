@@ -370,7 +370,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (local) setProblem("Portal did not confirm acceptance. Check the recorded approval without submitting again.");
       else {
         setPending("unavailable");
-        setProblem("Mini could not save a private approval check. No approval was sent. Retry the saved result check.");
+        setProblem("Mini could not keep a note of this approval on this device, so nothing was sent. Look for the approval again, then decide.");
       }
     } finally {
       actionLock.current = false;
@@ -575,15 +575,15 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <p role="status">Looking for unfinished result checks on this device…</p>}
     {stored && !decision && <p role="status">A previous result approval is unconfirmed. Check the recorded approval before deciding again.</p>}
     {pending === "unavailable" && !decision && <div role="status">
-      The private approval check is unavailable.{" "}
-      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryOriginal.current?.()}>Retry saved result check</Button>
+      Mini could not look on this device for an approval you sent before.{" "}
+      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryOriginal.current?.()}>Look for the approval again</Button>
     </div>}
     {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Stop checking this approval</Button>}
     {problem && <p role="status">{problem}</p>}
     {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement version {decision.agreement.revision}. No work started.</p>}
     {revisionPending === "unavailable" && <div role="status">
-      The private revision approval check is unavailable.{" "}
-      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryRevision.current?.()}>Retry saved revised approval check</Button>
+      Mini could not look on this device for an approval of version 2.{" "}
+      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryRevision.current?.()}>Look for the version 2 approval again</Button>
     </div>}
     {typeof revisionPending === "object" && <>
       <p role="status">A previous approval for version 2 is unconfirmed.</p>

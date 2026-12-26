@@ -30,11 +30,11 @@ describe("the offers", () => {
   it("open the form filled in, waiting for a name", async () => {
     await mount();
     expect(offers().map((o) => o.textContent)).toEqual(["pnpm vitest run --watch", "docker compose up -d --build", "pnpm --filter web build"]);
-    await act(() => offers()[1]!.click());
+    await act(() => offers()[1].click());
     expect(root.querySelector("textarea")!.value).toBe("docker compose up -d --build");
     await type(root.querySelector('input[placeholder="Run the tests"]')!, "Start it all");
     await act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    expect(save.mock.calls[0]![0]).toMatchObject([{ name: "Start it all", text: "docker compose up -d --build", run: false }]);
+    expect(save.mock.calls[0][0]).toMatchObject([{ name: "Start it all", text: "docker compose up -d --build", run: false }]);
   });
   it("step aside while you search and when the session has ended", async () => {
     await mount();

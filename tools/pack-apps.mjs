@@ -10,6 +10,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appVersion, withVersion } from "./app-version.mjs";
 import { checkListing, describe as describeListing } from "./listing.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,6 +72,7 @@ export function validateDist(_dist, files, manifest) {
  * `listingDir` (default: none) is a source folder `listing/` (listing.json and screenshots/) that is added to the package
  * under `listing/` unless dist already carries one. The listing rules (screenshots, sizes, alt text) are checked here
  * (tools/listing.mjs, shared with the host's install check).
+ * `appDir` (default: none) is the app's source folder: its `changes/` raise the version in the package (tools/app-version.mjs).
  */
 const PRECOMPRESSED = /\.(?:woff2|png|jpe?g|webp|avif|gz|br|mp3|ogg|mp4|webm)$/i;
 function defaultPackLevel() {
@@ -79,13 +81,18 @@ function defaultPackLevel() {
 }
 const zipLevel = (name, lvl) => (PRECOMPRESSED.test(name) ? 0 : lvl);
 
-export function packDir(dist, listingDir) {
+export function packDir(dist, listingDir, appDir) {
   const files = listFiles(dist);
   const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
   validateDist(dist, files, manifest);
   const lvl = defaultPackLevel();
   const entries = {};
   for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: zipLevel(f, lvl), mtime: FIXED_TIME }];
+  const version = appDir ? appVersion(appDir, manifest) : manifest.version;
+  if (version !== manifest.version) {
+    entries["manifest.json"][0] = new TextEncoder().encode(withVersion(readFileSync(join(dist, "manifest.json"), "utf8"), version));
+    manifest.version = version;
+  }
   if (listingDir && existsSync(listingDir) && !files.some((f) => f.startsWith("listing/"))) {
     for (const f of listFiles(listingDir)) {
       const name = `listing/${f}`;
@@ -158,7 +165,7 @@ export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages
     const dist = join(appsDir, name, "dist");
     if (!existsSync(join(dist, "manifest.json"))) { log(`- ${name}: no dist/ (run its build first), skipped`); continue; }
     try {
-      const { bytes, manifest } = packDir(dist, join(appsDir, name, "listing"));
+      const { bytes, manifest } = packDir(dist, join(appsDir, name, "listing"), join(appsDir, name));
       writeAtomic(join(outDir, `${manifest.id}.minipkg`), bytes);
       packed.push({ name, id: manifest.id, version: manifest.version, size: bytes.length, sha256: sha256(bytes) });
       log(`+ ${manifest.id}@${manifest.version}  ${(bytes.length / 1024).toFixed(1)} KB  ${sha256(bytes).slice(0, 12)}`);

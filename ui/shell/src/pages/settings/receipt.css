@@ -26,3 +26,4 @@
 .rcpt-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .rcpt-said { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .rcpt-said:empty { display: none; }
+@media (forced-colors: active) { .rcpt { border: 1px solid CanvasText; } }

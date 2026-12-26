@@ -4,33 +4,40 @@
 // Nothing is delivered twice: a message carries one `clientId` for the same words however often it is tried, and a task's comment
 // whose answer was lost is looked for on the task before it goes out again.
 import { signal } from "@preact/signals";
+import { mayWriteIn } from "@mini/briefs/answer";
 import type { HandoverComment } from "@mini/briefs/handover";
 import { parseConversation, parseMessage, type CollabScope, type Message, type OrgNotification } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, messageTarget, movedOn, pickable, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, READ_ONLY, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, howBody, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, placeOf, plainWords, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
-import { ASK } from "./inboxGivenLogic";
+import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
-import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, type Question } from "./itemQuestionLogic";
+import { discussedIn, loadIndex, noteSaid, teamOfRow, withNow } from "./itemDiscussions";
+import { LOOKS_GOOD, isLook, parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
+import { itemMoment } from "./sharedItems";
 import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
+import { rolesIn } from "./teamWrites";
 
 export interface Answer {
   open: boolean;
+  /** The box says what is in the way, and is no plain reply. */
+  stuck?: boolean | undefined;
   text: string;
-  /** `taking`: "I have this" is on its way. `looking`: "Looks good" is. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
-  phase: "idle" | "sending" | "taking" | "looking" | "giving" | "nodding" | "picking" | "done";
+  /** `taking`: "I have this" is on its way. `looking`: "Looks good" is. `telling`: "On track" is. `giving`: the task is going back. `nodding`: a thumbs up is. `picking`: an answer of their question is. */
+  phase: "idle" | "sending" | "taking" | "looking" | "telling" | "giving" | "nodding" | "picking" | "done";
   /** Why it did not go, or why it cannot be answered here. */
   notice: string;
   target?: Target | undefined;
   /** What was said around it, read with who can read the answer. */
   lines?: readonly Line[] | undefined;
+  /** What a task that was given says beside its title. */
+  about?: string | undefined;
   /** Said in the row once it is done. */
-  done?: "Replied" | "You have this" | "Said it looks good" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
+  done?: "Replied" | "You have this" | "Said it looks good" | "Said it is on track" | "Said what is in the way" | "Given back" | "Thanks sent" | "Got it" | "Asked" | `You picked ${string}` | undefined;
   /** The question was closed before the reader picked: what came of it, where its answers were. */
   over?: string | undefined;
   /** Giving the task back was tried, and may have gone through. */
@@ -38,7 +45,8 @@ export interface Answer {
   /** The last try, whose end may not be known. */
   sent?: { body: string; clientId: string; known: readonly string[] } | undefined;
 }
-const NEW: Answer = { open: false, text: "", phase: "idle", notice: "" };
+/** `tried` and `sent` are named, so what was sent before is over: the same words on another day are a new question. */
+const NEW: Answer = { open: false, text: "", stuck: undefined, phase: "idle", notice: "", tried: undefined, sent: undefined };
 /** By the notification's key: an answer belongs to the words it answers, not to the row. */
 export const answers = signal<ReadonlyMap<string, Answer>>(new Map());
 export const answerAt = (key: string): Answer => answers.value.get(key) ?? NEW;
@@ -64,7 +72,7 @@ const taskPath = (n: Note): string => `tasks/${enc(bare("taskId" in n ? n.taskId
 const talkPath = (it: InboxItem, id: string): string => `orgs/${enc(it.org)}/conversations/${enc(id)}`;
 
 /** Read what an answer needs: who wrote it, who can read the answer, whether it can still be answered. */
-async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[]; lines: Line[] }> {
+async function look(it: InboxItem & { note: Note }, me: string): Promise<{ target: Target; known: string[]; lines: Line[]; about?: string | undefined }> {
   const n = it.note;
   if (n.kind === "message") {
     const [c, page] = await Promise.all([
@@ -75,34 +83,46 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
     if (!conv) throw new Error("The Portal did not answer properly.");
     const said = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
     const moved = handedOver(n, me) ? movedOn(personWith(await withNow(it)), me) : undefined;
-    return { target: { ...messageTarget(n, conv, said, me), moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
+    const target = messageTarget(n, conv, said, me), roles = rolesIn(it.account, it.org);
+    // A viewer of the workspace or project a channel belongs to is in it and only reads.
+    if (roles && !mayWriteIn(roles, conv.scope)) target.closed ??= READ_ONLY;
+    return { target: { ...target, moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
   }
   if (n.kind === "task") {
-    const given = answersFor(n, me).take;
-    const [r, now] = await Promise.all([
+    const can = answersFor(n, me), given = can.take || can.how;
+    const [r, now, board] = await Promise.all([
       api.portal(it.account, "GET", `${taskPath(n)}/comments`, undefined, { cache: "no-store" }),
       given ? api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" }) : undefined,
+      // How it goes says where the task is. A board that cannot be read keeps back only that.
+      can.how && api.portal(it.account, "GET", `${n.projectId ? `projects/${enc(n.projectId)}` : `workspaces/${enc(n.workspaceId ?? "")}`}/board`).catch(() => undefined),
     ]);
-    const comments = commentsIn(r), moved = given ? movedOn(holderOf((isObj(now?.task) ? now.task : now ?? {}) as TaskNow), me) : undefined;
-    return { target: { ...commentTarget(n, comments, me), moved }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
+    const comments = commentsIn(r), task = (isObj(now?.task) ? now.task : now ?? {}) as TaskNow, moved = given ? movedOn(holderOf(task), me) : undefined;
+    const target = commentTarget(n, comments, me);
+    return { target: { ...target, moved: moved ?? target.moved, place: placeOf(board, task) }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
   }
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
   const task = (isObj(r?.task) ? r.task : r) as TaskNow, held = givenAt(it.key);
-  return { target: held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me) };
+  return { target: held?.look ? lookTarget(held.who, lookedAt(comments, held.who.id, n.createdAt)) : held ? heldTarget(held.who, task) : givenTarget(n, task, comments, me), known: comments.map((c) => c.id), lines: linesOfTask(comments, me), about: typeof task.notes === "string" ? plainWords(task.notes, me, undefined, true) : undefined };
 }
 
-/** Open the box under a row; one at a time. Who reads the answer is looked up while the person types. */
-export function openAnswer(key: string): void {
+/** Open the box under a row, for a reply or for what is in the way (`stuck`); one at a time. Who reads the answer is looked up while the person types. */
+export function openAnswer(key: string, stuck?: boolean): void {
   if (now(key).phase === "done") return;
   for (const [other, a] of answers.peek()) if (a.open && other !== key) closeAnswer(other);
-  set(key, { open: true, notice: "", ...(givenAt(key) && !now(key).text ? { text: ASK } : {}) });
+  set(key, { open: true, stuck, notice: "", ...(givenAt(key) && !now(key).text ? { text: givenAt(key)?.look ? ASK_LOOK : ASK } : {}) });
   void readTarget(key);
 }
 export async function readTarget(key: string): Promise<void> {
   const it = itemAt(key), me = it && readerOf(it.account);
   if (!it || !me) return;
   try { const { target, lines } = await look(it, me); set(key, { target, lines, notice: "" }); } catch (e) { set(key, { notice: explain(e) }); }
+}
+/** The same for somebody who only reads (frame/InboxWalk.tsx): one that cannot be read is said when they answer. */
+export async function readAround(key: string): Promise<void> {
+  const it = itemAt(key), me = it && readerOf(it.account);
+  if (!it || !me || now(key).target || !answersFor(it.note, me).reply) return;
+  try { const { target, lines, about } = await look(it, me); if (!now(key).target) set(key, { target, lines, about }); } catch { /* the words of the row are there */ }
 }
 /** The words stay for the next time it is opened. */
 export const closeAnswer = (key: string): void => set(key, { open: false, notice: "" });
@@ -111,8 +131,13 @@ export const typeAnswer = (key: string, text: string): void => set(key, { text }
 /** The Portal may have done it all the same: no answer, a timeout, or a failure on its side. */
 const unclear = (e: unknown): boolean => !(e instanceof HostError) || e.status === 0 || e.status === 408 || e.status >= 500;
 
+/** What is said aloud once an answer went, by what the row says. */
+const SAID = {
+  Replied: "Reply sent.", "You have this": "They know you have this.", "Said it looks good": "They know it looks good to you.",
+  "Said it is on track": "They know it is on track.", "Said what is in the way": "They know what is in the way.",
+};
 /** Send one answer. `body` is made from what was just read, so an answer never goes to somebody the row only remembered. */
-async function send(key: string, phase: "sending" | "taking" | "looking", done: "Replied" | "You have this" | "Said it looks good", bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
+async function send(key: string, phase: "sending" | "taking" | "looking" | "telling", done: keyof typeof SAID, bodyOf: (n: Note, t: Target) => string): Promise<boolean> {
   const it = itemAt(key), me = it && readerOf(it.account), before = now(key);
   if (!it || !me || before.phase !== "idle") return false;
   set(key, { phase, notice: "" });
@@ -120,7 +145,7 @@ async function send(key: string, phase: "sending" | "taking" | "looking", done: 
   const finish = (): true => {
     const held = givenAt(key);
     set(key, { ...NEW, phase: "done", done: held ? "Asked" : done });
-    announce(held ? `${held.who.name} is asked.` : done === "Replied" ? "Reply sent." : done === "Said it looks good" ? "They know it looks good to you." : "They know you have this.");
+    announce(held ? `${held.who.name} is asked.` : SAID[done]);
     // The row says itself that they were asked once it is read again, and can be asked about another day.
     if (held) { void refreshGiven().then((ok) => { if (ok) set(key, NEW); }); return true; }
     // Something newer about the same work came while this was written: nobody has seen it yet.
@@ -131,7 +156,7 @@ async function send(key: string, phase: "sending" | "taking" | "looking", done: 
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
     if (phase !== "sending" && target.taken) return finish();
-    if (phase === "taking" && target.moved) return stop(target.moved, { target });
+    if (target.moved && (phase !== "sending" || before.stuck)) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
       const clientId = again?.clientId ?? newClientId();
@@ -155,7 +180,7 @@ async function send(key: string, phase: "sending" | "taking" | "looking", done: 
 }
 
 /** Send what is in the box. True when it went. */
-export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : false; };
+export const sendAnswer = async (key: string): Promise<boolean> => { const { text } = now(key); return !text.trim() ? false : now(key).stuck ? send(key, "sending", "Said what is in the way", (_, t) => howBody(t, text)) : send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)); };
 /** Send these words, whatever is in the box here: a reply written on the paired phone (state/phoneInbox.ts). */
 export const sendWords = (key: string, text: string): Promise<boolean> => (text.trim() ? send(key, "sending", "Replied", (n, t) => answerBody(n, t, text)) : Promise.resolve(false));
 /** "I have this": whoever gave it is told. The task or the item is read first, so nobody takes what has moved on. */
@@ -163,6 +188,9 @@ export const takeIt = (key: string): Promise<boolean> => send(key, "taking", "Yo
 
 /** "Looks good": whoever asked for a look is told, once. The task stays where it is. */
 export const saysGood = (key: string): Promise<boolean> => send(key, "looking", "Said it looks good", (_, t) => goodBody(t));
+
+/** "On track": whoever asked how it goes is told, once, while the reader still has the task. */
+export const saysOnTrack = (key: string): Promise<boolean> => send(key, "telling", "Said it is on track", (_, t) => howBody(t));
 
 /** Gives the task to whoever asked for it back. The task is read first, so one that somebody else has by now stays with them. */
 export async function giveBack(key: string): Promise<boolean> {
@@ -233,6 +261,10 @@ export function picksIn(it: InboxItem): { q: Question; scope: CollabScope } | nu
   const q = "title" in it.note && it.note.kind === "message" ? pickable(it.note) : null, scope = q && teamOfRow(it);
   return q && scope?.self && scope.capabilities.canWrite ? { q, scope } : null;
 }
+/** What a question asks, without its answers: those are the row's buttons. */
+export const askedIn = (it: InboxItem): string | undefined => { const p = picksIn(it); return p ? plainWords(withoutPeople(p.q.text), p.scope.self?.id).replace(/^@you\b[,:]?\s*/, "") : undefined; };
+/** The team that sees who picked what. */
+export const teamOf = (label: { project?: string | null | undefined; workspace: string }): string => label.project ?? label.workspace;
 const list = new Intl.ListFormat("en");
 /** Picks answers of the question a row is about, as a press in its discussion does. The question is read first: one that is closed, or says something else by now, is not answered. */
 export async function pickAnswer(key: string, picked: readonly number[]): Promise<boolean> {
@@ -260,11 +292,19 @@ export async function pickAnswer(key: string, picked: readonly number[]): Promis
     set(key, { ...NEW, phase: "done", done: `You picked ${words}` });
     announce(`You picked ${words}.`);
     void markInboxRead(key, n.createdAt);
+    if (isLook(m, q)) void lookSaid(it, scope, q.answers[picked[0] ?? 0] === LOOKS_GOOD);
     return true;
   } catch (e) {
     // Pressed twice it is still one pick, so a try whose answer was lost can go again.
     return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not picked. ${explain(e)}`);
   }
+}
+
+/** What was said of a look is what a team's rules may start with, from the inbox as from the discussion. */
+async function lookSaid(it: InboxItem, scope: CollabScope, good: boolean): Promise<void> {
+  if (!discussedIn(it)) await loadIndex(scope).catch(() => {});
+  const at = discussedIn(it);
+  if (at) itemMoment({ scope, appId: at.entry.app, key: at.entry.key, title: at.entry.title }, { m: good ? "good" : "changes" });
 }
 
 /** For tests. */

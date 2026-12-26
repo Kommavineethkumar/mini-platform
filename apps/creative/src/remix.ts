@@ -20,6 +20,7 @@ import {
   type RemixFrom,
   type Item,
   type SessionInfo,
+  remixedFrom,
   roomOf,
   sessionProblem,
   SESSION_ID,
@@ -86,14 +87,13 @@ export function makersOf(board: Board): Person[] {
 
 /**
  * The cards of the new session, each with a fresh id. The writer, the words and the label stay, so the people who
- * wrote them are still credited on every card. A remix of the same kind keeps each card's lane; a remix of another
+ * wrote them are still credited on every card. A remix of the same kind keeps each card's lane, and comes with the session's own lanes (duplicate.ts `copyLanes`); a remix of another
  * kind starts every card in the new kind's first lane, ready to be sorted again.
  */
 export function remixCards(views: readonly CardView[], from: Kind, to: Kind, newId: () => string): { id: string; card: Card }[] {
-  const lanes = new Set(LANES[to].map((l) => l.id));
   const first = LANES[to][0]?.id ?? "";
   return views.map((v) => {
-    const lane = from === to && lanes.has(v.card.lane) ? v.card.lane : first;
+    const lane = from === to ? v.card.lane : first;
     const card: Card = { t: "card", text: v.card.text, lane, ...(v.card.by ? { by: v.card.by } : {}), at: v.card.at };
     if (v.card.label) card.label = v.card.label;
     return { id: newId(), card };
@@ -176,7 +176,11 @@ export const FAMILY_DEPTH = 8;
 
 const validEntries = (entries: Iterable<Entry<SessionInfo>>): Map<string, SessionInfo> => {
   const out = new Map<string, SessionInfo>();
-  for (const e of entries) if (SESSION_ID.test(e.id) && sessionProblem(e.value) === null) out.set(e.id, e.value);
+  for (const e of entries) {
+    if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
+    const from = remixedFrom(e.value);
+    out.set(e.id, from && !e.value.from ? { ...e.value, from } : e.value);
+  }
   return out;
 };
 

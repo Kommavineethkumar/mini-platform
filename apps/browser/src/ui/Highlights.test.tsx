@@ -106,8 +106,8 @@ describe("reading a selection", () => {
   it("counts characters through marks inside a block", () => {
     const p = document.createElement("p");
     p.innerHTML = "Our <mark>life</mark> is frittered";
-    expect(offsetWithin(p, p.childNodes[2]!, 4)).toBe(12);
-    expect(offsetWithin(p, p.childNodes[1]!.firstChild!, 2)).toBe(6);
+    expect(offsetWithin(p, p.childNodes[2], 4)).toBe(12);
+    expect(offsetWithin(p, p.childNodes[1].firstChild!, 2)).toBe(6);
     expect(offsetWithin(p, p, 2)).toBe(8);
   });
 
@@ -138,11 +138,11 @@ describe("with the switch on", () => {
     expect(mark.className).toContain("hl-blue");
     const cards = root.querySelectorAll(".hl-card");
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.textContent).toContain("Our life is frittered away by detail.");
+    expect(cards[0].textContent).toContain("Our life is frittered away by detail.");
     expect(root.querySelector(".hl-head")!.textContent).toContain("Highlights · 1");
     // Kept on this device, under the page's address.
     const stored = kv.m.get(KV.highlights) as Record<string, { items: unknown[] }>;
-    expect(stored["https://example.com/walden"]!.items).toHaveLength(1);
+    expect(stored["https://example.com/walden"].items).toHaveLength(1);
   });
 
   it("keeps one highlight when colour buttons are clicked before the toolbar closes", async () => {
@@ -443,6 +443,24 @@ describe("a thought beside a highlight", () => {
       expect(second.querySelector("textarea")?.value).toBe("");
       expect(write).toHaveBeenCalledTimes(kind === "typed draft" ? 1 : 0);
     } finally { write.mockRestore(); }
+  });
+
+  it("keeps a thought that was being written while another page is in front, except on a private one", async () => {
+    const gather = { url: article.url, title: article.title }, away = () => show(undefined, { ...article, url: "https://example.com/other", title: "Other" }, { id: "t2" });
+    await show(gather, article, { id: "t1" });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "Half a thought");
+    await away();
+    expect(root.querySelector("textarea")).toBeNull();
+    await show(gather, article, { id: "t1" });
+    const box = must(root.querySelector("textarea"), "The thought field");
+    expect(box.value).toBe("Half a thought");
+    expect(document.activeElement).not.toBe(box);
+    await key(box, "Enter"); await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Half a thought");
+    await away(); await show(gather, article, { id: "t1" });
+    expect(root.querySelector("textarea")).toBeNull();
   });
 
   it("keeps deliberate newer focus when a thought save finishes", async () => {
@@ -920,7 +938,7 @@ describe("with the switch off, or a private tab", () => {
   it("the store refuses a highlight while the switch is off or the page is private", async () => {
     const parts = [{ block: 0, start: 0, end: 6, text: "I went" }];
     expect(await S.highlight({ url: article.url, title: "", private: true }, parts, "yellow")).toBeNull();
-    settings.value = { ...DEFAULT_SETTINGS };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false };
     expect(await S.highlight({ url: article.url, title: "" }, parts, "yellow")).toBeNull();
     expect(kv.m.size).toBe(0);
   });

@@ -7,7 +7,7 @@ import type { BoardData, Ctx } from "../src/core";
 import { personalApi, personalKey } from "../src/personal";
 import { sentBy } from "../src/origins";
 import { privateKey, readPrivate, type PrivateWork } from "../src/privateWork";
-import { WORK_TASKS_MAX, madeAsked, tasksOfWork } from "../src/workTasks";
+import { LINKED_MAX, WORK_TASKS_MAX, linkedWork, madeAsked, tasksOfWork } from "../src/workTasks";
 import worker, { workerStore } from "../src/worker";
 import { PRIYA, fakePortal } from "./fake-portal";
 import { device, mineScope, teamNet } from "./team";
@@ -287,4 +287,44 @@ it("keeps the link of a personal board where the board on this device reads it, 
   await room.update(old.key, stored(old));
   expect(room.get(old.key)?.seq).toBe(4);
   expect((await ask(about(CARD), ctx)).tasks.map((t) => t.id)).toEqual([task.id]);
+});
+
+describe("everything of one canvas board that is on a task", () => {
+  const linked = worker["teamboard.work.linked.v1"], TEAM = "canvas.team.abcdef";
+  const shapes = (go: string | undefined, board?: string): Work => ({ from: "canvas", title: "Login flow", back: { ...(go ? { go } : {}), ...(board ? { board } : {}) } });
+  it("is answered in one read, with each task as it stands: open first, then as they were linked, and one board at a time", async () => {
+    const p = fakePortal({ canWrite: false }), q = fakePortal();
+    for (const o of [{ title: "Ship it", column: "done" }, { title: "Fix login", column: "doing", assignee: "Priya" }, { title: "Tell support" }]) await create(o, q.ctxFor());
+    p.tasks.push(...q.tasks);
+    const [ship, login, support] = p.tasks.map((t) => t.id) as [string, string, string];
+    p.rooms.set(ROOM, rows([ship, shapes("s:1"), 1], [support, shapes("s:1"), 3], [login, shapes("s:2,s:3"), 2], [login, shapes(undefined), 4], [login, shapes("s:9", TEAM), 5], [login, NOTE, 6], ["tsk_gone", shapes("s:4"), 7]));
+    // Someone who may only view the Board hears the same, and nothing is written.
+    expect(await linked({ from: "canvas" }, p.ctxFor())).toEqual({ total: 4, links: [
+      { back: { go: "s:2,s:3" }, task: { id: login, title: "Fix login", column: "Doing", done: false, assignee: PRIYA.name } },
+      { back: { go: "s:1" }, task: { id: support, title: "Tell support", column: "To do", done: false } },
+      { back: {}, task: expect.objectContaining({ id: login }) },
+      { back: { go: "s:1" }, task: { id: ship, title: "Ship it", column: "Done", done: true } },
+    ] });
+    expect(p.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${ROOM}`, "GET projects/prj_1/board"]);
+    expect(await linked({ from: "canvas", board: TEAM }, p.ctxFor())).toMatchObject({ total: 1, links: [{ back: { go: "s:9", board: TEAM } }] });
+  });
+  it("leaves out what one person linked for themselves alone", async () => {
+    const p = fakePortal();
+    await create({ title: "Fix login" }, p.ctxFor());
+    const kv = new Map<string, unknown>([[privateKey(p.ctxFor().context as Ctx), { v: 1, links: [{ task: "tsk_1", at: 1, app: "dev.mini.canvas", title: "Login flow", back: { view: "main", params: { go: "s:1" } } }] }]]);
+    expect(await linked({ from: "canvas" }, withKv(p, app("dev.mini.canvas"), kv))).toEqual({ links: [], total: 0 });
+  });
+  it("lists five hundred at most, and says how many there are", async () => {
+    const links = new Map([["a", Array.from({ length: LINKED_MAX + 3 }, (_, i) => linkOf("a", shapes(`s:${i + 1}`), i) as NonNullable<ReturnType<typeof linkOf>>)]]);
+    const data = { board: { columns: [{ id: "todo", name: "To do" }] }, tasks: [{ id: "a", title: "A", column: "todo" }] } as unknown as BoardData;
+    const r = await linkedWork(null, links, async () => data);
+    expect([r.links.length, r.total, r.links[0]?.back]).toEqual([LINKED_MAX, LINKED_MAX + 3, { go: "s:1" }]);
+  });
+  it("passes a refusal on, and refuses what it cannot read before anything is read", async () => {
+    const p = fakePortal(), ctx = p.ctxFor();
+    for (const bad of [undefined, {}, { from: "schedule" }, { from: "notes" }, { from: "canvas", board: "../x" }, { from: "canvas", board: 4 }]) await expect(linked(bad as never, ctx), JSON.stringify(bad)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(p.calls).toEqual([]);
+    const refused: WorkerCtx = { ...ctx, cap: async <T,>() => ({ status: 403, body: { error: { code: "forbidden", message: "No." } } }) as T };
+    await expect(linked({ from: "canvas" }, refused)).rejects.toMatchObject({ code: "forbidden" });
+  });
 });

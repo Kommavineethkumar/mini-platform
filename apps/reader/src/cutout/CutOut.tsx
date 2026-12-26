@@ -246,7 +246,7 @@ export function CutOut(p: CutOutProps) {
           </div>
         </>}
         <p class="cut-said" role="status" data-problem={note?.problem ? "" : undefined}>{doing === "notes" ? "Keeping the picture…" : note?.text ?? ""}</p>
-        {!cutting && !shown && note && <button type="button" class="tool plain cut-drop" aria-label="Dismiss" onClick={() => { setNote(null); p.refocus(); }}><Icon name="x" size={12} /></button>}
+        {!cutting && !shown && note && <button type="button" class="tool plain cut-drop" aria-label="Dismiss" title="Dismiss" onClick={() => { setNote(null); p.refocus(); }}><Icon name="x" size={12} /></button>}
       </div>
     </section>
   );

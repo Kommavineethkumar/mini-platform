@@ -89,6 +89,8 @@
 .pe-facts { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .pe-buttons { display: flex; flex: none; gap: var(--sp-2); margin-inline-start: auto; }
 .pe-ask { flex: 1; min-width: 0; font-size: var(--fs-body); }
+.pe-ask ~ .btn { flex: none; }
+.pe-ask ~ .btn + .btn { margin-inline-start: calc(var(--sp-2) - var(--sp-4)); }
 /* Narrow: the picture above, what is chosen scrolls under it. */
 @container (max-width: 700px) {
   .pe { flex-direction: column; }
@@ -104,7 +106,7 @@
 }
 @media (max-width: 560px) {
   .pe-end { flex-direction: column; align-items: stretch; }
-  .pe-buttons { margin: 0; }
+  .pe-buttons, .pe-ask ~ .btn + .btn { margin: 0; }
   .pe-buttons > * { flex: 1; justify-content: center; }
 }
 @media (forced-colors: active) {

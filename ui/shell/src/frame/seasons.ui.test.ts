@@ -231,8 +231,8 @@ describe("with the lab on", () => {
     seed({ on: null });
     const rows = seasonsPaletteCommands();
     expect(rows.map((r) => r.title)).toEqual(["Change season to Work", "Change season to Weekend", "Edit seasons"]);
-    expect(rows[0]!.sub).toMatch(/^Your schedule offers it now \(weekdays .+ to .+\)\.$/);
-    expect(rows[1]!.sub).toMatch(/^Schedule: Fridays from .+; weekends, all day\. No season is on now\.$/);
+    expect(rows[0].sub).toMatch(/^Your schedule offers it now \(weekdays .+ to .+\)\.$/);
+    expect(rows[1].sub).toMatch(/^Schedule: Fridays from .+; weekends, all day\. No season is on now\.$/);
     expect(runCommand("season:s_wknd")).toBe(true);
     await settle();
     expect(seasonsState.value.on).toMatchObject({ id: "s_wknd", how: "hand" });
@@ -248,7 +248,7 @@ describe("with the lab on", () => {
     expect(route.value).toBe("seasons");
   });
 
-  it("sets the season's start page and puts it back, but never where the organization fixed it", async () => {
+  it("sets the season's start page and puts it back, but never where the organisation fixed it", async () => {
     vi.setSystemTime(WED);
     seed({ on: null });
     expect(await turnOnSeason("s_work")).toBe(true);

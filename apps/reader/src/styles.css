@@ -11,7 +11,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reader {
   --stage: var(--desk); --page-bg: #fff; --canvas-filter: none; --ink-read: #1a1a1a; --ink-soft: #5a5a60; --rule: rgba(0,0,0,.12); --code-bg: rgba(0,0,0,.045); --mark: rgba(255,210,0,.5); --mark-current: rgba(255,120,0,.5); --link-read: #1f5fd1;
   --lg-tint: rgba(255,255,255,.68); --lg-tint-strong: rgba(255,255,255,.88); --lg-highlight: rgba(255,255,255,.7); --lg-edge: rgba(0,0,0,.1); --lg-shadow: rgba(0,0,0,.14); --lg-ink: #1d1d1f; --lg-hover: rgba(0,0,0,.06); --lg-active: rgba(0,0,0,.1); --lg-on: rgba(0,0,0,.09);
-  position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; height: 100dvh; min-height: 0; overflow: hidden;
+  /* For a finger the buttons are as tall as every other icon button, so the bar grows, and what hangs under it starts lower. */
+  --bar-more: max(0px, var(--icon-hit) - 30px);
+  position: relative; display: flex; flex-direction: column; width: 100%; height: 100dvh; min-height: 0; overflow: hidden;
   background: var(--stage); color: var(--lg-ink); font-size: var(--fs-body);
 }
 .reader[data-reading="dark"] {
@@ -38,7 +40,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* The page view's scroll-padding is the strip its chrome covers: PageScroller lays pages out in the rest and offsets .pages by
    it, so page 1 clears the floating toolbar at the top (48 + the layout's 12 px pad = the 60 px it always had). */
-.reader[data-view="page"] .stage { scroll-padding: 48px 0 12px; }
+.reader[data-view="page"] .stage { scroll-padding: calc(48px + var(--bar-more)) 0 12px; }
 .pages { position: relative; }
 /* The hand tool: the pages pan instead of selecting text, and say so with the cursor. Links keep theirs, as a click that
    never becomes a drag still follows them. While a drag is under way (`.panning` on the pane) everything grabs. */
@@ -112,7 +114,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off" (data-transparency="full"). Keep them in step. */
 @media (prefers-reduced-transparency: reduce) { .lg > .lg-filter:where(:not(:root[data-transparency="full"] *)) { display: none; } .lg > .lg-overlay:where(:not(:root[data-transparency="full"] *)) { background: var(--page-bg); } }
 @media (prefers-contrast: more) { .lg > .lg-filter { display: none; } .lg > .lg-overlay { background: var(--page-bg); } }
-@media (forced-colors: active) { .lg > .lg-overlay, :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: inset 0 0 0 1px CanvasText; } }
+/* Its edge is as faint as glass on the page, so with More contrast it takes the edge the other cards have there. */
+:root[data-contrast="more"] .lg > .lg-specular { box-shadow: inset 0 0 0 1px var(--hair3); }
+@media (forced-colors: active) { .lg > .lg-overlay, :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: none; border: 1px solid CanvasText; } }
 
 .reader > .lg:not(.pop):not(.findbar) { top: calc(10px + env(safe-area-inset-top)); left: 50%; width: min(calc(100% - 20px), 760px); transform: translateX(-50%); transition: transform 180ms ease, opacity 160ms ease; }
 .reader > .lg.away { transform: translate(-50%, calc(-100% - 24px)); opacity: 0; pointer-events: none; }
@@ -120,25 +124,35 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .lg-body .grp { display: flex; align-items: center; gap: var(--sp-05); }
 .lg-body .grp:nth-child(2) { margin: 0 auto; }
 .lg-body .grp:last-child { margin-left: auto; }
-.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 32px; height: 30px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color var(--t-swap, 0ms); }
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: max(32px, var(--icon-hit)); height: max(30px, var(--icon-hit)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color var(--t-swap, 0ms); }
 .tool:hover:not(:disabled) { background: var(--lg-hover); }
 .tool:active:not(:disabled) { background: var(--lg-active); }
 .tool.on { background: var(--lg-on); }
 .tool:disabled { opacity: var(--op-disabled); }
 .tool:focus-visible, .lg input:focus-visible, .pop button:focus-visible, .side button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tool.plain { min-width: 26px; height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
+.tool.plain { min-width: max(26px, var(--icon-hit)); height: max(26px, var(--icon-hit)); border-radius: var(--c-btn-r, var(--r-sm)); }
 .tool-text { font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
 .pageno { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
-.pageno input { width: 3.2ch; min-width: 28px; height: 26px; box-sizing: content-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--lg-hover); color: inherit; text-align: center; font: var(--fs-sm) var(--mono); }
+.pageno input { width: 3.2ch; min-width: 28px; height: max(26px, var(--icon-hit)); box-sizing: content-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--lg-hover); color: inherit; text-align: center; font: var(--fs-sm) var(--mono); }
+.pageno { position: relative; }
+/* What the page field takes, under it, while what was typed is no page. Over the find bar, which opens at the same place. */
+.page-wrong { position: absolute; top: calc(100% + var(--sp-2)); left: 50%; transform: translateX(-50%); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--page-bg); box-shadow: inset 0 0 0 1px var(--hair3); color: var(--danger-ink); font-size: var(--fs-sm); white-space: nowrap; }
+.lg:has(.page-wrong) { z-index: 21; /* style-ok: one above the find bar, which is a bar of the same rank */ }
 .pageno .of { color: var(--ink-soft); white-space: nowrap; font: var(--fs-sm) var(--mono); }
 @container (max-width: 440px) { .lg-body .nav .of { display: none; } }
-@container (max-width: 560px) { .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 var(--sp-1); } }
+@container (max-width: 560px) { .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: max(28px, var(--icon-hit)); } .tool { min-width: max(28px, var(--icon-hit)); padding: 0 var(--sp-1); } }
 /* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
    Previous and Next (the page field, N and P). The Zoom read-out is not drawn in the reading view at all. */
 @container (max-width: 400px) {
   .lg-body .nav .tool { display: none; }
   .lg-body .nav .of { display: inline; }
 }
+/* Buttons a finger can hit need the room of the two steps: the zoom menu and Appearance have the sizes, and so do two fingers. */
+@container (max-width: 440px) {
+  :root[data-pointer="coarse"] .lg-body .tool:is([aria-label^="Smaller "], [aria-label^="Larger "]) { display: none; }
+  @media (pointer: coarse) { :root:not([data-pointer="fine"]) .lg-body .tool:is([aria-label^="Smaller "], [aria-label^="Larger "]) { display: none; } }
+}
+@container (max-width: 310px) { .lg-body .grp { gap: 0; } .lg-body .pageno { padding: 0; } }
 /* How many pages there are has the room the two buttons left, down to a bar that is full without it. */
 @container (max-width: 360px) { .lg-body .nav .of { display: none; } }
 
@@ -146,12 +160,20 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop > .lg-filter { -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); }
-.pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
+.pop { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
+/* Out of its button (motion.ts sets the point), and only a fade on the way back: the eye is already on what was chosen. */
+.pop { animation: mini-menu-in var(--dur-layout) var(--ease-settle); transform-origin: 100% 0; --exit: on; }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
-.pop.more { width: min(250px, calc(100% - 20px)); }
-.pop.more .lg-body { padding: 5px; gap: 1px; }
-.pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* As wide as its longest row at every text size; one that still has to wrap gets the height of its lines. */
+.pop.more { width: min(max(250px, calc(var(--fs-body) * 19.5)), calc(100% - 20px)); }
+/* The rest of the menu fades in where its More… row stood; nothing travels past the resting pointer. */
+.pop.more .fold { display: flex; flex-direction: column; align-items: stretch; gap: 1px; animation: mini-fade var(--dur-enter) var(--ease); }
+.stepper button, .segs button { height: max(24px, var(--seg-h)); min-width: max(28px, var(--seg-h)); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.pop.more button { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--menu-row)); padding: 3px 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
+.pop.more button > svg { flex: none; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
+.stepper button:disabled { opacity: var(--op-disabled); }
 .pop.more button:disabled { opacity: var(--op-disabled); }
 /* A menu's checked items (the zoom menu's fit) carry the kit's check icon at the end of the row. */
 .pop.more .tick { display: inline-flex; margin-left: auto; }
@@ -173,10 +195,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .mode.auto .swatch .aa { background: linear-gradient(115deg, var(--sw-light-ink) 50%, var(--sw-dark-ink) 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .stepper, .segs { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, 7px); background: var(--lg-hover); }
 .stepper output { min-width: 2.6ch; text-align: center; font-variant-numeric: tabular-nums; }
-.stepper button, .segs button { height: 24px; min-width: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .segs button > svg { display: block; margin: auto; }
-.stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
-.stepper button:disabled { opacity: var(--op-disabled); }
 .segs button.on { background: var(--lg-ink); color: var(--stage); }
 .hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 /* The Appearance popover: a small heading over the colours, rows that wrap when their choices are wide, and the rarely
@@ -190,29 +209,39 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .more-opts > summary, .review details > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); cursor: default; border-radius: var(--r-sm); }
 .more-opts > summary::-webkit-details-marker, .review details > summary::-webkit-details-marker { display: none; }
 .more-opts > summary::before, .review details > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.lg .more-opts > summary::before { border-color: currentColor; }
 .more-opts[open] > summary::before, .review details[open] > summary::before { transform: rotate(45deg); }
 .more-opts > summary:hover { color: var(--lg-ink); }
 .review details > summary:hover { color: var(--ink); }
 .more-opts > summary:focus-visible, .review details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* The popovers sit on the reading paper, which need not match the app's theme, so their quiet text takes the paper's soft ink. */
 .lg .hint, .appearance .pop-head, .lg .more-opts > summary:not(:hover) { color: var(--ink-soft); }
-.lg .more-opts > summary::before { border-color: currentColor; }
 .appearance .more-opts > .pop-sec { margin-top: var(--sp-1); }
 
-.findbar { top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
+.findbar { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
+/* It drops out of the bar above it and goes back up there. */
+.findbar { animation: findbar-in var(--dur-overlay) var(--ease-settle); --exit: on; --exit-y: calc(var(--motion-shift) * -1); }
+@keyframes findbar-in { from { opacity: 0; transform: translate(-50%, calc(var(--motion-shift) * -1)); } }
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
+.pop.more .lg-body { padding: 5px; gap: 1px; }
 /* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
 .findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-35); flex-basis: 100%; min-width: 0; padding: 0 0 var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
+.findbar .scan { margin: 0; }
 .findbar .opt { display: inline-flex; align-items: center; gap: var(--sp-15); cursor: pointer; }
 .findbar .searching { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.findbar input { flex: 1; min-width: 0; height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
+.findbar input::placeholder { color: var(--ink-soft); opacity: 1; }
+.findbar input { flex: 1; min-width: 0; height: max(26px, var(--icon-hit)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
 .findbar .count { font-size: var(--fs-sm); color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ sidebar */
 .side { position: absolute; z-index: 15; top: 0; bottom: 0; left: 0; width: min(280px, 86%); display: flex; flex-direction: column; background: var(--side); color: var(--ink); border-right: 1px solid var(--hair); padding-top: env(safe-area-inset-top); }
+/* It leaves by the edge it stands at. The small pages are drawn on canvases, which a picture of the panel cannot copy: with them it is just gone. */
+.side { --exit: on; --exit-x: calc(var(--motion-shift) * -1); }
+.side:is(.review, .study, .labs) { --exit-x: var(--motion-shift); }
+.side:has(> .side-body > .thumbs) { --exit: none; }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .side-head [role="tablist"] { display: flex; gap: var(--sp-05); }
-.side-head [role="tab"] { height: max(26px, var(--hit-sm)); padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.side-head [role="tab"] { white-space: nowrap; height: max(26px, var(--hit-sm)); padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .side-head [role="tab"]:hover { color: var(--ink); }
 .side-head [role="tab"].on { background: var(--c-tab-sel-c, var(--fill2)); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
 /* The look's tab shape (mark tab-pill), as the kit's .mini-tabs: never under forced colours or more contrast. */
@@ -220,8 +249,10 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .side .tool { color: var(--ink); }
 .side .tool:hover:not(:disabled) { background: var(--hover); }
 .side-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-15); }
+/* What a panel says while it has nothing to list is a line to read, not a heading. */
+.side .mini-empty-panel[data-size] .mini-empty-panel-title { color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-regular); line-height: var(--lh); letter-spacing: var(--track-body); text-wrap: pretty; font-variant-numeric: tabular-nums; }
 .outline, .results { list-style: none; margin: 0; padding: 0; }
-.outline button, .results button { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.outline button, .results button { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; padding: max(var(--sp-15), (var(--hit-sm) - 1lh) / 2) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .outline button:hover, .results button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .outline button.cur { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
 .outline .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -233,9 +264,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .bookmarks li:hover .bm-x, .bookmarks li:focus-within .bm-x { opacity: 1; }
 @media (hover: none) { .bookmarks .bm-x { opacity: 1; } }
 .outline .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
-.results button { flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
+.results button { position: relative; flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
 .results .pg { font-size: var(--fs-meta); color: var(--progress-ink); font-weight: var(--fw-semibold); }
-.results .sn { color: var(--muted); font-size: var(--fs-sm); }
+.results .sn { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.results button.cur { background: var(--c-row-sel-c, var(--sel)); }
+.results mark { border-radius: var(--r-2xs); background: var(--mark); color: var(--ink); }
+@media (forced-colors: active) { .results mark { background: Mark; color: MarkText; } }
 .results .more { color: var(--muted); padding: var(--sp-2); font-size: var(--fs-sm); }
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
@@ -260,20 +294,23 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
    each one is on, and the floating toolbar and find bar stay centred over what is left. */
 @media (min-width: 761px) {
   .reader { --pad-l: 0px; --pad-r: 0px; }
-  .reader:has(.side:not(.review):not(.study):not(.labs)) { --pad-l: 280px; }
-  .reader:has(.side.review), .reader:has(.side.study), .reader:has(.side.labs) { --pad-r: 340px; }
-  .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
+  .reader:has(.side:not(.review):not(.study):not(.labs):not(:where([data-exit]))) { --pad-l: 280px; }
+  .reader:has(.side.review:not(:where([data-exit]))), .reader:has(.side.study:not(:where([data-exit]))), .reader:has(.side.labs:not(:where([data-exit]))) { --pad-r: 340px; }
+  .reader:has(.side:not(:where([data-exit]))) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
-  .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
+  .reader[data-view="page"]:has(.side:not(:where([data-exit]))) .stage { scroll-padding-inline: 10px; }
   /* Their width is what is left as well, or the bar runs over the panel on one side and out of the window on the other. */
-  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
-  .reader:has(.side) > .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(240px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 400px)); }
-  .reader:has(.side) > .pop { right: calc(var(--pad-r) + max(10px, (100% - var(--pad-l) - var(--pad-r) - 760px) / 2)); }
+  .reader:has(.side:not(:where([data-exit]))) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
+  .reader:has(.side:not(:where([data-exit]))) > .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(240px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 400px)); }
+  .reader:has(.side:not(:where([data-exit]))) > .pop { right: calc(var(--pad-r) + max(10px, (100% - var(--pad-l) - var(--pad-r) - 760px) / 2)); }
 }
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
    and close button stay reachable. */
 @media (max-width: 760px) {
-  .side { top: calc(54px + env(safe-area-inset-top)); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
+  .side { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); width: min(max(280px, calc(var(--fs-body) * 21)), 86%); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
+  /* The find bar hangs under the toolbar, over the same corner: the panel starts below it, and lower still below its two switches. */
+  .reader:has(> .findbar:not(:where([data-exit]))) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 18px + env(safe-area-inset-top)); }
+  .reader:has(> .findbar:not(:where([data-exit])) .opts) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 50px + env(safe-area-inset-top)); }
 }
 
 /* ------------------------------------------------------------------ reflow */
@@ -290,7 +327,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reflow p.small { color: var(--ink-soft); }
 .reflow .rh { font-family: var(--font-display); line-height: 1.25; margin: 1.5em 0 .5em; letter-spacing: -.005em; }
 .reflow h2.rh { font-size: 1.5em; } .reflow h3.rh { font-size: 1.25em; } .reflow h4.rh { font-size: 1.08em; }
-.reflow ul, .reflow ol { margin: 0 0 1em; padding-left: 1.4em; } .reflow li { margin: .2em 0; }
+.reflow ul, .reflow ol { margin: 0 0 1em; padding-inline-start: 1.4em; }
+.reflow ol { padding-inline-start: calc(var(--digits, 1) * 1ch + 1.2em); } /* style-ok: as wide as the list's own numbers, in the text's size */
+.reflow li { margin: .2em 0; }
 .reflow blockquote { margin: 1em 0; padding: .1em 0 .1em 1em; border-left: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
 .reflow pre { margin: 1em 0; padding: .8em 1em; overflow: auto; border-radius: var(--r-md); background: var(--code-bg); font: .8em/1.5 var(--mono); hyphens: none; tab-size: 2; }
 .reflow pre code { font: inherit; white-space: pre; }
@@ -306,16 +345,22 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 
 /* ------------------------------------------------------------------ idle / empty & status states */
 .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); min-height: 100%; padding: var(--sp-8) var(--sp-6); text-align: center; color: var(--ink); max-width: 28rem; margin: 0 auto; }
-.center p { margin: 0; color: var(--muted); }
+.center p { margin: 0; max-width: 100%; color: var(--muted); overflow-wrap: anywhere; }
+.center > .mini-empty { padding: 0; }
 .center.err { color: var(--danger-ink); }
 .center .row2 { display: flex; gap: var(--sp-2); }
 .center .inp { max-width: 260px; }
 .stage .center { background: transparent; }
 .reader[data-view="reflow"] .center, .reader .center { color: var(--ink); }
-.reader .center.err > svg { color: var(--danger-ink); } /* the line above had taken the red off a PDF that did not open */
+/* Until there is a page to show, the pane is Mini's own ground, whatever paper is picked: on Light or Sepia paper in the dark theme
+   the words of an error were pale grey on white. Once there is one, words on the paper take the paper's inks. */
+.reader:is([data-status="loading"], [data-status="error"], [data-status="password"]) { --stage: var(--ground); }
+.reader:is([data-status="loading"], [data-status="error"], [data-status="password"]) .stage { background: var(--ground); }
+.reader[data-status="ready"] .stage .center { color: var(--ink-read); }
+.reader[data-status="ready"] .stage .center p { color: var(--ink-soft); }
 
 .reader[data-status="idle"] { --stage: var(--ground); color: var(--ink); }
-.reader[data-status="idle"] .stage { background: var(--ground); display: flex; flex-direction: column; justify-content: center; }
+.reader[data-status="idle"] .stage { background: var(--ground); display: flex; flex-direction: column; justify-content: safe center; /* a page taller than the window starts at the top, or its top could not be scrolled to */ }
 
 .empty-state {
   box-sizing: border-box;
@@ -383,8 +428,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   box-shadow: var(--c-card-sh, var(--card-shadow));
   overflow: hidden;
 }
-.recent li + li { border-top: 1px solid var(--hair-0); }
 .recent li { display: flex; align-items: center; position: relative; }
+.recent li + li { border-top: 1px solid var(--hair-0); }
 .recent .ropen {
   display: flex;
   align-items: center;
@@ -437,11 +482,14 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .notices { position: absolute; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: max-content; max-width: calc(100% - 24px); pointer-events: none; }
 .notice { display: flex; align-items: center; gap: var(--sp-2); max-width: 100%; padding: 7px var(--sp-2) 7px var(--sp-3); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); pointer-events: auto; }
 /* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
+.notice { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.notices { --exit: on; }
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 /* What it can touch: the folder taken back. One calm banner above the stack, as wide as a line reads well; it can be pressed. */
 /* "N more": the quiet way to the notices waiting behind the first one. */
 .notices .notices-more { pointer-events: auto; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); }
+@media (forced-colors: active) { .extract, .notice, .notices .notices-more { border: 1px solid CanvasText; } }
 .notices .access-taken { width: min(560px, calc(100vw - 24px)); pointer-events: auto; text-align: left; }
 /* The bar knows the pane: a dry run of what the selected command would do, along the bottom of the pane (the bar covers the
    top). Only drawn: nothing in it can be pressed, so it lets every press through to the page under it. */
@@ -463,7 +511,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 @media (forced-colors: active) {
   .reader > .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
 }
-.drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground-solid) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
+.drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground-solid) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; animation: mini-fade var(--dur-base) var(--ease); --exit: on; }
 
 /* ---- Print dialog (Task 19b): layout only; the kit draws the dialog, nothing here animates ------------------------------ */
 .print-body { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
@@ -476,7 +524,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .print-status { color: var(--ink); line-height: var(--lh); overflow-wrap: anywhere; }
 
 @media (forced-colors: active) { .recent, .path-field { border: 1px solid CanvasText; } }
-@media (prefers-reduced-motion: reduce) { .reader * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
+/* Reduced, from Mini's own setting or the system's (which "Full" in Mini outweighs): the bars fade where they stand. */
+:root[data-motion="reduced"] .reader > .lg.away { transform: translateX(-50%); }
+:root[data-motion="reduced"] :is(.pop, .findbar, .notice) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .reader > .lg.away { transform: translateX(-50%); }
+  :root:not([data-motion="full"]) :is(.pop, .findbar, .notice) { animation-name: mini-fade; }
+}
 @media print { .lg, .side, .reveal, .extract { display: none !important; } .stage { overflow: visible; } }
 
 /* ---- print engine (Task 19a): images the engine puts in .print-root; nothing here shows on screen or animates ----------- */
@@ -514,6 +568,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .note { padding: calc(var(--sp-2) + 1px); border-radius: var(--c-card-r, var(--r-md)); border: 0; background: var(--raised); box-shadow: var(--card-shadow); }
 @media (forced-colors: active) { .note { border: 1px solid CanvasText; } }
 .note.old { padding: var(--sp-2); border: 1px dashed var(--hair3); background: transparent; box-shadow: none; }
+/* The one being looked at: several notes can stand behind the same mark. */
+.note[data-at] { outline: 1px solid var(--accent); outline-offset: 0; }
 .note p { margin: var(--sp-1) 0; }
 .note-go { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
 .note-go:hover { text-decoration: underline; text-underline-offset: var(--sp-05); }
@@ -574,8 +630,13 @@ button.reader-at:hover { background: var(--hover); }
 .look-line { flex-basis: 100%; }
 .look-mine, .look-form { display: flex; flex-direction: column; gap: var(--sp-15); }
 .look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); }
-/* a comment becomes a task (src/tasks/) */
-.note-task { margin-top: var(--sp-15); }
+/* a comment becomes a task, and is resolved (src/tasks/): both on one line where there is room */
+.note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-15); }
+.note .note-state { display: flex; align-items: center; gap: var(--sp-1); flex-basis: 100%; margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
+.note-foot:has(.note-task-form) .note-settle { display: none; }
+.note-task:has(.note-task-form), .note-settle:has(.err-line) { flex-basis: 100%; min-width: 0; }
+.notes-done { display: flex; flex-direction: column; }
+.notes-done > .notes { margin-top: var(--sp-2); }
 .note .note-task-made { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
 .note-task-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
 .note-task-h { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -584,7 +645,11 @@ button.reader-at:hover { background: var(--hover); }
 .look-who { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .look-legend { padding: 0; margin-bottom: var(--sp-1); font-weight: var(--fw-semibold); }
 .open-bar { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) 0; background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
-.open-bar .note-status { margin: 0; }
+.open-bar .note-status { flex-basis: 100%; margin: 0; }
+.open-bar .note-status:empty { display: none; }
+.open-count { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.open-steps { display: inline-flex; }
+.open-show { margin-inline-start: auto; }
 /* One line at the top at a time: what is new stays there while there is any. */
 .side-body:has(.news-bar[data-new]) .open-bar { position: static; }
 .look-short[data-waits] { color: var(--ink); font-weight: var(--fw-medium); }
@@ -597,8 +662,8 @@ button.reader-at:hover { background: var(--hover); }
 .follow-wait { color: var(--muted); }
 .follow-strip .btn { flex: none; }
 /* A notice and the review of excerpts keep their place; the strip stands over them. */
-.reader:has(.notices) .follow-strip, .reader:has(.recall-bar) .follow-strip { bottom: calc(96px + env(safe-area-inset-bottom)); }
-@media (min-width: 761px) { .reader:has(.side) .follow-strip { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
+.reader:has(.notices:not(:where([data-exit]))) .follow-strip, .reader:has(.recall-bar) .follow-strip { bottom: calc(96px + env(safe-area-inset-bottom)); }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) .follow-strip { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
 @media (max-width: 760px) { .reader:has(.follow-strip) .review .side-body { padding-bottom: 64px; } }
 @keyframes follow-strip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .follow-strip { animation: follow-strip-in var(--dur-fast) var(--ease) both; } }
@@ -653,6 +718,7 @@ button.reader-at:hover { background: var(--hover); }
 
 /* "40% read · 12 min left": quiet, in the corner, and only while the toolbar shows. */
 .readleft { display: flex; gap: var(--sp-2); position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+:root[data-contrast="more"] .readleft { border-color: var(--hair3); }
 .readleft .kept { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--lg-ink); }
 .reader[data-chrome="away"] .readleft { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }
@@ -660,9 +726,10 @@ button.reader-at:hover { background: var(--hover); }
 
 /* "Back to page 12" after a jump, across from it: raised, as it is there to be pressed, and clear of an open sidebar. */
 .jump-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; }
+.jump-back { --exit: on; }
 .jump-back .btn, .jump-back .tool { border-radius: var(--r-pill); color: var(--ink); }
 .jump-back .tool:hover { background: var(--hover); }
-@media (min-width: 761px) { .reader:has(.side) > .jump-back { left: calc(var(--pad-l) + var(--sp-3)); } }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) > .jump-back { left: calc(var(--pad-l) + var(--sp-3)); } }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .jump-back { animation: jump-back-in var(--dur-base) var(--ease) both; } }
 @keyframes jump-back-in { from { opacity: 0; } }
 @media (forced-colors: active) { .jump-back { border: var(--bw) solid CanvasText; } }
@@ -682,9 +749,17 @@ button.reader-at:hover { background: var(--hover); }
 .studyDot:hover, .studyDot:focus-visible, .studyMarks[data-focused] .studyDot { opacity: 1; }
 .studyDot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .studyDot::after { content: ""; position: absolute; inset: -8px; }
+/* The same in the reading view, where the dot stands before the paragraph (.note-side, labs.css). */
+.reflow .study-words { border-radius: var(--r-2xs); background: var(--study-wash); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.reflow .study-words[data-focused] { text-decoration: underline solid var(--study-ink) 2px; text-underline-offset: .2em; }
+.reflow [data-kept]:not(:has(.study-words)) { border-inline-start: 3px solid var(--study-ink); padding-inline-start: var(--sp-2); }
+.study-spot { position: relative; width: 10px; height: 10px; margin: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round); background: var(--study-ink); opacity: .85; cursor: pointer; }
+.study-spot:hover, .study-spot:focus-visible, .study-spot[data-focused] { opacity: 1; }
+.study-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.study-spot::after { content: ""; position: absolute; inset: -8px; }
 
 .side.study { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
-.study-title { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.study-title { margin: 0; flex: none; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .study-count { flex: 1; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .study-body { display: flex; flex-direction: column; gap: var(--sp-2); }
 .study-empty { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
@@ -703,8 +778,10 @@ button.reader-at:hover { background: var(--hover); }
 .study-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .study-quote { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .study-card[data-focused] .study-quote { -webkit-line-clamp: unset; display: block; }
-.study-note { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; min-height: 28px; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); box-shadow: var(--field-ring); }
+/* As tall as the words in it, also when the panel opens (StudyPanel.tsx writes the height where the engine does not). */
+.study-note { width: 100%; box-sizing: border-box; resize: none; overflow: auto; field-sizing: content; min-height: 28px; max-height: 14lh; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); box-shadow: var(--field-ring); }
 .study-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+@media (forced-colors: active) { .study-card, .study-note { border: 1px solid CanvasText; } .study-card[data-focused] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .study-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); min-height: 26px; }
 .study-page { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); min-height: 24px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .study-page:hover { background: var(--hover); color: var(--ink); }
@@ -751,10 +828,10 @@ button.reader-at:hover { background: var(--hover); }
 @keyframes study-arrive { 0% { opacity: 0; transform: translateX(-24px) scale(.96); background: var(--study-wash); } 60% { opacity: 1; } }
 @media (forced-colors: active) {
   .studyMark { forced-color-adjust: none; background: transparent; mix-blend-mode: normal; box-shadow: inset 0 -2px 0 Highlight; /* style-ok: system colour underline in forced colours */ }
-  .studyDot { forced-color-adjust: none; background: Highlight; opacity: 1; }
+  .studyDot, .study-spot { forced-color-adjust: none; background: Highlight; opacity: 1; }
   .study-card::before, .study-swatch { forced-color-adjust: none; background: CanvasText; }
 }
-@media print { .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
+@media print { .reflow .study-words { background: transparent; text-decoration: none; } .reflow [data-kept] { border: 0; padding: 0; } .studyMarks, .studyDot, .excerpt-chip, .recall-bar { display: none; } }
 
 /* ------------------------------------------------------------------ Study review (Labs: labsRecall; src/study/recall.ts) */
 /* The passage being recalled is covered where it was read: an opaque wash of its card's colour over each line. */
@@ -785,6 +862,7 @@ button.reader-at:hover { background: var(--hover); }
 .recall-grade:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); }
 .recall-grade[data-grade="1"] { box-shadow: inset 0 -2px 0 var(--danger), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
 .recall-grade[data-grade="3"] { box-shadow: inset 0 -2px 0 var(--ok), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
+@media (forced-colors: active) { .recall-bar, .recall-grade { border: 1px solid CanvasText; } }
 .recall-name { display: inline-flex; align-items: center; gap: var(--sp-05); font-weight: var(--fw-medium); }
 .recall-name kbd { color: var(--muted); }
 .recall-when { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
@@ -861,9 +939,10 @@ button.reader-at:hover { background: var(--hover); }
 
 /* Fill in and sign (Labs; fill/): the quiet offer on a PDF that is a form. The rest is fetched with it (fill/fill.css). */
 .fill-offer { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); /* style-ok: where the bar it opens will be */ }
+@media (forced-colors: active) { .fill-offer { border: 1px solid CanvasText; } }
 .fill-offer > span { min-width: 0; }
 .fill-offer .tool { color: var(--ink); }
 .fill-offer .tool:hover { background: var(--hover); }
-.reader:has(.notices) .fill-offer { display: none; }
+.reader:has(.notices:not(:where([data-exit]))) .fill-offer { display: none; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .fill-offer { animation: jump-back-in var(--dur-base) var(--ease) both; } }
 @media print { .fill-offer { display: none; } }

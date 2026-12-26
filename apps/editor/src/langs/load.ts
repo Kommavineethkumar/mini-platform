@@ -9,18 +9,19 @@ import { linesFold, linesIndent, type Shape } from "./lines";
 import { type Lang, LANG_LABEL, langNamed } from "./names";
 
 /** What cm.ts colours for every language, and here for the ones added after it: `$names`, `#include`, `@notes`, + and - lines. */
-const more = syntaxHighlighting(HighlightStyle.define([
-  { tag: [t.special(t.variableName), t.self], color: "var(--private)" },
-  { tag: [t.standard(t.variableName), t.standard(t.name)], color: "var(--link)" },
-  { tag: [t.meta, t.processingInstruction, t.annotation, t.documentMeta], color: "var(--progress-ink)" },
-  { tag: [t.escape, t.character, t.unit, t.color], color: "var(--private)" },
-  { tag: [t.labelName], color: "var(--progress-ink)" },
-  { tag: [t.inserted], color: "var(--ok-ink)" },
+export const MORE_COLOURS = HighlightStyle.define([
+  { tag: [t.special(t.variableName), t.self], color: "var(--code-value, var(--private))" },
+  { tag: [t.standard(t.variableName), t.standard(t.name)], color: "var(--code-name, var(--link))" },
+  { tag: [t.meta, t.processingInstruction, t.annotation, t.documentMeta], color: "var(--code-type, var(--progress-ink))" },
+  { tag: [t.escape, t.character, t.unit, t.color], color: "var(--code-value, var(--private))" },
+  { tag: [t.labelName], color: "var(--code-type, var(--progress-ink))" },
+  { tag: [t.inserted], color: "var(--code-text, var(--ok-ink))" },
   { tag: [t.deleted], color: "var(--danger-ink)" },
-]));
+]);
+const more = syntaxHighlighting(MORE_COLOURS);
 
 /** Files that are nothing but names and values (YAML, TOML, settings): the names have a colour, or the page is all one. */
-const keys = Prec.highest(syntaxHighlighting(HighlightStyle.define([{ tag: [t.propertyName, t.definition(t.propertyName)], color: "var(--link)" }])));
+const keys = Prec.highest(syntaxHighlighting(HighlightStyle.define([{ tag: [t.propertyName, t.definition(t.propertyName)], color: "var(--code-name, var(--link))" }])));
 
 /** Names these older readers use for something else than the rest: a function's name in one, a setting's in another. */
 type Names = Record<string, string>;

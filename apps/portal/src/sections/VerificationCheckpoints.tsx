@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Select } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { getAccount } from "../portal";
 import { fmtTime } from "../util";
@@ -263,16 +264,16 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   return <section aria-label="Verification checkpoints">
     <h4>Verification checkpoints</h4>
     <Button size="sm" disabled={working} onClick={() => { if (!running.current) { active.current = false; onClose(); } }}>Back to the timeline</Button>
-    {invalid || !current() ? <p role="alert">The Portal workspace changed. Reopen the work order.</p> : <>
+    {invalid || !current() ? <Failed error="The Portal workspace changed. Reopen the work order." /> : <>
       {working && <p role="status">{cleanup ? "Clearing this device’s check…" : "Checking with Portal…"}</p>}
-      {error && <p role="alert">{error}</p>}
-      {storageWarning && <p role="alert">{storageWarning}</p>}
+      <Failed error={error} />
+      <Failed error={storageWarning} />
       {notice && <p role="status">{notice}</p>}
       {cleanup && <Button size="sm" disabled={working} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}
       {pending && !cleanup && <>
-        <p>Saved verification action for version {pending.revision.number}. Checking will not send it again.</p>
-        <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check Portal for this verification</Button>
-        {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Repeat this exact request</Button>}
+        <p>Mini could not tell whether your last answer for version {pending.revision.number} was sent. Checking does not send it again.</p>
+        <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check whether it was sent</Button>
+        {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Send the same request again</Button>}
         {dismissAllowed && !storageWarning && <>
           <p>This will not change anything saved in Portal.</p>
           <Button size="sm" disabled={working} onClick={() => void dismiss(pending)}>Stop checking version {pending.revision.number}</Button>
