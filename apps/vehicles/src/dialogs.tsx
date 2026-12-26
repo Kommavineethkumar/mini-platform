@@ -6,6 +6,7 @@ import { explain } from "./api";
 import { type Book, distanceText, distanceWord, type FillRow, fuelWords, type Kind, type PaperRow, rateOf, readNumber, type VehicleRow, type WorkRow } from "./core";
 import { CURRENCIES } from "@mini/types/currencies";
 import { addMonths, isDay } from "./days";
+import { odometerHint, offered } from "./known";
 import { readPrice, toDecimal, toKept } from "./money";
 import { sayMoney } from "./viewMoney";
 
@@ -65,7 +66,7 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
   };
   return (
     <Form title={row ? "Change the fill-up" : "Add fill-up"} sub={v.name} typed={[odometer, amount, cost, full, missed, day]} saveLabel={row ? "Save changes" : "Add fill-up"} read={read} {...rest}>
-      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus hint={!row && book.odometer !== undefined ? `Last time it showed ${distanceText(book.odometer, v)}` : undefined} />
+      <Field label={`Odometer (${distanceWord(v.distance)})`} value={odometer} onInput={setOdometer} autoFocus hint={row ? undefined : odometerHint(typedNumber(odometer), much, { full, missed }, book)} />
       <div class="vh-pair">
         <Field label={words.many} value={amount} onInput={setAmount} />
         <Field label={costLabel(v)} value={cost} onInput={setCost} hint={rate || undefined} />
@@ -77,6 +78,8 @@ export function FillForm({ row, book, today, ...rest }: Common & { row?: FillRow
   );
 }
 
+/** How far apart services usually are. */
+const SERVICE_EVERY = [5000, 10_000];
 const WORK = ["Service", "Tyres", "Battery", "Brakes", "Repair"], PAPERS = ["Insurance", "Pollution check", "Road tax", "Licence", "Next service"];
 
 function What({ label, value, onChange, starters, focus }: { label: string; value: string; onChange: (v: string) => void; starters: readonly string[]; focus: boolean }) {
@@ -100,7 +103,7 @@ export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow
   };
   return (
     <Form title={row ? "Change the work" : "Add work done"} sub={v.name} typed={[what, day, odometer, cost, note]} saveLabel={row ? "Save changes" : "Add work"} read={read} {...rest}>
-      <What label="What was done" value={what} onChange={setWhat} starters={WORK} focus={!row} />
+      <What label="What was done" value={what} onChange={setWhat} starters={offered(WORK, book.works.map((w) => w.what))} focus={!row} />
       <div class="vh-pair">
         <DateField label="Date" value={day} max={today} onInput={setDay} />
         <Field label={`Odometer (${distanceWord(v.distance)}), optional`} value={odometer} onInput={setOdometer} />
@@ -111,12 +114,12 @@ export function WorkForm({ row, book, today, ...rest }: Common & { row?: WorkRow
   );
 }
 
-export function PaperForm({ row, start = "", book, today, ...rest }: Common & { row?: PaperRow; start?: string }) {
+export function PaperForm({ row, start = "", done, book, today, ...rest }: Common & { row?: PaperRow; start?: string; /** The day it was done: the next one is counted from there. */ done?: string }) {
   const v = book.vehicle;
   const [what, setWhat] = useState(row?.what ?? start), [until, setUntil] = useState(row?.until ?? ""), [at, setAt] = useState(shownNumber(row?.atOdometer));
   const byOdometer = !!row?.atOdometer || /service|oil|tyre|tire/i.test(what) || !!at;
   // A renewal runs on from the day it ends, or from today once that has passed.
-  const from = isDay(until) && until >= today ? until : today;
+  const from = done && until === (row?.until ?? "") ? done : isDay(until) && until >= today ? until : today, on = !!until && from !== done;
   const read = () => {
     const due = typedNumber(at);
     if (!what.trim()) return "Say what runs out, like Insurance or Next service.";
@@ -125,13 +128,14 @@ export function PaperForm({ row, start = "", book, today, ...rest }: Common & { 
     return details(row?.id, { what, until, atOdometer: due });
   };
   return (
-    <Form title={row ? "Change or renew" : "Add what runs out"} sub={v.name} typed={[what, until, at]} saveLabel={row ? "Save changes" : "Add"} read={read} {...rest}>
-      <What label="What runs out" value={what} onChange={setWhat} starters={PAPERS} focus={!row && !start} />
+    <Form title={done ? "When is the next one?" : row ? "Change or renew" : "Add what runs out"} sub={v.name} typed={[what, until, at]} saveLabel={row ? "Save changes" : "Add"} read={read} {...rest}>
+      <What label="What runs out" value={what} onChange={setWhat} starters={row ? PAPERS : PAPERS.filter((p) => p === what || !book.papers.some((x) => x.what.toLowerCase() === p.toLowerCase()))} focus={!row && !start} />
       <div class="vh-what">
         <DateField label={byOdometer ? "Due on" : "Last day"} value={until} onInput={setUntil} />
-        <div class="vh-inline"><Button size="sm" onClick={() => setUntil(addMonths(from, 6))}>{until ? "6 months on" : "In 6 months"}</Button><Button size="sm" onClick={() => setUntil(addMonths(from, 12))}>{until ? "1 year on" : "In 1 year"}</Button></div>
+        <div class="vh-inline"><Button size="sm" onClick={() => setUntil(addMonths(from, 6))}>{on ? "6 months on" : "In 6 months"}</Button><Button size="sm" onClick={() => setUntil(addMonths(from, 12))}>{on ? "1 year on" : "In 1 year"}</Button></div>
       </div>
-      {byOdometer && <Field label={`Or when the odometer shows (${distanceWord(v.distance)})`} value={at} onInput={setAt} hint={book.odometer === undefined ? undefined : `It shows ${distanceText(book.odometer, v)} now`} />}
+      {byOdometer && <div class="vh-what"><Field label={`Or when the odometer shows (${distanceWord(v.distance)})`} value={at} onInput={setAt} hint={book.odometer === undefined ? undefined : `It shows ${distanceText(book.odometer, v)} now`} />
+        {book.odometer !== undefined && <div class="vh-inline">{SERVICE_EVERY.map((far) => <Button key={far} size="sm" onClick={() => setAt(String(Math.round((book.odometer ?? 0) + far)))}>{`${distanceText(far, v)} from now`}</Button>)}</div>}</div>}
     </Form>
   );
 }
