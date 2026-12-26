@@ -1,0 +1,5 @@
+{
+  "tasks": {
+    "a page made faster, with numbers that show it": { "passed": true, "modelCalls": 14, "toolCalls": 16, "usd": 0.1025 }
+  }
+}
