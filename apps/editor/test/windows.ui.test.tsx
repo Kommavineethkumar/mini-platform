@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The Editor on Windows: a file with CRLF line endings keeps them when it is saved, names Windows refuses are answered before
-// the disk is asked, and a middle click closes a tab. The same steps on a Mac are as they were.
+// the disk is asked, and a middle click closes a tab there as everywhere.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -49,14 +49,14 @@ it("keeps a file's Windows line endings when it is saved on Windows", async () =
   expect(await save(view)).toBe("ONE\r\ntwo\r\n");
 });
 
-it("closes a tab with a middle click on Windows, and not on a Mac", async () => {
-  for (const [platform, left] of [["MacIntel", 1], ["Win32", 0]] as const) {
+it("closes a tab with a middle click, as Mini's Browser does", async () => {
+  for (const [platform, left] of [["MacIntel", 0], ["Linux x86_64", 0], ["Win32", 0]] as const) {
     await open(platform);
     const tab = root.querySelector<HTMLElement>('.tabs li.tab:not([aria-hidden])')!;
     await act(async () => { tab.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })); });
     await flush();
     expect(root.querySelectorAll('.tabs li.tab:not([aria-hidden])').length, platform).toBe(left);
-    if (left) { act(() => render(null, root)); root.remove(); }
+    if (platform !== "Win32") { act(() => render(null, root)); root.remove(); }
   }
 });
 

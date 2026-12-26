@@ -91,6 +91,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(typeof r.style === "string" && /^[a-z0-9-]{1,40}$/.test(r.style) ? { style: r.style } : {}),
     ...(r.noTeamRules === true ? { noTeamRules: true as const } : {}),
     ...(icon ? { icon } : {}),
     ...(drawn?.ok ? { drawn: drawn.art } : {}),

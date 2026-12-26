@@ -115,6 +115,8 @@ export interface StartScreenProps {
   /** The order of "Your apps" and the apps pinned to its top, and a way to change them. Absent: they last while Start is open. */
   prefs?: StartPrefs;
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
+  /** Which style the app is made in (Styles.tsx), in the box's foot. */
+  style?: ComponentChildren;
   /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
   onUseReady?: (id: string) => Promise<void>;
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
@@ -288,6 +290,7 @@ export function StartScreen(p: StartScreenProps) {
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
+            {p.style}
             <span class="muted small bd-start-hint" aria-live="polite">{!noModel ? startHint(text, p.seed?.offers) : text.trim() ? "Connect a model first. Your words stay here." : ""}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}

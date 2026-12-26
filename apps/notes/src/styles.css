@@ -100,6 +100,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .err .btn { flex: none; }
 .notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 .notes .foot .edited { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .foot .saved { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); }
 /* Where the three do not fit on one line, the mark is its lock alone, as on the note's row in the list. The width follows the text size. */
 .notes .foot { container-type: inline-size; position: relative; z-index: 1; /* style-ok: over the text while it slides back up from under a closed History */ }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

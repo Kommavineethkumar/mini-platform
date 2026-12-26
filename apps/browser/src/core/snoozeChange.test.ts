@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backLine, changedWords, changeLine, defaultLatest, firstLook, GIVE_UP_MS, isSnoozeBack, markText, mayWait, nextLook, nextStep, OPEN_ENDED_MS, QUICK_MS, snoozeSaid, stuckKeepsDate, untilWords, type Look, type Wait } from "./snoozeChange";
+import { backLine, changedWords, changeLine, defaultLatest, firstLook, GIVE_UP_MS, isSnoozeBack, markText, mayWait, nextLook, nextStep, OPEN_ENDED_MS, QUICK_MS, saidIn, snoozeSaid, stuckKeepsDate, untilWords, type Look, type Wait } from "./snoozeChange";
 import { sameSnoozeState, snoozeStateOf } from "./snooze";
 import { emptyTabs, restoreTabs, tabsReducer, type TabAction } from "./tabs";
 import type { Tab, TabsState } from "./types";
@@ -200,5 +200,26 @@ describe("the words", () => {
     expect(backLine({ ...b, changes: changes.slice(1) })).toBe("This page now says “Buy tickets”");
     expect(changes.map(changeLine)).toEqual(["Gone: “Doors open at eight.”", "Now “Buy tickets”, was “Sold out”"]);
     expect(changes.map(markText)).toEqual([null, "Buy tickets"]);
+  });
+});
+
+describe("what a watch of the same page found", () => {
+  const now = (text: string, was: string) => ({ kind: "now" as const, text, was });
+  it("is the same change when all that is new was new there, however its lines are cut", () => {
+    expect(saidIn([now("Status Out for delivery", "Status Packed")], { added: ["Out for delivery"], gone: ["Packed"] })).toBe(true);
+    expect(saidIn([now("₹999", "₹1,299")], { added: ["Lamp ₹999", "Ships today"], gone: ["Lamp ₹1,299"] })).toBe(true);
+    expect(saidIn([{ kind: "gone", text: "Doors open at eight." }], { gone: ["Doors open at eight."] })).toBe(true);
+    expect(saidIn([{ kind: "new", text: "A second concert is planned for the summ…" }], { quote: "A second concert is planned for the summer." })).toBe(true);
+  });
+  it("is another change when something is new that was not there", () => {
+    expect(saidIn([now("Status Out for delivery", "Status Packed"), { kind: "new", text: "Bring your passport." }], { added: ["Out for delivery"], gone: ["Packed"] })).toBe(false);
+    expect(saidIn([{ kind: "gone", text: "Doors open at eight." }], { added: ["Doors open at nine."] })).toBe(false);
+    expect(saidIn(undefined, { added: ["x"] })).toBe(false);
+    expect(saidIn([{ kind: "new", text: "Tickets" }], {})).toBe(false);
+  });
+  it("may be more than the few lines that were kept of it", () => {
+    const added = ["one", "two", "three", "four", "five", "six"];
+    expect(saidIn([{ kind: "new", text: "two" }, { kind: "new", text: "seven" }], { added })).toBe(true);
+    expect(saidIn([{ kind: "new", text: "seven" }], { added })).toBe(false);
   });
 });

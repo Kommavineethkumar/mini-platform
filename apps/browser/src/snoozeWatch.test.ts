@@ -1,82 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultLatest, OPEN_ENDED_MS } from "./core/snoozeChange";
-import { emptyTabs, tabsReducer, type TabAction } from "./core/tabs";
-import { KV, type Tab, type TabsState } from "./core/types";
+import { describe, expect, it } from "vitest";
+import { defaultLatest } from "./core/snoozeChange";
+import type { TabAction } from "./core/tabs";
 import { waitKey } from "./snoozeWatch";
+import { away, host, html, opened, START, time, until, useSnoozeTime } from "./snoozeWatch.fixture";
 import { WATCH_KV } from "./watch/store";
-import type { Watch } from "./watch/core/types";
-import worker from "./worker";
 
-const MIN = 60_000, START = new Date(2026, 11, 24, 9).getTime();
-const prose = Array.from({ length: 12 }, (_, i) => `<p>Paragraph ${"abcdefghijkl"[i]} says something of its own about the concert hall and its rooms.</p>`).join("");
-const html = (inner: string) => `<html><head><title>Tickets</title></head><body><main>${prose}${inner}</main></body></html>`;
-type Answer = { status?: number; body?: string; url?: string } | Error;
-let clock = START;
-
-/** The host as the worker sees it: storage with compare-and-swap, the web, the schedule and the sidebar. */
-function host(start: TabsState, site: (url: string) => Answer) {
-  const kv = new Map<string, unknown>([[KV.tabs, start]]), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, unknown>();
-  const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
-  const web = { site };
-  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
-    calls.push({ cap: capability, op, args });
-    switch (`${capability}/${op}`) {
-      case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
-      case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};
-      case "storage.kv/delete": kv.delete(args.key); return {};
-      case "storage.kv/compareExchangeMany": {
-        if (!Object.entries(args.checks).every(([k, c]) => same(k, c))) return { swapped: false };
-        for (const [k, v] of Object.entries(args.entries ?? {})) kv.set(k, structuredClone(v));
-        for (const k of args.deleteKeys ?? []) kv.delete(k);
-        return { swapped: true };
-      }
-      case "storage.kv/compareExchange": {
-        if (!same(args.key, args.expected)) return { swapped: false };
-        kv.set(args.key, structuredClone(args.replacement.value));
-        return { swapped: true };
-      }
-      case "net.fetch/request": { const a = web.site(args.url); if (a instanceof Error) throw a; return { status: 200, url: args.url, headers: { "content-type": "text/html; charset=utf-8" }, size: 1000, ...a }; }
-      case "host.webview/create": throw Object.assign(new Error("no window"), { code: "unsupported_role" });
-      case "host.webview/closeAll": return {};
-      case "schedule/list": return { schedules: [...schedules.values()] };
-      case "schedule/set": schedules.set(args.id, { id: args.id, enabled: true, spec: { kind: "every", minutes: Number.parseInt(args.every, 10) } }); return {};
-      case "schedule/remove": schedules.delete(args.id); return {};
-      case "shell.sidebar/list": return { entries: [] };
-      case "shell.sidebar/upsert": case "notify/toast": return {};
-      case "notify/dnd": return { on: false, until: null };
-      default: throw new Error(`unexpected ${capability}/${op}`);
-    }
-  };
-  const ctx = { cap, actor: { kind: "system" }, settings: {} as Record<string, unknown> };
-  return {
-    kv, web, calls, schedules, settings: ctx.settings,
-    /** What the host's clock calls when quiet hours end. */
-    told: () => worker["browser.watch.updates.tell.v1"]({}, ctx),
-    watch: (input: Record<string, unknown>) => worker["browser.watch.create.v1"](input, { ...ctx, actor: { kind: "user" } }) as Promise<{ watch: Watch }>,
-    seenBy: (id: string) => calls.filter((c) => c.cap === "net.fetch" && String(c.args.url).includes(`//${id}.`)).length,
-    tabs: () => (kv.get(KV.tabs) as TabsState).tabs,
-    tab: (id: string) => (kv.get(KV.tabs) as TabsState).tabs.find((t) => t.id === id) as Tab,
-    act: (...a: TabAction[]) => { kv.set(KV.tabs, a.reduce(tabsReducer, kv.get(KV.tabs) as TabsState)); },
-    watches: () => (kv.get(WATCH_KV.list) as { watches: Watch[] } | undefined)?.watches ?? [],
-    toasts: () => calls.filter((c) => c.cap === "notify" && c.op === "toast").map((c) => c.args),
-    fetched: () => calls.filter((c) => c.cap === "net.fetch").length,
-    /** Mini's own minute, `n` times: the snoozed tabs, and the watcher every 15 of them. */
-    async minutes(n: number) {
-      for (let i = 0; i < n; i++) {
-        clock += MIN;
-        if (i % 15 === 0 && schedules.has("watch.tick")) await worker["browser.watch.tick.v1"]({}, ctx);
-        await worker["browser.snooze.wake.v1"]({}, ctx);
-      }
-    },
-    now: () => worker["browser.snooze.wake.v1"]({}, ctx),
-  };
-}
-const opened = (...ids: string[]) => [...ids, "front"].reduce((s, id) => tabsReducer(s, { type: "open", id, url: `https://${id}.example/tickets`, title: `Hall ${id}`, now: START } as TabAction), emptyTabs());
-const until = (id: string, latest = false, at = START): TabAction => ({ type: "snooze", id, until: latest ? defaultLatest(at) : at + OPEN_ENDED_MS, now: at, change: { latest } });
-const away = (site: (url: string) => Answer, latest = false, ids = ["a"]) => { const h = host(opened(...ids), site); h.act(...ids.map((id) => until(id, latest))); return h; };
-
-beforeEach(() => { clock = START; vi.spyOn(Date, "now").mockImplementation(() => clock); vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms = 0) => { if (ms < 5000) { clock += ms; queueMicrotask(fn); } return 0; }) as never); });
-afterEach(() => { vi.restoreAllMocks(); });
+useSnoozeTime();
 
 describe("a page that is away until it changes", () => {
   it("comes back when it does, with what changed, one notice, and nothing kept of it", async () => {
@@ -110,7 +39,7 @@ describe("a page that is away until it changes", () => {
   it("comes back on its latest day when nothing changed", async () => {
     const h = away(() => ({ body: html("") }), true);
     await h.now();
-    clock = defaultLatest(START);
+    time.now = defaultLatest(START);
     await h.now();
     expect(h.tab("a")).toMatchObject({ snoozedUntil: null, snoozeBack: { why: "date" } });
     expect(h.toasts().map((t) => t.text)).toEqual(["Hall a is back"]);
@@ -157,7 +86,7 @@ describe("a page that is away until it changes", () => {
     const h = away(() => ({ body: html("") }), false, ["a", "b", "c"]);
     await h.now(); await h.minutes(3);
     expect(h.watches()).toHaveLength(3);
-    h.act({ type: "activate", id: "a", now: clock }, { type: "close", id: "b" } as TabAction, until("c", false, clock));
+    h.act({ type: "activate", id: "a", now: time.now }, { type: "close", id: "b" } as TabAction, until("c", false, time.now));
     await h.minutes(1);
     expect(h.watches()).toMatchObject([{ url: "https://c.example/tickets" }]);
     expect(h.kv.has(waitKey("a")) || h.kv.has(waitKey("b"))).toBe(false);
@@ -189,7 +118,7 @@ describe("telling of a page that is back", () => {
     expect(h.calls.filter((c) => c.cap === "schedule" && c.op === "set" && c.args.id === "watch.updates").at(-1)?.args.cron).toBe(`${end.getUTCMinutes()} ${end.getUTCHours()} * * *`);
     await h.told();
     expect(texts(h)).toEqual([]);
-    clock = end.getTime();
+    time.now = end.getTime();
     await h.told(); await h.told();
     expect(texts(h)).toEqual(["Hall a changed: “Buy tickets”"]);
   });
@@ -201,8 +130,8 @@ describe("telling of a page that is back", () => {
     await h.minutes(60);
     h.web.site = buy;
     await h.minutes(75);
-    h.act({ type: "activate", id: "a", now: clock }, { type: "close", id: "b", now: clock } as TabAction);
-    clock = new Date(2026, 11, 24, 14).getTime();
+    h.act({ type: "activate", id: "a", now: time.now }, { type: "close", id: "b", now: time.now } as TabAction);
+    time.now = new Date(2026, 11, 24, 14).getTime();
     await h.told();
     expect(texts(h)).toEqual([]);
   });
@@ -217,7 +146,7 @@ describe("telling of a page that is back", () => {
     expect(h.tab("a").snoozedUntil).toBeNull();
     expect(h.watches().find((w) => w.id === watch.id)?.matches).toBe(1);
     // The day after, at the summary's time.
-    clock = new Date(2026, 11, 25, 9).getTime();
+    time.now = new Date(2026, 11, 25, 9).getTime();
     await h.told();
     expect(texts(h)).toHaveLength(1);
   });
