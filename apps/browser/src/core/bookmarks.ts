@@ -1,3 +1,4 @@
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { Bookmark, BookmarkFolder, BookmarksState } from "./types";
 import { hostOf, parseUrl } from "./url";
 
@@ -289,12 +290,11 @@ export const BOOKMARK_TABS_MAX = 200;
 export const FOLDER_NAME_MAX = 80;
 const TITLE_MAX = 300;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A group's own name, or "Open tabs, 16 Dec 2026" (English month names, so the name reads the same everywhere). */
+/** A group's own name, or "Open tabs, 16 Dec 2026" (English month names, in the order used where the person is). */
 export function defaultFolderName(groupName: string | undefined, now: Date): string {
   const own = groupName?.trim();
-  return own || `Open tabs, ${now.getDate()} ${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+  return own || `Open tabs, ${sayDate(now.getDate(), SHORT_MONTHS[now.getMonth()] ?? "", now.getFullYear())}`;
 }
 
 /** A folder name no other folder has (`addFolder` quietly refuses a repeat): the name, or "Name (2)", "Name (3)". Cut to the limit first. */

@@ -2,9 +2,9 @@
 // them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, EmptyPanel, Kbd, SubNav, Tabs, formatShortcut } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Kbd, SETTLE_SM, SubNav, Tabs, arrive, formatShortcut, settle, useLeaving } from "@mini/kit";
 import { api } from "../../api/client";
-import { useLoad, useSettleSm } from "../common/hooks";
+import { useLoad } from "../common/hooks";
 import { AppIcon, Body, Page } from "../common/ui";
 import { Icon } from "@mini/kit";
 import type { PageProps } from "../common/shell";
@@ -91,6 +91,7 @@ function SettingsSearch({ q, setQ, hits, near, none, slash, sections, onPick: op
   const [recent, setRecent] = useState(readRecent);
   const [here, setHere] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const leaving = useLeaving<HTMLDivElement>();
   const typed = !!q.trim();
   const recents = !typed && here ? recentHits(recent, sections) : [];
   const rows = typed ? hits : recents;
@@ -150,7 +151,7 @@ function SettingsSearch({ q, setQ, hits, near, none, slash, sections, onPick: op
       )}
       {recents.length > 0 && (
         // biome-ignore lint/a11y/noStaticElementInteractions: a press on Clear keeps the keyboard in the field (WebKit gives a pressed button no focus, which would close the list first)
-        <div class="set-recent" onMouseDown={(e) => e.preventDefault()}>
+        <div ref={leaving} class="set-recent" onMouseDown={(e) => e.preventDefault()}>
           <div class="set-recent-h"><span>Opened lately</span><Button size="sm" kind="ghost" label="Clear settings opened lately" onClick={() => { forgetRecent(); setRecent([]); inputRef.current?.focus({ preventScroll: true }); }}>Clear</Button></div>
           <div ref={list} id="set-recents" class="set-recent-l" role="listbox" aria-label="Settings opened lately">{recents.map(option)}</div>
         </div>
@@ -208,7 +209,16 @@ export function SettingsPage(props: PageProps) {
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
   const sectionBox = useRef<HTMLDivElement>(null);
-  useSettleSm(sectionBox, section);
+  // Another section settles under the head and the side list, which stay still. Where a narrow Settings shows one or the other, the one that
+  // comes settles whole: the section under its back button, or the list again. Never on the page's first paint.
+  const stood = useRef({ section, drill });
+  useLayoutEffect(() => {
+    const was = stood.current;
+    stood.current = { section, drill };
+    const turned = was.drill !== drill && drilling();
+    const el = turned ? (drill === "page" ? body.current : body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav")) : was.section !== section ? sectionBox.current : null;
+    if (el) settle(el, SETTLE_SM);
+  }, [section, drill]);
   useKeepKeyboard(sectionBox);
   /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings".
    *  `focus` (a search pick) then moves the keyboard on to the row's first control once the row is there. */
@@ -311,6 +321,15 @@ export function SettingsPage(props: PageProps) {
   const hits = near ? nearSettings(searchable, q) : exact;
   // While searching, the results list (with the setting that matched) takes the place of the section list.
   const nav = q.trim() || partF ? [] : sideNav;
+  // The results take the place of the section list with the first letter, and give it back: what comes fades in where it stands. The letters
+  // after the first move nothing.
+  const finding = !!q.trim(), found = useRef(finding);
+  useLayoutEffect(() => {
+    if (found.current === finding) return;
+    found.current = finding;
+    const side = body.current?.parentElement?.querySelector(":scope > nav");
+    for (const el of side?.querySelectorAll<HTMLElement>(finding ? ".set-hits, .set-near" : ".mini-subnav-items") ?? []) arrive(el);
+  }, [finding]);
   const labelOf = (v: string) => sectionPath(v) ?? searchable.find((n) => n.value === v)?.label ?? "Settings";
   const item = navItemOf(section);
   const tabs = item ? visibleTabs(item, flags, section) : [];
@@ -349,7 +368,7 @@ export function SettingsPage(props: PageProps) {
                 </div>
               )}
               {/* Another section picked (side list, tab, search, link) replaces the body under the page head: it settles into place while
-                  the side list and the head stay still (useSettleSm; never on the page's first paint). */}
+                  the side list and the head stay still (above; never on the page's first paint). */}
               <div ref={sectionBox} class="set-section">
                 {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><RowChanges key={section} section={section} toast={props.toast}>{(turn) => <View key={turn} {...props} />}</RowChanges></TitledByLayout.Provider>}
               </div>

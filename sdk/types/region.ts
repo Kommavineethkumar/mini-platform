@@ -6,7 +6,8 @@
 // order. An engine set to Japanese would otherwise put "金" between English words, and one left at American English would show
 // someone in Berlin "3/5" and "2:00 PM". `installHome` (homeBoot.ts) makes that the engine's default, so everything written without naming a
 // locale (`toLocaleTimeString([])`, `new Intl.DateTimeFormat(undefined, …)`) follows by itself. A worker's `Intl` is English only and
-// stays so: it is told the country alone (`miniCountry`), for the order of the dates it writes (`sayDate`, @mini/sdk/days).
+// stays so: it is told the country alone (`miniCountry`), and writes a date in the order used there, whether by `sayDate` (@mini/sdk/days)
+// or by naming no locale.
 import { currencyIn, currencyOf, guessCurrency, timesUsual } from "./currencies";
 import type { Home } from "./homeBoot";
 

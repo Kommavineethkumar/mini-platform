@@ -38,8 +38,9 @@ import { emptyPaneRecents, recentViewName, type EmptyRecent } from "../state/res
 import { appName, entries, now, wireSidebar } from "../state/sidebar";
 import { shelfRows } from "../state/teamShelf";
 import { askSentence } from "../state/askWords";
-import { activeContext, agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
+import { activeContext, activeWorkspaceId, agentApp, appById, launchable, layout, openCore, openView, pendingRequests, recents, reviewRequestId } from "../state/store";
 import { framesOf, post } from "./bridge";
+import { useFittingPlaceholder } from "./paletteFit";
 import { DeskToday, HourArc, HourLight } from "./DeskHour";
 import { HomeAcross } from "./HomeAcross";
 import { HomeGoals } from "./HomeGoals";
@@ -110,15 +111,25 @@ function askHere(column: number, text: string): boolean {
 /** A plain letter, number or mark: not a chord, Space (it scrolls), or a key something else has used. */
 const startsQuestion = (e: KeyboardEvent) => !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && [...e.key].length === 1 && e.key.trim() !== "";
 
+/** What is typed and not asked yet, by workspace: the page goes when an app opens over it, and the words wait for it to come back. */
+const unasked = new Map<string, string>();
+
 function AskLine({ column }: { column: number }) {
-  const [text, setText] = useState("");
+  const ws = activeWorkspaceId.value;
+  const [text, keep] = useState(() => unasked.get(ws) ?? "");
+  const setText = (t: string) => { if (t) unasked.set(ws, t); else unasked.delete(ws); keep(t); };
   const box = useRef<HTMLTextAreaElement>(null);
   // As tall as what is typed, up to the most home.css allows; from there it scrolls.
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
-    el.style.height = "auto";
-    if (text) el.style.height = `${el.scrollHeight}px`;
+    if (!el) return undefined;
+    const measure = () => { el.style.height = "auto"; if (text) el.style.height = `${el.scrollHeight}px`; };
+    measure();
+    // A pane that gets narrower breaks the words onto more lines.
+    let width = el.clientWidth;
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; measure(); } });
+    ro?.observe(el);
+    return () => ro?.disconnect();
   }, [text]);
   // With nothing focused, typing starts the question: the box takes the focus as the key goes down, so the letter lands in it.
   useEffect(() => {
@@ -130,15 +141,17 @@ function AskLine({ column }: { column: number }) {
     return () => document.removeEventListener("keydown", onType);
   }, []);
   const agent = agentApp.value;
-  if (!agent) return null;
   // Mini's own is "the Agent"; another goes by its name.
-  const name = agent.manifest.name === "Agent" ? "the Agent" : agent.manifest.name;
+  const name = !agent || agent.manifest.name === "Agent" ? "the Agent" : agent.manifest.name;
+  // In a narrow pane the short one, whole, and not the long one cut off.
+  const placeholder = useFittingPlaceholder(box, [`Ask ${name} to do something`, `Ask ${name}`]);
+  if (!agent) return null;
   const ready = text.trim() !== "";
   const ask = () => { if (ready && askHere(column, text.trim())) setText(""); };
   return (
     <form class="home-ask" onSubmit={(e) => { e.preventDefault(); ask(); }}>
       <span class="home-ask-icon"><AppIcon src={api.iconUrl(agent.id)} size={18} fallback="agent" /></span>
-      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask ${name}`} placeholder={`Ask ${name} to do something`} autocomplete="off" enterkeyhint="send"
+      <textarea ref={box} class="home-ask-input" rows={1} value={text} aria-label={`Ask ${name}`} placeholder={placeholder} autocomplete="off" enterkeyhint="send"
         onInput={(e) => setText(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing) { e.preventDefault(); ask(); } }} />
       <Button type="submit" kind={ready ? "primary" : ""} size="sm" class="home-ask-go" disabled={!ready}>Ask</Button>
@@ -364,7 +377,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
           </header>
         )}
         {note}
-        <AskLine column={column} />
+        <AskLine key={`${activeWorkspaceId.value}:${agentApp.value?.id}`} column={column} />
         {!p && <HomeIdeas ask={(text) => { askHere(column, text); }} />}
         {/* What belongs to the place the window is in: also in a team's project, in the team's own space for it. */}
         {(!p || team) && (

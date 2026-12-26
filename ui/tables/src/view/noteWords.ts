@@ -1,6 +1,7 @@
 // An answer as words of a note: a sentence with the figure, the day it was worked out and from what, and a small table under it when
 // there is more than one figure. The sentence leads with what the screen leads with (headline.ts). Words only: a note cannot read
 // files, so it says when it was true and never changes. Tables puts an answer in a new note with it, Notes under one of its tables.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { say } from "../ask";
 import { telling } from "../ask/telling";
 import type { Answer, Question, Sheet } from "../types";
@@ -21,8 +22,8 @@ const plain = (s: string, most = 200): string => {
 const cell = (s: string): string => plain(s).replace(/\|/g, "\\|");
 /** Stars of its own would end the bold early. */
 const bold = (s: string): string => `**${plain(s).replace(/\*/g, "\\*")}**`;
-/** "24 Dec 2026", which nobody reads as another day. */
-const day = (when: Date): string => when.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+/** "24 Dec 2026", "Dec 24, 2026": with the month as a word, nobody reads it as another day. */
+const day = (when: Date): string => sayDate(when.getDate(), SHORT_MONTHS[when.getMonth()] ?? "", when.getFullYear());
 
 /** The question as the screen words it, from after what is worked out: " for each Category, only where Month is March". */
 function after(sheet: Sheet, { measure, by, pick, only }: Pick<Question, "measure" | "by" | "pick" | "only">): string {
@@ -99,7 +100,7 @@ export function answerWords(sheet: Sheet, a: Answer, { when, file, sheet: part, 
   return table ? `${words}\n\n${table}` : words;
 }
 /** Whether a line of a note is the paragraph above: the table under it is an answer somebody kept, not one more to add up. */
-export const isAnswerLine = (line: string): boolean => /(?:^|\. )Worked out on \d{1,2} \p{L}+\.? \d{4}(?: from .+)?\.\s*$/u.test(line);
+export const isAnswerLine = (line: string): boolean => /(?:^|\. )Worked out on (?:\d{1,2} \p{L}+\.?|\p{L}+ \d{1,2},) \d{4}(?: from .+)?\.\s*$/u.test(line);
 
 /** An answer as a note of its own: "Budget: Cost added up for each Category", and the words. */
 export function answerNote(sheet: Sheet, a: Answer, from: NoteFrom & { file: string }): { title: string; text: string } {

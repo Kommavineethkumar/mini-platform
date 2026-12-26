@@ -1,5 +1,6 @@
 // A chat or one run as Markdown. Pure (what it imports at run time is pure too), so the view
 // (ui/export.ts), the command palette and the worker action `agent.chat.export.v1` all write the same text.
+import { MONTHS, sayDate } from "@mini/sdk/days";
 import { speaker } from "./brought";
 import { redactSecrets } from "./memory/safety";
 import { shownSources, sourceMarkdown } from "./sources";
@@ -25,12 +26,11 @@ export interface ExportOptions {
   tzOffsetMinutes?: number;
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** A day in words that mean the same everywhere: "16 December 2026". Empty for a time that is not one. */
+/** A day in words, so that nobody reads it as another: "16 December 2026", "December 16, 2026". Empty for a time that is not one. */
 function dayWords(at: number, tzOffsetMinutes: number): string {
   const d = new Date(at + tzOffsetMinutes * 60_000);
-  return Number.isFinite(d.getTime()) ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` : "";
+  return Number.isFinite(d.getTime()) ? sayDate(d.getUTCDate(), MONTHS[d.getUTCMonth()] ?? "", d.getUTCFullYear()) : "";
 }
 
 /** When a chat was held, for the line under an export's title: its first day, and its last when that is another day. */
