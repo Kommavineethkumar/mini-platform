@@ -92,6 +92,19 @@ describe("the charts", () => {
     expect(names()).toEqual([offered[0], "Amount by Category"]);
   });
 
+  it("are carried to another place with the pointer", async () => {
+    await open();
+    await press(all(".ch-offer")[0]);
+    const was = names(), send = (el: EventTarget, type: string, x: number) => act(async () => { el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, pointerType: "mouse", clientX: x, clientY: 0 })); });
+    document.elementFromPoint = () => all(".ch-card")[0].querySelector(".ch-plot");
+    await send(all(".ch-hold")[1].querySelector(".ch-name") as HTMLElement, "pointerdown", 0);
+    await send(window, "pointermove", 40);
+    expect(one(".cal-ghost")).not.toBeNull();
+    await send(window, "pointerup", 40);
+    await wait();
+    expect(names()).toEqual([was[1], was[0]]);
+  });
+
   it("follow the conditions and the cells of the table, and one of all rows does not follow the conditions", async () => {
     await open();
     await act(async () => { desk().setOnly([{ column: 2, is: "any", values: ["Ann"] }]); });
