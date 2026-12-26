@@ -5272,7 +5272,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep your trips, bookings and packing lists on this device, with a copy of the trips you share"
+      "reason": "Keep your trips, bookings, packing lists, and the journal with its photos on this device, with a copy of the trips you share"
     },
     {
       "id": "schedule",

@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
 import { isTeamWorkspace } from "@mini/types";
-import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, LinkButton, MenuItem, Popover, RemindMeDialog, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
@@ -49,7 +49,7 @@ type ClientWhere = { name: string; statement?: true; land?: string };
 /** Where the person was before a client's page, or before what they opened from it. */
 interface Spot { place: Place; where: Where; quote: QuoteWhere; repeat: RepeatWhere; client: ClientWhere | null }
 const SPOTS = 20;
-type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut } | { kind: "repeat"; of: InvoiceOut };
+type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut } | { kind: "repeat"; of: InvoiceOut } | { kind: "remind"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
 
 /** "3 invoices, €1,200 and $80 to be paid": what a search found. With more than the list holds, only how many. */
@@ -249,7 +249,7 @@ export function App() {
         : place === "repeating" ? <Repeating got={repeats} error={unread} setup={setup} desk={desk} where={repeat} onWhere={listOr(repeat, toRepeat)} places={places} onInvoice={toOne} />
         : where.at === "form" ? <Editor key={where.of?.id ?? `new ${where.turn ?? where.whom?.name ?? ""}`} setup={setup} of={where.of} sent={where.sent} whom={where.whom} onDetails={() => setDialog({ kind: "details" })} onClose={() => (where.of ? toOne(where.of.id) : toList())}
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }, where.of && r.invoice.repeat && isRepeating(r.invoice.repeat.id) ? { label: "Use these for the ones that follow", run: () => forNext(r.invoice) } : undefined); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
-        : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} repeats={repeats?.repeats.map((r) => r.id) ?? []} onRepeat={(of) => setDialog({ kind: "repeat", of })} onRepeating={(id) => toRepeat({ at: "one", id })} onForNext={forNext} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
+        : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} repeats={repeats?.repeats.map((r) => r.id) ?? []} onRepeat={(of) => setDialog({ kind: "repeat", of })} onRepeating={(id) => toRepeat({ at: "one", id })} onForNext={forNext} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onRemindMe={(of) => setDialog({ kind: "remind", of })} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} onQuote={fromQuote} onClient={toClient} />
         : (
@@ -292,6 +292,9 @@ export function App() {
       {dialog?.kind === "details" && setup && <DetailsDialog setup={setup} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "clients" && setup && <ClientsDialog setup={setup} desk={desk} onOpen={(name) => { setDialog(null); toClient(name); }} onClose={() => setDialog(null)} />}
       {dialog?.kind === "year" && <YearDialog desk={desk} onClose={() => setDialog(null)} />}
+      {/* One reminder of Mini's own that opens this invoice again. No client and no amount in its words: a notice can be seen by others. */}
+      {dialog?.kind === "remind" && <RemindMeDialog what={{ text: `Look at invoice ${dialog.of.number}`, about: { app: mini.app.id, params: { invoice: dialog.of.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
+        invoke={mini.invoke} onClose={() => setDialog(null)} onSet={(said) => desk.say(said)} />}
       {dialog?.kind === "pay" && <PaymentDialog of={dialog.of} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "sent" && <SentDialog of={dialog.of} onClose={() => setDialog(null)} onAnyway={() => { setDialog(null); toForm(dialog.of); }} onCorrect={() => { setDialog(null); void again(dialog.of, true); }} />}
       {dialog?.kind === "repeat" && <RepeatDialog of={dialog.of} onClose={() => setDialog(null)} onSaved={(r) => { setDialog(null); sayDone(desk, r, { label: "Show it", run: () => toRepeat({ at: "one", id: r.repeat.id }) }); void reload(); }} />}

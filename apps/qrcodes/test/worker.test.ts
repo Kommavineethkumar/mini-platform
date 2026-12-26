@@ -164,3 +164,31 @@ it("a deleted code whose day cannot be read is not thrown away early", async () 
   await run("qrcodes.restore.v1", { id: code.id });
   expect((await run("qrcodes.list.v1", {})).codes.map((c) => c.name)).toContain("Wi-Fi");
 });
+
+describe("a look of its own", () => {
+  const look = { ink: "#1e40af", shape: "dots", sign: "heart", words: "Scan me" } as const;
+  it("is drawn, kept with the code, changed, taken away and brought back", async () => {
+    const { code } = await run("qrcodes.save.v1", { name: "Menu", text: "https://example.com", design: look });
+    const made = await run("qrcodes.make.v1", { id: code.id });
+    expect(made).toMatchObject({ text: "https://example.com", design: look }); expect(made.svg).toContain("Scan me"); expect(made.svg).toContain("#1e40af"); expect(made).not.toHaveProperty("warning");
+    await run("qrcodes.change.v1", { id: code.id, text: "https://example.com/new" });
+    expect(await run("qrcodes.make.v1", { id: code.id })).toMatchObject({ text: "https://example.com/new", design: look });
+    const { undo } = await run("qrcodes.change.v1", { id: code.id, design: {} });
+    const plain = await run("qrcodes.make.v1", { id: code.id });
+    expect(plain).not.toHaveProperty("design"); expect(scan(plain.svg)).toBe("https://example.com/new");
+    await host.run(worker, undo.action, undo.input);
+    expect(await run("qrcodes.make.v1", { id: code.id })).toMatchObject({ design: look });
+  });
+  it("warns when a phone may not read it, and refuses what is wrong or does not fit", async () => {
+    expect(await run("qrcodes.make.v1", { text: "a", design: { ink: "#dddddd" } })).toMatchObject({ warning: expect.stringContaining("too close") });
+    await expect(run("qrcodes.save.v1", { text: "a", design: { ink: "blue" } })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("#1d4ed8") });
+    await expect(run("qrcodes.save.v1", { text: "a".repeat(200), design: { sign: "star" } })).rejects.toMatchObject({ code: "too_long" });
+    expect(kept()).toEqual([]);
+  });
+  it("lets go of a stored look it does not know, and keeps the code", async () => {
+    const { code } = await run("qrcodes.save.v1", { name: "Menu", text: "https://example.com" }), key = `code:${code.id}`;
+    host.kv.set(key, { ...(host.kv.get(key) as object), design: { shape: "stars" } });
+    const made = await run("qrcodes.make.v1", { id: code.id });
+    expect(made.text).toBe("https://example.com"); expect(made).not.toHaveProperty("design");
+  });
+});

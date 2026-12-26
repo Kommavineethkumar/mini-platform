@@ -1,0 +1,34 @@
+/* The card of an answer the command bar worked out (InstantCard.tsx). */
+.pal-instant { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pal-instant-top { display: flex; flex-direction: column; gap: var(--sp-15); }
+.pal-instant-top .num { font-size: calc(var(--fs-head) * 1.3); line-height: 1.15; font-weight: var(--fw-semibold); letter-spacing: var(--track-title); font-variant-numeric: tabular-nums; color: var(--ink); user-select: text; overflow-wrap: anywhere; }
+.pal-instant-top .num[data-long] { font-size: var(--fs-head); }
+.pal-instant-tip { font-size: var(--fs-sm); }
+
+/* What else the answer is: a name and a value to a line, the value where the eye looks for it. */
+.pal-more { margin: 0; padding: 0; list-style: none; }
+.pal-earlier { display: flex; flex-direction: column; border-top: 1px solid var(--hair); padding-top: var(--sp-3); }
+.pal-earlier-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding-bottom: var(--sp-1); font-size: var(--fs-sm); }
+.pal-more-row { width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); display: flex; align-items: baseline; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.pal-more-row:hover { background: var(--hover); }
+.pal-more-row[data-on] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pal-more-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pal-more-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.pal-more-is { flex: 0 1 auto; min-width: 0; text-align: end; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pal-earlier .pal-more-is { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-more-day { color: var(--muted); font-weight: var(--fw-regular); }
+.pal-clock { flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); }
+.pal-clock[data-part="work"] { background: var(--warn-wash); color: var(--warn-ink); }
+
+.pal-month { padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-meta); }
+.pal-month-name { padding: 0 var(--sp-1) var(--sp-15); font-weight: var(--fw-medium); color: var(--ink); }
+.pal-month-days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-variant-numeric: tabular-nums; }
+.pal-month-days > span { display: grid; place-items: center; min-height: 22px; color: var(--ink); }
+.pal-month-days > .head { color: var(--muted); }
+.pal-month-days > [data-within] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pal-month-days > [data-today] { color: var(--accent-text); font-weight: var(--fw-semibold); }
+.pal-month-days > [data-on] { border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
+
+/* A follow-on is a smaller answer than the one it follows. */
+.pal-item.calc[id^="pal-calc:"] .tl .a { font-size: inherit; font-weight: var(--fw-medium); }
+@media (forced-colors: active) { .pal-month-days > [data-on], .pal-more-row[data-on] { outline: 1px solid Highlight; outline-offset: -1px; } }

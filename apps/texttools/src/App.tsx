@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { SEND_TO, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, copyText, words } from "./api";
-import { CompareView } from "./CompareView";
+import { type Choosing, CompareView, NOT_CHOOSING } from "./CompareView";
 import { change, type Group, type Step, STEPS_MAX, stepTitle, TOOLS } from "./core";
 import { charactersOf, count, counted, linesLeft, num, readingTime, wordsOf } from "./count";
 import { stepKeys, useChanged, useSwapped } from "./motion";
@@ -27,6 +27,7 @@ function givenText(params: unknown): string {
 export function App() {
   const [tab, setTab] = useState<"change" | "compare">("change");
   const [text, setText] = useState(""), [steps, setSteps] = useState<Step[]>([]), [after, setAfter] = useState("");
+  const [choosing, setChoosing] = useState<Choosing>(NOT_CHOOSING);
   const [keep, setKeep] = useState(false), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
   const [menu, setMenu] = useState<Menu | null>(null), [asking, setAsking] = useState<Asking | null>(null), [picked, setPicked] = useState("");
   const [toasts, setToasts] = useState<StackToast[]>([]);
@@ -89,9 +90,23 @@ export function App() {
     if (was.trim() && was !== result) tell("The result took the place of the later text.", () => setAfter(was));
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".head [aria-selected=true]")?.focus());
   };
-  const copy = async () => { tell((await copyText(result)) ? "Copied." : "This window could not copy. Select the result and copy it yourself."); };
-  const send = (from: HTMLElement) => {
-    const req = sendTextRequest({ text: result, title: result.trim().split("\n")[0] ?? "" });
+  /** The text that came out of the choices goes back to Change, for the next thing to do with it. */
+  const takeNew = (t: string) => {
+    const before = { text, steps, after, choosing };
+    setText(t); setSteps([]); setTab("change"); setAfter(""); setChoosing(NOT_CHOOSING);
+    tell("The new text is your text now.", () => { setText(before.text); setSteps(before.steps); setAfter(before.after); setChoosing(before.choosing); setTab("compare"); });
+    requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
+  };
+  const swap = () => {
+    const was = choosing;
+    setText(after); setAfter(text);
+    if (!was.choices.size) return;
+    setChoosing({ ...NOT_CHOOSING, on: was.on });
+    tell("The texts changed places, so you choose again.", () => { setText(text); setAfter(after); setChoosing(was); });
+  };
+  const copy = async (t = result) => { tell((await copyText(t)) ? "Copied." : "This window could not copy. Select the text and copy it yourself."); };
+  const send = (from: HTMLElement, t = result) => {
+    const req = sendTextRequest({ text: t, title: t.trim().split("\n")[0] ?? "" });
     if (req) void sendTo(mini, req, () => from.focus());
   };
   const toggleKeep = async () => {
@@ -118,7 +133,7 @@ export function App() {
         </div>
       </header>
       {error && <ErrorNote error={error} />}
-      {tab === "compare" ? <CompareView before={text} after={after} onBefore={setText} onAfter={setAfter} onSwap={() => { setText(after); setAfter(text); }} /> : (
+      {tab === "compare" ? <CompareView before={text} after={after} onBefore={setText} onAfter={setAfter} choosing={choosing} onChoosing={setChoosing} onSwap={swap} onUse={takeNew} onSend={send} onCopy={(t) => void copy(t)} /> : (
         <>
           <div class="tools">
             {GROUPS.map((g) => <Button key={g} haspopup="menu" expanded={group === g} onClick={openMenu(g)}>{g}<Icon name="down" size={12} /></Button>)}
@@ -166,7 +181,7 @@ export function App() {
           {!group && <>
             <MenuItem check={keep} sub={keep ? "On: it stays on this computer" : "Off: your text is gone when you close this"} onClick={() => void toggleKeep()}>Keep my text here</MenuItem>
             <MenuSep />
-            <MenuItem icon="x" disabled={!text && !after} onClick={() => { setMenu(null); const was = after; setAfter(""); const before = { text, steps }; setText(""); setSteps([]); tell("Cleared.", () => { setText(before.text); setSteps(before.steps); setAfter(was); }); }}>Clear the text</MenuItem>
+            <MenuItem icon="x" disabled={!text && !after} onClick={() => { setMenu(null); const was = { after, choosing }; setAfter(""); setChoosing(NOT_CHOOSING); const before = { text, steps }; setText(""); setSteps([]); tell("Cleared.", () => { setText(before.text); setSteps(before.steps); setAfter(was.after); setChoosing(was.choosing); }); }}>Clear the text</MenuItem>
           </>}
         </Popover>
       )}

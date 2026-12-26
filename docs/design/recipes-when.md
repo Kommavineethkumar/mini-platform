@@ -137,7 +137,7 @@ the form's place in the same sheet, and Back, Close and Escape give the form bac
   not on the Board or Schedule, so it says that a step that looks it up finds nothing.
 * It says plainly when Mini would have paused it (a 13th start within 10 minutes), when it is often (50 or more in the 7 days),
   and when nothing fits, with a few of the names that are there.
-* A press on one shows what the recipe would do with it. That is the Preview (`practice.ts`) told what a routine's run is told
+* A press on one shows what the recipe would do with it. That is the test run (`practice.ts`) told what a routine's run is told
   (`PracticeDeps.routine`): the event, the answers from the same `eventAnswers`, the routine's own list of allowed actions, steps
   that ask first named as the ones a real run waits at, and the agent's prompt as a run sends it.
 * All of it runs in the view, as this app, on the person's press, and only reads. There is no action for it, and nothing is kept.

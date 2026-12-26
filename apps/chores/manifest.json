@@ -1015,7 +1015,7 @@
     {
       "id": "chores.last.v1",
       "title": "See when a chore was last done",
-      "description": "Says when one chore was last done, when it is next due, and the dates before with their notes. Use this when the person asks “when did I last change the filter?” or how often they really do something.",
+      "description": "Says when one chore was last done, when it is next due, and the dates before with their notes. Use this when the person asks “when did I last change the filter?” or how often they really do something. For how many times in a year, use chores.year.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1161,6 +1161,127 @@
           "answer",
           "history",
           "total"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "chores.year.v1",
+      "title": "See how often chores were done in a year",
+      "description": "Counts how many times each of the person's own chores was done in one year, month by month, with the usual gap. Use this when the person asks “how often did I clean the filter this year?” or what got done in a year. For the exact dates of one chore, use chores.last.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The chore's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "One chore only, by its name or enough words of it, like “water filter” (all of them when left out)"
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1900,
+            "maximum": 2199,
+            "description": "The year, like 2026 (the newest year with dates when left out)"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "The year this is about"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The years that have dates, newest first"
+          },
+          "times": {
+            "type": "integer",
+            "description": "How many times in that year, all these chores together"
+          },
+          "answer": {
+            "type": "string",
+            "description": "The answer in a sentence"
+          },
+          "chores": {
+            "type": "array",
+            "description": "The chores done in that year, by name",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rhythm": {
+                  "type": "string",
+                  "description": "How often it should be done, like “every 3 months”"
+                },
+                "paused": {
+                  "type": "boolean"
+                },
+                "times": {
+                  "type": "integer",
+                  "description": "How many times in that year"
+                },
+                "months": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "How many times in each month, January first"
+                },
+                "usually": {
+                  "type": "string",
+                  "description": "The usual gap in that year, like “every 9 days”, once there are three gaps"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "rhythm",
+                "times",
+                "months"
+              ]
+            }
+          },
+          "without": {
+            "type": "array",
+            "description": "The chores with no date in that year",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "year",
+          "years",
+          "times",
+          "answer",
+          "chores",
+          "without"
         ]
       },
       "sideEffect": "none",

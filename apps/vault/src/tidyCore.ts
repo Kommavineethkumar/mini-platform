@@ -7,8 +7,8 @@ import { siteLabel, type Item } from "./core";
 import { sameLogin, sharedAmong, standing, STRENGTH, WHY, type Rated, type Standing } from "./healthCore";
 
 export type TidyKind = "kept" | "weak" | "reused" | "old" | "twins" | "gaps" | "http";
-/** compare: the logins side by side. change: Change password. settings: Edit in Settings. show: the item's own details. */
-export type TidyPress = "compare" | "change" | "settings" | "show";
+/** compare: the logins side by side. change: Change password. edit: Edit. show: the item's own details. */
+export type TidyPress = "compare" | "change" | "edit" | "show";
 export interface TidyRow {
   /** The same thing found again has the same key, and one more login in it a new one: "Leave it as it is" is about this key. Ids only. */
   key: string;
@@ -95,9 +95,9 @@ export function tidyGroups(items: Item[], reused: ReadonlyMap<string, string[]>,
 
   for (const login of logins) {
     const site = login.site?.trim(), username = login.username?.trim();
-    if (!site) add("gaps", "settings", login.name, username ? "No site, so Mini cannot offer it anywhere." : "No site and no username, so Mini cannot offer it anywhere.", [login]);
-    else if (!username) add("gaps", "settings", login.name, `No username for ${siteLabel(site)}.`, [login]);
-    if (hasHttp(login)) add("http", "settings", login.name, `Saved as http://${siteHost(site)}. Most sites have a safer address that starts with https.`, [login]);
+    if (!site) add("gaps", "edit", login.name, username ? "No site, so Mini cannot offer it anywhere." : "No site and no username, so Mini cannot offer it anywhere.", [login]);
+    else if (!username) add("gaps", "edit", login.name, `No username for ${siteLabel(site)}.`, [login]);
+    if (hasHttp(login)) add("http", "edit", login.name, `Saved as http://${siteHost(site)}. Most sites have a safer address that starts with https.`, [login]);
   }
 
   return TITLES.flatMap(([kind, title]) => { const of = rows.filter(row => row.kind === kind && !left.has(row.key)); return of.length ? [{ kind, title, rows: of }] : []; });

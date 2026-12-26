@@ -72,6 +72,21 @@ describe("Activity's saved views", () => {
     await flush();
     expect(shown()).toEqual(["Lost a note"]);
   });
+  it("keeps a quick filter to be told about in one press, and stops telling from its menu", async () => {
+    await mount();
+    await press("Did not work");
+    await press("Tell me about new ones");
+    expect(JSON.parse(localStorage.getItem(SAVED_KEY) ?? "[]")).toMatchObject([{ name: "Did not work", result: "failed", tell: true }]);
+    expect([...root.querySelectorAll(".act-quick button")].filter((b) => b.textContent?.includes("Did not work")), "one chip stands for both").toHaveLength(1);
+    await press("More for Did not work");
+    await press("Tell me about new ones");
+    expect(JSON.parse(localStorage.getItem(SAVED_KEY) ?? "[]")[0].tell).toBeUndefined();
+  });
+  it("opens on the view a message was about", async () => {
+    localStorage.setItem(SAVED_KEY, JSON.stringify([{ id: "a", name: "Mine", actor: "you", app: "", q: "", range: "30d", result: "all" }]));
+    await mount(LOG, { saved: "a", at: 1 });
+    expect(shown()).toEqual(["You wrote"]);
+  });
   it("is removed from its menu, with Undo", async () => {
     localStorage.setItem(SAVED_KEY, JSON.stringify([{ id: "a", name: "Mine", actor: "you", app: "", q: "", range: "30d", result: "all" }]));
     await mount();
@@ -80,8 +95,8 @@ describe("Activity's saved views", () => {
     await press("More for Mine");
     await press("Remove");
     expect(saved()).toEqual([]);
-    const undo = toast.mock.calls[0]?.[1] as { run: () => void };
-    act(() => { undo.run(); });
+    const undo = toast.mock.calls[0]?.[1] as { run: () => void } | undefined;
+    act(() => { undo?.run(); });
     await flush();
     expect(saved()).toEqual(["Mine"]);
   });

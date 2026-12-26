@@ -304,3 +304,24 @@ describe("chores.linked.items.v1", () => {
   });
   it("refuses another app", async () => { await expect(ask({ query: "filter" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
+
+describe("how often in a year", () => {
+  it("counts every chore in one read, paused ones too, and answers for one by its name", async () => {
+    const mop = await add("Mop", "2 weeks", { lastDone: "2026-11-02" }), filter = await add("Change the water filter", "6 months", { lastDone: "2025-05-01" });
+    for (const date of ["2026-11-16", "2026-11-30", "2026-12-14"]) await run("chores.done.v1", { id: mop.id, date });
+    await run("chores.update.v1", { id: filter.id, paused: true });
+    await add("Sweep the attic", "1 year");
+    const y = await run("chores.year.v1", {});
+    expect(y).toMatchObject({ year: 2026, years: [2026, 2025], times: 4, answer: "Done 4 times in 2026.", chores: [{ id: mop.id, times: 4, usually: "every 2 weeks", rhythm: "every 2 weeks" }] });
+    expect(y.without.map((c) => c.name)).toEqual(["Change the water filter", "Sweep the attic"]);
+    expect(await run("chores.year.v1", { year: 2025 })).toMatchObject({ times: 1, chores: [{ id: filter.id, paused: true }] });
+    expect((await run("chores.year.v1", { name: "water filter", year: 2026 })).answer).toBe("“Change the water filter” has no dates in 2026.");
+    expect((await run("chores.year.v1", { id: mop.id })).answer).toBe("“Mop” was done 4 times in 2026, usually every 2 weeks.");
+  });
+  it("refuses a chore that is not there and a year that is none", async () => {
+    await expect(run("chores.year.v1", { name: "Mop" })).rejects.toThrow("There are no chores yet");
+    await add("Mop");
+    await expect(run("chores.year.v1", { id: "gone" })).rejects.toThrow("not there any more");
+    await expect(run("chores.year.v1", { year: 26 })).rejects.toThrow("four digits");
+  });
+});

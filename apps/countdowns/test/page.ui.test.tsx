@@ -118,3 +118,35 @@ it("deletes from its page, back in the list", async () => {
   await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Delete")?.click(); }); await settle();
   expect(root.querySelector(".cd-page")).toBeNull(); expect(text()).toContain("1 coming up"); await press("Undo"); expect(text()).toContain("2 coming up");
 });
+
+it("starts a count again, shows each time beside the longest, and one can be taken away", async () => {
+  await add("Haircut 1 October 2026"); await mount(); await press("Haircut"); expect(root.querySelector(".cd-runs")).toBeNull();
+  await press("Start again"); expect(dialog()?.textContent).toContain("The 84 days until then stay here"); await type("Count from", "2026-12-01"); await type("A word about this time (optional)", "Too long"); await primary();
+  expect(dialog()).toBeNull(); expect(root.querySelector(".cd-figure")?.textContent).toBe("23days"); expect(text()).toContain("38 days until your longest, 61 days");
+  const runs = () => [...root.querySelectorAll(".cd-run")].map((r) => r.textContent); expect(runs()).toEqual(["23 daysNow, since 1 Dec", "61 days1 Oct to 1 Dec · Too longLongest"]);
+  expect(text()).toContain("2 times, 61 days on average before this"); expect(marks()).toContain("Your longest, 61 daysSunday 31 January 2027");
+  await press("All countdowns"); expect(root.querySelector(".cd-next")?.textContent).toBe("38 days until your longest, 61 days"); await press("Haircut");
+  await press("Take away 1 Oct to 1 Dec"); expect(runs()).toEqual([]); await press("Undo"); expect(runs()).toHaveLength(2); expect((await all())[0]?.runs).toHaveLength(1);
+});
+it("does not offer to start again what is still to come, or began today", async () => {
+  await add("Exam 14 March"); await add("Quit 24 December 2026", { up: true }); await mount(); await press("Exam"); expect(buttons().map(nameOf)).not.toContain("Start again");
+  await press("All countdowns"); await press("Quit"); expect(buttons().map(nameOf)).not.toContain("Start again");
+});
+
+const day = (d: string) => root.querySelector<HTMLElement>(`[data-day="${d}"]`);
+it("shows the year ahead, opens what is on a day, and starts one on an empty day", async () => {
+  await add("Exam 14 March"); await mount(); expect(buttons().map(nameOf)).not.toContain("Year ahead"); await act(async () => { render(null, root); }); await add("Trip 3 May", { steps: [{ text: "Book the hotel", date: "2027-03-14" }] }); await mount();
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="tab"],[role="radio"],button')].find((b) => b.textContent === "Year ahead")?.click(); }); await settle();
+  expect(root.querySelectorAll(".cd-month")).toHaveLength(12); expect(nameOf(day("2027-05-03") as Element)).toBe("Monday 3 May 2027: Trip"); expect(day("2026-12-24")?.getAttribute("aria-current")).toBe("date");
+  await act(async () => { day("2027-05-03")?.click(); }); await settle(); expect(root.querySelector(".cd-title")?.textContent).toBe("Trip"); await press("All countdowns"); await settle(); expect(root.querySelectorAll(".cd-month")).toHaveLength(12); expect((document.activeElement as HTMLElement).className).toContain("cd-day");
+  await act(async () => { day("2027-03-14")?.click(); }); await settle(); expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).toEqual(["Exam", "Book the hotel (Trip)"]); await act(async () => { document.querySelector<HTMLElement>('[role="menuitem"]')?.click(); }); await settle(); expect(root.querySelector(".cd-title")?.textContent).toBe("Exam"); await press("All countdowns");
+  await act(async () => { day("2026-12-02")?.click(); }); await settle(); expect(dialog()).toBeNull();
+  await act(async () => { day("2027-06-06")?.click(); }); await settle(); expect(dialog()?.textContent).toContain("Add countdown"); await type(LINE, "Wedding"); await primary(); expect((await all()).find((r) => r.name === "Wedding")?.date).toBe("2027-06-06"); expect(day("2027-06-06")?.hasAttribute("data-on")).toBe(true);
+});
+it("goes through the year with the arrow keys, one stop for Tab", async () => {
+  await add("Exam 14 March"); await add("Trip 3 May"); await mount(); await act(async () => { [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Year ahead")?.click(); }); await settle();
+  const go = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); return (document.activeElement as HTMLElement).dataset.day; };
+  expect(root.querySelectorAll(".cd-day[tabindex='0']")).toHaveLength(1); await act(async () => { day("2026-12-24")?.focus(); });
+  expect([await go("ArrowRight"), await go("ArrowDown"), await go("PageDown"), await go("ArrowUp"), await go("End"), await go("ArrowRight"), await go("Home"), await go("ArrowLeft")]).toEqual(["2026-12-25", "2027-01-01", "2027-02-01", "2027-01-25", "2027-11-30", "2027-11-30", "2026-12-01", "2026-12-01"]);
+  expect(root.querySelectorAll(".cd-day[tabindex='0']")).toHaveLength(1);
+});
