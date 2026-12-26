@@ -1,4 +1,5 @@
 // Two texts beside each other, and under them one text with what was added and taken away.
+import { Button } from "@mini/kit";
 import { useMemo } from "preact/hooks";
 import { compare, comparedLine } from "./compare";
 import { TextBox } from "./TextBox";
@@ -6,7 +7,7 @@ import { TextBox } from "./TextBox";
 /** More marked pieces than anyone reads would only slow the screen. */
 const SHOWN = 2000;
 
-export function CompareView({ before, after, onBefore, onAfter }: { before: string; after: string; onBefore: (t: string) => void; onAfter: (t: string) => void }) {
+export function CompareView({ before, after, onBefore, onAfter, onSwap }: { before: string; after: string; onBefore: (t: string) => void; onAfter: (t: string) => void; /** The two texts change places. */ onSwap: () => void }) {
   const c = useMemo(() => (before && after ? compare(before, after) : null), [before, after]);
   return (
     <>
@@ -15,7 +16,7 @@ export function CompareView({ before, after, onBefore, onAfter }: { before: stri
         <TextBox label="After" value={after} onText={onAfter} placeholder="Paste the later text" />
       </div>
       <section class="diff" aria-label="What changed">
-        <div class="box-head"><h2>What changed</h2><p class="muted" role="status">{c ? comparedLine(c) : ""}</p></div>
+        <div class="box-head"><h2>What changed</h2><p class="muted" role="status">{c ? comparedLine(c) : ""}</p>{(before || after) && <Button size="sm" kind="ghost" onClick={onSwap}>Swap the texts</Button>}</div>
         {!c && <p class="muted">Put a text in both boxes to see which words were added and which were taken away.</p>}
         {c?.rough && <p class="muted">These texts have little in common, so the part that differs is shown as one change.</p>}
         {c && (

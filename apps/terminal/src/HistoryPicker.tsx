@@ -1,6 +1,6 @@
 import type { ComponentChild } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Kbd, LinkButton, ProjectSwatch, ago, deskName, formatShortcut, isApplePlatform, useExit, useFocusScope } from "@mini/kit";
+import { Icon, IconButton, Kbd, LinkButton, ProjectSwatch, ago, deskName, formatShortcut, isApplePlatform, useExit, useFocusScope } from "@mini/kit";
 import type { PastView } from "./desk/past";
 import { failedThere, type PastRow, type Ran } from "./desk/ran";
 import { folderWords } from "./openTerminal";
@@ -54,6 +54,9 @@ function RanAt({ ran, now }: { ran: Ran; now: number }) {
     : <span class="ran-when"><span class="sr-only">, </span>{when}</span>;
 }
 
+/** Rows a Page Up or Page Down goes. */
+const PAGE = 10;
+
 /** The safety note: the footer's tooltip and, for screen readers, the search field's description. */
 const HISTORY_NOTE = "Review before pressing Enter; input may go to a running program.";
 
@@ -71,6 +74,8 @@ export function HistoryPicker(props: {
   onOpen?(command: string, ran: Ran): void;
   /** Run the picked line in several projects: opens the panel that asks where, and runs nothing yet. */
   onEverywhere?(command: string): void;
+  /** Take a command out of the list (one mistyped, or that says too much). The shell's own history keeps it. */
+  onForget?(command: string): void;
 }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
@@ -80,6 +85,7 @@ export function HistoryPicker(props: {
     if (list.current?.contains(document.activeElement)) input.current?.focus();
     selection.current = index; renderSelection(index);
   };
+  const [forgot, setForgot] = useState(0);
   const settled = useRef(false);
   const composing = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -91,7 +97,7 @@ export function HistoryPicker(props: {
   const { past } = props;
   const grouped = (query: string) => { const lines = props.search(query); return past ? past.groups(lines) : [{ title: "", rows: lines.map((command): PastRow => ({ command })) }]; };
   // Not again when a command ends elsewhere meanwhile: a row must not move away from under Enter.
-  const groups = useMemo(() => grouped(q), [q, props.search, past?.here]);
+  const groups = useMemo(() => grouped(q), [q, props.search, past?.here, forgot]);
   const results = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   const now = Date.now();
   // Focus while committing, not after paint: an Enter pressed right after opening must reach the search box.
@@ -105,6 +111,12 @@ export function HistoryPicker(props: {
     settled.current = true;
     props.onPick(command);
   };
+  const forget = (command: string | undefined) => {
+    if (!command || !props.onForget || settled.current || composing.current) return;
+    props.onForget(command);
+    setForgot((n) => n + 1);
+    input.current?.focus(); // the row's button goes with it; the row after takes its place
+  };
   /** Where it ran, when "Open where it ran" goes somewhere else than the terminal in front. */
   const elsewhere = (row: PastRow | undefined): Ran | null => (row?.ran && !props.ended && props.onOpen && past?.away(row.ran) ? row.ran : null);
   const open = (row: PastRow | undefined) => {
@@ -116,13 +128,14 @@ export function HistoryPicker(props: {
   const key = (e: KeyboardEvent) => {
     if (settled.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { settled.current = true; props.onClose(); } return; }
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    const drop = e.key === "Delete" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey, by = { ArrowDown: 1, ArrowUp: -1, PageDown: PAGE, PageUp: -PAGE }[e.key];
+    if (!drop && !by && e.key !== "Enter") return;
     if (e.key === "Enter" && e.target !== input.current) return; // the row's own button
     const query = input.current?.value ?? q;
     const currentResults = query === q ? results : grouped(query).flatMap((g) => g.rows);
     const index = indexOf(selection.current, currentResults.length);
-    if (e.key === "ArrowDown") { e.preventDefault(); setI(indexOf(index + 1, currentResults.length)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI(indexOf(index - 1, currentResults.length)); }
+    if (by) { e.preventDefault(); setI(indexOf(index + by, currentResults.length)); }
+    else if (drop) { e.preventDefault(); if (!e.repeat) forget(currentResults[index]?.command); }
     else if (e.key === "Enter") {
       e.preventDefault();
       if (e.repeat || e.altKey || e.shiftKey) return;
@@ -146,6 +159,9 @@ export function HistoryPicker(props: {
             {project && <span class="ran-in" title={deskName(project)}><span class="sr-only">, in </span><ProjectSwatch color={project.color || "var(--muted)"} /><span class="ran-name">{deskName(project)}</span></span>}
             <RanAt ran={r.ran} now={now} />
           </span>
+        )}
+        {props.onForget && n === active && (
+          <span class="hrow-x"><IconButton icon="x" size={11} label="Remove from this list" shortcut="Shift+Delete" onClick={(e: MouseEvent) => { e.stopPropagation(); forget(c); }} /></span>
         )}
       </div>
     );

@@ -1287,6 +1287,11 @@ export class LiveSession {
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: this.findColors() };
     this.foundSelection = true;
+    // A new search begins at what is on screen, not at the top of everything that was ever printed: from the last line in sight and up.
+    if (dir === -1 && incremental && !this.term.hasSelection()) {
+      const { viewportY, baseY } = this.term.buffer.active;
+      if (viewportY < baseY) this.term.select(0, viewportY + this.term.rows, 1);
+    }
     let hit = false;
     try { hit = dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { /* counted as no match */ }
     this.setFound(true, hit);

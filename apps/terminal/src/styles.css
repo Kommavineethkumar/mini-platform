@@ -293,7 +293,12 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .tabs .tab { cursor: default; user-select: none; padding: 0 calc(var(--sp-1) + var(--hit-sm) + var(--sp-15)) 0 9px; /* the end is the close button's */ max-width: calc(220px * var(--text-scale)); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .term .tabs .tab .tcount { font: var(--fw-medium) var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
-.term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; }
+.term .tabs .tab-cell { display: inline-flex; align-items: center; flex: none; position: relative; }
+.term .tabs .tab-cell[data-drop]::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 1; }
+.term .tabs .tab-cell[data-drop="before"]::before { left: -2px; }
+.term .tabs .tab-cell[data-drop="after"]::before { right: -2px; }
+@media (forced-colors: active) { .term .tabs .tab-cell[data-drop]::before { background: Highlight; } }
+.term .tabs .tab-room { flex: 1; align-self: stretch; }
 .term .tabs .tclose { position: relative; margin-inline: calc(-1 * (var(--hit-sm) + var(--sp-1))) var(--sp-1); display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
 .term .tabs .tab-cell:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] + .tclose { opacity: 1; }
 .term .tabs .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -615,3 +620,5 @@ b, strong { font-weight: var(--fw-semibold); }
   .term :is(.tab, .srow):is(.failed, .busy, .bell, .waiting) .dot, .term .tab .tstat:is(.working, .waiting)::before, .term .chatview .chat-dots i, .term .xterm .cmd-fail { background: Highlight; }
   .term :is(.session, .tab, .srow).ended .dot { background: Canvas; border: 1px solid CanvasText; }
 }
+/* The × that takes a command out of the list: on the row the keyboard or the pointer is on. */
+.term .histpick .hrow .hrow-x { flex: none; display: inline-flex; margin-block: -2px; }
