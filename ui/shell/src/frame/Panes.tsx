@@ -16,9 +16,10 @@ import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
 import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion, useExit } from "@mini/kit";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, isApplePlatform, longTip, reducedMotion as kitReducedMotion, useExit } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
+import { fullScreen } from "../state/fullScreen";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import { pushLayout } from "../state/layoutHistory";
 import {
@@ -26,7 +27,7 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
+  activeWorkspaceId, appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { setCloseGlide, setOpenGlide } from "../state/store";
@@ -85,6 +86,7 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
+import { STAGE_MARKS, leaveMarks, leavePanes, readStage, type PaneGoing } from "./paneLeave";
 import { arrivePane, attachPane, landPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, takesPlace, type PaneBox, type StageShape } from "./paneSettle";
 import { stepDir } from "../state/stepMotion";
 import { takeGlowPane } from "../state/glowOpen";
@@ -293,6 +295,7 @@ function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number):
       settleInfo = { id: item.id, x: vis.left, y: vis.top };
       el.classList.remove("lifting");
       el.style.transform = "";
+      leaveMarks(el.closest(".panes"), STAGE_MARKS);
       dragging.value = null;
       dropHover.value = null;
       paperHot.value = null;
@@ -659,16 +662,27 @@ export function Panes() {
   const arrangement = `${lm}|${l.mode}|${columnSlots(l, l.mode).map((c) => c?.id ?? "").join(",")}|${dockOf(l)?.id ?? ""}|${l.dockSpan ?? ""}`;
   const filled = skinTarget.value?.kind === "view" ? skinTarget.value.id : null;
   const shape: StageShape = { mode: l.mode, dock: !!dockOf(l), ids: [...columnSlots(l, l.mode), dockOf(l)].flatMap((c) => (c ? [c.id] : [])) };
-  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null; shape: StageShape }>({ arrangement, filled, before: null, shape });
+  const full = fullScreen.value, workspace = activeWorkspaceId.value;
+  const seated = useRef<{ arrangement: string; filled: string | null; full: boolean; workspace: string; before: Map<string, PaneBox> | null; going: PaneGoing[]; shape: StageShape }>({ arrangement, filled, full, workspace, before: null, going: [], shape });
   const took = takesPlace(seated.current.shape, shape);
-  if (seated.current.arrangement !== arrangement && !seated.current.before) seated.current.before = measurePanes(stageElRef.current);
+  if (seated.current.arrangement !== arrangement && !seated.current.before) {
+    seated.current.before = measurePanes(stageElRef.current);
+    // Fewer views on the stage of the same workspace: something was closed, moved to its own window or put away.
+    if (seated.current.workspace === workspace && shape.ids.length + shape.mode < seated.current.shape.ids.length + seated.current.shape.mode) seated.current.going = readStage(stageElRef.current);
+  }
   useLayoutEffect(() => {
     const was = seated.current;
-    seated.current = { arrangement, filled, before: null, shape };
+    seated.current = { arrangement, filled, full, workspace, before: null, going: [], shape };
     const stage = stageElRef.current;
     if (!stage) return;
-    if (was.filled !== filled) reseatPanes(stage);
-    else if (was.before) shiftPanes(stage, was.before, settleInfo?.id);
+    if (was.going.length) leavePanes(stage, was.going);
+    // A pane just let go flies from the pointer in the frame that draws its new place, so it is never seen there first.
+    const dropped = settleInfo && paneEl(settleInfo.id);
+    const id = settleInfo?.id;
+    if (dropped && id && dragging.peek() === null) runSettle(dropped, id);
+    // Full screen on Windows and Linux is there at once; a Mac's own animation says it already.
+    if (was.filled !== filled || (was.full !== full && !isApplePlatform())) reseatPanes(stage);
+    else if (was.before) shiftPanes(stage, was.before, id);
   });
   useLayoutEffect(() => () => resize.current?.cancel(), []);
   // Escape leaves a focused mode, unless something else owns the key (a dialog, a menu, a field, a drag).
@@ -774,6 +788,7 @@ export function Panes() {
       end() {
         if (at !== null) detentCaught.value++;
         delete grip.dataset.snapped;
+        leaveMarks(grip.parentElement, ":scope > .snap-ticks");
         ticks.value = null;
       },
     };

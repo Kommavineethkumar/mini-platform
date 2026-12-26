@@ -129,6 +129,7 @@ import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
 import { windowDrag } from "./windowDrag";
+import { RoomAbove } from "./RoomAbove";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
@@ -542,7 +543,7 @@ export function Frame() {
       )}
       {/* Chrome on demand (labs.chromeond): the seam the band settles into, and its ways back. */}
       <ChromeSeam band={!def} traffic={trafficRoom()} />
-      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
+      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><RoomAbove /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* The side panel as the right column (state/toolsPanel.ts): a view kept beside the work, or the tab that reopens it. */}
       {!def && <ToolsPanel />}
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
