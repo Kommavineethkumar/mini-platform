@@ -63,6 +63,8 @@ import { type Door, TeamDoor } from "./team/door";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
+import { DictationFixed } from "./DictationFixed";
+import { dictationWords } from "./dictationWords";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
@@ -1534,6 +1536,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
   const dictationTarget = mic && !noModels && !draftLocked ? draftTarget : undefined;
   // Where the person's caret stays while words are added at the end of the box: only when it is not already at the end.
   const keepCaret = useRef<number>();
+  const ownWords = dictationWords(c.mini);
   const dict = useDictation((t) => {
     if (!draftWritable()) return;
     // An input method is mid-word: its text is not touched; what was heard is shown once the word is committed.
@@ -1545,7 +1548,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
     setText(t);
     setCaret(at ?? t.length);
     c.saveDraft(s.conv?.id, t);
-  }, undefined, dictationTarget);
+  }, undefined, dictationTarget, ownWords);
   const dictating = mic && dict.listening;
   // A request to start or stop dictating (the palette, the key) is honoured only when it is fresh: a box that mounts
   // later (another page was open) never starts the microphone by surprise.
@@ -2284,6 +2287,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
       {s.info && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
       {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
+      {mic && !dict.listening && <DictationFixed fixed={dict.fixed} text={text} words={ownWords} onUndo={() => { if (!dict.fixed || !draftWritable()) return; const t = dict.fixed.plain; edits.current++; setText(t); setCaret(t.length); c.saveDraft(s.conv?.id, t); ta.current?.focus(); }} />}
     </>
   );
   const takeChosen = (e: { currentTarget: HTMLInputElement }) => {

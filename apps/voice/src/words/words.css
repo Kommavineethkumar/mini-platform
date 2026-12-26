@@ -1,0 +1,97 @@
+/* "Words and snippets" (WordsPage.tsx), and the line under words that were dictated (ChangedLine.tsx). */
+.words-page { gap: var(--sp-3); }
+.words-page .h2:focus { outline: none; }
+.wx-head-end { display: flex; align-items: center; gap: var(--sp-1); }
+.words-page h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.words-page .sub { margin: 0; text-wrap: pretty; }
+
+/* Try it: what is said on top, what is written under it. */
+.voice .wx-try { display: grid; gap: var(--sp-2); }
+.wx-try-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); }
+.wx-said { position: relative; }
+.voice .wx-said:has(.wx-mic) textarea.inp { padding-inline-end: calc(var(--hit) + var(--sp-2)); }
+.wx-mic { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: var(--sp-1); }
+.wx-arrow { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); }
+.wx-arrow > .sub { flex: none; }
+.wx-arrow > :last-child { min-width: 0; }
+.wx-out { display: block; min-height: calc(2 * 1.5em + 2 * var(--sp-25)); box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wx-out.same { color: var(--muted); }
+
+/* Heard, and written instead. */
+.voice .wx-pairs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.voice .wx-pairs li { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-width: 0; box-sizing: border-box; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--sel); font-size: var(--fs-sm); }
+.wx-pairs .ell { min-width: 0; }
+.wx-pairs svg { flex: none; color: var(--muted); }
+.wx-pairs b { font-weight: var(--fw-medium); }
+
+.wx-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
+.wx-tabs > :last-child:not(:first-child) { flex: 1 1 calc(180px * var(--text-scale)); max-width: 280px; min-width: 0; }
+.wx-msg { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+/* A list of what was taught. */
+.wx-panel { display: grid; gap: var(--sp-3); min-width: 0; }
+.wx-panel-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.wx-panel-top > .sub { flex: 1 1 calc(220px * var(--text-scale)); }
+.voice .wx-list { list-style: none; margin: 0; padding: 0; }
+.voice .wx-list li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-05) 0; border-radius: var(--r-sm); }
+.voice .wx-list li + li { border-top: 1px solid var(--hair-0); }
+.wx-word { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); }
+.wx-word > svg { flex: none; color: var(--muted); }
+.wx-word b { font-weight: var(--fw-medium); }
+.voice .wx-list li.wx-snip { align-items: flex-start; padding: var(--sp-2) 0; }
+.wx-snip-words { flex: 1; min-width: 0; padding-top: var(--sp-05); }
+.wx-phrase { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.wx-text { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.voice .wx-none { margin: var(--sp-2) 0; }
+.wx-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+
+/* The line that adds a word. */
+.voice .words-page .word-fixes { padding: 0; border-top: 0; }
+.voice .words-page .word-fixes > form { margin-top: var(--sp-3); }
+.voice .words-page .word-fixes > form > svg { flex: none; color: var(--muted); }
+.voice .words-page .word-fixes ul { margin-top: var(--sp-2); }
+.voice .word-fixes .fix-said { display: flex; align-items: center; gap: var(--sp-2); }
+.voice .word-fixes .fix-said:not(:has(button)):has(> span:empty) { margin: 0; }
+.wx-hint { display: flex; align-items: center; gap: var(--sp-4); margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.wx-hint > div { flex: 1; min-width: 0; }
+.wx-hint b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+
+/* The words of what was just said, to press the wrong one. */
+.wx-teach { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.wx-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.voice .wx-chip { min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; max-width: 100%; overflow-wrap: anywhere; transition: background-color var(--dur-fast) var(--ease); }
+.voice .wx-chip:hover { background: var(--hover); }
+.voice .wx-chip[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); }
+.voice .wx-chip:focus-visible, .voice .wx-blank:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* One snippet being written. */
+.voice .wx-edit { display: grid; gap: var(--sp-3); }
+.wx-blanks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin: 0; padding: 0; border: 0; min-width: 0; }
+.wx-blanks legend { float: inline-start; padding: 0; margin-inline-end: var(--sp-1); }
+.voice .wx-blank { min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.voice .wx-blank:hover { background: var(--hover); }
+.wx-today span { color: var(--ink); white-space: pre-wrap; }
+.voice .wx-err { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
+.wx-import { display: grid; gap: var(--sp-3); }
+
+/* A style for each place, on the same sentence. */
+.voice .wx-styles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.voice .wx-style { display: grid; gap: var(--sp-2); }
+.wx-style-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.wx-tile { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-md); background: var(--sel); color: var(--accent-text); }
+.wx-style-name { flex: 1 1 calc(160px * var(--text-scale)); min-width: 0; }
+.wx-ba { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(200px * var(--text-scale))), 1fr)); gap: var(--sp-2); }
+.wx-ba > div { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); color: var(--muted); }
+.wx-ba > .after { background: var(--fill); color: var(--ink); }
+.wx-ba p { margin: var(--sp-05) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.wx-cap { font-size: var(--fs-meta); color: var(--muted); }
+
+/* Under words that were dictated. */
+.voice .wx-line { display: grid; gap: var(--sp-2); min-width: 0; }
+.wx-line-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.wx-detail { display: grid; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+.voice .wx-detail p { margin: 0; overflow-wrap: anywhere; }
+
+/* Under reduced motion the kit's durations are next to nothing. */
+.wx-ba .after p, .wx-detail { animation: wx-in var(--dur-base) var(--ease) both; }
+@keyframes wx-in { from { opacity: 0; transform: translateY(2px); } }
