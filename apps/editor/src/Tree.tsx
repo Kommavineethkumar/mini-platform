@@ -1,5 +1,5 @@
 import type { FsEntry } from "@mini/sdk";
-import { Button, Icon, Spinner, useRowWindow, type RowWindow } from "@mini/kit";
+import { Button, createTypeahead, Icon, isApplePlatform, matchTypeahead, Spinner, typeaheadChar, useRowWindow, type RowWindow } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -8,7 +8,7 @@ import { FileName } from "./fileName";
 import { useListPlace } from "./desk/listPlace";
 import type { ListPlace } from "./desk/treeHome";
 import { useFolds } from "./motion";
-import { dirname, join } from "./paths";
+import { basename, dirname, join } from "./paths";
 import type { TreeMarks } from "./commit/changes";
 
 /** How far in a level starts. Past the fourth a step is smaller, so the names of a deep folder keep room to be read. */
@@ -28,6 +28,8 @@ interface Props {
   /** Keep a file beside the one being edited (Labs): ⌘/Ctrl with the press. */
   onBeside?(path: string): void;
   onSelectDir(path: string): void;
+  /** Delete on a row (Command+Delete on a Mac too): to Trash. Absent where Files, which keeps Trash, is not there. */
+  onTrash?(path: string): void;
   /** What git says of the files (Labs, commit/): said in words on the row. */
   marks?: TreeMarks;
   /** A row that is about to be given the keyboard (a file just renamed), so it is drawn however far away it is. */
@@ -168,6 +170,17 @@ function treeKey(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, p: Pick<Props, "d
   return rows[e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : current + (e.key === "ArrowDown" ? 1 : -1)];
 }
 
+/** Type the first letters of a name to go to it, as in a file list everywhere else. The letters typed within half a second are one word. */
+const typed = createTypeahead();
+function typedRow(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, p: Pick<Props, "dirs" | "expanded" | "root">): string | undefined {
+  const ch = e.defaultPrevented || e.repeat || e.keyCode === 229 ? null : typeaheadChar(e), path = (e.target as HTMLElement).dataset?.path;
+  if (ch === null || !path) return;
+  const rows = treePaths(p), to = matchTypeahead(rows.map(basename), typed.push(ch), rows.indexOf(path));
+  if (to < 0) return;
+  e.preventDefault();
+  return rows[to];
+}
+
 export const Tree = memo(function Tree(p: Props) {
   // The tree is one Tab stop however many files it lists: the row last focused, else the open file's, else the first.
   const { root = "", place } = p;
@@ -202,7 +215,9 @@ export const Tree = memo(function Tree(p: Props) {
     row.scrollIntoView?.({ block: "nearest" });
   });
   const onKey = (e: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
-    const path = treeKey(e, p);
+    const on = (e.target as HTMLElement).dataset?.path;
+    if (p.onTrash && on && !e.defaultPrevented && !e.repeat && !e.altKey && !e.shiftKey && !e.ctrlKey && (e.metaKey ? isApplePlatform() && e.key === "Backspace" : e.key === "Delete")) { e.preventDefault(); p.onTrash(on); return; }
+    const path = treeKey(e, p) ?? typedRow(e, p);
     if (path === undefined) return;
     const row = rowOf(path);
     if (row) row.focus();

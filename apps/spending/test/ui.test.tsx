@@ -653,3 +653,69 @@ describe("a list that could not be read again", () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 });
+
+describe("from month to month", () => {
+  beforeEach(async () => { for (const [d, w, a, c] of [["2026-12-02", "bus", 40, "Transport"], ["2026-12-03", "milk", 60, "Food"], ["2026-11-05", "taxi", 300, "Transport"], ["2026-10-05", "bread", 30, "Food"], ["2025-08-05", "train", 900.5, "Transport"]] as const) await run("spending.add.v1", { amount: a, what: w, date: d, category: c }); });
+  it("keeps the chosen category, and says so where it has nothing", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await press("Previous month");
+    expect(rows()).toEqual(["taxi₹300"]);
+    await press("Previous month");
+    expect(rows()).toEqual([]);
+    expect(page()).toContain("Nothing under Transport in October");
+    await press("Show all categories");
+    expect(rows()).toEqual(["bread Food₹30"]);
+  });
+  it("goes to a month far back from a list, with the category still chosen", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await press("December 2026");
+    expect(all("[role=menuitem]").map((m) => m.textContent)).toEqual(["December 2026", "November 2026", "October 2026", "August 2025"]);
+    await press("August 2025", "[role=menuitem]");
+    expect(document.querySelector("h2")?.textContent).toBe("August 2025");
+    expect(rows()).toEqual(["train₹900.50"]);
+  });
+  it("shows everything again when a new entry leads to its month", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await add("55 lunch 5 nov 2026");
+    await press("Show November");
+    expect(rows()).toHaveLength(2);
+  });
+});
+
+describe("what was written down before", () => {
+  it("is offered with its amount while only the words are typed, and is saved as it was", async () => {
+    await run("spending.add.v1", { amount: 1234.5, what: "Rent share", date: "2026-11-01", category: "Home" }); host.clock.advance(10);
+    await run("spending.add.v1", { amount: 99, what: "Current bun", date: "2026-11-02", category: "Food" });
+    await run("spending.add.v1", { amount: 10, what: "Rent back", date: "2026-11-03", moneyBack: true });
+    await open();
+    await type(LINE, "ren"); await settle(200);
+    expect(all('[aria-label="As before"] button').map((b) => b.textContent)).toEqual(["₹1,234.50 Rent share 1 November"]);
+    await press(/^₹1,234.50 Rent share/);
+    const line = control(LINE) as HTMLInputElement;
+    expect([line.value, document.activeElement]).toEqual(["1234.50 Rent share", line]);
+    await act(async () => { line.form?.requestSubmit(); }); await settle();
+    expect(rows()).toEqual(["Rent share Home₹1,234.50"]);
+  });
+  it("is said when the same is there already, and can be written once more", async () => {
+    await run("spending.add.v1", { amount: 120, what: "Coffee" });
+    await open();
+    await type(LINE, "120 coffe"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "121 coffee"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "120 coffee yesterday"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "120 coffee"); expect(page()).toContain("The same is written down today already.");
+    await add("120 coffee");
+    expect(rows()).toHaveLength(2);
+  });
+});
+
+it("goes from the search box to the first entry found with Down", async () => {
+  await run("spending.add.v1", { amount: 90, what: "lunch" }); await run("spending.add.v1", { amount: 20, what: "tea" });
+  await open();
+  await press("Search all months");
+  const box = await type("Search all months", "tea"); await settle(200);
+  await key("ArrowDown", box);
+  expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^tea/);
+});

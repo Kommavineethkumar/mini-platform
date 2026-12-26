@@ -7,7 +7,7 @@ import type { Listing } from "./types";
 
 const { decide } = vi.hoisted(() => ({ decide: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({ me: { user: { id: "reviewer" } }, nameOf: (id: string) => id }) }));
-vi.mock("./sections/ListingFacts", () => ({ CapabilitiesCard: () => null, ScanCard: () => null, ChangesCard: () => null }));
+vi.mock("./sections/ListingFacts", () => ({ CapabilitiesCard: () => null, ScanCard: () => null, ChangesCard: () => null, VibeCard: () => null }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), decideListing: decide }));
 
 it("sends a listing back once with the latest reason, not another decision from the same turn", async () => {

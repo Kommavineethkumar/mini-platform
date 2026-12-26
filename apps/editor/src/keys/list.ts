@@ -24,6 +24,8 @@ export const EDIT_KEYS: Groups = [
     { does: "Find in files", keys: "Mod+Shift+F" },
     { does: "Open a file", keys: "Mod+P" },
     { does: "Go to line", keys: "Mod+G" },
+    { does: "Next open file, or the one before", keys: "Ctrl+PageDown Ctrl+PageUp" },
+    { does: "Move the open file along the row", keys: "Ctrl+Shift+PageDown Ctrl+Shift+PageUp" },
     { does: "Next merge conflict or error, or the one before", keys: "F8 Shift+F8" },
     { does: "Next place from a pasted error, or the one before", keys: "Alt+F8 Shift+Alt+F8" },
     { does: "Back to where you were, or forward again", keys: "Alt+Left Alt+Right", mac: "Ctrl+- Ctrl+Shift+-" },

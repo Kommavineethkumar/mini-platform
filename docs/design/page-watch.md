@@ -411,7 +411,9 @@ From a review of every way Mini opens or passes on a page by itself:
   § 3.1), which only this page asks for. The address is refused before it is asked for, in the page and in a frame of it, and `list` says why
   (`stayedOut`). It was tried on Linux in the built-in engine and in the Chromium pack; macOS and Windows share that code and were not tried. CEF never opens this
   page, which is private, and refuses a `create` with `stayOut`. A page of a watch
-  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included.
+  that an agent set up is also held to the sites where the organisation lets an agent act, frames in it included. Every reader of that
+  list (the host, the Browser, the watcher and the Portal) reads an entry the same way, `sdk/types/agentSites.ts`; one that is not
+  understood allows nothing, and the Portal, the Browser's card and `GET /api/v1/policy` (`unread`) name it.
 * **Connections of the hidden page** go through a way out of its own that lives as long as the page (`engines/guarded_way.rs`): it looks the
   name up, leaves out private addresses and connects to the address it looked at. So a public name that leads to the person's own network
   reaches nothing, and pictures, scripts and requests of the page are held to it too, and to the sites the organisation blocks. An agent's list

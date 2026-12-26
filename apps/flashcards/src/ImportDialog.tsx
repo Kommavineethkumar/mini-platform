@@ -124,6 +124,7 @@ export function ImportDialog({ decks, team, brought, tell, refresh, onClose }: {
             <Select label="Back" value={String(back)} options={[...columns.filter((c) => c.value !== String(front)), { value: String(ALL_OTHERS), label: "All other columns" }]} onChange={(v) => setSides({ front, back: Number(v) })} />
           </div>
         )}
+        {choice && columns.length === 2 && read && read.cards.length > 0 && <Checkbox checked={front > back} label="Swap front and back" sub="For a file that has the answer first." onChange={() => setSides({ front: back, back: front })} />}
         {choice && choice.header !== null && <Checkbox checked={choice.header} label="The first row has the column names" onChange={(v) => { setHeader(v); setSides({}); }} />}
         {read && read.cards.length > 0 && (
           <div class="bring-pair">
