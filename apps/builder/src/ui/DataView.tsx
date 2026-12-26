@@ -117,7 +117,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
     const look = () => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current) void readMini(true); };
     window.addEventListener("focus", look);
     // The app may be open beside Builder, or still saving what was typed in it a moment ago. A long list is read less often.
-    const again = setInterval(look, few ? 5000 : 60_000);
+    const again = setInterval(look, few ? 20_000 : 60_000);
     return () => { window.removeEventListener("focus", look); clearInterval(again); };
   }, [here, readMini, few]);
   const rows: Rows = here === "mini" ? mini.rows : own.rows;
