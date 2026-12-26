@@ -117,7 +117,7 @@ const Group = memo(function Group({ g, by, ids, titles, find, picked, canMake, w
           : g.key !== "p:" ? <Face name={g.title} ids={ids} /> : <span class="lib-head-ic" aria-hidden="true"><Icon name="user" size={14} /></span>}
         <h2 id={id}>{s ? <button type="button" class="lib-session" title="Open this session" onClick={() => onSession(s)}><Marked text={g.title} find={find} /></button> : g.title}</h2>
         {s && <span class="lib-head-when">{`${KIND_LABEL[s.kind]} · ${dayText(sessionAt(s), now)}`}</span>}
-        <span class="lib-head-n" aria-label={g.rows.length === 1 ? "1 card" : `${g.rows.length} cards`}>{g.rows.length}</span>
+        <span class="lib-head-n">{g.rows.length}<span class="sr-only">{g.rows.length === 1 ? " card" : " cards"}</span></span>
       </div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
       <ul role="list" class="lib-rows">
@@ -131,6 +131,7 @@ const Group = memo(function Group({ g, by, ids, titles, find, picked, canMake, w
 /** The numbers, which are the choice of kind too: a press shows only those, and another shows all again. */
 function Numbers({ tally, all, chosen, onChoose }: { tally: Record<Outcome, Tally>; /** Kinds there are any of at all. */ all: ReadonlySet<Outcome>; chosen: Outcome | null; onChoose: (o: Outcome | null) => void }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: four toggle buttons in a grid, not fields of a form; a fieldset brings a legend and a border to undo.
     <div class="lib-numbers" role="group" aria-label="Show only one kind">
       {OUTCOMES.filter((o) => all.has(o) || chosen === o).map((o) => {
         const t = tally[o], share = t.all ? t.done / t.all : 0;
