@@ -5,7 +5,7 @@ import { Button, Checkbox, IconButton } from "@mini/kit";
 import type { InboxView } from "../state/inboxLogic";
 import { thingOf, type Mute } from "../state/inboxMuteLogic";
 import { isMuted } from "../state/inboxMutes";
-import { muteSeveral, readSeveral, snoozeSeveral } from "../state/inboxSeveral";
+import { muteSeveral, readSeveral, severalUndo, snoozeSeveral, undoSeveral } from "../state/inboxSeveral";
 import { untilChoices } from "../state/inboxSnoozeLogic";
 import { noteWords } from "../state/itemDiscussions";
 
@@ -38,8 +38,14 @@ export function SeveralBar({ rows, choosing, onChoosing, done, clear }: { rows: 
         <span class="inbox-several-n num" role="status">{n} selected</span>
         {unread && <Button size="sm" shortcut="M" onClick={() => act(() => readSeveral(rows))}>Mark read</Button>}
         <Button size="sm" shortcut="S" expanded={choosing} onClick={() => onChoosing(!choosing)}>Snooze</Button>
-        {mutes.length > 0 && <Button size="sm" onClick={() => act(() => muteSeveral(mutes))}>Mute</Button>}
+        {mutes.length > 0 && <Button size="sm" onClick={() => act(() => { void muteSeveral(mutes); })}>Mute</Button>}
       </div>
     </div>
   );
+}
+
+/** Undo in the panel itself, on a window so small that the panel lies over the notice. A screen reader heard it from the notice. */
+export function SeveralUndo() {
+  const at = severalUndo.value;
+  return at && <div class="inbox-several inbox-several-line inbox-undo"><span class="inbox-several-n">{at.text}</span><Button size="sm" shortcut="U" onClick={undoSeveral}>Undo</Button></div>;
 }

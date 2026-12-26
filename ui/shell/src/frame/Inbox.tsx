@@ -20,7 +20,7 @@ import { bellWaiting } from "../state/inboxBell";
 import { everyoneAsks, skipAsk, wireEveryone } from "../state/inboxEveryone";
 import { wireCatchUp } from "../state/inboxCatchUp";
 import { NONE, NO_FIND, findIn, finding, hasWords, tick, tickTo, tickedIn, type Find, type Ticked } from "../state/inboxFindLogic";
-import { readSeveral } from "../state/inboxSeveral";
+import { readSeveral, undoSeveral } from "../state/inboxSeveral";
 import { WALK_FROM, openWalk, walkable } from "../state/inboxWalk";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
@@ -33,7 +33,7 @@ import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { EveryoneGroup, askPlace, askWords } from "./InboxEveryone";
 import { FIND_FROM, InboxFind, meOn } from "./InboxFind";
-import { RowTick, SeveralBar } from "./InboxSeveral";
+import { RowTick, SeveralBar, SeveralUndo } from "./InboxSeveral";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
 import { TipButton } from "./TipButton";
@@ -207,6 +207,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     }
     if (e.key === "Escape" && several.length) { e.preventDefault(); e.stopPropagation(); untick(); return; }
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+    if (tab === "team" && !e.altKey && !e.shiftKey && (e.key === "z" || (e.key === "u" && !e.ctrlKey && !e.metaKey)) && undoSeveral()) { e.preventDefault(); return; }
     if (tab === "team" && team && e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); openFind(); return; }
     // The tab strip answers its own arrow keys.
     if ((e.target as HTMLElement).closest('[role="tablist"]')) {
@@ -372,6 +373,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         {/* Keyed: the first row that comes back, or the last that goes, would otherwise draw these anew and fold what was opened. */}
         {tab === "team" && team && !narrowed && <Fragment key="away">{!count && <GivenGroup key="given" />}<SnoozedGroup key="snoozed" back={() => rowEls()[0]?.focus()} /><MutedGroup key="muted" back={() => rowEls()[0]?.focus()} /></Fragment>}
       </div>
+      {!several.length && <SeveralUndo />}
       {several.length > 0 && <SeveralBar rows={several} choosing={snoozing} onChoosing={setSnoozing} done={doneSeveral} clear={() => { const back = rowOf(several[0].item.key); untick(); back?.focus(); }} />}
     </div>
   );

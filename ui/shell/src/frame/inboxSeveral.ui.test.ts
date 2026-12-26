@@ -66,9 +66,9 @@ it("marks a range read, tells the Portal after the time for Undo, and takes it b
   await press("x"); await press("ArrowDown", { shiftKey: true }); await press("ArrowDown", { shiftKey: true });
   expect(panel().querySelector(".inbox-several-n")?.textContent).toBe("3 selected");
   await press("m");
-  expect([inboxUnread.value, posts, toasts.value.at(-1)?.text, panel().querySelector(".inbox-several")]).toEqual([1, 0, "Marked 3 things read", null]);
-  await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await later();
-  expect([inboxUnread.value, posts]).toEqual([4, 0]);
+  expect([inboxUnread.value, posts, toasts.value.at(-1)?.text, panel().querySelector(".inbox-several[role]")]).toEqual([1, 0, "Marked 3 things read", null]);
+  await press("u");
+  expect([inboxUnread.value, posts, toasts.value]).toEqual([4, 0, []]);
   rows()[0].focus();
   await press("a", { ctrlKey: true }); await press("m");
   await later(20_000);
@@ -78,9 +78,9 @@ it("marks a range read, tells the Portal after the time for Undo, and takes it b
 it("snoozes and mutes what is ticked, and Escape lets go of the ticks before it closes the inbox", async () => {
   await show(said(1), said(2), said(3));
   await press("x"); await press("Escape");
-  expect([inboxOpen.value, panel().querySelector(".inbox-several")]).toEqual([true, null]);
+  expect([inboxOpen.value, panel().querySelector(".inbox-several[role]")]).toEqual([true, null]);
   await press("x"); await press("ArrowDown"); await press("x"); await press("s");
-  await act(async () => button("Snooze: Tonight, 6:00 PM").click()); await later();
+  await act(async () => button("Tonight").click()); await later();
   expect([names(), toasts.value.at(-1)?.text]).toEqual([["m3"], "Snoozed 2 things until tonight"]);
   await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await later();
   expect(names()).toHaveLength(3);

@@ -19,5 +19,7 @@
 .inbox-several > .inbox-more { margin: 0; }
 .inbox-several-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .inbox-several-n { flex: 1; font-size: var(--fs-sm); color: var(--ink2); }
+.inbox-undo { display: none; }
+@media (max-width: 560px), (max-height: 760px) { .inbox-undo { display: flex; } }
 :root[data-motion="reduced"] .inbox-several { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .inbox-several { animation-name: mini-fade; } }
