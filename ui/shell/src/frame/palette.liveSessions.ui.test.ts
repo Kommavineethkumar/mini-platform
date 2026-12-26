@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import type { InvokeRequest } from "@mini/types";
 import { apps, contexts, focusedId, layout, paletteOpen, paletteScoped, titles, toasts } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
-import { openedList, openedOn } from "../state/openedLately";
+import { OPENED_OFF_KEY, openedList, openedOn } from "../state/openedLately";
 import { paletteSession } from "../state/desktopBridge";
 import { seedSidebar } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
@@ -110,6 +110,7 @@ describe("Creative's sessions in the launcher", () => {
   });
   it("are not found while Creative is off, or in another workspace", async () => {
     apps.value = [app(CREATIVE, "Creative", false), app("dev.mini.notes", "Notes")];
+    localStorage.setItem(OPENED_OFF_KEY, "1"); // "Pick up again" reads the rows for itself.
     const read = vi.fn(host);
     host = read;
     await open("retro");

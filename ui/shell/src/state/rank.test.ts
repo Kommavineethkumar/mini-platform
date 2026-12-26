@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByKind, pinCommandTitleMatch, rankItems, scoreItem, tokenScore, type PaletteItem } from "./rank";
+import { groupByKind, namedCommandFirst, pinCommandTitleMatch, rankItems, scoreItem, tokenScore, type PaletteItem } from "./rank";
 
 const it_ = (id: string, kind: PaletteItem["kind"], title: string, sub?: string, keywords?: string[]): PaletteItem => ({ id, kind, title, sub, keywords });
 const items = [
@@ -244,5 +244,16 @@ describe("palette ranking", () => {
     expect(first("open tras")).toBe("quicklink:trash");
     expect(first("trash")).toBe("app:trash");
     expect(first("search notes")).toBe("launch:dev.mini.notes/search");
+  });
+});
+
+describe("a command named in full beside what the app in front makes of the words", () => {
+  const space = { id: "command:spaceNew", kind: "view", title: "New space in the sidebar…", data: {} } as unknown as PaletteItem;
+  const groups = [{ items: [{ id: "app:x", kind: "app", title: "Sidebar notes", data: {} } as unknown as PaletteItem] }, { items: [{ ...space, id: "command:other", title: "Next space" }, space] }];
+  it("leads for its title, without its little words, with a slip, and for most of it", () => {
+    for (const q of ["new space in the sidebar", "New space in the sidebar…", "new space sidebar", "new space in the sidbar", "new space in the sid"]) expect(namedCommandFirst(groups, q)?.[0].items[0].id, q).toBe("command:spaceNew");
+  });
+  it("does not for words that only begin like it, or say something else", () => {
+    for (const q of ["new space", "new spaceship", "new note about the sidebar", "space", ""]) expect(namedCommandFirst(groups, q), q).toBeNull();
   });
 });

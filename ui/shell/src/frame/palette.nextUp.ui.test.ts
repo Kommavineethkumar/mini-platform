@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, contexts, layout, paletteOpen, toasts } from "../state/store";
+import { changeOpening, DEFAULT_LAYOUT, shownSection } from "../state/openingView";
 import { presenting } from "../state/audience";
 import { screenShared } from "../state/glanceSafeStore";
 import { showNextUp } from "../state/nextUp";
@@ -72,7 +73,7 @@ beforeEach(() => {
     "platform.reminder.list.v1": { reminders: [{ id: "r1", text: "Call mum", when: "Once", nextAt: new Date(2026, 11, 25, 9).getTime() }, { id: "r2", text: "5-minute timer is up", when: "Once", nextAt: new Date(2026, 11, 24, 11, 24).getTime() }] },
     "notes.search.v1": { notes: [{ id: "n1", title: "Tomorrow", text: "Tomorrow\nplans" }] },
   };
-  forgetNextUp(); showNextUp(true); wentOff.value = []; presenting.value = false; screenShared.value = false;
+  forgetNextUp(); showNextUp(true); changeOpening(() => DEFAULT_LAYOUT); wentOff.value = []; presenting.value = false; screenShared.value = false;
   listed = ACTIONS; calls.length = 0; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
   apps.value = [app("dev.mini.schedule", "Schedule"), app("dev.mini.teamboard", "Board"), app("dev.mini.notes", "Notes")] as never;
   paletteSession.value = { shown: true, locked: false, seq: 1 }; paletteOpen.value = true;
@@ -160,6 +161,7 @@ describe("before anything is typed", () => {
     expect([...root.querySelectorAll('[role="option"]')].findIndex((o) => o.getAttribute("aria-selected") === "true")).toBe(at);
   });
   it("is not there when nothing matters, and the empty launcher is as it was", async () => {
+    changeOpening((l) => shownSection(l, "later", false)); // "Later today" has its own tests.
     showNextUp(false); await open(); const as = root.querySelector('[role="listbox"]')?.textContent; shut();
     expect(did("schedule.events.list.v1")).toEqual([]);
     showNextUp(true); events({ ...review, start: "2026-12-24T14:00", end: "2026-12-24T15:00" });

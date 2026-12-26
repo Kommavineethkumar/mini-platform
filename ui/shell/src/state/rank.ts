@@ -569,10 +569,41 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
   return [lead, ...groups.filter((_, j) => j !== gi)];
 }
 
-/** Whether `query` is the whole title of `item`. */
+/** A title or a query without its little words and the dots of a title that asks for more ("New space in the sidebar…"). */
+const LITTLE: ReadonlySet<string> = new Set(["a", "an", "the", "my", "your", "in", "on", "of", "to", "for", "and"]);
+const mainWords = (text: string): string[] => text.replace(/[…:,.!?]+/g, " ").split(/\s+/).filter((w) => w && !LITTLE.has(w));
+/** One letter is missing, too many or another one. */
+function oneApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let from = 0, end = 0;
+  while (from < a.length && a[from] === b[from]) from++;
+  while (end < Math.min(a.length, b.length) - from && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return Math.max(a.length, b.length) - from - end <= 1;
+}
+/** Most of the title has to be typed before its beginning counts as its name. */
+const NEARLY_ALL = 0.6;
+/**
+ * Whether `query` is the title of `item`, or as good as: without its dots or little words, with one letter wrong in a long one, or
+ * the most of it from its first word on, three words at least ("new space in the side").
+ */
 export function namedInFull(item: PaletteItem | undefined, query: string): boolean {
   const q = norm(query).trim().replace(/\s+/g, " ");
-  return !!item && !!q && normalizedOf(item).titleClean === q;
+  if (!item || !q) return false;
+  const title = normalizedOf(item).titleClean.replace(/\s*…$/, "");
+  if (title === q) return true;
+  const words = mainWords(q), all = mainWords(title);
+  if (words.length < 2) return false;
+  if (words.join(" ") === all.join(" ")) return true;
+  if (words.length === all.length && q.length >= 10 && oneApart(words.join(" "), all.join(" "))) return true;
+  return q.split(" ").length >= 3 && title.startsWith(q) && q.length >= title.length * NEARLY_ALL;
+}
+/** The groups led by the shell's command that `query` names in full, or null when it names none. */
+export function namedCommandFirst<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] | null {
+  for (const [at, g] of groups.entries()) {
+    const it = g.items.find((i) => (i.id.startsWith("command:") || i.id.startsWith("system:")) && namedInFull(i, query));
+    if (it) return [{ ...g, items: [it, ...g.items.filter((i) => i !== it)] }, ...groups.filter((_, j) => j !== at)];
+  }
+  return null;
 }
 
 /** Group a ranked list into labelled sections while keeping the global order stable inside each group. */

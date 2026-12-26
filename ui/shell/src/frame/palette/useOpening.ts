@@ -1,6 +1,6 @@
 // The command bar with nothing typed (opening.ts): what goes in each part, and what a person does with a part from its heading or
 // from the Actions menu of a row in it.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useMemo, useRef } from "preact/hooks";
 import * as MINI from "@mini/types/appIds";
 import { changeOpening, habits, isLeftOut, leaveOut, leftOut, movedSection, noteRun, openingLayout, pinnedSection, reloadOpening, sectionsShown, SECTION_NAME, shownSection, usualNow, type SectionId } from "../../state/openingView";
 import type { Thing } from "../../state/dayGlance";
@@ -16,31 +16,25 @@ import { AGAIN_MAX, USUAL_MAX, arrange, lastOpen, laterRows, sectionOf } from ".
 const KINDS = { [MINI.notes]: "note", [MINI.browser]: "tab", [MINI.agent]: "chat" } as const;
 const NONE: PaletteItem[] = [];
 
-export function useOpening({ on, opening, all, today, shownNext, late, selected, isOpen, rows, readRows, arrangeAll }: {
+export function useOpening({ on, opening, all, today, shownNext, late, selected, isOpen, rows, rowsRead, arrangeAll }: {
   /** Nothing typed, everything looked in, unlocked. */
   on: boolean; opening: number; all: readonly PaletteItem[];
   /** Today and tomorrow, as Schedule answered (useNextUp.ts), and the event that "Next" shows. */
   today: readonly Thing[]; shownNext: string | undefined; late: LateAfter; selected: () => string | null;
   isOpen: (appId: string, viewId: string) => boolean;
   rows: () => Parameters<typeof lastOpen>[0];
-  /** The same, read from the host where this window does not hold them yet. */
-  readRows: () => Promise<unknown>;
+  /** Goes up when they were read from the host: this window may not hold them as it is drawn. */
+  rowsRead: number;
   /** Open the page where all of it is arranged. */
   arrangeAll: () => void;
 }) {
   useMemo(reloadOpening, [opening]);
   const layout = openingLayout.value, kept = habits.value;
   const shows = (s: SectionId) => on && layout.on && !layout.hidden.includes(s);
-  // The floating launcher follows no changes, and a window whose sidebar was never shown has no rows: they are read once it is drawn.
-  const wants = shows("again") && openedOn.value, [read, setRead] = useState(0), came = useRef<{ opening: number; after: string | null }>({ opening: -1, after: null });
-  if (came.current.opening !== opening) came.current = { opening, after: null };
-  useEffect(() => {
-    if (!wants) return;
-    let live = true;
-    const had = rows().length > 0;
-    void readRows().then(() => { if (!live) return; if (!had) came.current.after = selected(); setRead((n) => n + 1); }).catch(() => { /* what was opened from here is still listed */ });
-    return () => { live = false; };
-  }, [wants, opening]);
+  // The floating launcher follows no changes, and a window whose sidebar was never shown has no rows: they come once it is drawn.
+  const came = useRef<{ opening: number; read: number; had: boolean; after: string | null }>({ opening: -1, read: 0, had: false, after: null });
+  if (came.current.opening !== opening) came.current = { opening, read: rowsRead, had: rows().length > 0, after: null };
+  if (!came.current.had && came.current.read !== rowsRead) came.current = { ...came.current, had: true, after: selected() };
   const usual = useMemo(() => { if (!shows("usual")) return NONE; const by = new Map(all.map((i) => [i.id, i])); return usualNow(kept, Date.now(), USUAL_MAX).flatMap((id) => by.get(id) ?? []); }, [on, layout, kept, all, opening]);
   const later = useMemo(() => (shows("later") ? laterRows(today, shownNext, Date.now()) : NONE), [on, layout, today, shownNext, opening]);
   const does = (to: Parameters<typeof changeOpening>[0], said: string, done: string) => {
@@ -60,8 +54,6 @@ export function useOpening({ on, opening, all, today, shownNext, late, selected,
   };
   const seen = (groups: readonly PaletteGroup[]) => groups.flatMap((g) => sectionOf(g) ?? []);
   return {
-    /** Goes up when the rows of the sidebar were read. */
-    read,
     /** The things that were open last join those opened from here; an app that was closed comes back by its own row. */
     again: (opened: readonly Opened[], ws: string): { things: Opened[]; apps: PaletteItem[] } => {
       if (!shows("again") || !openedOn.value) return { things: [], apps: [] };
@@ -77,4 +69,5 @@ export function useOpening({ on, opening, all, today, shownNext, late, selected,
     note: (it: PaletteItem) => noteRun(it.id),
   };
 }
-export type Opening = ReturnType<typeof useOpening>;
+/** Whether "Pick up again" is listed, so the sidebar's rows are wanted where a window does not hold them. */
+export const wantsLastOpen = (isOn: (appId: string) => boolean): boolean => openingLayout.value.on && !openingLayout.value.hidden.includes("again") && openedOn.value && Object.keys(KINDS).some(isOn);

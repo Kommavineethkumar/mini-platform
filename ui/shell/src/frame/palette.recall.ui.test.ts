@@ -11,7 +11,7 @@ import { keepOpened, openedList, openedOn } from "../state/openedLately";
 import { setLockedPanes } from "../state/paneLocks";
 import { THING_NOT_IT_KEY } from "../state/recallThingNotIt";
 import { runtimeBus } from "../state/runtimeBus";
-import { apps, contexts, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, peerWindows, titles, toasts, undoLayout } from "../state/store";
+import { apps, contexts, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, peerWindows, recents, titles, toasts, undoLayout } from "../state/store";
 import { usageInfo } from "../state/usage";
 import { folderSetup } from "../state/workspaceFolder";
 import { Palette } from "./Palette";
@@ -1703,7 +1703,7 @@ describe("Palette · pick up", () => {
   const shut = () => act(() => render(null, env.root));
 
   beforeEach(() => {
-    localStorage.clear(); openedOn.value = true; openedList.value = [];
+    localStorage.clear(); openedOn.value = true; openedList.value = []; recents.value = [];
     mockApi.actions = async () => ACTIONS;
     mockApi.invoke = (r: InvokeRequest) => invoke(r);
     out = {

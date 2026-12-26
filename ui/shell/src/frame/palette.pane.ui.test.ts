@@ -449,6 +449,7 @@ describe("Palette · pane fill anchor", () => {
     area.getBoundingClientRect = () => rect(100, 50, 1200, 800);
     document.body.append(root, area);
     const dispose: (() => void)[] = [];
+    localStorage.setItem("mini.palette.opened.off", "1"); // "Pick up again" reads the sidebar's rows for itself.
     const fetchGuard = vi.spyOn(globalThis, "fetch");
     const fakePane = (id: string, left: number) => {
       const section = document.createElement("section");
@@ -566,7 +567,7 @@ describe("Palette · pane fill anchor", () => {
       area.remove(); root.remove();
       apps.value = prior.apps; layout.value = prior.layout; focusedId.value = prior.focus;
       paletteOpen.value = prior.open; labBar.value = prior.bar; winW.value = prior.w; winH.value = prior.h;
-      fetchGuard.mockRestore();
+      fetchGuard.mockRestore(); localStorage.removeItem("mini.palette.opened.off");
     }
   });
 });

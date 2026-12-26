@@ -18,7 +18,7 @@ import { activeChordHints, rowWantsKey, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, GO_TO_OPEN, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { frameById, framesOf } from "./bridge";
-import { SCOPE_KINDS, groupByKind, namedInFull, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
+import { SCOPE_KINDS, groupByKind, namedCommandFirst, namedInFull, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, layout, maxPanes, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed, recents, resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
@@ -163,7 +163,7 @@ import { KeptDetail } from "./palette/KeptDetail";
 import { keptOf } from "./palette/keptRows";
 import { ANSWER_ICON, moreIdOf, pastOf } from "./palette/instant";
 import { askedAs, useInstant } from "./palette/useInstant";
-import { useOpening } from "./palette/useOpening";
+import { useOpening, wantsLastOpen } from "./palette/useOpening";
 import { leftOut as offAgain, openingLayout } from "../state/openingView";
 import { KEEP_KEY, useKeptSearches } from "./palette/useKeptSearches";
 import { thingMenu } from "./picker/thingMenu";
@@ -783,9 +783,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // First week: which step, if any, to suggest. Not in a window of its own, which never shows the group.
   useEffect(() => { if (!standalone) void refreshWeek(); }, [standalone]);
   // Creative's sessions are found among the sidebar's rows. Where this window does not follow those (the floating launcher), they
-  // are read as it is shown, and what is typed by then is looked for once more, by name and by when. Nothing is read while Creative is off.
+  // are read as it is shown, and what is typed by then is looked for once more, by name and by when. "Pick up again" lists some too.
   const [rowsRead, setRowsRead] = useState(0);
-  const readRows = !locked && liveAppOn((id) => appById.value.get(id)?.enabled === true);
+  const isOn = (id: string) => appById.value.get(id)?.enabled === true, sessionsOn = !locked && liveAppOn(isOn), readRows = sessionsOn || (!locked && wantsLastOpen(isOn));
   useEffect(() => {
     if (!readRows) return;
     let live = true;
@@ -832,7 +832,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // "what Priya shared last week", "from the team": what the team did, from what this window holds (palette/byTeam.ts).
   const fill = (words: string) => { setQ(words); setSel(0); input.current?.focus(); };
   const byTeam = useByTeam({ on: everything, q, opening: session.seq, type: fill });
-  const byTime = useByTime({ on: everything && !byTeam.asked, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, before: keepSelected, make: crossItems, sessions: readRows ? { rows: searchRows, read: rowsRead } : null, type: fill });
+  const byTime = useByTime({ on: everything && !byTeam.asked, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, before: keepSelected, make: crossItems, sessions: sessionsOn ? { rows: searchRows, read: rowsRead } : null, type: fill });
   // Reminders and running timers, by their words or by name (palette/reminders.ts), and the one thing worth saying with nothing typed.
   const reminders = useReminders({ on: everything && !showsLock(protection.value), q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
   const nextUp = useNextUp({ on: everything && !q.trim(), hide: othersLook, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, selected: () => searchSelection.current ?? onReturn.current, later: openingLayout.value.on && !openingLayout.value.hidden.includes("later") });
@@ -1062,7 +1062,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const bundled = bundledApps.value;
   useEffect(() => { if (!locked && !standalone) readForGoals(q); }, [q, locked, standalone]);
   // With nothing typed: what was open last, what is still to come today and what is usual now, in the person's own order (palette/opening.ts).
-  const opening = useOpening({ on: everything && !q.trim(), opening: session.seq, all, today: nextUp.today, shownNext: nextUp.shown, late: nextUp.late, selected: () => searchSelection.current ?? onReturn.current, rows: () => searchRows(!othersLook), readRows: freshSearchRows,
+  const opening = useOpening({ on: everything && !q.trim(), opening: session.seq, all, today: nextUp.today, shownNext: nextUp.shown, late: nextUp.late, selected: () => searchSelection.current ?? onReturn.current, rows: () => searchRows(!othersLook), rowsRead,
     isOpen: (appId, viewId) => layout.peek().items.some((i) => i.appId === appId && i.viewId === viewId),
     arrangeAll: () => { close(); if (standalone) dispatchPalettePayload({ kind: "route", route: "settings/general", row: "launcher-opening" }); else openCore("settings", "general", { row: "launcher-opening", rowAt: Date.now() }); } });
   const ranked = useMemo(() => {
@@ -1251,7 +1251,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, hits: shownCross, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead, goals };
-  }, [inProjects.any, all, bundled, recipesHere, q, scope, agent, calc, instant.rows, instant.any, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, sort.after, glance.items, byTime.items, byTeam.items, reminders.items, needs.items, here.items, tools.found, tools.offers, lead, lines.any, people.items, things.rows, kept.items, searches, custom, everything, team, alias, session.seq, opening.read, openingLayout.value, offAgain.value, keepsOpened.value, recents.value, othersLook]);
+  }, [inProjects.any, all, bundled, recipesHere, q, scope, agent, calc, instant.rows, instant.any, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, sort.after, glance.items, byTime.items, byTeam.items, reminders.items, needs.items, here.items, tools.found, tools.offers, lead, lines.any, people.items, things.rows, kept.items, searches, custom, everything, team, alias, session.seq, rowsRead, openingLayout.value, offAgain.value, keepsOpened.value, recents.value, othersLook]);
 
   // "/", "plans/", "docs/no": that folder's own list in place of the search (palette/pathWalk.ts).
   const walk = usePathWalk({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, setQ });
@@ -1293,10 +1293,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = offers.length ? [{ kind: "view", key: PLACES_GROUP_KEY, title: "Look in one place", items: offerRows(offers) }] : [];
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on. When it is
-    // some row's whole title ("open trash" in the Editor is Files' Open Trash), that row leads and these follow it.
+    // some row's whole title ("open trash" in the Editor is Files' Open Trash, "new space in the sidebar" in Notes is Mini's own command), that row leads and these follow it.
     if ("words" in ranked && ranked.words?.length) {
       const words: PaletteGroup = { kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words };
-      if (namedInFull(gs[0]?.items[0], q)) gs = [gs[0], words, ...gs.slice(1)];
+      const led = namedCommandFirst(gs, q) ?? (namedInFull(gs[0]?.items[0], q) ? gs : null);
+      if (led) gs = [led[0], words, ...led.slice(1)];
       else lead.push(words);
     }
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });

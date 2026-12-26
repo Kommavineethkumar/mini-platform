@@ -270,7 +270,7 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 /* A part of the view before anything is typed (palette/useOpening.ts): its menu, for the pointer. From the keyboard it is in Actions. */
 .pal-sec:has(> .pal-sec-more) { display: flex; align-items: center; justify-content: space-between; }
 .pal-sec[hidden] { display: none; }
-.pal-sec-more { display: grid; place-items: center; width: 24px; height: 18px; margin-block: -2px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); opacity: 0; }
+.pal-sec-more { display: grid; place-items: center; width: 24px; height: 1lh; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); opacity: 0; }
 [role="group"]:hover > .pal-sec > .pal-sec-more { opacity: 1; }
 .pal-sec-more:hover { background: var(--hover); color: var(--ink); }
 @media (hover: none) { .pal-sec-more { opacity: 1; } }
