@@ -2,6 +2,9 @@
 // they can help with and the languages they speak. Only what they wrote is drawn, so an empty profile is no card at all.
 import { Icon, Skeleton } from "@mini/kit";
 import { useNow } from "../kitx";
+import { useSession } from "../session";
+import { ofPerson, type Away } from "../timeAway";
+import { useTimeAway } from "../useTimeAway";
 import { hourBands, saysSomething, timeThere, type Profile, type TimeThere } from "../profile";
 import "./profile.css";
 
@@ -49,7 +52,8 @@ const Tags = ({ label, items, quiet }: { label: string; items: readonly string[]
 
 export function ProfileCard({ profile: p, self, loading, away }: { away?: boolean; profile: Profile | null | undefined; self: boolean; /** Their own words are still on the way. */ loading?: boolean }) {
   const now = useNow(15_000);
-  const t = p ? timeThere(p, now, self) : null;
+  const days = useTimeAway(useSession()).data?.away;
+  const t = p ? timeThere(p, now, self, undefined, ofPerson(days, p.userId)) : null;
   if (!p || (!saysSomething(p) && !t)) return null;
   return (
     <div class="pt-prof">
@@ -62,8 +66,8 @@ export function ProfileCard({ profile: p, self, loading, away }: { away?: boolea
 }
 
 /** Their time in a table's row: what the clock says there, and in words whether they are usually here. */
-export function TimeCell({ profile, now, self, away }: { away?: boolean; profile: Profile | undefined; now: number; self: boolean }) {
-  const t = profile && timeThere(profile, now, self);
+export function TimeCell({ profile, now, self, away, days }: { away?: boolean; /** Who is away and when. */ days?: readonly Away[] | undefined; profile: Profile | undefined; now: number; self: boolean }) {
+  const t = profile && timeThere(profile, now, self, undefined, ofPerson(days, profile.userId));
   if (!t) return <span class="faint">—</span>;
   return (
     <span class="pt-prof-cell" title={`${t.place}${t.apart ? ` · ${t.apart}` : ""}${away ? ". Away now" : t.state ? `. ${t.state}` : ""}`}>
