@@ -38,6 +38,9 @@
 import { ASKED_PARTS, parseAskedIn, parseIntentBack, parseSource, sourceOfView, type AskedIn, type SourceRef } from "@mini/sdk";
 import { CROSSING_ID, crossingOf, type Crossing } from "./customs-arrival";
 import { COMMIT_MESSAGE } from "./commitMessage";
+import type { HarnessStart } from "./harness/types";
+import type { TaskWords } from "./harness/pick";
+import { readTaskWords } from "./harness/board";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand, type ReplyTo } from "./types";
 import { normalizedImageType } from "./vision";
 
@@ -67,6 +70,10 @@ export interface Launch {
   elsewhere?: Elsewhere;
   /** "Ask about these": where the attached sources were gathered (core/askSet.ts). */
   askedIn?: AskedIn;
+  /** The Board's task this is about: its words pick one of the person's setups (core/harness/board.ts), and do nothing else. */
+  task?: TaskWords;
+  /** An app's page starts work by the setup it brought: `app` as the host named the sender, with what was filled in there (core/harness/app.ts). */
+  setupOf?: { app: string; start: HarnessStart };
 }
 export interface Elsewhere { id: string; project: string }
 
@@ -227,7 +234,13 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   // One way back for the whole hand-off: it is the source of each thing that names none of its own.
   const from = backFrom(p.from, d);
   const attachments = from && Array.isArray(d.attachments) ? d.attachments.map((a) => (isRecord(a) && !a.from && !a.url ? { ...a, from } : a)) : d.attachments;
-  return { prompt: str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
+  return { prompt: str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(d.setup === true && typeof p.from === "string" && AGENT_REF.test(p.from) ? { setupOf: { app: p.from, start: startOf(d) } } : {}), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
+}
+
+/** The boxes and the time an app's page gives with its start. Which boxes there are is the setup's to say, when they are filled in. */
+function startOf(d: Record<string, unknown>): HarnessStart {
+  const fill = isRecord(d.fill) ? Object.fromEntries(Object.entries(d.fill).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim()).slice(0, 12).map(([k, v]) => [k.slice(0, 40), v.slice(0, 4000)])) : {};
+  return { ...(Object.keys(fill).length ? { fill } : {}), ...(d.minutes === null || (typeof d.minutes === "number" && d.minutes >= 0) ? { minutes: d.minutes as number | null } : {}) };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
@@ -269,8 +282,11 @@ export function parseLaunch(params: unknown): Launch {
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
   // Only the intent names a chat of its own; it stays a draft there.
   const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
+  // Set by `fromIntent` alone, as `replies` is: the host names the sender there.
+  const setupOf = p !== params ? (p.setupOf as Launch["setupOf"]) : undefined;
+  const task = source === "teamboard" ? readTaskWords(p.task) : undefined;
   const taken = attachments.slice(0, MAX_ATTACHMENTS).map(({ part, ...a }) => (askedIn ? { ...a, askedIn, ...(part ? { part } : {}) } : a));
-  return { prefill, attachments: taken, ...(pdfs.length ? { pdfs } : {}), send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
+  return { prefill, attachments: taken, ...(pdfs.length ? { pdfs } : {}), send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(task ? { task } : {}), ...(setupOf ? { setupOf } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */
