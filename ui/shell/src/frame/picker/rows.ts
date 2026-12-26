@@ -89,8 +89,9 @@ export function namedOwn(items: readonly PaletteItem[], query: string): { item: 
   const q = query.trimStart(), low = q.toLowerCase();
   let best: { item: PaletteItem; rest: string } | null = null, at = 0;
   for (const item of items) {
+    if (launchOf(item)?.from !== "own" || !takesText(item)) continue;
     const n = item.title.length;
-    if (n > at && launchOf(item)?.from === "own" && takesText(item) && low.startsWith(item.title.toLowerCase()) && /\s/.test(q[n] ?? "") && q.slice(n).trim()) { best = { item, rest: q.slice(n).trim() }; at = n; }
+    if (n > at && low.startsWith(item.title.toLowerCase()) && /\s/.test(q[n] ?? "") && q.slice(n).trim()) { best = { item, rest: q.slice(n).trim() }; at = n; }
   }
   return best;
 }

@@ -1,7 +1,7 @@
 // A command on the page: how it looks in the command bar, what it asks for, its steps, and how it is reached.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ActionInfo } from "@mini/types";
-import { AppIcon, AskLeave, Banner, Button, Icon, IconButton, Kbd, Popover, Select, Toggle, formatShortcut } from "@mini/kit";
+import { AskLeave, Banner, Button, Icon, IconButton, Kbd, Popover, Select, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, LAUNCHER_ASKS_MAX, LAUNCHER_STEPS_MAX, type LauncherOwnAsk, type LauncherMadeBy } from "@mini/types/launcherSettings";
 import type { ShellApp } from "../../api/client";
 import { plain } from "../../frame/picker/rows";

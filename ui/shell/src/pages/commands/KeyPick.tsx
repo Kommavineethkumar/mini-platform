@@ -66,7 +66,7 @@ export function KeyPick({ cmd, chord, moves, onPick }: { /** What the key is for
           </>
         ) : chord ? (
           <>
-            <span class="sc-keys" aria-label={spokenChord(chord, shortcutOs)}>{chordKeys(chord, shortcutOs).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>
+            <span class="sc-keys" role="img" aria-label={spokenChord(chord, shortcutOs)}>{chordKeys(chord, shortcutOs).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>
             <Button size="sm" onClick={() => { setSaid("Press the new shortcut. Esc cancels."); setTaken(null); setOn(true); }}>Change</Button>
             <IconButton icon="x" label="Take the shortcut off" onClick={() => { onPick({ chord: null }); end(); }} />
           </>
