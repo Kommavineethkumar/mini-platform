@@ -104,10 +104,11 @@ export function ProgressPage(props: PageProps) {
         )}
         {cards.length === 0 && (
           <Empty level={2} icon="clock" title="Nothing is going on right now" sub="Downloads, timers, recipes and agents at work show up here while they run."
-            action={canStartTimers.value ? <div class="prg-starts" role="group" aria-label="Start a timer">
+            action={canStartTimers.value ? /* biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a set of form fields */ <div class="prg-starts" role="group" aria-label="Start a timer">
               {[5, 10, 25].map((m) => <Button key={m} icon="clock" onClick={() => void startTimer(m)}>{m} min timer</Button>)}
             </div> : undefined} />
         )}
+        {/* biome-ignore lint/a11y/useSemanticElements: a grid of articles, focusable as a whole */}
         <div ref={grid} class="prg-grid" tabIndex={-1} aria-label="In progress" role="list" hidden={cards.length === 0}
           onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(!!grid.current?.contains(document.activeElement) && document.activeElement !== grid.current)}
           onFocusIn={(e) => { if (e.target !== grid.current) setHeld(true); }} onFocusOut={(e) => { if (!grid.current?.contains(e.relatedTarget as Node | null) && !grid.current?.matches(":hover")) setHeld(false); }}>
@@ -137,6 +138,7 @@ function EntryCard({ a, now, lead, pinned, covered, onHide, onTurnOff }: { a: Sh
   const canOpen = !!appById.value.get(a.appId);
   const close = (then: () => void) => () => { setMenu(undefined); then(); };
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an article in the list of cards, which a grid lays out
     <article class="prg-card" role="listitem" data-card={a.key} data-kind={a.kind} data-layout={layout} data-lead={lead || undefined} data-stale={a.stale || undefined} aria-labelledby={`${id}-t`}
       style={{ "--hue": LINE[hue], "--hue-ink": TONE[hue] } as JSX.CSSProperties}>
       <header class="prg-top">
@@ -155,6 +157,7 @@ function EntryCard({ a, now, lead, pinned, covered, onHide, onTurnOff }: { a: Sh
       {layout === "bar" && <div class="prg-bar" data-still={a.stale || undefined}><ProgressLine value={a.progress ?? (a.stale ? 0 : undefined)} color="var(--hue)" label={`${a.title}, progress`} /></div>}
       {a.expanded && <Details a={a} />}
       <footer class="prg-foot">
+        {/* biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a set of form fields */}
         {actions.length > 0 && <span class="prg-acts" role="group" aria-label={`Buttons for ${a.title}`}>
           {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} title={x.disabled && covered ? "Off while others may be looking" : undefined} onClick={() => act("action", a.key, x.id)}>{x.label}</Button>)}
         </span>}
@@ -221,6 +224,7 @@ function RunCard({ run, lead, pinned }: { run: GlanceWork; lead: boolean; pinned
   };
   const stop = () => void go(async () => { const row = rowOfRun(run.key); if (row) await sidebarCommand(row, "action", { action: "stop" }); });
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an article in the list of cards, which a grid lays out
     <article class="prg-card" role="listitem" data-card={`run ${run.key}`} data-kind="agent" data-layout="run" data-lead={lead || undefined} data-waiting={run.waiting || undefined} aria-labelledby={`${id}-t`} style={{ "--hue": "var(--agent)", "--hue-ink": "var(--agent-ink)" } as JSX.CSSProperties}>
       <header class="prg-top"><span class="prg-app"><AppIcon appId={run.appId} name={run.appName} size={20} /><span class="nm">{run.appName}</span></span>
         {pinned && <span class="prg-pin"><Icon name="pin" size={12} /> Pinned</span>}
