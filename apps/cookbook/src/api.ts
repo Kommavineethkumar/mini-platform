@@ -56,7 +56,7 @@ export interface WeekPlan {
   /** On the shared week: what is left over of the last dinners. */
   left?: { all: readonly LeftOver[]; /** How many portions; 0 when nothing is left any more. */ say: (m: Pick<LeftOver, "id" | "name" | "date">, portions: number) => Promise<Done>; have: (m: Pick<LeftOver, "id">, on: boolean) => Promise<Done> };
   /** What of these days could go on the shopping list. */
-  needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[] }>;
+  needs: () => Promise<{ meals: NeededMeal[]; leftOut: string[]; /** Of one's own plan: what is at home already. */ atHome?: string[] }>;
   shop: (meals: string[]) => Promise<Done>;
 }
 
@@ -65,7 +65,7 @@ export interface ToastExtra { label: string; run: () => void }
 export interface Desk {
   today: string;
   /** Says what was done, with a way back and perhaps a place to look. */
-  tell: (text: string, undo?: Done["undo"], show?: ToastExtra) => void;
+  tell: (text: string, undo?: Done["undo"], show?: ToastExtra | readonly ToastExtra[]) => void;
   /** Says what went wrong. */
   fail: (e: unknown) => void;
   refresh: () => Promise<void>;
