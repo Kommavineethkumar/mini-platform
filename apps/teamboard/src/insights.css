@@ -115,6 +115,7 @@
 
 /* The tasks behind a bar. */
 .ins-behind { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ins-behind > section { margin: 0; }
 .ins-behind ul { list-style: none; margin: 0; padding: 0; }
 .ins-behind h3 { margin: 0; padding: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
 .ins-behind h3 > .num { font-weight: var(--fw-medium); }
