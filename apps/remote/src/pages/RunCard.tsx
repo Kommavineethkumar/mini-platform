@@ -50,7 +50,10 @@ export function RunCard({ run, runs, onNeeds }: { run: Run; runs: Runs; onNeeds?
   );
 }
 
-/** A delete, and the way back from it. */
+/** What was found, in a sentence for a screen reader. */
+export const answerWords = (r: Run): string => (r.answer ? `${[...r.answer.lines, ...(r.answer.more > 0 ? [`And ${r.answer.more} more`] : [])].join(". ")}.` : "");
+
+/** A delete, and the way back from it. My buttons says it in its own live region: one that comes with its words is not read. */
 export function UndoLine({ said, onUndo }: { said: string; onUndo: () => void }) {
-  return <p class="pg-undo" role="status"><span>{said}</span> <LinkButton onClick={onUndo}>Undo</LinkButton></p>;
+  return <p class="pg-undo"><span>{said}</span> <LinkButton onClick={onUndo}>Undo</LinkButton></p>;
 }
