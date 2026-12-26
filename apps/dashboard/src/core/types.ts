@@ -104,7 +104,8 @@ export interface CustomWidget {
 export interface ActionTile { t: "action"; app: string; action: string; label: string; input?: Record<string, unknown> }
 export type WidgetRef = { t: "builtin"; id: string } | { t: "app"; app: string; widget: string } | { t: "custom"; id: string } | ActionTile;
 /** `style`: how this tile looks (widget themes, `WidgetStyle` in `@mini/types`). Absent = the default (glass, auto). Never trusted: read it with `normalizeWidgetStyle`. */
-export interface Instance { id: string; ref: WidgetRef; size: Size; input?: Record<string, unknown>; title?: string; style?: WidgetStyle }
+/** `stack`: the tiles with the same value share one spot (core/stacks.ts). `stackPin`: this one stays in front. `stackWhen`: the part of the day it comes forward in. */
+export interface Instance { id: string; ref: WidgetRef; size: Size; input?: Record<string, unknown>; title?: string; style?: WidgetStyle; stack?: string; stackPin?: boolean; stackWhen?: "morning" | "day" | "evening" }
 
 export interface Doc {
   v: 1;
