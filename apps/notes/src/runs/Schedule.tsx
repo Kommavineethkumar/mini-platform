@@ -2,6 +2,7 @@
 // note's text as it was when the person pressed Schedule (or Update schedule); that copy is what runs, unattended, so an
 // edit to the note (the person's, or someone else's in a team space) never runs until they schedule it again. The form says
 // what will run, when and how before anything is scheduled; nothing here schedules without the person's press.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { Button, Checkbox, Field, Icon, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { clockWords, scheduleWords, type NoteScheduleForm, type NoteScheduleKind, type NoteScheduleView, type RecipeNoteDraft } from "@mini/sdk/runs";
@@ -18,7 +19,7 @@ const MODE_WORDS: Record<RecipeNoteDraft["mode"], { name: string; what: string }
   full: { name: "Run every step", what: "every step it lists runs, within your rules. A rule that asks first still waits for your OK." },
 };
 
-/** When the next run is, in words: "today at 8:00", "tomorrow at 8:00", "Tuesday at 8:00", "21 Dec at 8:00". */
+/** When the next run is, in words: "today at 8:00", "tomorrow at 8:00", "Tuesday at 8:00", "21 Dec at 8:00", "Dec 21 at 8:00". */
 export function nextWords(at: number, now = Date.now()): string {
   const d = new Date(at);
   const clock = clockWords(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
@@ -27,7 +28,7 @@ export function nextWords(at: number, now = Date.now()): string {
   if (days === 0) return `today at ${clock}`;
   if (days === 1) return `tomorrow at ${clock}`;
   if (days > 1 && days < 7) return `${DAY_LONG[d.getDay()]} at ${clock}`;
-  return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} at ${clock}`;
+  return `${sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "")} at ${clock}`;
 }
 
 /** "Runs every weekday at 8:00 · next tomorrow at 8:00", or why it does not run. */

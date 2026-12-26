@@ -12,6 +12,7 @@
 //   (`held_scope`) instead of silently widening who reads it.
 // * Every run leaves one durable record with what it gathered, what failed and where (`CheckRun`), and missed weeks are
 //   written down as `missed` rather than disappearing.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { doneTask, type Task } from "./core";
 import { isTimeZone, wallClock, zonedInstant, zoneOffsetMinutes } from "./zone";
 
@@ -184,7 +185,8 @@ export function describeSchedule(c: ProjectCheck, now: number): { rule: string; 
   const rule = `Every ${days[c.schedule.weekday]} at ${c.schedule.time} (${c.schedule.timeZone})`;
   if (c.status !== "active") return { rule, next: null, nextAt: null };
   const at = nextWindow(c.schedule, now);
-  const local = new Intl.DateTimeFormat("en-GB", { timeZone: c.schedule.timeZone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(at);
+  const of = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: c.schedule.timeZone, weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(at).map((p) => [p.type, p.value]));
+  const local = `${sayDate(Number(of.day), SHORT_MONTHS[Number(of.month) - 1] ?? "", undefined, of.weekday)}, ${of.hour}:${of.minute} ${of.timeZoneName}`;
   return { rule, next: `${local} · ${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`, nextAt: at };
 }
 

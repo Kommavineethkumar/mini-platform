@@ -181,11 +181,9 @@ export interface Understood {
 export const HERE = "";
 const ASK = /\b(ask|asking|compare|comparing)\b/;
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "Fri, Dec 11" (fixed English words, the language Mini's own sentences are in). */
-export const dayLabel = (d: Date) => `${DAY_SHORT[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
+/** "Fri, Dec 11", or "Fri 11 Dec" where the day comes first. */
+export const dayLabel = (d: Date) => d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
 /** The day "today", "tonight", "tomorrow" or a weekday names (the next one after today), or null. */
 export function dateIn(text: string, now: Date): Date | null {

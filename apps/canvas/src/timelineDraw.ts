@@ -2,6 +2,7 @@
 // column, a faint wash over weekends, and Today as the one accent. Worked out once as plain marks in the frame's own space, then drawn
 // by the board (canvas), a picture as SVG and a slide alike, so that no export can look different. Never shapes: nothing here can be
 // picked, moved or left behind.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { Item } from "@mini/deck";
 import { dayNumber } from "@mini/sdk/dates";
 import type { BoxShape, Rect } from "./model";
@@ -40,7 +41,7 @@ function say(day: string, o: Intl.DateTimeFormatOptions, key: string): string {
   return f.format((dayNumber(day) ?? 0) * DAY);
 }
 const said = {
-  weekday: (d: string) => say(d, { weekday: "short" }, "w"), day: (d: string) => say(d, { day: "numeric" }, "d"), dayMonth: (d: string) => say(d, { month: "short", day: "numeric" }, "md"),
+  weekday: (d: string) => say(d, { weekday: "short" }, "w"), day: (d: string) => say(d, { day: "numeric" }, "d"), dayMonth: (d: string) => { const on = new Date((dayNumber(d) ?? 0) * DAY); return sayDate(on.getUTCDate(), SHORT_MONTHS[on.getUTCMonth()] ?? ""); },
   month: (d: string) => say(d, { month: "short" }, "m"), monthYear: (d: string) => say(d, { month: "long", year: "numeric" }, "my"), year: (d: string) => d.slice(0, 4),
 };
 
