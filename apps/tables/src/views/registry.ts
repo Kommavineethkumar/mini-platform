@@ -5,6 +5,7 @@ import type { Desk, OpenFile, SheetView } from "../desk";
 import { boardSketch, BoardView } from "./board";
 import { calendarSketch, CalendarView } from "./calendar";
 import { cardsSketch, CardsView } from "./cards";
+import { chartsSketch, ChartsView } from "./charts";
 import type { Choices } from "./look";
 
 export interface ViewProps {
@@ -42,6 +43,7 @@ const EVERY: ViewKind[] = [
   { id: "board", name: "Board", says: "Cards under each value", icon: "kanban", place: 1, sketch: boardSketch, View: BoardView },
   { id: "calendar", name: "Calendar", says: "Rows on their days", icon: "cal", place: 2, sketch: calendarSketch, View: CalendarView },
   { id: "cards", name: "Cards", says: "A card for each row", icon: "layers", place: 3, sketch: cardsSketch, View: CardsView },
+  { id: "charts", name: "Charts", says: "Figures as pictures", icon: "chart", place: 4, sketch: chartsSketch, View: ChartsView },
   // sorted:end
 ];
 export const VIEWS: readonly ViewKind[] = EVERY.sort((a, b) => a.place - b.place);
