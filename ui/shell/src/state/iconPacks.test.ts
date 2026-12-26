@@ -85,11 +85,11 @@ describe("the icon packs", () => {
 describe("api.iconUrl", () => {
   it("draws from the pack in use when it has the app, and from the host otherwise", () => {
     expect(api.iconUrl("dev.mini.files")).toBe(packIcon("dev.mini.files", "jelly"));
-    expect(api.iconUrl("com.example.later")).toMatch(/\/api\/v1\/apps\/com\.example\.later\/icon$/);
+    expect(api.iconUrl("com.example.later")).toMatch(/\/api\/v1\/apps\/com\.example\.later\/icon\?pack=classic$/);
   });
 
   it("is the app's own icon from the host under Classic", () => {
     iconPack.value = "classic";
-    expect(api.iconUrl("dev.mini.files")).toMatch(/\/api\/v1\/apps\/dev\.mini\.files\/icon$/);
+    expect(api.iconUrl("dev.mini.files")).toMatch(/\/api\/v1\/apps\/dev\.mini\.files\/icon\?pack=classic$/);
   });
 });
