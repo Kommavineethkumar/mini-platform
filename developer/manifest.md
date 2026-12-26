@@ -123,6 +123,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `skills?` | `string` | Folder inside the package with the app's skills, `<name>/SKILL.md` each (CONTRACT § 3.9), for example "skills/". |
 | `provides?` | `LinkProvide[]` | Interfaces this app offers to other apps (docs/INTEGRATION.md). |
 | `consumes?` | `LinkConsume[]` | Interfaces this app can use when another app offers them; optional unless it says `optional: false`. |
+| `sharedData?` | `SharedSetDef[]` | Sets of its own data the app offers to other apps (developer/shared-data.md). |
 | `retention?` | `RetentionDecl[]` | How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). |
 | `kind?` | `AppKind` | Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. |
 | `extends?` | `Extends[]` | Plugins and packs: the host app extension points this package attaches to. |
@@ -277,7 +278,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "shell.settings" \| "web.pdf" \| "net.listen" \| "web.data" \| "web.api"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "shell.settings" \| "web.pdf" \| "net.listen" \| "web.data" \| "web.api" \| "shared.data"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -291,6 +292,7 @@ the installed copy stays and the history says why.
 | `host.process` | `commands`: exact command names allowed | Install review |
 | `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1`; `askLocal`: `true` asks the person about other addresses on their own network | Install review |
 | `web.data` | none | Install review, then once for each source |
+| `shared.data` | none | Install review, then once for each app and set |
 | `host.webview` | none (desktop only) | Install review |
 | `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
 | `vault` | none | Install review, then a request on every use |

@@ -55,6 +55,17 @@ body { overflow: hidden; }
 .track { display: block; height: 6px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .track > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); }
 
+/* The next bills, shared by Bills. */
+.to-come { display: grid; justify-items: start; gap: var(--sp-1); margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); min-width: 0; }
+.to-come[data-offer] { padding-top: var(--sp-2); }
+.to-come h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.to-come h3 .muted { font-weight: var(--fw-regular, 400); font-size: var(--fs-sm); }
+.to-come ul { display: grid; width: 100%; }
+.to-come li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-2); padding: var(--sp-15) 0; font-size: var(--fs-body); line-height: var(--lh-tight); }
+.to-come li + li { border-top: 1px solid var(--line); }
+.to-come-day { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.to-come li[data-late] .to-come-day { color: var(--warn-ink); }
+
 .bars { display: grid; margin-inline: calc(-1 * var(--sp-2)); margin-top: var(--sp-2); }
 .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .bar > .track { grid-column: 1 / -1; margin-top: var(--sp-05); }

@@ -68,6 +68,7 @@ mod trust_surfaces;
 mod uninstall_owned_work;
 mod updates;
 mod usage;
+mod shareddata;
 mod webapi;
 mod webdata;
 mod vault_crud_totp;
