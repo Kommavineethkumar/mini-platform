@@ -49,6 +49,18 @@ describe("a table in an answer", () => {
     draw(TABLE.replace("sea", "sun"));
     expect(readWords([el]).text.replaceAll("\ufffc", "|")).toContain("City|Price|Note|Porto|$90|sun");
   });
+  it("reads the same words for a highlight in any order", async () => {
+    draw(TABLE.replace("sea", "sky"));
+    const before = readWords([el]).text;
+    await press(named("Sort by City"));
+    expect(column(0)).toEqual(["Bern", "Lyon", "Porto"]);
+    const now = readWords([el]), at = before.indexOf("sky");
+    expect(now.text).toBe(before);
+    const range = now.rangeOf({ from: at, to: at + 3 });
+    expect(range?.toString()).toBe("sky");
+    expect(range?.startContainer.parentElement?.closest("tr")?.textContent).toContain("Porto");
+    if (range) expect(now.placeOf(range.startContainer, 0)).toBe(at);
+  });
   it("opens full size, finds rows and hands them to Tables", async () => {
     await preloadLazyModules();
     const cap = vi.fn(async () => ({ status: "ok", output: { path: "Trips.csv", undo: { action: "files.trash.v1", input: { path: "Trips.csv" } } } })), openView = vi.fn(), set = vi.fn();

@@ -113,16 +113,15 @@ export function readChart(code: string, closed: boolean): Asked {
   return { title, open: !closed, rows: head && rows.length ? { head, rows } : null, chart: head && rows.length ? chartOf({ head, rows }, { title, note, asked: true, ...(type ? { type } : {}), ...(unit ? { unit } : {}) }) : null };
 }
 
-/** For the agent's own instructions: when to draw, and how it is written. */
+/** For the agent's own instructions: when to draw, and how it is written. It goes with every step of every chat, so it is short. */
 export const CHART_GUIDE = [
-  "- To compare three or more things on the same points, use a Markdown table: the person can sort, filter and save it. When numbers are easier seen than read (a change over time, sizes side by side, parts of a whole), draw them with a chart block, labels in the first column and one column a series (at most 6, in one unit). type is bar, stacked, line, area or pie; type, unit and source may be left out:",
+  "- Compare things in a Markdown table. Draw numbers that are easier seen than read (over time, side by side, shares) as a chart block, only with numbers you were given or have read, and say what it shows:",
   "```chart",
   "title: Rain by month",
   "type: bar",
   "unit: mm",
   "| Month | 2025 | 2026 |",
-  "| --- | --- | --- |",
   "| Jan | 48 | 61 |",
   "```",
-  "  Only numbers you were given or have read, never made-up ones. Say in a sentence what it shows, and do not repeat the numbers. Two or three numbers need no chart.",
+  "  Types: bar, stacked, line, area, pie. One unit a chart.",
 ];

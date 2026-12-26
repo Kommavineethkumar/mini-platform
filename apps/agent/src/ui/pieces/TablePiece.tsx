@@ -51,7 +51,7 @@ export function TablePiece({ head, rows, aligns, title, live, inert }: TableGive
               </th>
             );
           })}</tr></thead>
-          <tbody>{places.map((i) => <tr key={i}>{head.map((_, c) => <td key={c} style={side(c)}>{rows[i]?.[c]?.shown}</td>)}</tr>)}</tbody>
+          <tbody>{places.map((i) => <tr key={i} data-row={i}>{head.map((_, c) => <td key={c} style={side(c)}>{rows[i]?.[c]?.shown}</td>)}</tr>)}</tbody>
         </table>
       </section>
       <div class="pc-tools md-table-tools pc-off">
