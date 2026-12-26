@@ -8,7 +8,7 @@ import { api } from "../../api/client";
 import { apps } from "../../state/store";
 import { must } from "../../testSupport";
 import { writeSettings, type FileSetting } from "./settingsFile";
-import { SettingsFileRows } from "./SettingsFile";
+import { SettingsFileRows } from "./SettingsFileRows";
 import { gatherSettings, lastBrought } from "./settingsMove";
 
 const saved = vi.hoisted(() => ({ files: [] as { name: string; text: string }[] }));
@@ -50,7 +50,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = [];
 
 it("saves what is chosen, with no keys and nothing about what the agent may do, and says so", async () => {
   await press("Save to a file");
-  expect(dialog()).toContain("Passwords, keys, sign-ins and the vault are never in the file.");
+  expect(dialog()).toContain("No passwords or keys.");
   expect(dialog()).toContain("Custom search address (Browser)");
   await press("Save the file");
   const { name, text } = must(saved.files[0]);

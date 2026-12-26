@@ -16,7 +16,7 @@ import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
 import { ChangedSettings } from "./ChangedSettings";
-import { SettingsFileRows } from "./SettingsFile";
+import { SettingsFileRows } from "./SettingsFileRows";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { WhereYouAre } from "./WhereYouAre";

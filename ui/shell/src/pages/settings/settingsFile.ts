@@ -98,6 +98,7 @@ export function compareSettings(file: Pick<SettingsFile, "settings">, here: Read
   let same = 0, total = 0;
   for (const s of file.settings) if (!here.has(s.id)) out.push({ title: s.title, part: s.part, why: why(s) });
   for (const h of here.values()) {
+    if (!parts.has(h.part)) parts.set(h.part, []); // the order of Settings, whichever parts change
     const s = from.get(h.id);
     if (!s) continue;
     if (looksSecret(s.value)) out.push({ title: h.title, part: h.part, why: "It looks like it holds a password or a key." });
@@ -111,5 +112,5 @@ export function compareSettings(file: Pick<SettingsFile, "settings">, here: Read
       total++;
     }
   }
-  return { parts: [...parts].map(([name, changes]) => ({ name, changes })), total, same, out };
+  return { parts: [...parts].flatMap(([name, changes]) => (changes.length ? [{ name, changes }] : [])), total, same, out };
 }

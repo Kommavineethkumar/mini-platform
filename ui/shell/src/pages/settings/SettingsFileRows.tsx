@@ -15,7 +15,7 @@ import "./settingsMove.css";
 
 const settings = (n: number) => (n === 1 ? "1 setting" : `${n} settings`);
 const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "");
-const NEVER = "Passwords, keys, sign-ins and the vault are never in the file. Neither is what the agent and apps are allowed to do.";
+const NEVER = "Sign-ins and the vault stay here too, and so does what the agent and apps are allowed to do.";
 
 export function SettingsFileRows({ toast, onChanged }: { toast: PageProps["toast"]; /** Settings were set, so what is shown should be read again. */ onChanged: () => void }) {
   const [open, setOpen] = useState<"save" | "bring">();
@@ -29,7 +29,7 @@ export function SettingsFileRows({ toast, onChanged }: { toast: PageProps["toast
   };
   return (
     <SettingGroup id="settings-file" title="Take your settings with you" sub="One file with how you set up Mini, for another computer or for safe keeping.">
-      <Setting id="settings-save" title="Save my settings" sub="Mini's own settings, what apps keep in theirs, quicklinks and Labs. No passwords or keys."
+      <Setting id="settings-save" title="Save my settings" sub="How Mini, its apps and Labs are set up, and your quicklinks. No passwords or keys."
         control={<Button onClick={() => setOpen("save")}>Save to a file</Button>} />
       <Setting id="settings-bring" title="Bring settings back" sub="See what a file would change here, and choose what comes back."
         control={<Button onClick={() => setOpen("bring")}>Choose a file</Button>} />
@@ -88,7 +88,7 @@ function SaveDialog({ onClose, toast }: { onClose: () => void; toast: PageProps[
     <Dialog title="Save my settings" sub={here ? `${settings(chosen.length)} as they are now.` : undefined} width={520} onClose={onClose}
       footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!chosen.length} onClick={save}>Save the file</Button></>}>
       <div class="sfile">
-        <div class="sfile-safe"><span class="sfile-safe-i" aria-hidden="true"><Icon name="shield" size={18} /></span><p><b>No passwords or keys.</b> {NEVER} The file is not locked: anyone who has it can read it.</p></div>
+        <div class="sfile-safe"><span class="sfile-safe-i" aria-hidden="true"><Icon name="shield" size={18} /></span><p><b>No passwords or keys.</b> {NEVER} The file is not locked, so anyone who has it can read it.</p></div>
         <ErrorNote error={error} />
         {!here && !error && <Loading rows={4} />}
         {parts.length > 0 && <ul class="sfile-parts" aria-label="What goes in the file">
