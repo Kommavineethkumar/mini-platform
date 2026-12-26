@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { PresentedActivity } from "@mini/sdk/island";
 import type { Thing } from "./dayGlance";
 import {
-  NOW_DEFAULT, NOW_GROUPS, barItems, comingUp, countsOf, hideApp, isDefault, itemWords, keepInBar, moveGroup, nowSections, partOf, readPrefs, showGroup, summaryWords, withEnded,
-  type NowEnded, type NowInput, type NowPrefs,
+  endedFrom, endedKept,
+  NOW_DEFAULT, NOW_GROUPS, barFaces, barItems, comingUp, countsOf, hideApp, isDefault, itemWords, keepInBar, moveGroup, nowSections, partOf, readPrefs, showGroup, summaryWords, withEnded,
+  type NowEnded, type NowInput, type NowItem, type NowPrefs,
 } from "./nowModel";
 import type { TailRun } from "./pointerTail";
 
@@ -122,5 +123,31 @@ describe("the words", () => {
   it("keeps what ended once, the latest first, and forgets it after some hours", () => {
     const e = (key: string, ago: number): NowEnded => ({ key, appId: "a", appName: "A", title: key, icon: "check", how: "done", at: NOW - ago * MIN });
     expect(withEnded([e("x", 30), e("y", 10), e("old", 500)], [e("x", 1)], NOW).map((x) => x.key)).toEqual(["x", "y"]);
+  });
+});
+
+describe("the room there is", () => {
+  const x = (group: NowItem["group"], short: string, title = "Compare three hosting plans"): NowItem => ({ key: title + short, group, appId: "a", appName: "A", own: false, title, sub: "", short, icon: "x", buttons: [], from: { of: "activity", key: "k" } });
+  const list = [x("timers", "14:58"), x("next", "in 8 min"), x("agents", "")];
+  it("gives every entry its icon first, then the first ones their words", () => {
+    expect(barFaces(list, Number.POSITIVE_INFINITY, false)).toEqual(["words", "words", "words"]);
+    expect(barFaces(list, 230, false)).toEqual(["words", "when", "icon"]);
+    expect(barFaces(list, 150, false)).toEqual(["words", "icon", "icon"]);
+    expect(barFaces(list, 80, false)).toEqual(["icon", "icon"]);
+    expect(barFaces(list, 0, false)).toEqual(["icon"]);
+    expect(barFaces(list, 900, true)).toEqual(["icon", "icon", "icon"]);
+  });
+});
+
+describe("what ended, written down", () => {
+  const e = (o: Partial<NowEnded>): NowEnded => ({ key: "k", appId: "a", appName: "Files", title: "Photos.zip", icon: "check", how: "done", at: 1_000_000, ...o });
+  it("comes back as it was, and an agent's run without the name of its chat", () => {
+    const list = [e({ key: "run:x", agent: true, appName: "Agent", title: "Letter to the bank" }), e({ at: 999_000 })];
+    expect(endedFrom(JSON.parse(JSON.stringify(list.map(endedKept))), 1_000_500)).toEqual([{ ...list[0], title: "Agent" }, list[1]]);
+  });
+  it("leaves out what is hours old, from the future or does not read", () => {
+    const now = 100 * 3_600_000;
+    expect(endedFrom([e({ at: now - 7 * 3_600_000 }), e({ at: now + 3_600_000 }), { ...e({ at: now }), how: "gone" }, null, 4, e({ key: "ok", at: now })], now).map((x) => x.key)).toEqual(["ok"]);
+    expect(endedFrom({}, now)).toEqual([]);
   });
 });

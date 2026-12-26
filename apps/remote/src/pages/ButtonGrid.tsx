@@ -52,7 +52,7 @@ export function Tile({ b, ctl, run, tabIndex, onPress, disabled, place }: { b: P
   );
   if (!onPress) return <div class="pg-btn" data-state={state}>{inner}</div>;
   return (
-    <button type="button" class="pg-btn" data-grid-focus data-state={state} tabIndex={tabIndex} disabled={disabled} title={problem ?? undefined} onClick={onPress}
+    <button type="button" class="pg-btn" data-grid-focus data-state={state} tabIndex={tabIndex} disabled={disabled} title={problem ?? undefined} onClick={onPress} aria-keyshortcuts={place ? "Alt+ArrowLeft Alt+ArrowRight Delete" : undefined}
       aria-label={[b.label, words, b.steps.length > 1 ? `${b.steps.length} steps` : "", asks ? "asks first" : "", place ?? ""].filter(Boolean).join(", ")}>{inner}</button>
   );
 }

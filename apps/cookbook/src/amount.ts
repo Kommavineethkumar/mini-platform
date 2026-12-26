@@ -110,7 +110,7 @@ const CLOSE = 0.04;
 
 /** The nearest number a measuring spoon or an eye can do: 0.66 is ⅔, 2.52 is 2½, 11.7 is 12, and never less than ⅛. Eighths are for
  *  cups: 1⅛ cups is a cup and two spoons. */
-function friendly(n: number, unit?: UnitId): number {
+export function friendly(n: number, unit?: UnitId): number {
   if (n >= WHOLE_FROM) return Math.round(n);
   if (n < 3 / 16) return 1 / 8;
   const whole = Math.floor(n), part = n - whole;
@@ -143,7 +143,7 @@ export function amountText(a: Amount, unit?: UnitId, size?: string): string {
 // ------------------------------------------------------------------ more or less of it
 
 /** Grams and millilitres to what a kitchen scale is used for: 7.5 g, 85 g, 230 g, 1.25 kg. */
-function roundMetric(n: number): number {
+export function roundMetric(n: number): number {
   const step = n < 10 ? 0.5 : n < 50 ? 1 : n < 250 ? 5 : n < 1000 ? 10 : 50;
   return Math.max(step, Math.round(n / step) * step);
 }

@@ -45,3 +45,20 @@
 .rem-wrong { font-size: var(--fs-sm); color: var(--danger-ink); }
 .rem-count { margin: 0; font-size: var(--fs-sm); }
 @media (forced-colors: active) { .rem-days button { border: 1px solid ButtonBorder; } .rem-days button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* How a typed line was understood, before it is saved: what and when, its next times, and whether it is kept until done. */
+.rem-preview { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--fill); }
+.rem-preview-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); }
+.rem-preview-icon[data-ok] { background: var(--accent-wash, var(--sel)); color: var(--accent-text); }
+.rem-preview-text { display: grid; min-width: 0; }
+.rem-pre-what { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rem-pre-when { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rem-preview-next, .rem-preview-keep { grid-column: 1 / -1; padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.rem-preview-next { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-15) var(--sp-3); }
+.rem-preview-next ul { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.rem-preview-next li { padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--bg, transparent); font-size: var(--fs-sm); white-space: nowrap; }
+.rem-hand { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.rem-tabs { margin-bottom: calc(-1 * var(--sp-2)); }
+.rem-icon[data-done] { color: var(--ok-ink, var(--accent-text)); }
+.rem-row[data-done] .rem-name { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .rem-preview { animation: rem-in var(--dur-fast) var(--ease); } }
+@keyframes rem-in { from { opacity: 0; transform: translateY(-2px); } }

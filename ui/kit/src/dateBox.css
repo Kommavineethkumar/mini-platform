@@ -19,3 +19,5 @@
 .mini-daytime { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .mini-daytime > :first-child { flex: 1 1 calc(var(--picker-room, var(--sp-10)) + 12ch); }
 .mini-daytime > .inp { flex: 1 1 14ch; }
+/* "Remind me", a day of one's own (remindMe.css): level with the time beside it. */
+.mini-remind-own > .mini-datebox { flex: 1 1 130px; min-width: 0; }

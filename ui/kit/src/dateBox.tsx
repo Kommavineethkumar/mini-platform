@@ -11,6 +11,8 @@ type Native = Omit<JSX.IntrinsicElements["input"], "value" | "onInput" | "type" 
 export interface DateInputProps extends Native {
   value: string;
   onInput?: (day: string) => void;
+  /** Once the day is there: on leaving the box, with Return and from the calendar. For a day that is kept at once, where half a day must not empty it. */
+  onSettle?: (day: string) => void;
   min?: string;
   max?: string;
   inputRef?: (el: HTMLInputElement | null) => void;
@@ -30,13 +32,13 @@ export function halfDate(within: ParentNode | null | undefined): boolean {
 export function DateInput(props: DateInputProps) {
   const shape = ownDateShape();
   if (shape) return <OwnBox {...props} shape={shape} />;
-  const { value, onInput, inputRef, boxClass: _class, boxStyle: _style, ...rest } = props;
-  return <input {...rest} ref={inputRef} type="date" value={value} onInput={(e) => onInput?.(e.currentTarget.value)} />;
+  const { value, onInput, onSettle, inputRef, boxClass: _class, boxStyle: _style, ...rest } = props;
+  return <input {...rest} ref={inputRef} type="date" value={value} onInput={(e) => onInput?.(e.currentTarget.value)} {...(onSettle ? { onChange: (e: JSX.TargetedEvent<HTMLInputElement>) => onSettle(e.currentTarget.value) } : {})} />;
 }
 
 const today = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-function OwnBox({ shape, value, onInput, min, max, inputRef, boxClass, boxStyle, class: cls, className, onKeyDown, onClick, ...rest }: DateInputProps & { shape: DateShape }) {
+function OwnBox({ shape, value, onInput, onSettle, min, max, inputRef, boxClass, boxStyle, class: cls, className, onKeyDown, onClick, ...rest }: DateInputProps & { shape: DateShape }) {
   const says = useFieldId("ds");
   const box = useRef<HTMLInputElement | null>(null), calendar = useRef<HTMLInputElement>(null);
   const pressed = useRef(false);
@@ -63,12 +65,12 @@ function OwnBox({ shape, value, onInput, min, max, inputRef, boxClass, boxStyle,
   });
   const send = (day: string) => { if (day !== sent.current || day !== value) { sent.current = day; onInput?.(day); } };
   const put = (next: string | null, day: string) => { typed.current = next; bad.current = false; send(day); draw((n) => n + 1); };
+  const settle = (day: string) => { put(null, day); if (day !== value) onSettle?.(day); };
   /** Leaves the box as Mini writes the day, or says how to write it. Whether something was still to be done. */
   const finish = (): boolean => {
     if (typed.current === null) return false;
     const r = readDate(typed.current, shape);
-    if (r.is === "ok" || r.is === "empty") { put(null, r.day ?? ""); return false; }
-    if (r.is === "short" && r.day) { put(null, r.day); return true; }
+    if (r.is === "ok" || r.is === "empty" || (r.is === "short" && r.day)) { settle(r.day ?? ""); return r.is === "short"; }
     bad.current = true; draw((n) => n + 1);
     return true;
   };
@@ -94,7 +96,7 @@ function OwnBox({ shape, value, onInput, min, max, inputRef, boxClass, boxStyle,
     let from = 0;
     for (let i = 0; i < now; i++) from = partAt(said, from).to + 1;
     select.current = [from, partAt(said, from).to];
-    put(null, day);
+    put(said, day);
   };
   const keys = (e: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
     if (e.isComposing || rest.disabled || rest.readOnly) { onKeyDown?.(e); return; }
@@ -118,7 +120,7 @@ function OwnBox({ shape, value, onInput, min, max, inputRef, boxClass, boxStyle,
           onClick={(e) => {
             const el = e.currentTarget;
             // A press takes the whole part, so that the next figure replaces it, as in the browser's own box.
-            if (read === null && text && el.selectionStart === el.selectionEnd) { const at = partAt(text, el.selectionStart ?? 0); el.setSelectionRange(at.from, at.to); }
+            if (!half && text && el.selectionStart === el.selectionEnd) { const at = partAt(text, el.selectionStart ?? 0); el.setSelectionRange(at.from, at.to); }
             onClick?.(e);
           }} />
         {/* The browser's calendar. It keeps no words of its own: the keyboard always goes to the box beside it, whose order is the person's. */}
@@ -126,7 +128,7 @@ function OwnBox({ shape, value, onInput, min, max, inputRef, boxClass, boxStyle,
           onPointerDown={() => { pressed.current = true; }} onFocusOut={() => { pressed.current = false; }}
           onFocusIn={() => { if (!pressed.current) box.current?.focus(); }}
           onKeyDown={(e) => { if (e.key !== "Escape" && e.key !== "Tab" && !e.ctrlKey && !e.metaKey) box.current?.focus(); }}
-          onInput={(e) => { e.stopPropagation(); put(null, e.currentTarget.value); }} />
+          onInput={(e) => { e.stopPropagation(); settle(e.currentTarget.value); }} />
       </span>
       {wrong && <span class="hint mini-field-error mini-datebox-says" id={says} role="alert" style={{ color: "var(--danger-ink)" }}>{note}</span>}
     </span>

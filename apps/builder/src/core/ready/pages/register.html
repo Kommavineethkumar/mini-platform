@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Class register</title>
+<style>
+body { --h: #2b7a45; --l: #a15c00; --a: #b3372b; --e: #4560b0; --on-m: #ffffff; --rule: color-mix(in srgb, var(--e) 22%, var(--card)); --groove: color-mix(in srgb, var(--text) 7%, transparent); }
+:root.dark body, :root[data-theme="dark"] body { --h: #74cf8c; --l: #f0b352; --a: #ff9285; --e: #9fb4ff; --on-m: #16161a; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.top h1 { flex: 1 1 200px; }
+.top .field { flex: 0 1 230px; font-weight: 600; }
+.note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.note span { flex: 1 1 200px; }
+.mark { display: block; flex: none; width: 22px; height: 22px; }
+
+/* The day. */
+.day-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.day-bar h2 { flex: 1 1 150px; font-size: 20px; }
+.day-bar .field { width: 150px; }
+.open-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.tally { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.tally .big-count { display: flex; align-items: baseline; gap: 10px; }
+.big-count strong { font-size: 64px; font-weight: 700; line-height: .95; letter-spacing: -.04em; }
+.big-count span { color: var(--muted); font-size: 16px; }
+.roll { display: flex; flex-wrap: wrap; gap: 5px; }
+.each { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.each span { display: inline-flex; align-items: center; gap: 6px; }
+.each .mark { width: 18px; height: 18px; }
+.tally .button.primary { min-height: 46px; }
+
+/* The page of the book: ruled lines and a margin. */
+.sheet { position: relative; container-type: inline-size; overflow: hidden; border: 1px solid var(--border); border-radius: 6px 14px 14px 6px; background: var(--card); box-shadow: inset 7px 0 0 var(--accent), 0 1px 3px rgba(0, 0, 0, .08); }
+.sheet::before { content: ""; position: absolute; top: 0; bottom: 0; left: 44px; width: 4px; border-inline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
+.line { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 0 14px; min-height: 60px; padding: 6px 10px 6px 7px; border-bottom: 1px solid var(--rule); }
+.line .no { color: var(--muted); font-size: 12px; text-align: end; }
+.line .who { min-width: 0; padding-inline-start: 4px; }
+.line .who > strong { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.line .remark { max-width: 100%; min-height: 26px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.line .remark:hover { color: var(--text); text-decoration: underline; }
+.line .remark[data-has] { color: var(--text); }
+.line > .field { grid-column: 2 / -1; margin: 4px 0 6px 4px; width: calc(100% - 4px); }
+.picks { display: flex; }
+.pick { position: relative; display: grid; justify-items: center; align-content: center; gap: 1px; width: 41px; height: 46px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; touch-action: manipulation; }
+.pick .mark { opacity: .6; }
+.pick span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pick:hover { background: var(--groove); }
+.pick[aria-pressed="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--text); font-weight: 600; }
+.pick[aria-pressed="true"] .mark { opacity: 1; }
+.sheet-head { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 14px; min-height: 44px; padding: 8px 12px 8px 56px; border-bottom: 1px solid var(--rule); }
+.sheet-head span { display: inline-flex; align-items: center; gap: 5px; }
+.sheet-head .mark { width: 15px; height: 15px; }
+.sheet-foot { padding: 12px 14px 16px 60px; }
+@container (min-width: 520px) {
+  .pick { width: 66px; height: 48px; }
+  .pick span { position: static; width: auto; height: auto; clip-path: none; }
+  .sheet-head .key { display: none; }
+}
+.keys { display: none; }
+
+/* The weeks. */
+.weeks { position: relative; }
+.weeks table { border-collapse: separate; border-spacing: 0; }
+.weeks th, .weeks td { padding: 7px 5px; border-bottom: 1px solid var(--rule); text-align: center; white-space: nowrap; }
+.weeks thead th { color: var(--muted); font-size: 11px; font-weight: 500; vertical-align: bottom; }
+.weeks thead button { padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; line-height: 1.25; cursor: pointer; }
+.weeks thead button:hover { background: var(--groove); color: var(--text); }
+.weeks tbody th { position: sticky; left: 0; z-index: 1; min-width: 116px; max-width: 170px; padding-inline: 0 10px; background: var(--card); text-align: start; white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+.weeks tbody th button { padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.weeks tbody th button:hover { text-decoration: underline; }
+.weeks .mark { width: 18px; height: 18px; margin: 0 auto; }
+.weeks .often { padding-inline-start: 14px; text-align: end; }
+.weeks .often strong { font-size: 15px; }
+.weeks .gap { display: block; width: 4px; height: 4px; margin: 0 auto; border-radius: 50%; background: var(--muted); opacity: .5; }
+.absent { display: grid; gap: 8px; border-inline-start: 5px solid var(--e); }
+.head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.head-row h2 { flex: 1 1 160px; }
+.head-row .field { width: auto; }
+
+/* The people. */
+.person { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.person .no { width: 24px; color: var(--muted); font-size: 12px; text-align: end; }
+.person .field { flex: 1; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.two form, .two .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.two .button.primary { justify-self: start; }
+.unseen { position: fixed; top: 0; left: -9999px; }
+@media (min-width: 820px) {
+  .open-book { grid-template-columns: minmax(0, 1fr) 290px; gap: 22px; }
+  .tally { order: 1; position: sticky; top: 16px; }
+  .keys { display: block; }
+  .two { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="top"><h1>Class register</h1><select class="field" id="group" aria-label="Group"></select></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="day" aria-selected="true">Register</button>
+    <button type="button" role="tab" data-view="weeks" aria-selected="false">Past weeks</button>
+    <button type="button" role="tab" data-view="people" aria-selected="false">People</button>
+  </nav>
+  <p class="note" id="example" hidden><span>This group is an example, so you can look around. Your own group begins with an empty register.</span><button class="button" type="button" id="own">Start my own</button></p>
+
+  <section data-tab="day" id="day">
+    <div class="day-bar">
+      <button class="button icon" type="button" id="before" aria-label="Day before"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></button>
+      <button class="button icon" type="button" id="after" aria-label="Day after"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></button>
+      <h2 id="day-name" aria-live="polite"></h2>
+      <button class="button quiet" type="button" id="today">Go to today</button>
+      <input class="field" type="date" id="date" aria-label="Pick a day">
+    </div>
+    <div class="panel empty" id="nobody" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1M18 8v6M15 11h6"></path></svg>
+      <h2>Nobody in this group yet</h2><p>Add the names once. After that it is one press for each person.</p><button class="button primary" type="button" id="to-people">Add people</button>
+    </div>
+    <div class="open-book" id="book">
+      <section class="panel tally" aria-label="This day in short">
+        <p class="big-count" aria-live="polite"><strong class="digits" id="here"></strong><span id="here-more"></span></p>
+        <div class="roll" id="roll" aria-hidden="true"></div>
+        <div class="each" id="each"></div>
+        <button class="button primary" type="button" id="all-here"></button>
+        <div class="toolbar"><button class="button" type="button" id="copy">Copy as text</button><button class="button quiet" type="button" id="wipe">Clear the day</button></div>
+        <p class="sub keys">On the keyboard, H, L, A and E mark the person you are at and go to the next.</p>
+      </section>
+      <section class="sheet" aria-label="Register">
+        <div class="sheet-head sub" id="sheet-head"><strong class="grow" id="sheet-name"></strong></div>
+        <div id="lines"></div>
+        <label class="label sheet-foot">Note for the day<input class="field" id="day-note" maxlength="200" placeholder="A trip, a substitute, what you did"></label>
+      </section>
+    </div>
+  </section>
+
+  <section data-tab="weeks" id="weeks" hidden>
+    <div class="panel absent" id="absent" hidden></div>
+    <div class="panel empty" id="no-weeks" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4M9 15h.01M15 15h.01"></path></svg>
+      <h2>No days in this time</h2><p>Each day you mark becomes a column here, with a line for every person.</p><button class="button primary" type="button" id="to-day">Go to the register</button>
+    </div>
+    <div class="panel weeks" id="grid-panel">
+      <div class="head-row"><h2 id="grid-title"></h2><select class="field" id="span" aria-label="How far back"><option value="28">Last 4 weeks</option><option value="84">Last 12 weeks</option><option value="0">All days</option></select></div>
+      <div class="table-wrap" id="grid" tabindex="0" role="region" aria-label="Days of each person"></div>
+      <p class="sub" style="margin-top:12px">Late counts as here. Excused days are left out of the count.</p>
+    </div>
+  </section>
+
+  <section data-tab="people" id="people" hidden>
+    <div class="two">
+      <section class="panel" aria-labelledby="names-title">
+        <div class="toolbar"><h2 class="grow" id="names-title"></h2><button class="button quiet" type="button" id="sort">Sort A to Z</button></div>
+        <div id="names"></div>
+        <p class="sub" id="names-empty">No names yet. Write or paste them, one on each line.</p>
+      </section>
+      <div style="display:grid;gap:16px">
+        <form class="panel" id="add-form" autocomplete="off"><label class="label" for="add-names">Add people, one name on each line</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button class="button primary">Add</button></form>
+        <section class="panel" aria-labelledby="group-title"><h2 id="group-title">This group</h2>
+          <label class="label">Name of the group<input class="field" id="group-name" maxlength="50"></label>
+          <div class="toolbar"><button class="button" type="button" id="new-group">New group</button><button class="button quiet danger" type="button" id="drop-group">Remove group</button></div></section>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog class="dialog" id="one" aria-labelledby="one-name"><h2 id="one-name"></h2><div class="each" id="one-each"></div><div id="one-days" style="max-height:45vh;overflow:auto"></div><button class="button" type="button" id="one-close">Close</button></dialog>
+<dialog class="dialog" id="text-out" aria-labelledby="text-title"><h2 id="text-title">Copy this text</h2><textarea class="field" id="text-box" rows="10" readonly aria-label="The register as text"></textarea><button class="button" type="button" id="text-close">Close</button></dialog>
+
+<script>
+const KINDS = [["h", "Here"], ["l", "Late"], ["a", "Away"], ["e", "Excused"]];
+const WORD = Object.fromEntries(KINDS);
+// Each mark has a shape of its own, so it reads without its colour.
+const SHAPES = {
+  h: '<circle cx="12" cy="12" r="10" fill="var(--h)"></circle><path d="m7.5 12.5 3 3 6-6.5" stroke="var(--on-m)"></path>',
+  l: '<circle cx="12" cy="12" r="9" stroke="var(--l)"></circle><path d="M12 7v5l3.5 2" stroke="var(--l)"></path>',
+  a: '<path d="M6 6l12 12M18 6 6 18" stroke="var(--a)" stroke-width="3"></path>',
+  e: '<rect x="3.5" y="3.5" width="17" height="17" rx="3" stroke="var(--e)"></rect><path d="M8 12h8" stroke="var(--e)"></path>',
+  none: '<circle cx="12" cy="12" r="9" stroke="var(--muted)" stroke-dasharray="2 4.3" opacity=".7"></circle>',
+};
+const VIEWS = ["day", "weeks", "people"];
+const $ = (id) => document.getElementById(id);
+
+let groups = load("groups", null);
+let groupId = load("group", null);
+let view = load("view", "day");
+let span = load("span", "28");
+let writing = null;
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+function icon(kind, words) {
+  const box = el("div");
+  box.innerHTML = `<svg class="mark" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" ${words ? `role="img" aria-label="${words}"` : 'aria-hidden="true"'}>${SHAPES[kind] || SHAPES.none}</svg>`;
+  return box.firstChild;
+}
+const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+const list = typeof Intl.ListFormat === "function" ? new Intl.ListFormat(undefined, { type: "conjunction" }) : { format: (a) => a.join(", ") };
+
+// ---- Days ------------------------------------------------------------------------------------
+
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const asDate = (key) => new Date(`${key}T12:00`);
+const move = (key, by) => { const d = asDate(key); d.setDate(d.getDate() + by); return dayOf(d); };
+const today = () => dayOf(new Date());
+const longDay = (key) => asDate(key).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: key.slice(0, 4) === today().slice(0, 4) ? undefined : "numeric" });
+const shortDay = (key) => asDate(key).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+let day = today();
+
+// ---- Groups ----------------------------------------------------------------------------------
+
+const blank = (name) => ({ id: uid(), name, people: [], days: {} });
+/** An example with four weeks behind it, two days in each. */
+function example() {
+  const people = ["Amina", "Ben", "Chloe", "Daniel", "Elif", "Farid", "Grace", "Hugo", "Ines"].map((name) => ({ id: uid(), name }));
+  const group = { ...blank("Tuesday choir"), people, demo: true };
+  for (let i = 8; i >= 1; i--) {
+    const m = {};
+    people.forEach((p, n) => { m[p.id] = n === 5 && i <= 3 ? "a" : (n * 3 + i) % 11 === 0 ? "l" : (n * 5 + i * 3) % 17 === 0 ? "e" : (n + i * 7) % 19 === 0 ? "a" : "h"; });
+    group.days[move(today(), -Math.round(i * 3.5))] = { m, n: i === 2 ? { [people[4].id]: "Left at four" } : {}, note: i === 1 ? "Began with the new song" : "" };
+  }
+  return group;
+}
+if (!Array.isArray(groups)) groups = [example()];
+if (!groups.length) groups = [blank("My class")];
+const now = () => groups.find((g) => g.id === groupId) || groups[0];
+/** The register of a day; it is written down only once something is in it. */
+const sheet = (g = now(), key = day) => g.days[key] || { m: {}, n: {}, note: "" };
+function write(change) {
+  const g = now(), s = g.days[day] || { m: {}, n: {}, note: "" };
+  change(s);
+  if (Object.keys(s.m).length || Object.keys(s.n).length || s.note) g.days[day] = s; else delete g.days[day];
+  keep();
+}
+const isHere = (k) => k === "h" || k === "l";
+function tallyOf(g, key) {
+  const s = sheet(g, key), t = { h: 0, l: 0, a: 0, e: 0, none: 0 };
+  for (const p of g.people) t[s.m[p.id] || "none"] += 1;
+  return { ...t, here: t.h + t.l, all: g.people.length };
+}
+/** The days with a mark for someone who is in the group now, oldest first. */
+const markedDays = (g) => Object.keys(g.days).filter((k) => g.people.some((p) => g.days[k].m[p.id])).sort();
+/** One person over some days: how often each mark, and here out of the days that count. */
+function figuresOf(g, p, keys) {
+  const t = { h: 0, l: 0, a: 0, e: 0 };
+  for (const k of keys) { const m = g.days[k].m[p.id]; if (m) t[m] += 1; }
+  return { ...t, here: t.h + t.l, of: t.h + t.l + t.a };
+}
+/** How many times in a row a person was away up to now. An excused day neither counts nor ends it. */
+function awayInRow(g, p) {
+  let n = 0, since = null;
+  for (const k of markedDays(g).filter((x) => x <= today()).reverse()) {
+    const m = g.days[k].m[p.id];
+    if (!m || m === "e") continue;
+    if (m !== "a") break;
+    n += 1;
+    since = k;
+  }
+  return { n, since };
+}
+function tellMini() {
+  const mine = groups.filter((g) => !g.demo && markedDays(g).some((k) => k <= today()));
+  const g = mine.includes(now()) ? now() : mine[0];
+  if (!g) { save("widget", null); return; }
+  const key = markedDays(g).filter((k) => k <= today()).pop(), t = tallyOf(g, key);
+  save("widget", { label: g.name, value: `${t.here} of ${t.all}`, caption: `here ${key === today() ? "today" : `on ${shortDay(key)}`}`, items: KINDS.filter(([k]) => t[k]).map(([k, word]) => ({ title: word, badge: String(t[k]) })) });
+}
+function keep() {
+  save("groups", groups);
+  save("group", now().id);
+  tellMini();
+}
+function before() {
+  const was = JSON.stringify(groups), id = now().id;
+  return () => { groups = JSON.parse(was); groupId = id; writing = null; keep(); draw(); };
+}
+
+// ---- The register of a day -------------------------------------------------------------------
+
+function setMark(p, kind) {
+  write((s) => { if (!kind || s.m[p.id] === kind) delete s.m[p.id]; else s.m[p.id] = kind; });
+  drawLine(p);
+  drawTally();
+}
+function lineOf(p) {
+  const s = sheet(), mark = s.m[p.id], note = s.n[p.id] || "";
+  const node = el("div", { class: "line", "data-person": p.id, role: "group", "aria-label": p.name },
+    el("span", { class: "no", "aria-hidden": "true" }, String(now().people.indexOf(p) + 1)),
+    el("div", { class: "who" }, el("strong", null, p.name),
+      el("button", { class: "remark", type: "button", "data-remark": "", "data-has": note ? true : null, "aria-label": note ? `Note for ${p.name}: ${note}. Change it` : `Add a note for ${p.name}`, onclick: () => { writing = p.id; drawLine(p); $("lines").querySelector(".line .field").focus(); } }, note || "Add a note")),
+    el("div", { class: "picks" }, KINDS.map(([k, word]) => el("button", { class: "pick", type: "button", "data-kind": k, style: `--c:var(--${k})`, title: word, "aria-pressed": String(mark === k), "aria-label": `${p.name}: ${word}`, onclick: () => setMark(p, k) }, icon(k), el("span", null, word)))));
+  if (writing === p.id) {
+    const done = (back) => { if (writing !== p.id) return; writing = null; drawLine(p); if (back) lineNode(p).querySelector("[data-remark]").focus(); };
+    node.append(el("input", { class: "field", value: note, maxlength: 120, placeholder: "Leaves at three, forgot the book", "aria-label": `Note for ${p.name}`,
+      oninput: (e) => write((x) => { const t = e.target.value; if (t.trim()) x.n[p.id] = t; else delete x.n[p.id]; }),
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); done(true); } }, // A press on a mark in this line leaves the field first, so the line is drawn again only after that press.
+      onblur: (e) => { const field = e.target; setTimeout(() => { if (document.activeElement !== field) done(false); }, 200); } }));
+  }
+  return node;
+}
+const lineNode = (p) => $("lines").querySelector(`[data-person="${p.id}"]`);
+function drawLine(p) {
+  const old = lineNode(p);
+  if (!old) return;
+  const kind = old.contains(document.activeElement) && document.activeElement.dataset.kind;
+  old.replaceWith(lineOf(p));
+  if (kind) lineNode(p).querySelector(`[data-kind="${kind}"]`).focus();
+}
+function drawTally() {
+  const g = now(), t = tallyOf(g, day), s = sheet();
+  $("here").textContent = String(t.here);
+  $("here-more").textContent = `of ${t.all} here${t.none && t.none < t.all ? `, ${t.none} not marked yet` : ""}`;
+  $("roll").replaceChildren(...g.people.map((p) => icon(s.m[p.id])));
+  $("each").replaceChildren(...KINDS.filter(([k]) => t[k]).map(([k, word]) => el("span", null, icon(k), `${t[k]} ${word.toLowerCase()}`)));
+  $("each").hidden = t.none === t.all;
+  $("all-here").textContent = t.none === t.all ? "Everyone is here" : t.none === 1 ? "The other one is here" : `The other ${t.none} are here`;
+  $("all-here").hidden = t.none === 0;
+  $("wipe").hidden = $("copy").hidden = !g.days[day];
+}
+function drawDay() {
+  const g = now();
+  $("day-name").textContent = day === today() ? `Today, ${longDay(day)}` : longDay(day);
+  $("sheet-name").textContent = g.name;
+  $("date").value = day;
+  $("today").hidden = day === today();
+  $("nobody").hidden = g.people.length > 0;
+  $("book").hidden = g.people.length === 0;
+  $("lines").replaceChildren(...g.people.map(lineOf));
+  $("day-note").value = sheet().note || "";
+  drawTally();
+}
+function goTo(key) { if (!/^\d{4}-\d\d-\d\d$/.test(key)) return; day = key; writing = null; drawDay(); }
+$("before").addEventListener("click", () => goTo(move(day, -1)));
+$("after").addEventListener("click", () => goTo(move(day, 1)));
+$("today").addEventListener("click", () => { goTo(today()); $("before").focus(); });
+$("date").addEventListener("change", (e) => goTo(e.target.value));
+$("day-note").addEventListener("input", (e) => { write((s) => { s.note = e.target.value; }); drawTally(); });
+$("all-here").addEventListener("click", () => {
+  const undo = before(), n = tallyOf(now(), day).none;
+  write((s) => { for (const p of now().people) if (!s.m[p.id]) s.m[p.id] = "h"; });
+  drawDay();
+  undoToast(`${count(n, "person", "people")} marked here`, undo);
+});
+$("wipe").addEventListener("click", () => {
+  if (!now().days[day]) return;
+  const undo = before();
+  delete now().days[day];
+  keep();
+  drawDay();
+  undoToast("Day cleared", undo);
+});
+$("lines").addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "INPUT") return;
+  const row = e.target.closest(".line");
+  if (!row) return;
+  const people = now().people, at = people.findIndex((p) => p.id === row.dataset.person), kind = e.key.toLowerCase();
+  const go = (i, k) => { const next = people[i] && lineNode(people[i]); if (next) next.querySelector(`[data-kind="${k}"]`).focus(); };
+  const from = e.target.dataset.kind || "h";
+  if (WORD[kind] && kind.length === 1) { e.preventDefault(); if (sheet().m[people[at].id] !== kind) setMark(people[at], kind); go(Math.min(at + 1, people.length - 1), from); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); go(at + (e.key === "ArrowDown" ? 1 : -1), from); }
+  else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target.dataset.kind) { const next = KINDS[KINDS.findIndex(([k]) => k === from) + (e.key === "ArrowRight" ? 1 : -1)]; if (next) { e.preventDefault(); go(at, next[0]); } }
+});
+
+function textOf() {
+  const g = now(), s = sheet(), t = tallyOf(g, day);
+  const names = (k) => g.people.filter((p) => (s.m[p.id] || "none") === k).map((p) => (s.n[p.id] ? `${p.name} (${s.n[p.id]})` : p.name)).join(", ");
+  return [`${g.name}, ${longDay(day)}`, `${t.here} of ${t.all} here`, "", ...KINDS.filter(([k]) => t[k]).map(([k, word]) => `${word}: ${names(k)}`), ...(t.none ? [`Not marked: ${names("none")}`] : []), ...(s.note ? ["", `Note: ${s.note}`] : [])].join("\n");
+}
+const openBox = (d) => { if (d.showModal && !d.open) d.showModal(); else d.setAttribute("open", ""); };
+const closeBox = (d) => { if (d.close) d.close(); else d.removeAttribute("open"); };
+$("copy").addEventListener("click", async () => {
+  const text = textOf();
+  let done = false;
+  try { await navigator.clipboard.writeText(text); done = true; } catch {
+    // Where a page may not write to the clipboard by itself, copying a selection still works.
+    const box = el("textarea", { class: "unseen", "aria-hidden": "true", value: text });
+    document.body.append(box);
+    box.select();
+    try { done = document.execCommand("copy") === true; } catch { done = false; }
+    box.remove();
+    $("copy").focus();
+  }
+  if (done) { undoToast("Register copied"); return; }
+  $("text-box").value = text;
+  openBox($("text-out"));
+  $("text-box").select();
+});
+$("text-close").addEventListener("click", () => closeBox($("text-out")));
+
+// ---- Past weeks ------------------------------------------------------------------------------
+
+function drawWeeks() {
+  const g = now(), from = Number(span) ? move(today(), -Number(span)) : "", keys = markedDays(g).filter((k) => k >= from);
+  const absent = g.people.map((p) => ({ p, ...awayInRow(g, p) })).filter((r) => r.n >= 3).sort((a, b) => b.n - a.n);
+  $("absent").hidden = absent.length === 0;
+  $("absent").replaceChildren(el("h2", null, "Worth asking after"), ...absent.map((r) => el("p", null, `${r.p.name} has been away the last ${r.n} times, since ${shortDay(r.since)}.`)));
+  $("no-weeks").hidden = keys.length > 0;
+  $("grid-panel").hidden = markedDays(g).length === 0;
+  $("grid").hidden = keys.length === 0;
+  $("grid-title").textContent = count(keys.length, "day", "days");
+  $("span").value = span;
+  if (!keys.length) return;
+  $("grid").replaceChildren(el("table", null,
+    el("thead", null, el("tr", null, el("th", { scope: "col", style: "text-align:start" }, "Name"), keys.map((k) => { const d = asDate(k); return el("th", { scope: "col" }, el("button", { type: "button", "aria-label": `Open ${longDay(k)}`, title: longDay(k), onclick: () => { goTo(k); openView("day"); } }, d.toLocaleDateString(undefined, { weekday: "short" }), el("br"), d.toLocaleDateString(undefined, { day: "numeric", month: "numeric" }))); }), el("th", { scope: "col", class: "often" }, "Here"))),
+    el("tbody", null, g.people.map((p) => {
+      const f = figuresOf(g, p, keys);
+      return el("tr", null, el("th", { scope: "row" }, el("button", { type: "button", title: `More about ${p.name}`, onclick: () => openOne(p, keys) }, p.name)),
+        keys.map((k) => { const m = g.days[k].m[p.id]; return el("td", null, m ? icon(m, WORD[m]) : el("span", { class: "gap", role: "img", "aria-label": "Not marked" })); }),
+        el("td", { class: "often" }, el("strong", { class: "digits" }, String(f.here)), ` of ${f.of}`));
+    }))));
+  // The latest days are what one looks for first.
+  $("grid").scrollLeft = 1e5;
+}
+function openOne(p, keys) {
+  const g = now(), f = figuresOf(g, p, keys), told = keys.filter((k) => (g.days[k].m[p.id] && g.days[k].m[p.id] !== "h") || g.days[k].n[p.id]).reverse();
+  $("one-name").textContent = `${p.name}, here ${f.here} of ${count(f.of, "time")}`;
+  $("one-each").replaceChildren(...KINDS.filter(([k]) => f[k]).map(([k, word]) => el("span", null, icon(k), `${f[k]} ${word.toLowerCase()}`)));
+  $("one-days").replaceChildren(told.length ? el("ul", { class: "list" }, told.map((k) => { const m = g.days[k].m[p.id]; return el("li", { class: "item" }, icon(m), el("div", { class: "grow" }, `${shortDay(k)}, ${m ? WORD[m].toLowerCase() : "not marked"}`, g.days[k].n[p.id] && el("p", { class: "sub" }, g.days[k].n[p.id]))); })) : el("p", { class: "sub" }, "On time every day, and no notes."));
+  openBox($("one"));
+}
+$("one-close").addEventListener("click", () => closeBox($("one")));
+$("span").addEventListener("change", (e) => { span = e.target.value; save("span", span); drawWeeks(); });
+$("to-day").addEventListener("click", () => openView("day"));
+
+// ---- People and groups -----------------------------------------------------------------------
+
+function drawPeople() {
+  const g = now();
+  $("names-title").textContent = g.people.length ? count(g.people.length, "person", "people") : "People";
+  $("names-empty").hidden = g.people.length > 0;
+  $("sort").hidden = g.people.length < 2;
+  $("group-name").value = g.name;
+  $("names").replaceChildren(...g.people.map((p, i) => {
+    const out = el("button", { class: "button quiet icon", type: "button", title: "Remove", "aria-label": `Remove ${p.name}`, onclick: () => {
+      const undo = before();
+      g.people = g.people.filter((x) => x !== p);
+      keep();
+      draw();
+      undoToast(`${p.name} removed`, undo);
+    } });
+    out.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+    return el("div", { class: "person" }, el("span", { class: "no", "aria-hidden": "true" }, String(i + 1)),
+      el("input", { class: "field", value: p.name, maxlength: 60, "aria-label": `Name of person ${i + 1}`, oninput: (e) => { if (e.target.value.trim()) { p.name = e.target.value.trim(); keep(); } }, onblur: (e) => { e.target.value = p.name; out.setAttribute("aria-label", `Remove ${p.name}`); } }), out);
+  }));
+}
+function drawGroups() {
+  $("group").replaceChildren(...groups.map((g) => el("option", { value: g.id }, g.name + (g.demo ? " (example)" : ""))));
+  $("group").value = now().id;
+  $("example").hidden = !now().demo;
+}
+$("group").addEventListener("change", (e) => { groupId = e.target.value; writing = null; keep(); draw(); });
+$("group-name").addEventListener("input", (e) => { if (!e.target.value.trim()) return; now().name = e.target.value.trim(); keep(); drawGroups(); });
+$("group-name").addEventListener("blur", (e) => { e.target.value = now().name; });
+$("add-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const names = $("add-names").value.split("\n").map((n) => n.replace(/\s+/g, " ").trim().slice(0, 60)).filter(Boolean);
+  if (!names.length) { $("add-names").focus(); return; }
+  const undo = before();
+  now().people.push(...names.map((name) => ({ id: uid(), name })));
+  $("add-names").value = "";
+  keep();
+  draw();
+  undoToast(`${count(names.length, "person", "people")} added`, undo);
+  $("add-names").focus();
+});
+$("sort").addEventListener("click", () => {
+  const undo = before();
+  now().people.sort((a, b) => a.name.localeCompare(b.name));
+  keep();
+  draw();
+  undoToast("Sorted from A to Z", undo);
+});
+function startGroup(name) {
+  const g = blank(name);
+  groups.push(g);
+  groupId = g.id;
+  keep();
+  draw();
+  openView("people");
+  $("group-name").focus();
+  $("group-name").select();
+}
+$("new-group").addEventListener("click", () => startGroup(`Group ${groups.length + 1}`));
+$("own").addEventListener("click", () => {
+  const undo = before();
+  groups = groups.filter((g) => !g.demo);
+  if (groups.length) { groupId = groups[0].id; keep(); draw(); } else startGroup("My class");
+  undoToast("Example removed", undo);
+});
+$("drop-group").addEventListener("click", () => {
+  const undo = before(), g = now();
+  groups = groups.filter((x) => x !== g);
+  if (!groups.length) groups = [blank("My class")];
+  groupId = groups[0].id;
+  keep();
+  draw();
+  undoToast(`${g.name} removed, with its days`, undo);
+});
+$("to-people").addEventListener("click", () => { openView("people"); $("add-names").focus(); });
+
+// ---- Views -----------------------------------------------------------------------------------
+
+function openView(name) {
+  view = VIEWS.includes(name) ? name : "day";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+  if (view === "day") drawDay();
+  if (view === "weeks") drawWeeks();
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!by) return;
+    openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length]);
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+$("sheet-head").append(...KINDS.map(([k, word]) => el("span", { class: "key" }, icon(k), word)));
+function draw() {
+  drawGroups();
+  drawDay();
+  drawWeeks();
+  drawPeople();
+}
+draw();
+openView(view);
+</script>
+</body>
+</html>

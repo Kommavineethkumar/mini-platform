@@ -5,7 +5,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { homeOf } from "@mini/types/region";
-import { DateField, DateTimeField, Field, halfDate, WidgetSummary } from "./index";
+import { DateField, DateTimeField, Field, DateInput, halfDate, WidgetSummary } from "./index";
 import { afterTyping, dateShape, readDate, stepDate, writeDate } from "./dateBoxModel";
 
 const here = globalThis as { miniHome?: unknown };
@@ -134,6 +134,14 @@ describe("typing a day", () => {
     live("IN"); mount(<Field label="Day" type="date" value="2027-04-03" onInput={() => {}} />);
     act(() => { box().select(); }); keys("5/6/2027"); leave();
     expect(box().value).toBe("03/04/2027");
+  });
+  it("tells a form that keeps the day at once only when the day is there", () => {
+    const got: string[] = [];
+    live("IN"); mount(<DateInput value="2027-04-03" onSettle={(d) => got.push(d)} />);
+    act(() => { box().select(); }); keys("5/6/2027");
+    expect(got).toEqual([]);
+    press("ArrowUp"); expect(got).toEqual([]);
+    leave(); expect(got).toHaveLength(1); expect(got[0]?.slice(5)).toBe("06-05");
   });
   it("follows a day changed from outside", () => {
     live("IN");

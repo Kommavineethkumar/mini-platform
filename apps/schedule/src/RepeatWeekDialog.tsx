@@ -6,7 +6,7 @@ import { clock, daysBetween, rangeLabel, type Person, type ScheduleEvent, type S
 import { copyNotes, copyToWrite, eventsWord, firstWeek, leftOutSaid, partSaid, planWeek, tickedFirst, weekOption, weeksFrom, weeksInto, type Copy, type Goes, type WeekPlan } from "./repeatWeek";
 import type { OnlyMeRead } from "./shareFree";
 
-export interface CopyAsk { id: string; own: boolean; value: ScheduleEvent }
+export interface CopyAsk { id: string; own: boolean; value: ScheduleEvent; /** The event it is a copy of. */ from?: string }
 /** What became of each ask: added, waiting to sync, or neither, with what stopped it. */
 export interface CopyAnswer { added: string[]; queued: string[]; why: string }
 
@@ -99,7 +99,7 @@ export function RepeatWeekDialog(p: RepeatWeekProps) {
       const name = `${c.key}>${into}`;
       const id = ids.current.get(name) ?? crypto.randomUUID();
       ids.current.set(name, id);
-      return { name, key: c.key, ask: { id, own: c.goes === "me", value: copyToWrite(c, keep) } };
+      return { name, key: c.key, ask: { id, own: c.goes === "me", value: copyToWrite(c, keep), from: c.from.id } };
     });
     const answer = await p.onAdd(asks.map((a) => a.ask), into);
     busy.current = false;

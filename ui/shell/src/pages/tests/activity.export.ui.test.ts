@@ -57,7 +57,8 @@ describe("Export list", () => {
     expect(files).toEqual([]);
     expect(toast.mock.calls[0]?.[0]).toContain("no file was saved");
     read.mockImplementation(page);
-    act(() => { (toast.mock.calls[0]?.[1] as { run: () => void }).run(); });
+    const again = toast.mock.calls[0]?.[1] as { run: () => void } | undefined;
+    act(() => { again?.run(); });
     await flush();
     expect(files).toHaveLength(1);
   });
