@@ -14,7 +14,7 @@ import * as profileApi from "../profileApi";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useLive, useSession } from "../session";
 import { statusLine } from "../statuses";
-import { current } from "../timeAway";
+import { current, isNow, ofPerson } from "../timeAway";
 import { useStatuses } from "../useStatuses";
 import { useTimeAway } from "../useTimeAway";
 import { isoDay } from "../projects";
@@ -260,7 +260,7 @@ export function People() {
                 const { show, more } = firstTags(profiles?.get(m.userId)?.help ?? [], m.found, 2);
                 return show.length ? <span class="pt-prof-few">{show.map((t) => <span key={t} class="pt-prof-tag" data-found={m.found?.text === t || undefined}>{t}</span>)}{more > 0 && <span class="muted" title={profiles?.get(m.userId)?.help.join(", ")}>+{more}</span>}</span> : <span class="faint">—</span>;
               } }] : []),
-              ...(times ? [{ key: "time", title: "Local time", width: narrow ? 110 : 125, render: (m: Member) => <TimeCell profile={profiles?.get(m.userId)} now={now} self={m.userId === me} away={time.data?.away} /> }] : []),
+              ...(times ? [{ key: "time", title: "Local time", width: narrow ? 110 : 125, render: (m: Member) => <TimeCell profile={profiles?.get(m.userId)} now={now} self={m.userId === me} away={ofPerson(time.data?.away, m.userId).some((a) => isNow(a, time.now))} days={time.data?.away} /> }] : []),
               { key: "role", title: "Role", width: narrow ? 90 : 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
               // With what people say about themselves in the list, the plain facts give way: who they report to and when they joined are in their sheet.
               ...(narrow || (rich && visible.every((m) => m.status === "active")) ? [] : [{ key: "status", title: "Status", width: 120, render: (m: Member) => <StatusPill status={m.status} /> }]),
