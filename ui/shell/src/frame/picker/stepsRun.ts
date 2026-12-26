@@ -20,7 +20,7 @@ import { takesBack } from "../../state/launcherUndo";
 import { fillFromSteps, typedInput } from "./ownFill";
 import { allDoneWords, mayHaveHappened, readStepJob, stoppedWords, type ReadyStep, type StepJob } from "./steps";
 
-type Went = { is: "done"; answered?: unknown; a?: ActionInfo } | { is: "out"; name: string; why: string; request?: string; /** Nothing says whether it happened. */ unsure?: boolean };
+type Went = { is: "done"; answered?: unknown; a?: ActionInfo } | { is: "out"; name: string; why: string; request?: string; /** Nothing says whether it happened, or a part of it did. */ unsure?: true | "part"; answered?: unknown; a?: ActionInfo };
 const DONE: Went = { is: "done" };
 const nameOf = (appId: string): string => appById.peek().get(appId)?.manifest.name ?? appId;
 
@@ -38,8 +38,8 @@ export interface RunView {
   stopping?: true;
   /** How it ended, in the words its notice would have. */
   said?: string;
-  /** The step it stopped at may have happened all the same. */
-  unsure?: true;
+  /** The step it stopped at may have happened all the same, or a part of it did. */
+  unsure?: true | "part";
   undo?: { word: string; run: () => void; state?: "going" | "gone" };
 }
 interface Run {
@@ -73,11 +73,18 @@ async function seenCall(live: NonNullable<Run["live"]>, a: ActionInfo, input: Re
   try { return await api.invoke({ action: a.id, input }); } finally { off(); }
 }
 
+/** A recipe that did not finish answers in full all the same, so the steps after it would go on as if it had. */
+function recipeFell(action: string, output: unknown): { why: string; part: boolean } | null {
+  if (action !== "recipes.run.v1" || !output || typeof output !== "object") return null;
+  const { status, summary } = output as { status?: unknown; summary?: unknown };
+  return status === "error" || status === "partial" || status === "skipped" ? { why: typeof summary === "string" && summary ? summary : "the recipe did not finish", part: status === "partial" } : null;
+}
+
 async function runOne(s: Extract<ReadyStep, { do: "run" }>, run: Run): Promise<Went> {
   const { ws, live } = run;
   let a: ActionInfo | undefined, sent = false;
-  const out = (why: string, more?: { request?: string; unsure?: boolean }): Went => ({ is: "out", name: a ? `“${a.title}”` : "an action", why, ...more });
-  const unsure = (code?: string) => (sent && a?.sideEffect !== "none" && mayHaveHappened(code) ? { unsure: true } : {});
+  const out = (why: string, more?: Partial<Extract<Went, { is: "out" }>>): Went => ({ is: "out", name: a ? `“${a.title}”` : "an action", why, ...more });
+  const unsure = (code?: string) => (sent && a?.sideEffect !== "none" && mayHaveHappened(code) ? { unsure: true as const } : {});
   try {
     a = (await api.actions()).find((x) => x.appId === s.appId && x.id === s.action);
     if (!a) return out("no app in Mini offers it any more");
@@ -89,6 +96,8 @@ async function runOne(s: Extract<ReadyStep, { do: "run" }>, run: Run): Promise<W
     const r = live ? await seenCall(live, a, input) : await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id);
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, s.asked);
+    const short = r.status === "ok" ? recipeFell(a.id, r.output) : null;
+    if (short) return { ...out(short.why, short.part ? { unsure: "part" } : {}), answered: r.status === "ok" ? r.output : undefined, a };
     return r.status === "ok" ? { is: "done", answered: r.output, a } : r.status === "pending" ? out("it needs your approval first", { request: r.request }) : out(r.error?.message ?? "it was not allowed", unsure(r.error?.code ?? "forbidden"));
   } catch (e) {
     return out(explain(e), unsure(e instanceof HostError ? e.code : undefined));
@@ -170,15 +179,12 @@ async function go(run: Run, from: number): Promise<void> {
     const r: Went = no ? { is: "out", name: "the next one", why: no }
       : "missing" in filled ? { is: "out", name: await calledNow(before), why: `step ${filled.missing} did not give what it needs` }
       : filled.step.do === "run" ? await runOne(filled.step, run) : doOne(filled.step, run.open);
-    if (r.is === "done") {
-      answered[i] = r.answered;
-      const back = r.a && undoOf(r.answered);
-      if (back) made.push({ app: r.a!.appId, title: r.a!.title, action: back.action, input: back.input });
-      continue;
-    }
+    const back = r.a && undoOf(r.answered);
+    if (back) made.push({ app: r.a!.appId, title: r.a!.title, action: back.action, input: back.input });
+    if (r.is === "done") { answered[i] = r.answered; continue; }
     if (r.request) void refreshRequests().catch(() => {});
     const undo = undoFor(run, `Did part of “${job.title}”`);
-    end(run, { state: "stopped", at: i, said: stoppedWords(job, i, r.name, r.why, !!r.request, r.unsure), ...(r.request ? { request: r.request } : {}), ...(r.unsure ? { unsure: true } : {}), ...(undo ? { undo } : {}) }, r.request ? "shield" : "warn", true);
+    end(run, { state: "stopped", at: i, said: stoppedWords(job, i, r.name, r.why, !!r.request, r.unsure === true), ...(r.request ? { request: r.request } : {}), ...(r.unsure ? { unsure: r.unsure } : {}), ...(undo ? { undo } : {}) }, r.request ? "shield" : "warn", true);
     return;
   }
   // What only opened or asked is on screen; what ran an action may show nothing.

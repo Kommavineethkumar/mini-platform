@@ -35,7 +35,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
   const tone = !ended ? (v.state === "waits" ? "wait" : undefined) : gone ? "undone" : v.state === "done" ? "ok" : v.request ? "wait" : "bad";
   const line = v.state === "waits" ? `Step ${v.at + 1} of ${count} waits for your OK.${v.stopping ? " It stops after that." : ""}`
     : !ended ? (v.stopping ? "Stopping after this step…" : `Step ${v.at + 1} of ${count}`)
-    : gone ? "Taken back." : sure ? `Step ${v.at + 1} may have happened already. Do it again?` : underName(run.job, v.said ?? "");
+    : gone ? "Taken back." : sure ? v.unsure === "part" ? `Part of step ${v.at + 1} was done already. Do all of it again?` : `Step ${v.at + 1} may have happened already. Do it again?` : underName(run.job, v.said ?? "");
   const review = () => { const id = v.request; host.close(); if (id) reviewRequestId.value = id; };
   const undo = v.undo && !gone ? <Button size="sm" icon="undo" disabled={v.undo.state === "going"} onClick={v.undo.run}>{v.undo.word}</Button> : null;
   return (
@@ -59,7 +59,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
                 <span class="stp-dot" aria-hidden="true">{m === "going" ? <Spinner size={12} /> : said ? <Icon name={said.icon} size={12} /> : i + 1}</span>
                 {s.app ? <AppIcon src={api.iconUrl(s.app)} size={18} fallback={s.icon} /> : <Icon name={s.icon} size={16} />}
                 <span class="stp-step">{s.text}</span>
-                {said && (said.pill ? <Pill kind={said.pill}>{said.word}</Pill> : <span class={m === "ok" ? "sr-only" : "stp-word"}>{m === "bad" && v.unsure ? "Not sure" : said.word}</span>)}
+                {said && (said.pill ? <Pill kind={said.pill}>{said.word}</Pill> : <span class={m === "ok" ? "sr-only" : "stp-word"}>{m === "bad" && v.unsure ? (v.unsure === "part" ? "Part done" : "Not sure") : said.word}</span>)}
               </li>
             );
           })}

@@ -242,6 +242,17 @@ describe("while its steps are done", () => {
     expect(line()).toBe("Both steps are done.");
   });
 
+  it("stops at a recipe that did not finish, though it answered", async () => {
+    ACTIONS = [...ACTIONS, { ...ACTIONS[0], id: "recipes.run.v1", title: "Run a recipe", input: {} }];
+    await start(); await own([{ do: "run", action: "recipes.run.v1", input: {} }, add("Emma")]);
+    reply = () => ({ status: "ok", output: { status: "partial", summary: "It stopped part way.", undo: { action: "books.burn.v1", input: { id: "r" } } } });
+    await press();
+    expect([calls.length, line()]).toEqual([1, "Stopped at step 1 of 2, “Run a recipe”: It stopped part way. Step 2 was not started."]);
+    expect(button("Undo")).toBeTruthy();
+    await click("Try again from step 1");
+    expect([calls.length, line()]).toEqual([1, "Part of step 1 was done already. Do all of it again?"]);
+  });
+
   it("asks before it repeats a step that may have happened", async () => {
     await start(); await own([add("Dune"), add("Emma")]);
     reply = () => (calls.length === 2 ? Promise.reject(new Error("lost")) : undefined);
