@@ -127,6 +127,19 @@ describe("reattach", () => {
     expect(t.live()).toEqual([]); // the notice is gone
   });
 
+  it("a recording hears the output, a screen that starts over, and the end, and never what is typed", async () => {
+    const t = setup(), heard: string[] = [];
+    t.session.tap = { output: (b) => { heard.push(new TextDecoder().decode(b)); }, wipe: () => { heard.push("<wipe>"); }, resized: () => {}, over: (why) => { heard.push(`<${why}>`); } };
+    t.sock(0).open(); await flush();
+    t.sock(0).recv(bytes("one"));
+    t.type("hunter2\r");
+    t.sock(0).drop(); await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open(); await flush();
+    t.sock(1).recv(bytes("one two"));
+    t.session.dispose();
+    expect(heard).toEqual(["one", "<wipe>", "one two", "<closed>"]);
+  });
+
   it("an exit message does not trigger a reattach", async () => {
     const t = setup();
     t.sock(0).open();
