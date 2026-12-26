@@ -23,7 +23,7 @@ export function StylePicker({ words, taught, say }: { words: HeardWords; taught:
   };
   return (
     <div class="wx-panel">
-      <p class="sub">This happens on this device, the same way each time. Your exact words are kept until you close Mini, so you can go back to them.</p>
+      <p class="sub">This happens on this device, the same way each time. Where a text was changed, Undo brings back your exact words.</p>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
       <ul role="list" class="wx-styles" aria-label="Writing style for each app">{PLACES.map((p) => {
         const style = taught.now.styles[p], out = dictate(EXAMPLE[p], words, { style, lang: "en" });

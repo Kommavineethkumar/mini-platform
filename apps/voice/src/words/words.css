@@ -1,5 +1,5 @@
 /* "Words and snippets" (WordsPage.tsx), and the line under words that were dictated (ChangedLine.tsx). */
-.words-page { gap: var(--sp-3); }
+.voice .words-page { gap: var(--sp-3); container-type: inline-size; }
 .words-page .h2:focus { outline: none; }
 .wx-head-end { display: flex; align-items: center; gap: var(--sp-1); }
 .words-page h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -8,12 +8,11 @@
 /* Try it: what is said on top, what is written under it. */
 .voice .wx-try { display: grid; gap: var(--sp-2); }
 .wx-try-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); }
-.wx-said { position: relative; }
-.voice .wx-said:has(.wx-mic) textarea.inp { padding-inline-end: calc(var(--hit) + var(--sp-2)); }
-.wx-mic { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: var(--sp-1); }
-.wx-arrow { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); }
+.wx-said { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.wx-said > :first-child { flex: 1; min-width: 0; }
+.wx-arrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); }
 .wx-arrow > .sub { flex: none; }
-.wx-arrow > :last-child { min-width: 0; }
+.wx-arrow > :last-child { min-width: 0; max-width: 100%; }
 .wx-out { display: block; min-height: calc(2 * 1.5em + 2 * var(--sp-25)); box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wx-out.same { color: var(--muted); }
 
@@ -55,6 +54,13 @@
 .wx-hint { display: flex; align-items: center; gap: var(--sp-4); margin-top: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
 .wx-hint > div { flex: 1; min-width: 0; }
 .wx-hint b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+
+/* Too narrow for both boxes and the button in one row: the boxes go under each other. */
+@container (max-width: 420px) {
+  .voice .words-page .word-fixes > form > input { flex-basis: 100%; }
+  .voice .words-page .word-fixes > form > svg { display: none; }
+}
+.voice .words-page .word-fixes h4 { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 
 /* The words of what was just said, to press the wrong one. */
 .wx-teach { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
