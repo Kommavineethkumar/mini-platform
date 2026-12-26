@@ -74,7 +74,8 @@ export function useGridMotion(root: RefObject<HTMLElement | null>, drawn: Drawn)
   }
 
   useLayoutEffect(() => {
-    const was = before.current, now = last.current = drawn, box = root.current;
+    const was = before.current, now = drawn, box = root.current;
+    last.current = now;
     before.current = null;
     if (!was || !box) return;
     const cs = getComputedStyle(box), full = motionLevel() === "full";
