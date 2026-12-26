@@ -28,7 +28,9 @@ export interface Title {
   by?: string; from?: string; where?: string;
   year?: number; length?: Length; notes?: string;
   /** Where the person is: a season and episode, a chapter, or a page. */
-  season?: number; episode?: number; chapter?: number; page?: number; pages?: number;
+  season?: number; episode?: number; chapter?: number; page?: number;
+  /** How many there are in all: episodes in this season or podcast, chapters, pages. */
+  episodes?: number; chapters?: number; pages?: number;
   added: string; began?: string; ended?: string;
   /** Finished without reaching the end. */
   stopped?: true;
@@ -48,10 +50,12 @@ export const quoted = (name: string): string => `“${name}”`;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const oneOf = <T extends string>(all: readonly T[], v: unknown): v is T => all.includes(v as T);
 const upTo = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max;
-const COUNTS = [["season", EPISODE_MAX], ["episode", EPISODE_MAX], ["chapter", EPISODE_MAX], ["page", PAGE_MAX], ["pages", PAGE_MAX]] as const;
+const COUNTS = [["season", EPISODE_MAX], ["episode", EPISODE_MAX], ["episodes", EPISODE_MAX], ["chapter", EPISODE_MAX], ["chapters", EPISODE_MAX], ["page", PAGE_MAX], ["pages", PAGE_MAX]] as const;
 type Count = (typeof COUNTS)[number][0];
 /** What each kind counts. A film and a game are only begun and finished. */
-const COUNTED: Record<Kind, readonly Count[]> = { film: [], series: ["season", "episode"], book: ["chapter", "page", "pages"], podcast: ["episode"], game: [] };
+const COUNTED: Record<Kind, readonly Count[]> = { film: [], series: ["season", "episode", "episodes"], book: ["chapter", "chapters", "page", "pages"], podcast: ["episode", "episodes"], game: [] };
+/** The ends, not places anyone stands at. */
+const TOTALS: readonly Count[] = ["episodes", "chapters", "pages"];
 
 /** Takes away what does not belong to a title of this kind in this list. */
 function tidy(t: Title): Title {
@@ -85,7 +89,7 @@ export interface TitleFields {
   name?: unknown; kind?: unknown; by?: unknown; from?: unknown; where?: unknown; notes?: unknown;
   /** 0 takes a number away, and an empty text a text. */
   year?: unknown; length?: unknown;
-  season?: unknown; episode?: unknown; chapter?: unknown; page?: unknown; pages?: unknown;
+  season?: unknown; episode?: unknown; episodes?: unknown; chapter?: unknown; chapters?: unknown; page?: unknown; pages?: unknown;
   state?: unknown; added?: unknown; began?: unknown; ended?: unknown; stopped?: unknown; verdict?: unknown; before?: unknown;
 }
 
@@ -108,7 +112,7 @@ function choice<T extends string>(all: readonly T[], v: unknown, what: string): 
 }
 
 const TEXTS = [["by", LINE_MAX, "Who made it"], ["from", LINE_MAX, "Who told you"], ["where", LINE_MAX, "Where it is"]] as const;
-const COUNT_WORDS: Record<Count, string> = { season: "The season", episode: "The episode", chapter: "The chapter", page: "The page", pages: "The number of pages" };
+const COUNT_WORDS: Record<Count, string> = { season: "The season", episode: "The episode", episodes: "The number of episodes", chapter: "The chapter", chapters: "The number of chapters", page: "The page", pages: "The number of pages" };
 
 /** The fields given in `f`, checked, over `base`. A field left out keeps what it was; an empty one is taken away. */
 export function withFields(base: Title, f: TitleFields, today: string): Title {
@@ -135,6 +139,10 @@ export function withFields(base: Title, f: TitleFields, today: string): Title {
   }
   // A page and a chapter are two ways to say one thing: the one given last stands.
   if (given(f.chapter) && !given(f.page)) delete next.page; else if (given(f.page)) delete next.chapter;
+  // The next season has another number of episodes.
+  if (f.season !== undefined && f.episodes === undefined && next.season !== base.season) delete next.episodes;
+  if (next.episode && next.episodes && next.episode > next.episodes) throw problem(`Episode ${next.episode} is past the last one, ${next.episodes}. Check the two numbers.`);
+  if (next.chapter && next.chapters && next.chapter > next.chapters) throw problem(`Chapter ${next.chapter} is past the last one, ${next.chapters}. Check the two numbers.`);
   if (next.page && next.pages && next.page > next.pages) throw problem(`Page ${next.page} is past the last page, ${next.pages}. Check the two numbers.`);
   if (f.added !== undefined) next.added = pastDay(f.added, today, "the day you added it");
   if (f.began !== undefined) set("began", given(f.began) ? pastDay(f.began, today, "the day you started") : undefined);
@@ -171,7 +179,7 @@ export interface Move { on?: unknown; stopped?: unknown; verdict?: unknown; note
 
 /** Where somebody who begins stands. A film and a game have no such place. */
 const FIRST: Record<Kind, TitleFields> = { film: {}, series: { season: 1, episode: 1 }, book: { chapter: 1 }, podcast: { episode: 1 }, game: {} };
-const placed = (t: Title): boolean => COUNTED[t.kind].some((k) => k !== "pages" && t[k]);
+const placed = (t: Title): boolean => COUNTED[t.kind].some((k) => !TOTALS.includes(k) && t[k]);
 
 export function moveTo(t: Title, to: unknown, how: Move, today: string): Title {
   const state = choice(STATES, to, "The list"), day = given(how.on) ? pastDay(how.on, today, "the day") : undefined;
@@ -187,7 +195,7 @@ export function moveTo(t: Title, to: unknown, how: Move, today: string): Title {
   const at = nextSeason ? { season: nextSeason + 1, episode: 1 } : again ? { chapter: 0, page: 0, ...FIRST[t.kind] } : placed(t) ? {} : FIRST[t.kind];
   return withFields(t, { ...more, ...at, state, began: day ?? today, ...(again && t.ended ? { before: [...(t.before ?? []), t.ended] } : {}) }, today);
 }
-const placeOf = (t: Title): TitleFields => Object.fromEntries(COUNTED[t.kind].flatMap((k) => (k !== "pages" && t[k] ? [[k, t[k]]] : [])));
+const placeOf = (t: Title): TitleFields => Object.fromEntries(COUNTED[t.kind].flatMap((k) => (!TOTALS.includes(k) && t[k] ? [[k, t[k]]] : [])));
 
 /** One on: the next episode, chapter or page, or the first episode of the next season. */
 export function nextOne(t: Title, season: boolean, today: string): Title {
@@ -195,7 +203,11 @@ export function nextOne(t: Title, season: boolean, today: string): Title {
   if (t.state === "waiting") return moveTo(t, "underway", {}, today);
   if (!COUNTED[t.kind].length) throw problem(`A ${t.kind} has no episodes or pages. Mark ${quoted(t.name)} as finished when you are done.`, "conflict");
   if (season && t.kind === "series") return withFields(t, { season: (t.season ?? 1) + 1, episode: 1 }, today);
-  if (t.kind !== "book") return withFields(t, { episode: (t.episode ?? 0) + 1 }, today);
+  if (t.kind !== "book") {
+    if (t.episode && t.episode === t.episodes) throw problem(`Episode ${t.episode} is the last one${t.season ? ` of season ${t.season}` : ""}. ${t.kind === "series" ? "Go on to the next season, or mark" : "Mark"} ${quoted(t.name)} as finished.`, "conflict");
+    return withFields(t, { episode: (t.episode ?? 0) + 1 }, today);
+  }
+  if (!t.page && t.chapter && t.chapter === t.chapters) throw problem(`Chapter ${t.chapter} is the last one. Mark ${quoted(t.name)} as finished.`, "conflict");
   if (!t.page) return withFields(t, { chapter: (t.chapter ?? 0) + 1 }, today);
   if (t.page === t.pages) throw problem(`Page ${t.page} is the last one. Mark ${quoted(t.name)} as finished.`, "conflict");
   return withFields(t, { page: t.page + 1 }, today);

@@ -18,7 +18,7 @@ import type { NotFor } from "./notEaten";
 import { PlanDialog } from "./PlanDialog";
 import { ReadyDialog } from "./ReadyDialog";
 import { ThanksLine } from "./ThanksLine";
-import { counted, leftOutText } from "./sentences";
+import { atHomeText, counted, leftOutText } from "./sentences";
 import { capital } from "./shopping";
 import type { NeededMeal } from "./worker";
 
@@ -173,7 +173,7 @@ const about = (m: NeededMeal, list: string): string => {
 
 /** What goes on the list: what is new is ticked, what is there already says so and stays off unless the person wants it. */
 function ShopDialog({ plan, list, title, desk, showList, onClose }: { plan: WeekPlan; list: string; title: string; desk: Desk; showList: ToastExtra; onClose: () => void }) {
-  const [needs, setNeeds] = useState<{ meals: NeededMeal[]; leftOut: string[] } | null>(null), [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [needs, setNeeds] = useState<{ meals: NeededMeal[]; leftOut: string[]; atHome?: string[] } | null>(null), [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => {
     plan.needs().then((r) => { setNeeds(r); setChosen(new Set(r.meals.filter((m) => m.state === "new").map((m) => m.id))); }, (e: unknown) => setError(words(e)));
@@ -207,6 +207,7 @@ function ShopDialog({ plan, list, title, desk, showList, onClose }: { plan: Week
         )}
         {there.some((m) => chosen.has(m.id)) && <p class="muted">What was on the list for it is replaced, not doubled.</p>}
         {needs && needs.leftOut.length > 0 && chosen.size > 0 && <p class="muted">{leftOutText(needs.leftOut)}</p>}
+        {!!needs?.atHome?.length && chosen.size > 0 && <p class="muted">{atHomeText(needs.atHome)}</p>}
         <ErrorNote error={error} />
       </div>
     </Dialog>

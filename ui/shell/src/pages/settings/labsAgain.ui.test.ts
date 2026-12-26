@@ -12,6 +12,7 @@ const wait = () => act(async () => { await new Promise((done) => setTimeout(done
 
 it("opens the switch's group again when the same switch is asked for again, and leaves it alone when nothing was", async () => {
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
+  localStorage.setItem("mini.labs.view", "list");
   const root = document.body.appendChild(document.createElement("div"));
   const draw = async (rowAt: number) => {
     act(() => render(h(SettingsPage, { params: { section: "labs", row: labRowId("paper"), rowAt }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root));
