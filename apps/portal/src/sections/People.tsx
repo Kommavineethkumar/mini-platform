@@ -208,7 +208,7 @@ export function People() {
         more={(narrow && profiles) || (view !== "away" && emails.length > 1) ? [...(narrow && profiles ? [{ label: "Your profile", icon: "edit", onClick: () => setEditing(true) }] : []), ...((view !== "away" && emails.length > 1) ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : [])] : undefined} />
       <Panel shows={view}>
       {view === "away" && !guest ? (
-        <TimeAway res={time} now={time.now} people={people} teams={teams} onPerson={setOpenId} asked={s.nav.params.add ? s.nav.params.at ?? "1" : undefined} />
+        <TimeAway res={time} now={time.now} people={people} teams={teams} onPerson={(id) => setOpenId(people.find((p) => bare(p.userId) === id)?.userId ?? id)} asked={s.nav.params.add ? s.nav.params.at ?? "1" : undefined} />
       ) : view === "network" && hasChart ? (
         <Async res={visibleNet} rows={6} isEmpty={netEmpty}
           empty={net.data === null

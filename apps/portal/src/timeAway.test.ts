@@ -52,7 +52,8 @@ describe("words", () => {
     const say = (d: Days, h = 9) => awayWords(d, now(h));
     expect(say(days("2026-12-20", "2027-01-04"))).toBe("away until Mon, Jan 4");
     expect(say(days("2026-12-20", "2026-12-27"))).toBe("away until tomorrow");
-    expect(say(days("2026-12-26"))).toBe("away today");
+    expect([say(days("2026-12-26")), say(days("2026-12-24", "2026-12-26"), 15)]).toEqual(["away today", "away today"]);
+    expect(say(days("2026-12-26", "2026-12-26", { fromNoon: true }), 15)).toBe("away this afternoon");
     expect(say(days("2026-12-26", "2026-12-26", { fromNoon: true }))).toBe("away this afternoon");
     expect(say(days("2026-12-26", "2026-12-26", { untilNoon: true }))).toBe("away until midday");
     expect(say(days("2026-12-27"))).toBe("away tomorrow");

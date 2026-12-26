@@ -114,7 +114,7 @@ export function awayWords(a: Days, now: Date): string {
   const today = isoDay(now), tomorrow = addDays(today, 1);
   if (isNow(a, now)) {
     if (a.until !== today) return `away until ${a.untilNoon ? "midday on " : ""}${a.until === tomorrow ? "tomorrow" : dayWords(a.until, now)}`;
-    return a.untilNoon ? "away until midday" : halfNow(now) || (oneDay(a) && a.fromNoon) ? "away for the rest of today" : "away today";
+    return a.untilNoon ? "away until midday" : oneDay(a) && a.fromNoon ? "away this afternoon" : "away today";
   }
   if (!oneDay(a)) return `away ${a.from === tomorrow ? `from ${a.fromNoon ? "midday " : ""}tomorrow to ${shortDay(a.until, now)}${a.untilNoon ? " at midday" : ""}` : spanWords(a, now)}`;
   const half = part(a);

@@ -2,7 +2,7 @@
 
 /* ---- one line beside a person: the icon, then the words */
 .ta-line { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); min-width: 0; }
-.ta-line > svg { flex: none; margin-top: .22em; }
+.ta-line > svg { flex: none; margin-top: var(--sp-05); }
 .ta-line > span { min-width: 0; overflow-wrap: anywhere; }
 .ta-line b { font-weight: var(--fw-medium); color: var(--ink2); }
 /* in the list of people */
@@ -22,7 +22,7 @@
 
 /* ---- a day as a leaf of a calendar */
 .ta-leaf { flex: none; width: 40px; border-radius: var(--r-md); overflow: hidden; background: var(--raised); box-shadow: var(--card-shadow); text-align: center; line-height: 1; }
-.ta-leaf small { display: block; padding: var(--sp-05) 0 3px; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--muted); background: var(--fill2); }
+.ta-leaf small { display: block; padding: var(--sp-05) 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--muted); background: var(--fill2); }
 .ta-leaf b { display: block; padding: var(--sp-1) 0 var(--sp-15); font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--ink); font-variant-numeric: tabular-nums; }
 .ta-leaf[data-now] small { background: var(--progress-wash); color: var(--progress-ink); }
 
@@ -41,7 +41,7 @@
 /* ---- the team */
 .ta-today { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-size: var(--fs-body); }
 .ta-faces { display: flex; flex: none; padding-inline-start: var(--sp-15); }
-.ta-faces > span { margin-inline-start: calc(-1 * var(--sp-15)); border-radius: var(--r-round); box-shadow: 0 0 0 2px var(--ground); display: inline-flex; }
+.ta-faces > span { margin-inline-start: calc(-1 * var(--sp-15)); border-radius: var(--r-round); border: 2px solid var(--ground); display: inline-flex; }
 .ta-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ta-range { display: flex; align-items: center; gap: var(--sp-05); margin-inline-start: auto; font-size: var(--fs-body); }
 .ta-range > b { min-width: 9.5rem; text-align: center; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
@@ -66,7 +66,7 @@
 .ta-people { position: relative; list-style: none; margin: 0; padding: var(--sp-1) 0; }
 .ta-person { display: grid; grid-template-columns: var(--ta-name) minmax(0, 1fr); align-items: center; min-height: 44px; }
 .ta-person + .ta-person { border-top: 1px solid var(--hair-0); }
-.ta-who { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0 var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.ta-who { min-height: var(--hit); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0 var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
 .ta-who:hover { background: var(--hover); }
 .ta-bar { grid-row: 1; display: flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-width: 0; height: 28px; margin: 0 1px; padding: 0 var(--sp-1) 0 var(--sp-2); border: 1px solid color-mix(in srgb, var(--progress) 34%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--progress) 16%, var(--raised)); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; overflow: hidden; transition: background-color var(--dur-fast); }
 .ta-bar:hover { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
