@@ -8,12 +8,13 @@ import { useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Segmented } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Guide } from "./guide";
-import { KIND_LABEL, LANES, type Kind, type Person } from "./model";
+import { shapeLanes, type ShapeLane } from "./laneShape";
+import { KIND_LABEL, type Kind, type Person } from "./model";
 import {
   cardsOfSession, momentOfKind, PLAIN_WARMUP, SAVED_CARDS_PICKED, saveTemplate, savedOf, stepsFromGuide, stepsFromLanes,
   type SaveResult,
 } from "./saved";
-import { Ribbon, MiniBoard } from "./TemplateGallery";
+import { MiniBoard, OwnLanes, Ribbon } from "./TemplateGallery";
 import { LIMITS_TPL, MOMENT_LABEL, MOMENTS, minutesText, stepsOf, totalMinutes, type Moment } from "./templates";
 
 export const SAVE_TITLE = "Save as a template";
@@ -24,12 +25,14 @@ const FAILED = "The template was not saved. Check your connection and try again.
 /** The sheet's words for what became of a save. */
 export const saveProblemText = (r: SaveResult): string | null => (r.ok ? null : r.why === "read-only" ? READ_ONLY : FAILED);
 
-export function SaveTemplate({ title, kind, cards, guide, me, onClose, onSaved }: {
-  title: string; kind: Kind; cards: readonly { lane: string; text: string }[]; guide: Guide | null; me: Person;
+export function SaveTemplate({ title, kind, lanes, cards, guide, me, onClose, onSaved }: {
+  title: string; kind: Kind;
+  /** The session's own lanes; absent for those of its kind. */
+  lanes?: readonly ShapeLane[]; cards: readonly { lane: string; text: string }[]; guide: Guide | null; me: Person;
   onClose: () => void; onSaved: (name: string) => void;
 }) {
-  const all = useMemo(() => cardsOfSession(kind, cards).slice(0, LIMITS_TPL.cards), [kind, cards]);
-  const fromGuide = useMemo(() => (guide ? stepsFromGuide(kind, guide) : null), [kind, guide]);
+  const all = useMemo(() => cardsOfSession(kind, cards, lanes).slice(0, LIMITS_TPL.cards), [kind, cards, lanes]);
+  const fromGuide = useMemo(() => (guide ? stepsFromGuide(kind, guide, lanes) : null), [kind, guide, lanes]);
   const [name, setName] = useState(() => title.trim().slice(0, LIMITS_TPL.name));
   const [line, setLine] = useState("");
   const [moment, setMoment] = useState<Moment>(() => momentOfKind(kind));
@@ -40,7 +43,7 @@ export function SaveTemplate({ title, kind, cards, guide, me, onClose, onSaved }
   const [saved, setSaved] = useState(false);
 
   const warmup = (keepSteps ? fromGuide?.warmup : null) ?? PLAIN_WARMUP;
-  const work = keepSteps && fromGuide && fromGuide.steps.length > 0 ? fromGuide.steps : stepsFromLanes(kind);
+  const work = keepSteps && fromGuide && fromGuide.steps.length > 0 ? fromGuide.steps : stepsFromLanes(kind, lanes);
   const steps = useMemo(() => stepsOf({ warmup, steps: work }), [warmup, work]);
   const picked = all.filter((_, i) => kept.has(i));
   const named = name.trim();
@@ -48,7 +51,7 @@ export function SaveTemplate({ title, kind, cards, guide, me, onClose, onSaved }
 
   const save = async () => {
     if (named === "" || busy || saved) return;
-    const { entry, problem: why } = savedOf({ name: named, line, kind, moment, warmup, steps: work, cards: picked }, me, Date.now());
+    const { entry, problem: why } = savedOf({ name: named, line, kind, moment, lanes, warmup, steps: work, cards: picked }, me, Date.now());
     if (!entry) { setProblem(why); return; }
     setBusy(true);
     setProblem(null);
@@ -62,7 +65,7 @@ export function SaveTemplate({ title, kind, cards, guide, me, onClose, onSaved }
       class="creative-templates" width={720} onClose={busy ? undefined : onClose}>
       {saved ? (
         <div class="tpl-saved" role="status">
-          <MiniBoard template={{ kind, cards: picked }} lit={-1} />
+          <MiniBoard template={{ kind, lanes, cards: picked }} lit={-1} />
           <p>{`“${named}” is saved. It's in the gallery under Made here.`}</p>
           <div class="tpl-setup-foot"><span class="grow" /><Button kind="primary" onClick={onClose}>Done</Button></div>
         </div>
@@ -70,8 +73,9 @@ export function SaveTemplate({ title, kind, cards, guide, me, onClose, onSaved }
         <div class={`tpl-setup tpl-save ${kind}`}>
           <div class="tpl-setup-body">
             <div class="tpl-setup-look">
-              <MiniBoard template={{ kind, cards: picked }} lit={-1} />
+              <MiniBoard template={{ kind, lanes, cards: picked }} lit={-1} />
               <Ribbon steps={steps} lit={-1} />
+              <OwnLanes template={{ lanes }} />
               <p class="tpl-setup-line muted">{`${KIND_LABEL[kind]} · ${minutesText(totalMinutes(steps))} · ${steps.length} steps`}</p>
             </div>
             <div class="tpl-setup-form">
@@ -98,7 +102,7 @@ export function SaveTemplate({ title, kind, cards, guide, me, onClose, onSaved }
                   <legend class="tpl-label">Cards to start with</legend>
                   {all.map((c, i) => (
                     <Checkbox key={i} checked={kept.has(i)} onChange={(on) => toggle(i, on)} label={c.text}
-                      sub={LANES[kind].find((l) => l.id === c.lane)?.title} />
+                      sub={shapeLanes(kind, lanes).find((l) => l.id === c.lane)?.title} />
                   ))}
                 </fieldset>
               )}

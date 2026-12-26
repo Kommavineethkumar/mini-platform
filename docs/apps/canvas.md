@@ -55,6 +55,26 @@ Sticky notes are saved empty unless you tick `Keep the words on sticky notes`, s
 
 They are kept in the room `canvas.layouts` of the workspace or project, one entry per layout: `{v: 1, title, by, at, top, shapes}`.
 
+### Parts: draw once, use everywhere
+
+A part is something you use again and again: a button, a card, a header. One frame is its original, and every linked copy of it follows, on this board and on every other board of the workspace or project.
+
+**Make one.** Select a frame or a few shapes and press `Mod+Alt+K`, or choose `Make a part…` in the command menu, in the right-click menu under `More…`, or in the `Parts` panel. The dialog shows it, asks for a name and says who can use it. A frame becomes the original as it is; loose shapes get a see-through frame round them, which is no slide. Cards that show something of another app, code and timelines stay on the board, and the dialog says how many.
+
+**Find and place one.** `More` > `Parts` opens the library beside the board: each part as a small picture, with its name and how many of it are on this board. With more than four there is a search over names and over the words inside. Press a part to put a copy in the middle of the view, or drag it to where it goes. The arrow keys go from one to the next and `Enter` places it. Duplicate, copy and paste, and dragging with `Alt` make linked copies too, of the original or of a copy. Layers and Parts stand in the same place, so opening one puts the other away.
+
+**Edit the original.** Change anything in it: words, colours, places, sizes, what it holds. Copies on the open board follow a moment later, for everyone; copies on another board follow when somebody who can edit opens it. Following is no step of `Undo`. `Edit original` on a copy goes to its original, on whichever board it is.
+
+**Change one copy.** Double-click its words to type others, or hold `Mod` and click a piece to pick it and give it another colour, outline or text style. `Delete` hides a piece. What you change stays when the original changes; all else keeps following. The bar under a selected copy says how many changes it has and has `Reset` for all of them; the `Parts` panel lists them, each with its own reset. Where things stand in a copy is the original's to say, so dragging a piece or resizing a copy does nothing but tell you so. Nothing is dropped into a copy.
+
+**Detach.** `Detach copy` (in the bar, the panel and the command menu) makes a copy plain shapes, as they look now. `Make this the original` lets a copy take over: the others follow it, and the one before becomes a copy.
+
+On the board a part has its name in the accent colour, with a diamond before it: filled for the original, in outline for a copy. `Rename` in the library and naming the original's frame are the same thing. Deleting a part takes it off the list for everyone, with `Undo`, and leaves the copies as they are. Deleting the original's frame leaves the part in the library: `Edit original` then puts an original on that board again, or, where copies of it stand, `Make this the original` on one of them does. A part inside a part works; one that would end up inside itself is left out.
+
+A place keeps at most 100 parts, each of up to 150 shapes and 30 KB. You need to be online to make, rename or delete one; copies can be placed offline. People who can only look see the library and cannot place.
+
+They are kept in the room `canvas.parts` of the workspace or project, one entry a part: `{v: 1, title, by, at, home: {board, shape}, uses, top, shapes}`. On the board the original's frame carries `part: {v: 1, key, name}`, a copy's `part: {v: 1, key, copy: true}`, and each shape in a copy `piece: {of, b}`: which shape of the original it is, and its words and colours when it last followed. A Canvas that does not know these fields keeps them and shows plain shapes. A board saved to a file leaves them out.
+
 ### More boards
 
 Beside the board of the workspace or project you can have boards of your own: New board in the More menu, or the plus on Canvas's row in Mini's sidebar (`src/boards.ts`, `src/useBoards.ts`). Each has a row there, and a name you change in the header or with Rename… in the row's menu. They are kept on this device and shared with nobody. Delete board offers Undo for ten seconds, then empties the board. A board made with Copy is on the same list. Comments, chat, review and the pin are for the shared board only. At most 100 boards are kept per workspace.

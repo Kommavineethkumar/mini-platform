@@ -82,6 +82,8 @@ export function dateText(day: string, today: string): string {
   const [y, m, d] = parts(day);
   return sayDate(d, MONTHS[m - 1] ?? "", y === parts(today)[0] ? undefined : y, WEEKDAYS[weekdayOf(day)]);
 }
+/** "14 Mar", with its year when that is not this one. */
+export const shortText = (day: string, today: string): string => { const [y, m, d] = parts(day); return sayDate(d, (MONTHS[m - 1] ?? "").slice(0, 3), y === parts(today)[0] ? undefined : y); };
 /** "5 pm", "5:30 pm". */
 export function timeText(time: string): string {
   const h = Number(time.slice(0, 2)), m = time.slice(3);

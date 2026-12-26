@@ -1,5 +1,6 @@
 // Backlog search and chip filters: plain helpers so the view stays small and the rules are testable.
 import type { Row } from "./core";
+import { dueOf, IMPORTANCE } from "./planweek/planWeekModel";
 
 /** True when the row's title or expected output contains every word of the query (case-insensitive). */
 export function matchesQuery(row: Row, query: string): boolean {
@@ -31,15 +32,18 @@ export function isNew(row: Row, now = Date.now()): boolean {
   return Number.isFinite(created) && now - created >= 0 && now - created < DAY_MS;
 }
 
-export const SORTS = ["Newest", "Shortest", "Lowest energy"] as const;
+export const SORTS = ["Newest", "Date", "Matters most", "Shortest", "Lowest energy"] as const;
 export type BacklogSort = typeof SORTS[number];
 const ENERGY_RANK: Record<string, number> = { Low: 0, Medium: 1, High: 2 };
-/** A sorted copy: newest added first, fewest minutes first, or lowest energy first (ties keep newest first). */
+const rank = (row: Row) => { const at = (IMPORTANCE as readonly unknown[]).indexOf(row.importance); return at < 0 ? IMPORTANCE.length : at; };
+/** A sorted copy: newest added first, soonest date first, what matters most first, fewest minutes first, or lowest energy first (ties keep newest first). */
 export function sortBacklog(rows: Row[], sort: BacklogSort): Row[] {
   const created = (row: Row) => Date.parse(String(row.createdAt ?? "")) || 0;
   const newest = (a: Row, b: Row) => created(b) - created(a);
   const byKey: Record<BacklogSort, (a: Row, b: Row) => number> = {
     Newest: newest,
+    Date: (a, b) => (dueOf(a) || "9999").localeCompare(dueOf(b) || "9999") || newest(a, b),
+    "Matters most": (a, b) => rank(a) - rank(b) || newest(a, b),
     Shortest: (a, b) => (Number(a.minutes) || 0) - (Number(b.minutes) || 0) || newest(a, b),
     "Lowest energy": (a, b) => (ENERGY_RANK[String(a.energy)] ?? 1) - (ENERGY_RANK[String(b.energy)] ?? 1) || newest(a, b),
   };
