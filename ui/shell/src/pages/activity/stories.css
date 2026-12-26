@@ -37,6 +37,7 @@
 .act-steps ol { position: relative; }
 .act-steps ol::before { content: ""; position: absolute; inset-block: var(--sp-4); inset-inline-start: calc(15px - .5px); width: 1px; background: var(--hair2); }
 .act-step { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto auto; align-items: center; column-gap: var(--sp-3); width: 100%; min-height: var(--hit); padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.act-step > * { grid-row: 1; }
 .act-step:hover { background: var(--hover); }
 .act-step[aria-current="true"] { background: var(--sel); }
 .act-step-dot { position: relative; justify-self: center; display: grid; place-items: center; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--faint); color: var(--on-accent); }
@@ -63,7 +64,7 @@ li[data-tone="failed"] .act-step-dot { background: linear-gradient(var(--danger-
   .act-step { grid-template-columns: 32px minmax(0, 1fr) auto; }
   .act-step-app { display: none; }
   .act-step-r { grid-column: 2; grid-row: 2; }
-  .act-step-when { grid-column: 3; grid-row: 1; }
+  .act-step-when { grid-column: 3; }
 }
 @media (forced-colors: active) {
   .act-strip i { background: CanvasText; }
