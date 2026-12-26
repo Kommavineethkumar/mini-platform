@@ -239,6 +239,8 @@ function BreakDial(props: { until: number; minutes: number; onEnd: () => void })
 
 /** The name of a length that was given none. */
 const nameOf = (minutes: number): string => `${minutes} min block`;
+/** The list with one more: in its place where the lengths go from short to long, else at the end. */
+const withLength = (list: readonly Preset[], p: Preset): Preset[] => { const next = [...list, p]; return list.every((x, i) => !i || (list[i - 1]?.minutes ?? 0) <= x.minutes) ? next.sort((a, b) => a.minutes - b.minutes) : next; };
 const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= BLOCK_MIN && n <= BLOCK_MAX; };
 
 /** `until`: the block ends when the time planned for a task does, for as long as `title` is still the intention. Choosing a length drops it. */
@@ -379,7 +381,7 @@ export function App() {
     const name = submittedName.trim() || nameOf(minutes);
     const choiceAtSave = presetChoiceRevision.current;
     const added = { title: name, minutes };
-    const next = [...presets, added];
+    const next = withLength(presets, added);
     savePresetFlight.current = version;
     setSavingPresetAt(version);
     try {
@@ -408,7 +410,7 @@ export function App() {
   /** The length typed for this block, offered with the others from now on. */
   const keepLength = (minutes: number) => {
     const added = { title: nameOf(minutes), minutes };
-    void changePresets([...presets, added], `${minutes} minutes is one of your lengths now.`).then((kept) => { if (kept && alive.current && currentDrafts.current.get(draftWorkspace)?.once === minutes) { presetChoiceRevision.current++; updateDraft({ chosen: added, once: undefined }); card.current?.querySelector<HTMLElement>(".cta")?.focus(); } });
+    void changePresets(withLength(presets, added), `${minutes} minutes is one of your lengths now.`).then((kept) => { if (kept && alive.current && currentDrafts.current.get(draftWorkspace)?.once === minutes) { presetChoiceRevision.current++; updateDraft({ chosen: added, once: undefined }); card.current?.querySelector<HTMLElement>(".cta")?.focus(); } });
   };
   /** A length taken off or put back in the list under the preset fields. True once it is saved. */
   async function changePresets(next: Preset[], said: string): Promise<boolean> {
@@ -1051,10 +1053,10 @@ export function App() {
       {composing && from && <FromLine origin={from} beside={title} onProblem={setError} onRemove={() => { forget(); intentionInput.current?.focus(); }} />}
       {composing && presets.length > 0 && <Durations presets={presets} index={minutesPlanned === null ? index : -1} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p, once: undefined, until: undefined }); }}
         once={{ minutes: minutesPlanned === null ? once : undefined, onSet: n => { presetChoiceRevision.current++; updateDraft({ once: n, until: undefined }); }, onStart: () => card.current?.querySelector<HTMLElement>(".cta")?.focus() }} />}
-      {composing && once !== undefined && minutesPlanned === null && presetStatus === "loaded" && !presets.some(p => p.minutes === once) && <button type="button" class="sec-btn quiet keep-length" title="Offers this length with the others from now on" disabled={starting || savingPreset} onClick={() => keepLength(once)}><Icon name="plus" size={12} />Keep {once}m with the lengths</button>}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} />Add to plan</button>
         : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : breath ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+      {composing && once !== undefined && minutesPlanned === null && presetStatus === "loaded" && !presets.some(p => p.minutes === once) && <button type="button" class="sec-btn quiet keep-length" title="Offers this length with the others from now on" disabled={starting || savingPreset} onClick={() => keepLength(once)}><Icon name="plus" size={12} />Keep {once}m with the lengths</button>}
       <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       {/* One place speaks for the schedule: what was planned for now, with the next event in it, or that event alone. */}
       {now.event && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}

@@ -13,5 +13,5 @@ it("reads a length at the end of a line, in the ways people write one", () => {
   expect(said("Piano one hour")).toEqual(["Piano", 60]);
 });
 it("leaves a line alone that says none, or one that no block can have", () => {
-  for (const line of ["Write the report", "45 min", "Chapter 12", "Fix 5 min bug", "Stretch 5 min", "Plan 300 minutes", "Half an hour", ""]) expect(lengthSaid(line)).toBeNull();
+  for (const line of ["Write the report", "45 min", "Chapter 12", "Fix 5 min bug", "Stretch 5 min", "Plan 300 minutes", "Half an hour", "1 h 30 min", ""]) expect(lengthSaid(line)).toBeNull();
 });

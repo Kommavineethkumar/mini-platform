@@ -112,7 +112,7 @@ it("keeps a length typed for one block with one press, and it stays chosen", asy
   await mount();
   await press(other()); await type("40"); await key("Enter");
   await press(el(".keep-length"));
-  expect((host.store().get("focus.presets") as { minutes: number }[]).map(p => p.minutes)).toEqual([15, 25, 50, 60, 40]);
+  expect((host.store().get("focus.presets") as { minutes: number }[]).map(p => p.minutes)).toEqual([15, 25, 40, 50, 60]);
   expect(root.querySelector(".keep-length")).toBeNull();
   expect(cta().textContent).toBe("Start 40m focus");
   expect(document.activeElement).toBe(cta());

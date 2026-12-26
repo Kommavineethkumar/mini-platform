@@ -59,7 +59,7 @@ it("says how many more blocks it needs, and counts one that just finished", asyn
   save(enough().slice(0, 7));
   await mount();
   expect(section()?.textContent).toContain("This needs 8 finished blocks on 4 different days. 1 more to go.");
-  await press("Start 50m focus");
+  await press("Start 60m focus");
   expect(section()).toBeNull();
   vi.setSystemTime(NOW.getTime() + 20 * MIN);
   await press("Finish early");

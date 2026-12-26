@@ -595,7 +595,7 @@ it("keeps a typed preset private until saving can build on a verified list", asy
   await act(() => { save.click(); save.click(); });
   expect(writes()).toEqual([{ name: "focus.presets.save.v1", input: {
     expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
-    presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
+    presets: [{ title: "My new preset", minutes: 25 }, { title: "Deep work", minutes: 50 }],
   } }]);
 });
 
@@ -619,7 +619,7 @@ it("preserves the custom preset if another view changed the saved list", async (
   expect(requests()).toHaveLength(1);
   await act(() => { save().click(); });
   expect(requests()[1]?.input).toEqual({
-    presets: [{ title: "Other view", minutes: 30 }, { title: "Keep my draft", minutes: 25 }],
+    presets: [{ title: "Keep my draft", minutes: 25 }, { title: "Other view", minutes: 30 }],
     expectedPresets: [{ title: "Other view", minutes: 30 }], expectedWorkspace: "local:one",
   });
 });
@@ -663,7 +663,7 @@ it("saves only a finished custom preset name", async () => {
     save.click();
   });
   expect(saves()).toEqual([{ name: "focus.presets.save.v1", input: {
-    presets: [{ title: "Deep work", minutes: 50 }, { title: "執筆時間", minutes: 45 }],
+    presets: [{ title: "執筆時間", minutes: 45 }, { title: "Deep work", minutes: 50 }],
     expectedPresets: [{ title: "Deep work", minutes: 50 }], expectedWorkspace: "local:one",
   } }]);
   await vi.waitFor(() => expect(host.querySelector(".setup .cta")?.textContent).toContain("Start 45m focus"));

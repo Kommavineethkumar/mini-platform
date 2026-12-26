@@ -38,6 +38,7 @@ it("takes a saved length off, and Undo puts it back where it stood and picked as
   expect(document.activeElement).toBe(button("Remove Wrting, 40 minutes"));
 });
 
+const shortToLong = (l: { title: string; minutes: number }[]) => [...l].sort((a, b) => a.minutes - b.minutes);
 it("saves a length with Enter from either field, and goes to the one that is wrong", async () => {
   await mount();
   const name = root.querySelector<HTMLInputElement>(".custom-row label:not(.mins) input"), mins = root.querySelector<HTMLInputElement>(".custom-row .mins input");
@@ -52,11 +53,11 @@ it("saves a length with Enter from either field, and goes to the one that is wro
   await enter({ isComposing: true });
   expect(host.store().get(KEY)).toEqual(SAVED);
   await enter();
-  expect(host.store().get(KEY)).toEqual([...SAVED, { title: "Reading", minutes: 45 }]);
+  expect(host.store().get(KEY)).toEqual(shortToLong([...SAVED, { title: "Reading", minutes: 45 }]));
   expect(button("Start 45m focus")).toBeDefined();
   // A name is for those who want one.
   await write(mins, "10"); await enter();
-  expect(host.store().get(KEY)).toEqual([...SAVED, { title: "Reading", minutes: 45 }, { title: "10 min block", minutes: 10 }]);
+  expect(host.store().get(KEY)).toEqual(shortToLong([...SAVED, { title: "Reading", minutes: 45 }, { title: "10 min block", minutes: 10 }]));
 });
 
 it("starts with four lengths in plain words, each under Add or remove a length", async () => {

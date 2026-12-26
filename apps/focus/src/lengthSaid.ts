@@ -15,12 +15,15 @@ const FORMS: readonly [RegExp, (m: RegExpExecArray) => number][] = [
   [new RegExp(`${FOR}(?:an|one)\\s+hour$`, "i"), () => 60],
 ];
 
+/** What is left of a line that is a length and nothing else, like "1 h 30 min". */
+const ONLY_LENGTH = /^(?:half|for|\d+(?:[.,]\d+)?\s?(?:h(?:ours?|rs?)?)?)$/i;
+
 /** What a line says of its length; null for one that says none, or one that no block can have. */
 export function lengthSaid(line: string): Said | null {
   const text = line.trim();
   for (const [form, minutesOf] of FORMS) {
     const m = form.exec(text), title = m && text.slice(0, m.index).trim(), minutes = m ? minutesOf(m) : 0;
-    if (title) return minutes >= BLOCK_MIN && minutes <= BLOCK_MAX ? { title, minutes } : null;
+    if (title && !ONLY_LENGTH.test(title)) return minutes >= BLOCK_MIN && minutes <= BLOCK_MAX ? { title, minutes } : null;
   }
   return null;
 }
