@@ -6,7 +6,7 @@
 
 /* ---------------------------------------------------------------- head */
 .bi-cal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
-.bi-cal-nav { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin-inline-start: calc(-1 * var(--sp-1)); }
+.bi-cal-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; margin-inline-start: calc(-1 * var(--sp-1)); }
 .bills .bi-cal-nav h2 { min-width: 5.5em; font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
 .bi-cal-nav > .btn { margin-inline-start: var(--sp-2); }
 .bi-cal-sum { min-height: 1.5em; font-variant-numeric: tabular-nums; }
@@ -15,18 +15,19 @@
 .bi-cal-earlier { color: var(--warn-ink); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the grid */
-.bi-grid { display: grid; gap: var(--sp-1); min-width: 0; }
+.bi-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; }
 .bi-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, .8fr); gap: var(--sp-1); }
 .bi-week > * { min-width: 0; }
+.bi-week > :has(> .bi-day) { display: grid; }
 .bi-week-names { padding-bottom: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .bi-week-names > * { padding-inline-start: var(--sp-15); }
 .bi-week > .bi-week-sum { padding: var(--sp-15) var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .bi-week-names > .bi-week-sum { padding-block: 0; color: inherit; font-size: inherit; }
 .bi-week-word, .bi-day-short { display: none; }
-.bi-day { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 100%; height: 100%; min-height: 112px; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: var(--c-card-c, var(--raised)); color: var(--ink); font: inherit; font-size: var(--fs-meta); text-align: start; cursor: default; }
+.bi-day { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 100%; min-height: 112px; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: var(--c-card-c, var(--raised)); color: var(--ink); font: inherit; font-size: var(--fs-meta); text-align: start; cursor: default; }
 .bi-day::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw) var(--hair); pointer-events: none; }
 .bi-day:hover::after { background: var(--hover); }
-.bi-day[data-on]::after { box-shadow: inset 0 0 0 2px var(--accent); }
+.bi-day[data-on]::after { box-shadow: inset 0 0 0 var(--bw-strong) var(--accent); }
 .bi-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bi-day-n { align-self: flex-start; min-width: 1.7em; box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-pill); font-size: var(--fs-sm); line-height: 1.7; text-align: center; }
 /* Today is a filled number: a shape, not a colour alone. */
@@ -40,7 +41,7 @@
 .bi-chip .mini-kind svg { width: 12px; height: 12px; }
 .bi-chip-name, .bi-chip-amount, .bi-chip-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-chip-name { font-weight: var(--fw-medium); }
-.bi-chip-cost { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); min-width: 0; }
+.bi-chip-cost { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1); min-width: 0; }
 .bi-chip-state { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); }
 .bi-chip[data-look="paid"] { color: var(--muted); }
 .bi-chip[data-look="paid"] .bi-chip-state { color: var(--ok-ink); }

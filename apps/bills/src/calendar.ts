@@ -38,7 +38,7 @@ export function stepDay(key: string, day: string, first: number, o: { rtl?: bool
 /** The months one can go to: from the first one anything is known of, to two years from now. */
 export const boundsOf = (since: string | undefined, today: string): { first: string; last: string } => {
   const now = monthOf(today), from = since ? monthOf(since) : now;
-  return { first: from < now ? from : now, last: addMonths(now, AHEAD_MONTHS) };
+  return { first: [from, now].sort()[0] ?? now, last: addMonths(now, AHEAD_MONTHS) };
 };
 export const within = (day: string, { first, last }: { first: string; last: string }): string => (day < `${first}-01` ? `${first}-01` : day > lastDayOf(last) ? lastDayOf(last) : day);
 

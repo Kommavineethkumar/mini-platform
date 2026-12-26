@@ -43,6 +43,8 @@ export function useCalendar(on: boolean, today: string, version: number): Calend
     bills.call("bills.payments.v1", { from: `${month}-01`, to: lastDayOf(month), byDueDay: true }).then((data) => { if (live) { setRead({ month, data }); setSince(data.since); setError(""); } }, (e) => { if (live) setError(explain(e)); });
     return () => { live = false; };
   }, [on, month, today, version, tries]);
+  // Another workspace has other bills: nothing of the last one stays.
+  useEffect(() => { if (!version) { setPlace(null); setRead(null); setSince(undefined); setError(""); } }, [version]);
   const bounds = boundsOf(since, today);
   return {
     month, day, at, today, first: homeWeek().first, bounds, error, data: read?.month === month ? read.data : null,

@@ -11,7 +11,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [See one bill](#see-one-bill) | Returns one bill with its past payments, the prices it has had and what it has cost this year. | Reads |
 | [See the next 12 months](#see-the-next-12-months) | Returns this month and the eleven after it, each with its total and its bills. | Reads |
 | [See payments between two days](#see-payments-between-two-days) | Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. | Reads |
-| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find. | Reads |
+| [Name bills for a link](#name-bills-for-a-link) | For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. | Reads |
 | [Export the bills](#export-the-bills) | Returns every bill as a file: csv for a spreadsheet, which bills.import.v1 reads back exactly, or ics for a calendar, where each bill repeats as it is paid. | Reads |
 | [Check a list of bills before importing](#check-a-list-of-bills-before-importing) | Says what importing a CSV file would add, which bills are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -28,7 +28,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [A price page changed](#a-price-page-changed) | For the Browser only: says that a page linked to a bill changed, so its prices are read again. | Changes |
 | [Use a cancelled bill again](#use-a-cancelled-bill-again) | Puts a bill that was marked as cancelled back in the list, with its old price and dates. | Changes |
 | [Delete a bill](#delete-a-bill) | Deletes a bill with its history, for one that was added by mistake. | Changes |
-| [Take back the last change to a bill](#take-back-the-last-change-to-a-bill) | Puts a bill back as it was before its last change, or brings back one that was deleted. | Changes |
+| [Take back a change to a bill](#take-back-a-change-to-a-bill) | Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Put a payment into Spending](#put-a-payment-into-spending) | Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. | Changes |
 | [Turn the morning reminder for bills on or off](#turn-the-morning-reminder-for-bills-on-or-off) | Turns Bills' own morning reminder on or off, and sets its time. | Changes |
@@ -313,7 +313,7 @@ It takes nothing.
 
 `bills.payments.v1`
 
-Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month. For what is left of the month's money, use spending.overview.v1.
+Lists the payments of all bills between two days, past ones too, with a sum of what is paid, what waits to be paid and what is still coming. A payment made by hand counts on the day it was paid. Use this when they ask which bills they paid in a month, and with byDueDay when they ask what is due in a month day by day, what each day comes to and what is left to pay. For what is left of the month's money, use spending.overview.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -327,6 +327,7 @@ const out = await ctx.invoke("bills.payments.v1", { from: "…", to: "…" });
 | --- | --- | --- |
 | `from` (needed) | string | First day, like 2026-12-01. |
 | `to` (needed) | string | Last day, included. At most 400 days in all. |
+| `byDueDay` | boolean | true puts each payment on the day it is due, as the calendar in Bills does, and adds days, marks, earlier and since. A bill that pays itself then still counts as coming on its own day. |
 
 **What comes back**
 
@@ -338,19 +339,39 @@ const out = await ctx.invoke("bills.payments.v1", { from: "…", to: "…" });
 | `payments[].id` | string | The bill's id. |
 | `payments[].name` | string |  |
 | `payments[].date` | string | The payment's own day. |
-| `payments[].day` | string | The day it counts on: the one it was paid on, else its own. |
+| `payments[].day` | string | The day it counts on: the one it was paid on, else its own. With byDueDay always its own. |
 | `payments[].amount` | number |  |
 | `payments[].estimated` | boolean | The amount is an estimate, because the bill changes each time. |
 | `payments[].state` | "paid", "waiting", "coming" | waiting: its day has come, and it is not marked as paid. |
+| `payments[].payMyself` | boolean | With byDueDay: the person pays it by hand and marks it, with bills.paid.v1. |
+| `payments[].paidOn` | string | With byDueDay: the day it was marked as paid. |
 | `paid` | number | Sum. |
 | `waiting` | number | Sum. |
 | `coming` | number | Sum. |
+| `days` | list of objects | With byDueDay: the days that have a payment, in order. |
+| `days[].day` | string |  |
+| `days[].count` | integer | Payments due that day. |
+| `days[].amount` | number | What they come to. |
+| `days[].left` | number | What of it is not paid yet. |
+| `days[].estimated` | boolean | The amount is an estimate, because a bill changes each time. |
+| `marks` | list of objects | With byDueDay: days to know about that are no payments. |
+| `marks[].day` | string |  |
+| `marks[].kind` | "trial-ends", "last-day-to-cancel" |  |
+| `marks[].id` | string | The bill's id. |
+| `marks[].name` | string |  |
+| `marks[].payment` | string | The day of the payment it is about. |
+| `earlier` | object | With byDueDay, when today is one of the days: payments from before them that still wait. They are not in the sums. |
+| `earlier.count` | integer |  |
+| `earlier.amount` | number |  |
+| `earlier.estimated` | boolean | The amount is an estimate, because a bill changes each time. |
+| `earlier.first` | string | The day of the oldest. |
+| `since` | string | With byDueDay: the first day the bills are counted from. Bills knows no payment before it. |
 
 ## Name bills for a link
 
 `bills.linked.items.v1`
 
-For links between items of different apps: what the bills with these keys are called, or which bills a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1.
+For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1, or bills.team.v1 for the team's.
 
 **Changes nothing. Nobody is asked.**
 
@@ -1311,11 +1332,11 @@ const out = await ctx.invoke("bills.delete.v1", {});
 | `spending` | string | What became of the entries written into Spending, when there were any. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 
-## Take back the last change to a bill
+## Take back a change to a bill
 
 `bills.restore.v1`
 
-Puts a bill back as it was before its last change, or brings back one that was deleted.
+Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. It is refused when the bill was changed again since.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -1329,6 +1350,7 @@ const out = await ctx.invoke("bills.restore.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `id` (needed) | string | The bill's id, when you have it from another answer. |
 | `change` | integer | The number of the change, from the answer that made it. |
+| `again` | boolean | Make the change again after it was taken back. Only as the undo of that take-back gives it. |
 
 **What comes back**
 
@@ -1338,6 +1360,7 @@ const out = await ctx.invoke("bills.restore.v1", { id: "<its id>" });
 | `name` | string |  |
 | `message` | string |  |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
+| `undo` | object | How to take this back: run this action with this input. |
 
 ## Change the currency
 

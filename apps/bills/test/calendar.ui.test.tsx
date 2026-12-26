@@ -55,6 +55,7 @@ beforeEach(async () => {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: (q.includes("860") || q.includes("1080")) && wide, addEventListener() {}, removeEventListener() {} }));
   await run("bills.currency.set.v1", { currency: "INR" });
   boxes();
+  vi.stubGlobal("miniHome", { country: "GB", dates: "en-GB", numbers: "en-GB", first: 1, off: [6, 7] });
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -84,7 +85,13 @@ describe("the calendar of bills", () => {
     expect(day("2026-12-28").querySelector(".bi-day-more")?.textContent).toBe("1 more");
     expect(day("2026-12-24").getAttribute("aria-current")).toBe("date");
     expect([...root.querySelectorAll(".bi-week-sum:not([data-none])")].map((e) => e.textContent)).toEqual(["Week", "Week total ₹25,000", "Week total about ₹498"]);
-    expect(root.querySelectorAll('[role="grid"] [role="columnheader"]')).toHaveLength(8);
+    const names = () => [...root.querySelectorAll('[role="grid"] [role="columnheader"]')].map(nameOf);
+    expect(names()).toHaveLength(8);
+    expect(names()[0]).toBe("Monday");
+    // Where the week begins on Sunday, so does the grid.
+    vi.stubGlobal("miniHome", { country: "US", dates: "en-US", numbers: "en-US", first: 7, off: [6, 7] });
+    await press("Next month");
+    expect(names()[0]).toBe("Sunday");
   });
 
   it("is one Tab stop that the arrows move by day, week and month, also into the next month", async () => {

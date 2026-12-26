@@ -68,7 +68,8 @@ type Message = StackToast & { of?: string; holds?: boolean };
 /** A subscription of the team's, from the launcher or the widget. */
 const sharedOf = (params: unknown): string | null => { const key = (params as { shared?: unknown } | null | undefined)?.shared; return typeof key === "string" && key ? key : null; };
 const billIn = (params: unknown): string | null => { const id = (params as { bill?: unknown } | null | undefined)?.bill; return typeof id === "string" ? id : null; };
-const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
+/** A bill can stand on several days of the calendar: the row the keyboard is back on already is the one it was opened from. */
+const focusRow = (id: string) => { const row = `li[data-id="${CSS.escape(id)}"]`; if (!document.activeElement?.closest(row)) document.querySelector<HTMLElement>(`${row} button`)?.focus(); };
 
 export function App() {
   const { list, version, error, reload } = useBills();

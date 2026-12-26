@@ -1,3 +1,5 @@
+// biome-ignore-all lint/a11y/useSemanticElements: a grid of rows and cells, and not a table: a week's total goes under its week in a narrow pane
+// biome-ignore-all lint/a11y/useFocusableInteractive: the button in each cell takes the keyboard, not the cell
 // “Calendar”: one month of bills on their days, with what each week and the month come to. Wide, a day names its bills; narrow, it has its
 // number, a short total and a sign, and the month stands below as a list. The arrow keys walk the days, and Enter opens one.
 import { EmptyPanel, Icon, IconButton, Button, KindTile, LinkButton } from "@mini/kit";
@@ -75,8 +77,7 @@ export function CalendarView({ cal, bills, beside, onAdd, ...on }: CalendarActs 
         </span>
         <p class="bi-cal-sum">{!data ? "" : !all.count ? <span class="muted">{nothingText(month, today)}</span> : <><b class="num">{capital(say(all.amount, all.estimated))}</b> in all <span class="muted">{leftText(all, lastDayOf(month) < today, say)}</span></>}</p>
       </div>
-      {earlier && <p class="bi-cal-earlier">{`${paymentsWord(earlier.count)} from before ${name} still to mark as paid, ${say(earlier.amount, earlier.estimated)}. `}<LinkButton size="inline" onClick={() => cal.open(earlier.first)}>{earlier.count > 1 ? "Show the oldest" : "Show it"}</LinkButton></p>}
-      {/* biome-ignore lint/a11y/useSemanticElements: a week's total goes under its week in a narrow pane, which a table row cannot do */}
+      {earlier && <p class="bi-cal-earlier">{`${paymentsWord(earlier.count)} from before ${name} still to mark as paid, ${say(earlier.amount, earlier.estimated)}. `}<LinkButton size="inline" onClick={() => { keyed.current = true; cal.open(earlier.first); }}>{earlier.count > 1 ? "Show the oldest" : "Show it"}</LinkButton></p>}
       <div ref={grid} role="grid" class="bi-grid" aria-labelledby="bi-cal-month" aria-busy={!data} onKeyDown={key}>
         <div role="row" class="bi-week bi-week-names">
           {weekdayNames(first).map((n) => <span key={n} role="columnheader" aria-label={n}><span aria-hidden="true">{n.slice(0, 3)}</span></span>)}
@@ -92,7 +93,6 @@ export function CalendarView({ cal, bills, beside, onAdd, ...on }: CalendarActs 
                 const payments = data?.payments.filter((p) => p.date === d) ?? [], marks = data?.marks?.filter((x) => x.day === d) ?? [], total = days.get(d), looks = payments.map((p) => lookOfPayment(p, today));
                 const chips = [...marks.map((x) => <MarkChip key={`${x.kind} ${x.id}`} m={x} today={today} />), ...payments.map((p) => <PayChip key={p.id} p={p} today={today} bill={kept.get(p.id)} say={say} />)], more = chips.length - NAMED;
                 return (
-                  // biome-ignore lint/a11y/useFocusableInteractive: the button in the cell takes the keyboard
                   <span key={d} role="gridcell" aria-selected={d === day}>
                     <button type="button" class="bi-day" data-day={d} data-today={d === today ? "" : undefined} data-on={d === day ? "" : undefined} data-late={looks.includes("late") ? "" : undefined} tabIndex={d === at ? 0 : -1} aria-current={d === today ? "date" : undefined}
                       aria-label={data ? sayDay(d, payments, marks, sumDays(total ? [total] : [], m.cash), today, say) : dayTitle(d, today)} onClick={(e) => { keyed.current = e.detail === 0; if (d === day) close(); else cal.open(d); }}>
@@ -112,7 +112,6 @@ export function CalendarView({ cal, bills, beside, onAdd, ...on }: CalendarActs 
         })}
       </div>
       {day && !beside
-        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Escape puts the day away, as it does the one beside the calendar
         ? <section ref={under} tabIndex={-1} class="bi-under" aria-label={dayTitle(day, today)} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } }}><DayPanel title cal={cal} bills={bills} onAdd={onAdd} onClose={close} {...on} /></section>
         : !day && <div class="bi-agenda"><MonthAgenda cal={cal} bills={bills} {...on} /></div>}
     </div>
