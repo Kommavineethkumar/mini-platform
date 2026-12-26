@@ -1,6 +1,7 @@
 import type { ConversationKind } from "@mini/types";
 import { parseFound, type Found } from "./foundMessages";
 import type { Mark, Marked } from "./marks";
+import { parseLater, parseSaved, type Later, type Saved } from "./ownMessages";
 import { parsePoll, type Poll, type PollInput } from "./polls";
 import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
@@ -2287,6 +2288,31 @@ export const votePoll = async (targetAccount: string, o: string, conversation: s
 /** Ends a poll now, for good. */
 export const closePoll = async (targetAccount: string, o: string, conversation: string, message: string): Promise<Poll | null> =>
   parsePoll((await req<any>("POST", `${pollsPath(o, conversation)}/${enc(message)}/close`, {}, targetAccount))?.poll);
+export interface LaterInput { body: string; subject?: string; replyTo?: string; sendAt: number; clientId: string }
+const laterPath = (o: string, id?: string) => `/orgs/${enc(o)}/conversations/later${id ? `/${enc(id)}` : ""}`;
+const oneLater = (r: any): Later => { const x = parseLater(r?.later); if (!x) throw toPortalError({ code: "upstream_error", message: "Your organisation's portal gave an answer Mini could not read." }); return x; };
+/** This person's own messages that wait for a time; `null` on a portal without them. */
+export const laterMessages = async (targetAccount: string, o: string): Promise<Later[] | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, laterPath(o)));
+  return r ? asList(r, "later").flatMap((x: unknown) => parseLater(x) ?? []) : null;
+};
+/** Keeps a message at the portal until its time. The same `clientId` again is the same message. */
+export const sendLater = async (targetAccount: string, o: string, conversation: string, input: LaterInput): Promise<Later> =>
+  oneLater(await req("POST", `/orgs/${enc(o)}/conversations/${enc(conversation)}/later`, input, targetAccount));
+export const changeLater = async (targetAccount: string, o: string, id: string, to: { body?: string; sendAt?: number }): Promise<Later> =>
+  oneLater(await req("PATCH", laterPath(o, id), to, targetAccount));
+export const cancelLater = async (targetAccount: string, o: string, id: string): Promise<void> => { await req("DELETE", laterPath(o, id), undefined, targetAccount); };
+/** Sends one that waits now; the message it became. */
+export const sendLaterNow = async (targetAccount: string, o: string, id: string): Promise<Message | null> =>
+  parseMessage((await req<any>("POST", `${laterPath(o, id)}/send`, {}, targetAccount))?.message);
+/** The messages this person saved, the newest first; `null` on a portal without them. */
+export const savedMessages = async (targetAccount: string, o: string): Promise<Saved[] | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/saved`));
+  return r ? asList(r, "saved").flatMap((x: unknown) => parseSaved(x) ?? []) : null;
+};
+/** Saves a message for oneself, with a reminder or without, or takes it out; it as it is saved then. */
+export const saveMessage = async (targetAccount: string, o: string, conversation: string, message: string, to: { on: boolean; remindAt?: number }): Promise<Saved | null> =>
+  parseSaved((await req<any>("POST", `${messagePath(o, conversation, message)}/saved`, to, targetAccount))?.saved);
 /** Gives a channel another name, for everyone in it; the name as the portal keeps it. */
 export const renameChannel = async (targetAccount: string, o: string, conversation: string, title: string): Promise<string> => {
   const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;

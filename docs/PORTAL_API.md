@@ -1085,6 +1085,30 @@ The event `conversation.renamed` has `{conversation}` for everyone in it: it say
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
 
+## Send later
+
+A message can wait at the portal until a time its writer chose. Until then it is no message: only its writer can read it, no event, count or audit entry tells anybody else of it, and an admin has no way to see it either.
+
+* `GET /orgs/{org}/conversations/later` returns `{later: [...], at}`: everything the caller has waiting in the organisation, the next one first. Each is `{id, conversation, body, subject?, replyTo?, sendAt, createdAt, failed?}`, with times in milliseconds; `at` is the portal's own time.
+* `POST /orgs/{org}/conversations/{id}/later {body, subject?, replyTo?, sendAt, clientId?}` keeps one and returns `{later}`. It needs what sending one now needs (`messages.write` there, and being a member). `sendAt` is to come and within a year, else `400`. The same `clientId` again answers with the one that is kept. A person has at most 100 waiting in an organisation: `409 {code: "too_many"}`.
+* `PATCH …/conversations/later/{id} {body?, sendAt?}` changes the words or the time. A new time also makes one that did not go wait again.
+* `POST …/conversations/later/{id}/send` sends it now and answers as sending does. `DELETE …/conversations/later/{id}` cancels it. For anybody but its writer, and once it went, each of these is `404`.
+
+The portal looks every 10 seconds for what is due and sends it as its writer, whether or not any Mini is open. **Who may write there is decided then**, by the same rules as for a message sent at that moment. Taking it off the list and writing the message are one transaction, so it goes once, also when the portal stops half way. One that may not go stays on the list with `failed`, a sentence for its writer, and is not tried again by itself. The same happens to one that a portal which was off is more than a day late with. A fault of the portal's own is tried again for an hour first.
+
+A message that did not go is also a row of its writer's `GET /orgs/{org}/notifications`: `{kind: "message", why: "unsent", id, messageId, conversationId, title, body, createdAt, readAt}`, where `id` and `messageId` are the id it waits under. `title` is `null` when they no longer see the conversation. The row goes when the message does.
+
+The event `message.later` tells the writer's own devices that the list changed. It goes to nobody else and carries nothing.
+
+## Save a message
+
+A person can keep a message for themselves, with a reminder or without. Nobody else learns of it, the writer of the message included.
+
+* `GET /orgs/{org}/conversations/saved` returns `{saved: [...], at}`, the newest first. Each is `{id, conversation, savedAt, remindAt?, remindedAt?, message?}`, where `id` is the message's. The message is read as it is now; it is absent once it was taken back or when the caller can no longer read it.
+* `POST /orgs/{org}/conversations/{id}/messages/{message}/saved {on, remindAt?}` saves it (`on: true`) or takes it out, and returns `{saved}`, `null` when it is out. Saving again replaces the reminder, and without `remindAt` there is none. Taking one out works also where the caller can no longer read. A person keeps at most 500 in an organisation: `409 {code: "too_many"}`.
+
+When a reminder is due it becomes a row of the person's `GET /orgs/{org}/notifications`: `{kind: "message", why: "saved", id, messageId, conversationId, title, body, sender, createdAt, readAt}`, with `sender` who wrote the message. It is there only while they may read the message and have it saved. The event `message.saved` tells the person's own devices that the list changed, as `message.later` does.
+
 ## Ask a poll
 
 `POST /orgs/{org}/conversations/{id}/polls {question, options, multiple?, private?, closesAt?, clientId?}` asks a poll in a channel or a direct message and returns `{message, poll}`. The poll is a message like any other (unread, found, answered, told by `message.created`), with the words `Poll: <question>` and a numbered line for each option, for a reader that knows no polls. `question` is one line of 200 characters at most, `options` 2 to 10 different ones of 100 at most. `multiple` takes more than one choice from each person. `closesAt` (unix ms, within a year) closes it by itself. The same `clientId` again answers with the poll that is there. Whoever may write there asks one; mail takes none, and neither does a conversation with someone on another portal or in another org.
