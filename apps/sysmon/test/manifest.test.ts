@@ -10,8 +10,8 @@ describe("manifest", () => {
     expect(manifest.id).toBe("dev.mini.sysmon");
     expect(manifest.name).toBe("System Monitor");
   });
-  it("asks for host.metrics with manage, and what its record needs, and nothing else", () => {
-    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["host.metrics", "schedule", "storage.kv"]);
+  it("asks for host.metrics with manage, what its record needs, and a word to the person about their limits, and nothing else", () => {
+    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["host.metrics", "notify", "schedule", "storage.kv"]);
     expect(manifest.capabilities.find((c) => c.id === "host.metrics")).toMatchObject({ manage: true });
   });
   it("has one app with a full page and a sidebar panel", () => {
@@ -45,7 +45,7 @@ describe("manifest", () => {
   it("keeps the Diagnostics settings page without the old footer status or sidebar rows", () => {
     const s = manifest.surfaces as SurfaceDef[];
     expect(s).toHaveLength(1);
-    expect(s[0]).toMatchObject({ type: "settings-page", view: "diagnostics", section: "diagnostics", needs: ["host.metrics:manage", "storage.kv", "schedule"] });
+    expect(s[0]).toMatchObject({ type: "settings-page", view: "diagnostics", section: "diagnostics", needs: ["host.metrics:manage", "storage.kv", "schedule", "notify"] });
     expect(manifest.views.find((v) => v.id === "diagnostics")!.slots).toContain("settings-page");
     expect(manifest.settings.map((setting) => setting.key)).not.toContain("sidebarStatus");
     expect(validateSurfaces(manifest as never, manifest.capabilities.map((c) => c.id))).toBeNull();

@@ -27,11 +27,11 @@ const about = (d: DeckRow, team: TeamDecks | undefined) => {
 };
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, team, tell, finding, onFinding, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onTried, onRemoveExample, onAddTo, onAll, onLearn, onExportOne, onDelete, refresh, onLimit, onTime, waiting, onCheck, live, children }: {
+export function DecksView({ library, focusDeck, limit, team, tell, finding, onFinding, onReview, onOpen, onAdd, onNewDeck, onImport, onExport, onTried, onRemoveExample, onAddTo, onAll, onLearn, onExportOne, onDelete, refresh, onLimit, onProgress, onTime, waiting, onCheck, live, children }: {
   library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   /** What is known of the shared decks where the person is. */
   team?: TeamDecks;
-  onReview: (deck?: string) => void; onOpen: (id: string, card?: string) => void; /** What is being looked for in every deck. It outlives the screen, so coming back from a card found leads to the others. */ finding: string; onFinding: (query: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; /** The example was added by answering its first card. */ onTried: (deck: string) => Promise<void>; onRemoveExample: (deck: DeckRow) => void; /** From a deck's row: cards for it, all of its cards, more of its new ones today, a file of it, and taking it away. */ onAddTo: (deck: string) => void; onAll: (deck: string) => void; onLearn: (deck: string) => void; onExportOne: (deck: string) => void; onDelete: (deck: DeckRow) => void; refresh: () => Promise<void>; onLimit: () => void; /** Finds a time to review. Left out when there is none to find. */ onTime?: () => void;
+  onReview: (deck?: string) => void; onOpen: (id: string, card?: string) => void; /** What is being looked for in every deck. It outlives the screen, so coming back from a card found leads to the others. */ finding: string; onFinding: (query: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onImport: () => void; onExport: () => void; /** The example was added by answering its first card. */ onTried: (deck: string) => Promise<void>; onRemoveExample: (deck: DeckRow) => void; /** From a deck's row: cards for it, all of its cards, more of its new ones today, a file of it, and taking it away. */ onAddTo: (deck: string) => void; onAll: (deck: string) => void; onLearn: (deck: string) => void; onExportOne: (deck: string) => void; onDelete: (deck: DeckRow) => void; refresh: () => Promise<void>; onLimit: () => void; onProgress: () => void; /** Finds a time to review. Left out when there is none to find. */ onTime?: () => void;
   /** Cards that were made from a source and wait to be checked. */
   waiting: readonly Waiting[]; onCheck: (id: string) => void;
   /** The live rounds that are on. */
@@ -88,6 +88,7 @@ export function DecksView({ library, focusDeck, limit, team, tell, finding, onFi
           { label: "Make cards from a note", icon: "agent", onSelect: () => askAgent(askPrompt(), tell) },
           { label: "Import", icon: "upload", onSelect: onImport },
           { label: "Export", icon: "download", onSelect: onExport },
+          { label: "Progress", icon: "chart", onSelect: onProgress },
           ...(onTime ? [{ label: "Set a time to review", icon: "clock" as const, onSelect: onTime }] : []),
           { label: `New cards a day: ${limit}`, icon: "sliders", onSelect: onLimit },
         ]} />

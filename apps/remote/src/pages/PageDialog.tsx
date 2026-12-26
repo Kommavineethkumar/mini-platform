@@ -5,7 +5,7 @@ import type { RemoteCtl } from "../ui/state";
 import { controllableApps } from "../model";
 import { Looks } from "./looks";
 import { NAME_MAX, addPage, editPage, type ButtonPage } from "./model";
-import { StarterCard } from "./PagesSection";
+import { FromFile, StarterCard } from "./PagesSection";
 import { starters } from "./starters";
 import type { Pages } from "./usePages";
 
@@ -33,7 +33,7 @@ export function PageDialog({ ctl, pages, page, onClose }: { ctl: RemoteCtl; page
   );
 }
 
-export function NewPageDialog({ ctl, pages, onBlank, onClose }: { ctl: RemoteCtl; pages: Pages; onBlank: () => void; onClose: () => void }) {
+export function NewPageDialog({ ctl, pages, onBlank, onFile, onClose }: { ctl: RemoteCtl; pages: Pages; onBlank: () => void; onFile: () => void; onClose: () => void }) {
   const [list] = useState(() => starters(ctl.snapshot, ctl.target.app, pages.doc, 5));
   return (
     <Dialog title="New page" width={560} onClose={onClose} class="pg-dialog" footer={<Button kind="ghost" onClick={onClose}>Cancel</Button>}>
@@ -44,6 +44,7 @@ export function NewPageDialog({ ctl, pages, onBlank, onClose }: { ctl: RemoteCtl
           <strong>Empty page</strong><span class="muted">Choose every button yourself.</span>
         </button>
       </div>
+      <FromFile onPick={onFile} />
     </Dialog>
   );
 }

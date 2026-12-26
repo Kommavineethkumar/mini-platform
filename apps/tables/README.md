@@ -38,6 +38,8 @@ src/ticks.ts      a yes or a no the way its column writes it
 src/cells/        columns drawn as choices, ticks, stars, ...: kinds.ts what fits and how it is written, Marks.tsx the drawings, useCells.tsx the table
 src/views/charts/ a page of charts: model.ts what a chart is and which ones fit, figures.ts its figures, turns.ts one after the other, draw.tsx the pictures,
                   Plot.tsx reading and pressing them, Card.tsx and Settings.tsx one card and its choices, back.tsx the way back from its rows
+src/views/summary/ figures two ways: asked.ts what it is of and in what order, Lines.tsx the table, Pills.tsx its choices. The reckoning is ui/tables/src/ask/cross.ts
+src/out/          "Export or print…": sheets.ts what goes (the rows on screen, or the summary), files.ts each kind of file, paper.ts the pages, Out.tsx the dialog
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -152,6 +154,18 @@ they leave exactly its rows (`narrowed`). A chart counts the rows that Find and 
 one comes from the columns and is kept once the person changes the page. Over a long table the charts take turns, an answer at a time.
 The five colours of a split are the kit's `--peer-1, 0, 2, 6, 4` in an order in which neighbours stay apart for people who see fewer colours;
 texture, dash or shape says the same. They follow how common a value is in the whole table, so conditions do not repaint what is left.
+**A figure of the summary is an answer.** `cross()` puts the rows into groups with the `split` of answers and adds them with the same `figures`, in one
+going over of `view.rows` for all cells, and its test holds every cell, total and part against `answer()`. A total is worked out from the rows, never from the
+cells beside it. Pressing a figure turns its cell into conditions (`filters`) that keep exactly its rows, and the table shows them. What was found
+for a table nobody chose for stays while its file is open, and the first change keeps all of it, columns as `Ref`.
+
+**What leaves Tables is one sheet, whichever way it goes.** `out/sheets.ts` makes it from the rows on screen, or from the lines of the summary, and every
+writer reads that. In .xlsx figures and dates are such, and text is always text. In CSV and on the clipboard a text that a spreadsheet would run
+gets an apostrophe in front (`plainCell`). Files go through `desk.writeBeside`: a taken name gets a number, and nothing is written over.
+
+**The pages in the dialog are the pages that are printed.** `out/paper.ts` breaks the words into lines and the rows into pages itself, from the measured width
+of the words, so nothing is left to the print engine. Type gets smaller down to 7 px so that all columns fit; after that they go on side by side, each page
+with the first column again. At most 200 pages are laid out, in short turns, and the dialog says how many rows are on them.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list
