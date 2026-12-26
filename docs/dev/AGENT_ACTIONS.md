@@ -67,7 +67,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
 | Chores | A person's own chores, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
-| Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line | Answer the team's questions. Thanks and marks in a team's project stay with the person | open |
+| Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line; read goals, say where one's own goal is | Answer the team's questions. Thanks, marks and what is said of a goal in a team's project stay with the person, and so do adding, finishing and deleting a goal | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |
 | Capital | Plan, rename or move, tick off, backlog, agent tasks, look back on a week and write its review | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
