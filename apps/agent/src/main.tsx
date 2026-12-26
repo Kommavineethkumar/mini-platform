@@ -16,6 +16,7 @@ import { bindViewLifecycle } from "./ui/lifecycle";
 import { installLinkOpen } from "./ui/openLink";
 import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
+import { installPieces } from "./ui/pieces/host";
 import { installToTerminal } from "./ui/toTerminal";
 import { installPageWatch } from "./ui/pageafter/watch";
 import { publishSidebar } from "./ui/sidebar";
@@ -111,6 +112,8 @@ async function boot() {
   // So does an item of the team, in its own app.
   installItemOpen(c);
   installToTerminal(c, runShown);
+  // A table in an answer can be opened in Tables.
+  installPieces(c);
   installPageWatch(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
