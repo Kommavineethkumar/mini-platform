@@ -151,7 +151,7 @@ export function foldFolders(changes: readonly Change[]): Change[] {
 
 const DAY = 86_400_000;
 export type Since = { t: "look" } | { t: "today" } | { t: "week" } | { t: "day"; date: string };
-const clockTime = (at: number, clock: Clock) => new Date(at).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" });
+export const clockTime = (at: number, clock: Clock) => new Date(at).toLocaleTimeString(clock.locale, { hour: "numeric", minute: "2-digit" });
 const weekday = (at: number, clock: Clock) => new Date(at).toLocaleDateString(clock.locale, { weekday: "long" });
 const daysAgo = (at: number, clock: Clock) => Math.round((midnight(clock.now) - midnight(at)) / DAY);
 

@@ -1322,13 +1322,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
 .md-table-box { position: relative; margin: var(--sp-1) 0 var(--sp-4); }
 .md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); border: 1px solid var(--hair); }
-.md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--pop); color: var(--ink2); box-shadow: var(--pill-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
 .md-cell-list { margin: 0; padding-left: var(--sp-4); }
 .md-cell-list li { margin: 0; }
-/* Always there for a finger, so it stands under the table: over it, it hid the last heading and the first row. */
-@media (hover: none), (pointer: coarse) { .md-table-copy.mk-swap-ib { position: static; display: flex; margin-inline-start: auto; background: transparent; box-shadow: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
 /* Separate borders: joined ones are painted once for each cell they touch, which doubled the see-through hairline. */
 .md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
 .md-table th, .md-table td { padding: var(--sp-2) var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
@@ -1750,7 +1745,6 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
   .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .mem-bar,
   .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
-  .md-table-copy.mk-swap-ib { opacity: 1; border: 1px solid CanvasText; box-shadow: none; }
   .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bs-dot, .ag-status-dot { border: 1px solid CanvasText; }
   .diff-add { border-left: 3px solid Highlight; }

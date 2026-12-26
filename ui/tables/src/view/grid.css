@@ -26,19 +26,22 @@
 
 /* ---------------------------------------------------------------- groups */
 .tb-row.tb-group { background: var(--cover); box-shadow: inset 0 -1px 0 0 var(--hair); font-weight: var(--fw-semibold); cursor: default; }
-.tb-row.tb-group::before { content: ""; position: absolute; inset: 0; background: var(--fill2); pointer-events: none; }
-.tb-row.tb-group.in::before { background: var(--hover); }
-.tb-row.tb-group:hover::before { background: var(--sel); }
-.tb-row.tb-group.picked::before { background: var(--sel-strong); }
+.tb-row.tb-group { --tb-over: var(--fill2); }
+.tb-row.tb-group.in { --tb-over: var(--hover); }
+.tb-row.tb-group:hover { --tb-over: var(--sel); }
+.tb-row.tb-group.picked { --tb-over: var(--sel-strong); }
+.tb-row.tb-group::before { content: ""; position: absolute; inset: 0; background: var(--tb-over); pointer-events: none; }
 .tb-scroll:focus .tb-row.tb-group.on { box-shadow: inset 0 0 0 var(--bw-strong) var(--focus-ring); }
-.tb-group-in { position: sticky; left: 0; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; height: var(--tb-row); min-width: 0; padding: 0 var(--sp-3) 0 var(--sp-2); }
+/* It stays while the table slides, on the row's own ground, so that the figures of the columns go under its words and not through them. */
+.tb-group-in { position: sticky; left: 0; z-index: 1; /* style-ok: order inside the grid's own layer (isolated) */ background: linear-gradient(var(--tb-over), var(--tb-over)), var(--cover); display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; height: calc(var(--tb-row) - 1px); min-width: 0; padding: 0 var(--sp-3) 0 var(--sp-2); }
 .tb-group.in .tb-group-in { padding-left: calc(var(--sp-2) + var(--sp-4)); }
 .tb-group-open { flex: none; display: inline-flex; color: var(--muted); }
-.tb-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-group-name { flex: 0 99 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-group.in .tb-group-name { font-weight: var(--fw-medium); }
 .tb-group-n { flex: none; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .tb-group-f, .tb-group-at { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tb-group-f { flex: none; font-weight: var(--fw-medium); }
+/* A figure that has no room says so with dots: one that is only cut would read as another figure. */
+.tb-group-f { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }
 .tb-group :is(.tb-group-f, .tb-group-at) .tb-foot-dim { font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .tb-group-at { position: absolute; top: 0; box-sizing: border-box; padding: 0 var(--tb-pad); height: var(--tb-row); line-height: calc(var(--tb-row) - 1px); overflow: hidden; text-overflow: ellipsis; }
 .tb-group-at.n { text-align: end; }

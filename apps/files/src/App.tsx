@@ -61,6 +61,7 @@ import { useAsk } from "./askfolder/useAsk";
 import { useFinder } from "./finder/useFinder";
 import { projectItem, useToProject } from "./toProject";
 import { useCollections } from "./collections/useCollections";
+import { useHistory } from "./history/useHistory";
 import { useFlags } from "./flags/useFlags";
 import { useNewHere } from "./newhere/useNewHere";
 import { useAcross } from "./across/useAcross";
@@ -93,6 +94,7 @@ import { useKeepFolder } from "./keepfolder/useKeepFolder";
 import { useLook } from "./look/useLook";
 import { useRules } from "./rules/useRules";
 import { useReadFolder } from "./readfolder/useReadFolder";
+import { useOverTime } from "./overtime/useOverTime";
 import { useSpace } from "./space/useSpace";
 import { useStart } from "./start/useStart";
 import { Ahead, Columns, type ColumnsHost } from "./views/Columns";
@@ -980,7 +982,7 @@ export function App() {
     open: (file) => { setAutoFile(null); changed.file(file); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
   });
   const finder = useFinder({ // Find a file you half remember (Labs: finder/)
-    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, taken: !!ask.panel, listed: entries, makeRoom: () => { ask.leave(); flags.leave(); collections.leave(); fresh.leave(); setShowPreview(false); }, unsaved: () => dirtyRef.current || fileTextComposing(),
+    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, taken: !!ask.panel, listed: entries, makeRoom: () => { ask.leave(); flags.leave(); collections.leave(); fresh.leave(); done.leave(); setShowPreview(false); }, unsaved: () => dirtyRef.current || fileTextComposing(),
     open: (file, words) => { if (resumeOpenDraft(file, true)) return; setAutoFile(null); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); if (words) find.at(file, words); },
     show: (file) => guard(() => {
       rowInSight(file); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false);
@@ -989,20 +991,26 @@ export function App() {
     }),
   });
   const flags = useFlags({ // Files to come back to (Labs: flags/)
-    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, entries, taken: !!(ask.panel || finder.panel), makeRoom: () => { ask.leave(); finder.leave(); collections.leave(); fresh.leave(); setShowPreview(false); }, openTrash: () => openTrash(),
+    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, entries, taken: !!(ask.panel || finder.panel), makeRoom: () => { ask.leave(); finder.leave(); collections.leave(); fresh.leave(); done.leave(); setShowPreview(false); }, openTrash: () => openTrash(),
     open: (at, kind) => { if (kind === "dir") { guard(() => void enterFolder(at)); return; } if (resumeOpenDraft(at, true)) return; setAutoFile(null); if (at !== selectionRef.current || !preview) void openFile(at, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
     show: (at) => guard(() => { rowInSight(at); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false); void loadFolder(parent(at), true).then(() => listRef.current?.focus({ preventScroll: true })); }),
   });
   const collections = useCollections({ // Collections of files from anywhere (Labs: collections/)
-    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, entries, taken: !!(ask.panel || finder.panel || flags.panel), makeRoom: () => { startNow.current.leave(); ask.leave(); finder.leave(); flags.leave(); fresh.leave(); setShowPreview(false); }, openTrash: () => openTrash(),
+    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, entries, taken: !!(ask.panel || finder.panel || flags.panel), makeRoom: () => { startNow.current.leave(); ask.leave(); finder.leave(); flags.leave(); fresh.leave(); done.leave(); setShowPreview(false); }, openTrash: () => openTrash(),
+    open: (at, kind) => { if (kind === "dir") { guard(() => void enterFolder(at)); return; } if (resumeOpenDraft(at, true)) return; setAutoFile(null); if (at !== selectionRef.current || !preview) void openFile(at, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
+    show: (at) => guard(() => { rowInSight(at); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false); void loadFolder(parent(at), true).then(() => listRef.current?.focus({ preventScroll: true })); }),
+  });
+  const done = useHistory({ // What was done in Files (Labs: history/)
+    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, taken: !!(ask.panel || finder.panel || flags.panel || collections.panel), makeRoom: () => { startNow.current.leave(); ask.leave(); finder.leave(); flags.leave(); collections.leave(); fresh.leave(); setShowPreview(false); }, openTrash: () => openTrash(),
+    holdsDraft: (at) => holdsDraft(at), available: () => itemsAvailable(), run: (work) => runItem(work), changed: (back, gone) => { diskChanged(back, gone); void loadBookmarks(true); },
     open: (at, kind) => { if (kind === "dir") { guard(() => void enterFolder(at)); return; } if (resumeOpenDraft(at, true)) return; setAutoFile(null); if (at !== selectionRef.current || !preview) void openFile(at, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
     show: (at) => guard(() => { rowInSight(at); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false); void loadFolder(parent(at), true).then(() => listRef.current?.focus({ preventScroll: true })); }),
   });
   const listing = settledListing.current; // What is new here (Labs: newhere/)
   const fresh = useNewHere({
     folder: path, workspace: mini.context?.workspace, listed: listing?.entries === entries && !listing.partial && listing.workspace === mini.context?.workspace && listing.folder === path ? entries : undefined,
-    watched: !startNow.current.open && !ask.panel && !finder.panel && !flags.panel && !collections.panel && !(narrow && showPreview), narrow, covered: narrow && showPreview, selection, opened: preview && selection !== autoFile ? selection : null, taken: !!(ask.panel || finder.panel || flags.panel || collections.panel),
-    makeRoom: () => { ask.leave(); finder.leave(); flags.leave(); collections.leave(); setShowPreview(false); }, unsaved: () => dirtyRef.current || fileTextComposing(), trash: () => setTrashOpen(true),
+    watched: !startNow.current.open && !ask.panel && !finder.panel && !flags.panel && !collections.panel && !done.panel && !(narrow && showPreview), narrow, covered: narrow && showPreview, selection, opened: preview && selection !== autoFile ? selection : null, taken: !!(ask.panel || finder.panel || flags.panel || collections.panel || done.panel),
+    makeRoom: () => { ask.leave(); finder.leave(); flags.leave(); collections.leave(); done.leave(); setShowPreview(false); }, unsaved: () => dirtyRef.current || fileTextComposing(), trash: () => setTrashOpen(true),
     open: (file) => { if (resumeOpenDraft(file, true)) return; setAutoFile(null); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
     show: (target, kind) => guard(() => {
       if (kind === "dir") { void enterFolder(target).then(() => listRef.current?.focus({ preventScroll: true })); return; }
@@ -1066,7 +1074,7 @@ export function App() {
   }, [showPreview]);
   const findFile = useCallback(async () => {
     if (setUpFolder() || !canFind()) return { focused: false };
-    if ([ask.leave(), finder.leave(), flags.leave(), collections.leave(), fresh.leave(), startNow.current.leave()].includes(true)) await new Promise((done) => setTimeout(done, 0));
+    if ([ask.leave(), finder.leave(), flags.leave(), collections.leave(), fresh.leave(), done.leave(), startNow.current.leave()].includes(true)) await new Promise((done) => setTimeout(done, 0));
     const focused = narrow && showPreview
       ? await new Promise<boolean>(resolve => backToFiles("filter", resolve))
       : focusFilter();
@@ -1437,9 +1445,10 @@ export function App() {
   // Pictures ready to send (Labs: sendready/)
   const sendReady = useSendReady({ folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, show: (target, kind) => guard(() => showItem(target, kind)) });
   const smallPdf = useSmallPdf({ workspace: itemWorkspace, entries, available: itemsAvailable, show: (target, kind) => guard(() => showItem(target, kind)) }); // Make a PDF smaller (Labs: smallpdf/)
+  const overTime = useOverTime({ workspace: itemWorkspace, hasFolder: !noFolder && !folderGone, guard, show: (target, kind) => { start.leave(); showItem(target, kind); } }); // How the space changed (Labs: overtime/)
   const space = useSpace({
     folder: path, workspace: itemWorkspace, busy: itemPending, available: itemsAvailable, run: runItem, holdsDraft, guard, show: showItem,
-    gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder),
+    gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder), overTime: overTime.open,
   });
   // Files shared with the workspace (Labs: shelf/)
   useReadFolder(); // An agent reads a folder's documents (readfolder/)
@@ -2175,7 +2184,7 @@ export function App() {
       if ("gone" in entry) return [[{ key: "open", label: "Show what was in it", icon: "file", onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, copyRow, ...changed.history(entry.path)]];
       return make.into([
         [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...look.rows(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : [...tablesRow(entry.path), ...editorRow(entry.path)]), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current))],
-        [{ key: "rename", label: "Rename", icon: "edit", shortcut: "F2", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } }, ...flags.rows(entry.path, entry.kind), ...collections.rows(entry.path, entry.kind),
+        [{ key: "rename", label: "Rename", icon: "edit", shortcut: "F2", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } }, ...flags.rows(entry.path, entry.kind), ...collections.rows(entry.path, entry.kind), ...done.rows(entry.path, entry.kind),
           ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...pdfPages.fileRows(entry.path), ...smallPdf.rows(entry.path, entry.kind), ...shelf.rows(entry.path)]), ...zips.rows(entry), ...layouts.rowsFor(entry), ...toProject([entry]), ...across([entry]),
           { key: "trash", label: "Move to Trash", icon: "trash", shortcut: isApplePlatform() ? formatShortcut("Mod+Backspace") : "Delete", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
         // Last, what few people come for: the path, a recipe, the terminal.
@@ -2199,7 +2208,7 @@ export function App() {
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
   const toName = useToName();
   // Among icons the preview opens on a press or Enter, and follows the arrows from then on.
-  const panelUp = !!(fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel), previewShut = views.wide && !panelUp && filter !== "changed" && (!selection || selection === autoFile || (!searching && parent(selection) !== path)) && !edit && !checkpointOpen, previewFollows = !previewShut;
+  const panelUp = !!(fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel ?? done.panel), previewShut = views.wide && !panelUp && filter !== "changed" && (!selection || selection === autoFile || (!searching && parent(selection) !== path)) && !edit && !checkpointOpen, previewFollows = !previewShut;
   const onListKey = (event: KeyboardEvent) => {
     if (look.key(event, listKeyRow(event), event.target === filterRef.current)) return;
     if (picking.key(event, listKeyRow(event))) return;
@@ -2476,12 +2485,12 @@ export function App() {
   // menu has it.
   const sortRows: MoreRow[] = inChanged || covered || views.on ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
-  const trashRows: MoreRow[] = [...flags.folderRows, ...collections.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...overTime.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
+  const trashRows: MoreRow[] = [...flags.folderRows, ...collections.folderRows, ...done.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
   const folderItemRows: MoreRow[] = path ? [
-    ...flags.rows(path, "dir", "button"), ...collections.rows(path, "dir"),
+    ...flags.rows(path, "dir", "button"), ...collections.rows(path, "dir"), ...done.rows(path, "dir"),
     { key: "duplicate-folder", label: "Duplicate folder", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(path) },
     { key: "copy-folder", label: "Copy folder to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", path) },
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
@@ -2505,7 +2514,7 @@ export function App() {
     if (changed.gone) return { groups: [past], extra: [] };
     const copyName: MoreRow = { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(file)) };
     const duplicate: MoreRow = { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(file) };
-    const compare = [...(foreign ? [] : [...start.fileRows(file), ...flags.rows(file, "file", "button"), ...collections.rows(file, "file")]), ...story.rows(file), ...comparing.rows(file), ...sendReady.rows(file), ...papers.fileRows(file), ...pdfPages.fileRows(file), ...smallPdf.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
+    const compare = [...(foreign ? [] : [...start.fileRows(file), ...flags.rows(file, "file", "button"), ...collections.rows(file, "file"), ...done.rows(file, "file")]), ...story.rows(file), ...comparing.rows(file), ...sendReady.rows(file), ...papers.fileRows(file), ...pdfPages.fileRows(file), ...smallPdf.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
     // Where to go with the open file. Not for one left over from another workspace, or still being read.
     const go = foreign || !preview ? [] : [
       ...tablesRow(file),
@@ -2609,7 +2618,7 @@ export function App() {
     const found = searching && "snippet" in entry && entry.snippet?.trim() ? around(entry.snippet, query) : null;
     const sub = searching ? found ? <span class="sub-found"><span>{parent(entry.path) || "Workspace"}</span><span> · {found.before}{found.hit && <mark>{found.hit}</mark>}{found.after}</span></span> : parent(entry.path) || "Workspace" : inChanged ? changed.where(entry as ChangedRow) || null : null;
     return <button type="button" key={entry.path} data-flip-key={entry.path} id={rowId(index)} role="option" tabIndex={-1} aria-posinset={inSight.long || viewList.on ? index + 1 : undefined} aria-setsize={inSight.long || viewList.on ? shown.length : undefined} {...(blocked || gone ? undefined : collections.drag(entry, carry.row(entry.path, picking.active ? undefined : dragging.row(entry.path))))} {...tree.item(entry.path)} aria-selected={picking.on ? picking.has(entry.path) : selected} aria-current={(picking.on || !selected) && selection === entry.path ? "true" : undefined} class={`file-row ${icons ? "tile " : ""}${selected ? "selected" : selection === entry.path ? "shown-now" : ""}${picking.on ? `${blocked || gone ? "" : " pickable"}${selected && pointed ? " at-cursor" : ""}${picking.has(entry.path) ? " picked" : ""}` : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}${adding.over === entry.path || dragging.over === entry.path ? " add-over" : ""}${sub ? " with-sub" : ""}${gone ? " gone" : ""}${mark ? " marked" : ""}`} data-dry-row={dry ? "touched" : undefined} data-opening={dragging.opening === entry.path ? "" : undefined} onClick={(e) => { if (tree.press(e, entry.path)) { rowCursor(entry.path); return; } if (picking.press(e, asPick(entry), selectedRow)) { rowCursor(entry.path); return; } pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : fresh.title(entry.path)}>
-      {icons ? <Tile item={entry as FileEntry} name={name} size={views.size} blocked={!!blocked} gone={gone} marks={<>{fresh.dot(entry.path) ?? rules.dot(entry.path)}{mark}{!gone && flags.row(entry.path)}{entry.kind === "dir" && flags.inside(entry.path)}</>} box={picking.on && !blocked && !gone && <PickBox picked={picking.has(entry.path)} />} words={blocked ? <Badge kind="warn">Blocked</Badge> : undefined} /> : <>
+      {icons ? <Tile item={entry as FileEntry} name={name} size={views.size} blocked={!!blocked} gone={gone} marks={<>{fresh.dot(entry.path) || rules.dot(entry.path)}{mark}{!gone && flags.row(entry.path)}{entry.kind === "dir" && flags.inside(entry.path)}</>} box={picking.on && !blocked && !gone && <PickBox picked={picking.has(entry.path)} />} words={blocked ? <Badge kind="warn">Blocked</Badge> : undefined} /> : <>
       {tree.arrow(entry.path)}
       {picking.on && !blocked && !gone && <PickBox picked={picking.has(entry.path)} />}
       <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/>{fresh.dot(entry.path)}{rules.dot(entry.path)}</span>{sub ? <span class="file-text"><span class="file-name">{wholeEnd(name)}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{wholeEnd(name)}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{fresh.words(entry.path)}{rules.words(entry.path)}{mark}{!gone && flags.row(entry.path)}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? tree.on ? <>{flags.inside(entry.path)}{tree.meta(entry.path)}</> : !mark && (flags.inside(entry.path) ?? (columnsOn ? null : <span class="row-meta">Folder</span>)) : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{rowTime(entry.mtime)}</span>}{!inChanged && <span class="row-meta row-size" title={`${Number(entry.size).toLocaleString("en-US")} ${Number(entry.size) === 1 ? "byte" : "bytes"}`}>{formatBytes(entry.size)}</span>}</>}{columnsOn && entry.kind === "dir" && !blocked && <span class="views-more" aria-hidden="true"><Icon name="right" size={12} /></span>}</>}
@@ -2621,7 +2630,7 @@ export function App() {
   const viewsBody = panelUp ? "" : views.wide || (narrow && icons) ? ` views-with-icons${previewShut ? " views-alone" : ""}` : columnsOn ? ` views-with-columns${ahead !== undefined ? " views-ahead" : ""}` : "";
   const columnsHost: ColumnsHost = {
     folder: path, workspace: itemWorkspace, entries, orderOf: (folder) => views.orderOf(folder) ?? usualOrder, enter: (folder) => { if (folder !== path) guard(() => void enterFolder(folder)); }, toList: () => listRef.current?.focus({ preventScroll: true }),
-    file: (file) => guard(() => { rowInSight(file); setAutoFile(null); showItem(file, "file"); }), drop: dragging.crumb, drag: dragging.row, marks: (entry) => entry.kind === "dir" ? (changed.mark(entry.path, "dir") ?? flags.inside(entry.path)) && <span class="views-dot" role="img" aria-label="Something in it is changed or marked" title="Something in it is changed or marked" /> : <>{changed.mark(entry.path, entry.kind)}{flags.row(entry.path)}</>,
+    file: (file) => guard(() => { rowInSight(file); setAutoFile(null); showItem(file, "file"); }), drop: dragging.crumb, drag: dragging.row, sign: rules.dot, signWords: rules.words, marks: (entry) => entry.kind === "dir" ? (changed.mark(entry.path, "dir") ?? flags.inside(entry.path)) && <span class="views-dot" role="img" aria-label="Something in it is changed or marked" title="Something in it is changed or marked" /> : <>{changed.mark(entry.path, entry.kind)}{flags.row(entry.path)}</>,
     menu: (event, rows) => { wayRows.current = rows; wayMenu.onMenu(event); },
   };
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef} onDragEnter={(e) => { dragging.onDragEnter(e); adding.on.onDragEnter(e); }} onDragLeave={(e) => { dragging.onDragLeave(e); adding.on.onDragLeave(e); }}
@@ -2634,14 +2643,14 @@ export function App() {
       : <><header class="toolbar" data-mini-region="toolbar" data-mini-region-label="Toolbar"><div class="toolbar-grow" />{folderActions}</header>
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     {start.page({
-      newFile: () => openFolderName("create"), newFolder: () => openFolderName("folder"), addFiles: adding.choose, layout: layouts.rows[0],
+      newFile: () => openFolderName("create"), newFolder: () => openFolderName("folder"), addFiles: adding.choose, layout: layouts.rows[0], overTime: overTime.open,
       unbookmark: async (folder) => { const out = await api.removeBookmark(folder); if (readableBookmarks(out?.bookmarks)) setBookmarks(out.bookmarks); },
       marked: flags.folderRows[0] && (() => { start.leave(); flags.folderRows[0]?.onSelect(); }), fresh: fresh.rows[0] && (() => { start.leave(); fresh.rows[0]?.onSelect(); }),
       search: (asked) => { start.leave(); finder.again(asked); }, checkpoint: (file) => { start.leave(); setAutoFile(null); void loadFolder(parent(file), true); void openFile(file, true); setCheckpointOpen(true); void loadCheckpointList(file); },
       showIn: (at) => guard(() => { start.leave(); rowInSight(at); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false); void loadFolder(parent(at), true).then(() => listRef.current?.focus({ preventScroll: true })); }), ...(look.on ? { look } : {}), collections: collections.home, more: collections.rows, rules: rules.home,
     })}
     <div class={`browser-body${start.open ? " start-away" : ""}${viewsBody}`} data-mini-region="browser" data-mini-region-label="Browser">
-      {fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel}
+      {fresh.panel ?? finder.panel ?? ask.panel ?? flags.panel ?? collections.panel ?? done.panel}
       {columnsOn && <Columns host={columnsHost} />}
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
         <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
@@ -2730,7 +2739,7 @@ export function App() {
     {dragging.layer}
     {picking.layers}
     {rowMenu.layer}{wayMenu.layer}
-    {space.layer}
+    {space.layer}{overTime.layer}
     {copies.layer}
     {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {changed.layer}

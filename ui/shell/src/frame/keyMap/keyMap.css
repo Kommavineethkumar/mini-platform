@@ -1,0 +1,43 @@
+/* The keyboard map (⌘/, frame/Overlays.tsx ShortcutsSheet): a card for each part of Mini, in as many columns as fit. */
+.km-body { display: grid; align-content: start; min-height: min(480px, 60vh); gap: var(--sp-3); container-type: inline-size; }
+.km-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* The field stays while the list goes under it. */
+.km-top { position: sticky; top: 0; z-index: 1; padding-block: var(--sp-1); background: var(--menu, var(--raised)); } /* style-ok: only over the rows that go under it, inside the dialog */
+.km-find { flex: 1; min-width: 200px; }
+.km-board .kbm { padding-block: 0; }
+.km-board .kbm-board { grid-auto-rows: 34px; padding: var(--sp-2); }
+.km-board .kbm-legend { display: none; }
+.km-draw { display: inline-flex; }
+.km-none { margin: 0; padding: var(--sp-3) 0; }
+.km-grid { display: block; columns: 2; column-gap: var(--sp-3); }
+.km-group { display: inline-block; width: 100%; break-inside: avoid; margin: 0 0 var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
+.km-grid .km-group h4 { margin: 0; padding: var(--sp-25) var(--sp-3) var(--sp-1); }
+.km-group > dl { margin: 0; padding: 0 var(--sp-1) var(--sp-15); }
+.km-fixed { margin: 0; padding: 0 var(--sp-3) var(--sp-25); font-size: var(--fs-sm); }
+.km-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); }
+.km-row > dt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.km-row:hover, .km-row:focus-within { background: var(--hover); }
+.km-row[data-top] { background: var(--accent-wash); }
+.km-row[data-recording] { flex-wrap: wrap; padding-block: var(--sp-15); background: var(--wash); }
+.km-run { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+/* The whole row runs it; the two buttons at its end stand above. */
+.km-run::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.km-run:focus-visible { outline: none; }
+.km-row:has(> dt > .km-run:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.km-here { display: flex; align-items: center; gap: var(--sp-1); padding-bottom: var(--sp-1); font-size: var(--fs-sm); color: var(--warn-ink); }
+.km-keys { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.km-plus { width: 0; overflow: hidden; white-space: pre; }
+.km-words { font-size: var(--fs-sm); }
+.km-rec { margin: 0; }
+/* What can be done about the keys shows on the row the person is at, in the place of nothing: the keys do not move. */
+.km-acts { position: relative; flex: none; display: flex; justify-content: flex-end; margin: 0 calc(-1 * var(--sp-1)) 0 0; min-width: var(--icon-hit); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.km-row:hover > .km-acts, .km-row:focus-within > .km-acts { opacity: 1; }
+.km-row[data-recording] > .km-acts { display: none; }
+.km-said { flex: 1; min-width: 0; color: var(--muted); }
+
+@container (max-width: 640px) {
+  .km-grid { columns: 1; }
+  .km-board, .km-draw { display: none; }
+  .km-grid .k { flex-wrap: wrap; justify-content: flex-end; }
+}
+@media (hover: none) { .km-acts { opacity: 1; } }

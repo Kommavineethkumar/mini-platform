@@ -64,7 +64,7 @@
 .paper-form { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; }
 .paper-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; }
 .paper-row > :is(label, span[aria-hidden]) { flex: 0 0 38%; color: var(--ink-soft); }
-.paper-row > .inp { flex: 1; min-width: 0; }
+.paper-row > :is(.inp, .mini-datebox) { flex: 1; min-width: 0; }
 .paper-row > .mini-switch { margin-inline-start: auto; }
 .paper-row[data-lines] { align-items: flex-start; }
 .paper-row[data-lines] > textarea { height: 30px; min-height: 30px; resize: none; white-space: pre; }

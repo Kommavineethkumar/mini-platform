@@ -1,7 +1,7 @@
 // Reminders: every reminder and timer Mini keeps, in three lists (Today, Upcoming and Done), with a field that takes a plain sentence
 // and shows how it was understood before it is saved (understand.ts). A row counts down in its last hour. Taking one off or putting it off can be undone; changing one keeps its id, so its timer moves with it.
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Empty, Field, Icon, IconButton, MenuItem, PageHead, Popover, Select, Tabs } from "@mini/kit";
+import { Button, Checkbox, DateInput, Empty, Field, Icon, IconButton, MenuItem, PageHead, Popover, Select, Tabs } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
 import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
 import { api, explain } from "../../api/client";
@@ -400,7 +400,7 @@ function EditRow({ r, onDone, saveLabel = "Save" }: { r: Reminder; onDone: (chan
           <span class="muted">at</span>
           <input {...bad("time")} class="inp" type="time" aria-label="Time" value={daily} onInput={(e) => setDaily(e.currentTarget.value)} />
         </> : <>
-          {again !== "day" && <input {...bad("day")} class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />}
+          {again !== "day" && <DateInput {...bad("day")} class="inp" aria-label="Day" value={day} onInput={setDay} boxClass="rem-day" />}
           <input {...bad("time")} class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
           <Select width={136} ariaLabel="Repeats" value={again} onChange={setAgain} options={AGAIN} />
         </>}

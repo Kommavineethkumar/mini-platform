@@ -169,6 +169,7 @@ export function App() {
     to === "finished" && openId !== row.id ? { label: "How was it?", run: () => openTitle(row.id, true) } : undefined);
   const next = (row: Row, season = false) => void moved(row, () => watchread.call("watchread.next.v1", { id: row.id, season }), (r) => atText(r) ?? "Under way");
   const keep = (row: Row, fields: Details & Dates) => attempt(async () => { await watchread.call("watchread.update.v1", { id: row.id, ...fields }); await reload(); });
+  const putNext = (row: Row, to: "first" | "last" | "off") => void moved(row, () => watchread.call("watchread.upnext.v1", { id: row.id, to }), () => (to === "off" ? "Not up next any more" : to === "first" ? "First in “Up next”" : "Up next"));
   /** A thing in the hand has no last day once it is back where it came from. */
   const givenBack = (row: Row) => void moved(row, () => watchread.call("watchread.update.v1", { id: row.id, until: "" }) as Promise<Changed>, () => "Given back");
   const remove = (row: Row) => void attempt(async () => {
@@ -231,7 +232,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, list: chosen?.name, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onBack={givenBack} onKeep={keep} say={say} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onUpNext={putNext} onBack={givenBack} onKeep={keep} say={say} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed || own.length > 0;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;

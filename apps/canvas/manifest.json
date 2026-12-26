@@ -852,7 +852,7 @@
       "key": "labsLaser",
       "type": "boolean",
       "title": "Labs: Laser",
-      "description": "Press K on the board, or choose Laser pointer in the command menu, and drag: a bright trail in your colour follows the pointer for everyone on the board and fades behind it within a second. It changes nothing, so it works on a board you can only read. Draw a loop round some shapes and they glow for everyone for a moment. Press K again, Escape or Stop to put it down. Nothing is kept. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Press K on the board, or choose Laser pointer in the command menu, and drag: a bright trail in your colour follows the pointer for everyone on the board and fades behind it within a second. It changes nothing, so it works on a board you can only read. Draw a loop round some shapes and they glow for everyone for a moment. Hold K to draw just by moving the pointer: everything you draw stays until you let go. Press K again, Escape or Stop to put it down. Nothing is saved. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
