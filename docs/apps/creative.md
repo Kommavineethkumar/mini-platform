@@ -82,9 +82,9 @@ Each kind starts with three lanes, which people can make their own (see [Your ow
 
 ### Timeline
 
-`Timeline` in the session's `More` menu, or P, shows the session's cards by when they happen in place of the lanes; `Lanes`, P or Escape goes back. It is a view for each person: nobody else's screen changes.
+P, `Timeline` in the session's `More` menu, or `Plan on a timeline` in `What next` shows the session's cards by when they happen in place of the lanes; `Lanes`, P or Escape goes back. It is a view for each person: nobody else's screen changes.
 
-- **Which cards are on it.** The ones people put there: `Choose cards` lists the cards of the board by lane (the first time, a meeting's Actions and the like, and cards labelled `Action`, come ticked), and `Put on the timeline` in a card's menu adds one. A card starts with the day and the person its words name (`Ben to print the signs by Tuesday`). A card with a Board task or an action item is on it by itself, until someone takes it off.
+- **Which cards are on it.** The ones people put there: `Choose cards` lists the cards of the board by lane (the first time, a meeting's Actions and the like, and cards labelled `Action`, come ticked), and once the timeline is in use, `Put on the timeline` in a card's menu adds one. A card starts with the day and the person its words name (`Ben to print the signs by Tuesday`). A card with a Board task or an action item is on it by itself, until someone takes it off.
 - **What a row says.** The card's words and lane, a bar from its first to its last day in the colour of whoever has it, their face and name, and `Late` once its last day is over and it is not done. A bar without an end fades out (`From Jan 7`); one nobody has is dashed; a done one has a tick. Cards go by date, by person or by lane, over days, weeks or months. `Today` comes back once today is out of sight.
 - **No date yet.** Cards without a date wait under the days. Pressing one opens its panel, dragging one onto a day gives it that day, and a day its words name is one press away (`Jan 5?`).
 - **Changing days.** With a mouse or pen, drag a bar to move it, or one of its ends to make it longer or shorter; Escape while dragging lets go. With the keyboard on a bar, the arrows move it a day (Page Up and Page Down a week), Shift with an arrow moves its end, Alt with an arrow its start, Up and Down go to the next card, and Delete takes it off. Several presses in a row are one step. Pressing a bar opens a panel with `Starts`, `Ends`, `Who has it`, `Show in the lanes`, `Open its task` and a way to take it off; that is the way with a finger too. Every change shows `Undo` for 6 seconds; if someone has changed that card's days since, theirs stay.
@@ -190,6 +190,7 @@ made from votes while they are hidden). What is sent leads back to the session, 
   the sheet says so and has no main button. `Send to…` sends the ticked ones to any app instead, and is the only button without the
   Board or for someone who can only look. There one card goes as one task; several go together as a list of tasks, so the chooser asks
   once.
+- `Plan on a timeline` shows the cards by when they happen (see [Timeline](#timeline)).
 - `Plan a follow-up` sends a new event, `Follow-up: <title>`, for the same weekday and time in the coming week, with what was decided or
   is still to do as its notes, each lane under its name. Schedule opens it filled in, and the person changes the time there.
   Once it is on the Schedule, the session says when it is, beside its kind and in the recap's foot: `Follow-up Thu, Dec 31, 3:00 PM`,

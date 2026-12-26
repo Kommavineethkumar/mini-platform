@@ -437,6 +437,8 @@ interface CardActions {
   park(c: CardView): void;
   /** Agree together (Labs): whether this person may put a card on the table, and doing so. */
   canCall(): boolean;
+  /** Somebody has put a card of this session on its timeline: the menu offers it for this one too. */
+  dated(): boolean;
   call(c: CardView): void;
   /** Make an app from this card: its words go to Builder's prompt box (handoff.ts). */
   app(c: CardView): void;
@@ -1018,10 +1020,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       one && !fixed && stackMore > 0 && { key: "stack-name", rank: 1, row: <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem> },
       one && !fixed && stackMore > 0 && { key: "spread", rank: 1, row: <MenuItem icon="grid" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem> },
       // What one card leads on to: who does it and when, its task on the Board, an app, or any other app.
-      one && !readonly && { key: "timeline", rank: 2, sep: true, row: <TimelineMenuRow card={view.id} pick={pick} /> },
-      one && !!actionStep && !readonly && { key: "action", rank: 2, row: <MenuItem icon="flag" onClick={pick(() => actionItems?.edit(view.id, textEl.current))}>{actionStep}</MenuItem> },
+      one && !!actionStep && !readonly && { key: "action", rank: 2, sep: true, row: <MenuItem icon="flag" onClick={pick(() => actionItems?.edit(view.id, textEl.current))}>{actionStep}</MenuItem> },
       one && !!taskStep && { key: "task", rank: 2, sep: !actionStep, row: <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(() => taskStep?.run())}>{taskStep?.label}</MenuItem> },
       one && !!askToLook && { key: "ask-look", rank: 2, sep: !taskStep && !actionStep, row: <MenuItem icon="user" onClick={pick(() => askToLook?.())}>{ASK_TO_LOOK}</MenuItem> },
+      one && !readonly && act.dated() && { key: "timeline", rank: 3, row: <TimelineMenuRow card={view.id} pick={pick} /> },
       one && { key: "app", rank: 3, sep: !taskStep && !actionStep && !askToLook, row: <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem> },
       one && { key: "send", rank: 3, row: <MenuItem icon="send" onClick={pick(() => act.send(view))}>Send to…</MenuItem> },
       one && !!stuck && { key: "sticker", rank: 3, row: <MenuItem icon="star" onClick={pick(() => setStickAt(menu))}>Add a sticker</MenuItem> },
@@ -2987,7 +2989,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const linkPick = useRef<((id: string) => void) | null>(null);
   // "Tidy as a map" (IdeaMap.tsx): the linked cards laid out left to right over the lanes until it is closed.
   const [mapOpen, setMapOpen] = useState(false);
-  const timelineHide = useRef(() => {});
+  const timelineHide = useRef(() => {}), timelineOpen = useRef(() => {});
+  const timelineNow = useRef<readonly TimelineRow[]>([]);
   useEffect(() => { if (!linksOn) setMapOpen(false); }, [linksOn]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
@@ -3879,6 +3882,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     },
     canPark: () => parkNow.current,
     canCall: () => callNow.current,
+    dated: () => timelineNow.current.length > 0,
     call(c) {
       const { room: r, me: self } = ctxRef.current;
       if (!r || r.readOnly || !callNow.current) return;
@@ -4466,9 +4470,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     void go.onNext().catch(go.failed(NEXT_FAILED)).finally(() => { go.busy = false; });
   } } } : undefined), [onward, ended]);
   const onReport = useCallback(() => setReportOpen(true), []);
+  const onRecapTimeline = useCallback(() => timelineOpen.current(), []);
   const next = useMemo<NextJobs>(() => ({
     ...nextOne, ...(copyable ? { report: onReport } : {}),
-    ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, ...(mayTask ? { link: onRecapTask } : {}),
+    ...(hasTasks ? { tasks: onRecapTasks } : {}), timeline: onRecapTimeline, followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, ...(mayTask ? { link: onRecapTask } : {}),
   }), [hasTasks, mayTask, nextOne, planned, copyable]);
   const onRecapLaunch = useCallback(() => setLaunchOpen(true), []);
   const share = useMemo<ShareJobs>(() => ({ send: onRecapSend, note: onRecapNote, report: onReport }), []);
@@ -5235,9 +5240,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track, failed, offerUndo, dropUndo, said: setSaid, tell: (text) => setNotice({ tone: "ok", text }),
   });
   const timelineView = useTimelineOpen(opening.session, timeline, room !== null && !loading && !rewinding);
-  const timelineNow = useRef<readonly TimelineRow[]>([]);
   timelineNow.current = worthTelling(timeline.rows);
   timelineHide.current = timelineView.hide;
+  timelineOpen.current = () => timelineView.show();
   const timelineShow = timelineView.show, timelineHues = timeline.hues, timelineRecap = useMemo(() => {
     const rows = worthTelling(timeline.rows);
     return rows.length > 0 ? { rows, hues: timelineHues, today: timeline.today, open: () => { timelineShow(); } } : null;
@@ -5697,7 +5702,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       !!live && huddleOn && !inHuddle(live) && { key: "huddle", rank: 2, row: <MenuItem icon="mic" onClick={menuDo(() => { if (live) joinHuddle(live); })}>Join the huddle</MenuItem> },
       !!live && (playOn || soundsOn) && { key: "sounds", rank: 3, row: <MenuItem icon="speaker" check={soundsOn} onClick={menuDo(() => { setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); })}>Play sounds</MenuItem> },
       // The cards as they are shown.
-      (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", rank: 1, sep: true, row: <MenuItem icon="cal" shortcut={KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
+      (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", rank: timelineNow.current.length > 0 ? 1 : 2, row: <MenuItem icon="cal" shortcut={KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
       linksOn && board.cards > 1 && { key: "map", rank: 2, row: <MenuItem icon="map" check={mapOpen} onClick={menuDo(() => setMapOpen(!mapOpen))}>{SHOW_MAP}</MenuItem> },
       sortOn && board.cards > 1 && { key: "find-groups", rank: 2, row: <MenuItem icon="layers" check={findingGroups} onClick={menuDo(() => setFindingGroups(!findingGroups))}>Find groups</MenuItem> },
       sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", rank: 3, row: allStacksOpen
