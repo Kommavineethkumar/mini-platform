@@ -7,7 +7,8 @@ import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
-import { useDialogRoom } from "./dialogRoom";
+import { useDialogRoom, useFootRoom } from "./dialogRoom";
+import { withRound } from "./turn";
 import { useExit } from "./exit";
 import { useFreeOfArrivals } from "./freeOverlay";
 import { useFootClear } from "./keepClear";
@@ -107,7 +108,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 export function Button<N extends string>(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconOf<N>; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={withRound(props.icon, props.onClick)} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={menuState(props.expanded, props.haspopup)} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined} aria-keyshortcuts={ariaKeyShortcuts(props.shortcut)}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
@@ -123,7 +124,7 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
-      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
         style={color ? { color } : undefined}>
         <Icon name={icon} size={size} />
       </button>
@@ -140,7 +141,7 @@ export function IconButton<N extends string>(props: IconButtonProps<N>) {
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <Icon name={icon} size={size} />
     </button>
@@ -1225,7 +1226,8 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
   // Before the exit: a dialog that closes on its way to another size leaves with its own ground.
-  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, still);
+  useDialogRoom(ref, body, typeof title === "string" ? title : undefined, still, still || alert);
+  useFootRoom(ref, typeof title === "string" ? title : undefined);
   useExit(ref);
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");

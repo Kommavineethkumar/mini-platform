@@ -2,9 +2,10 @@
 // writing one's own in three short steps, and what everybody wrote side by side, with the tasks that came of it.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, ListRow, MenuItem, Popover, Select, Skeleton, StepsBar, TextArea, Waiting, agoInline, markWords } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, ListRow, MenuItem, Popover, RollingTally, Select, Skeleton, StepsBar, TextArea, Waiting, agoInline, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { ABOUT_MAX, LOOKS_MAX, LOOK_OPEN_MS, NOTES_MAX, NOTE_MAX, PARTS, lineTooLong, linesOf, type Looked, type Note, type Part } from "@mini/types/lookBacks";
+import { useRowMotion } from "../pages/common/hooks";
 import { announce } from "../state/announce";
 import { askedRoom, loadAsked, needNames, peopleKnown } from "../state/askedRoom";
 import { reachedHere } from "../state/goalsStore";
@@ -230,6 +231,8 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
   useEffect(() => { if (who) needNames(scope, who.split(" ")); }, [scope.key, who]);
   // While it is open a note stays where it is; once it is closed, what most people say comes first.
   const notes = (p: Part) => { const of = l.notes.filter((n) => n.part === p); return l.open ? of : of.sort((a, b) => b.too.length - a.too.length); };
+  const cols = useRef<HTMLDivElement>(null);
+  useRowMotion(cols, held ? undefined : PARTS.flatMap((p) => notes(p).map((n) => n.key)));
   const undo = (what: () => Promise<unknown>, said: string) => () => { what().then(() => announce(said), (e: Error) => toast(e.message, { icon: "warn" })); };
   const close = () => act(async () => { await closeLook(scope, id); toast("The look back is closed.", { action: "Undo", undo: true, onAction: undo(() => reopenLook(scope, id), "The look back is open again.") }); show({ at: "one", id }); });
   const again = () => act(async () => { await reopenLook(scope, id); announce("The look back is open again."); show({ at: "one", id }); });
@@ -258,7 +261,7 @@ function One({ scope, busy, act, show, error, box, shut, l, all, may, place, mor
               <Button size="sm" onClick={onRead}>Read them now</Button>
             </div>
           ) : (
-            <div class="look-cols">
+            <div ref={cols} class="look-cols">
               {PARTS.map((p) => { const of = notes(p); return (
                 <section key={p} class="look-col" data-part={p} aria-labelledby={`look-${p}`}>
                   <h3 id={`look-${p}`}>{PART_WORDS[p].head}{of.length > 0 && <span>{of.length}</span>}</h3>
@@ -299,11 +302,11 @@ function NoteRow({ n, l, scope, busy, may, task, nameOf, onTask, onChange, onOut
   const run = (f: () => void) => () => { setMenu(null); f(); }, who = n.too.map(nameOf).join(", "), change = own && may && l.open;
   const press = async () => { setFailed(null); const why = await pressToo(scope, l.look.id, n.ref); if (why) setFailed(`Not changed. ${why}`); };
   return (
-    <li class="look-note" data-note={n.key} tabIndex={-1}>
+    <li class="look-note" data-note={n.key} data-flip-key={n.key} tabIndex={-1}>
       <p>{markWords(n.text, wordsIn(scope), openWord)}</p>
       <div class="look-by">
         <Avatar size={18} name={n.byName} /><span class="look-who">{own ? "You" : n.byName}{n.via && ` via ${n.via}`}{task && <span class="look-made" title={task}><Icon name="kanban" size={14} /><span class="sr-only">. {task}</span></span>}</span>
-        {can ? <Button size="sm" kind="ghost" class="look-too" pressed={said} label={`Me too${k ? `, ${k} so far` : ""}: ${n.text}`} title={k ? who : undefined} onClick={() => void press()}>Me too{k > 0 && <span>{k}</span>}</Button>
+        {can ? <Button size="sm" kind="ghost" class="look-too" pressed={said} label={`Me too${k ? `, ${k} so far` : ""}: ${n.text}`} title={k ? who : undefined} onClick={() => void press()}>Me too{k > 0 && <RollingTally value={k} />}</Button>
           : k > 0 && <span class="look-too" title={who}>Me too <span>{k}</span><span class="sr-only">: {who}</span></span>}
         {(onTask || change) && <Button size="sm" kind="ghost" icon="more" label={`Options for: ${n.text}`} haspopup="menu" expanded={!!menu} disabled={busy}
           onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, b.right - MENU_W), y: b.bottom + 4 }); }} />}
