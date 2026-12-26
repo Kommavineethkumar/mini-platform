@@ -8,7 +8,8 @@ import {
   goTo, laneHint, laneName, movedText, newPlan, pathLabel, planLab, PLAN_LIMITS, planSummary, STEP_MINUTES, stepNameOk,
   stepTimeText, usualSteps, whereOf, withSteps, type Plan, type PlanStep,
 } from "./hostPlan";
-import { LANES, type Kind, type Person } from "./model";
+import { useLanes } from "./lanesHere";
+import type { Kind, Person } from "./model";
 import "./SessionPlan.css";
 
 /** Creative's `labsHostPlan` setting, followed live; off when Creative is not hosted. */
@@ -121,13 +122,14 @@ export function HostPlan({ live, plan, kind, me, write }: HostPlanProps): JSX.El
     write(next);
     if (!step && was) void live.clearTimer();
   };
+  const lanes = useLanes(kind);
   const due = where.step !== null && where.over > 0;
   const openMenu = (): void => {
     const r = moreBtn.current?.getBoundingClientRect();
     setMenu(menu ? null : { x: r?.left ?? 8, y: (r?.bottom ?? 8) + 4 });
   };
-  const hint = where.step ? laneHint(kind, where.step.lane) : null;
-  const lane = where.step ? laneName(kind, where.step.lane) : null;
+  const hint = where.step ? laneHint(lanes, where.step.lane) : null;
+  const lane = where.step ? laneName(lanes, where.step.lane) : null;
 
   return (
     <section class={`plan-path${due ? " over" : ""}${where.index >= where.count ? " done" : ""}`} aria-label={pathLabel(plan, now)}>
@@ -230,7 +232,7 @@ function PlanEditor({ kind, steps, fresh = false, onSave, onClose }: {
   }, [draft]);
   // A step that is moved travels past the other, one that is removed fades while the rest close up, and a new one settles in.
   useListMotion(rows, draft.map((s) => String(s.row)));
-  const laneOptions = [{ value: NO_LANE, label: "No lane" }, ...LANES[kind].map((l) => ({ value: l.id, label: l.title }))];
+  const laneOptions = [{ value: NO_LANE, label: "No lane" }, ...useLanes(kind).map((l) => ({ value: l.id, label: l.title }))];
   const minuteOptions = STEP_MINUTES.map((m) => ({ value: String(m), label: `${m} min` }));
   return (
     <Dialog title={fresh ? "Plan the steps" : "Change the steps"} sub={`${planSummary(draft)}. Each step can call a lane of the board, which everyone sees lit while it is on.`}
