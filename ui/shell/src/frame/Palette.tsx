@@ -101,7 +101,7 @@ import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, reloadOpene
 import { checkOpened } from "../state/openedCheck";
 import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
 import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
-import { currentRecipes, placeSaid, withoutSaid } from "./palette/recipeRows";
+import { currentRecipes, placeSaid, withoutButtons, withoutSaid } from "./palette/recipeRows";
 import { PlaceChip, usePlaceFilter } from "./palette/PlaceFilter";
 import { PLACES_GROUP_KEY, PLACE_ROWS, WIDEN_ID, offerRows, offeredBy, offeredPlaces, placeSays, widenRow } from "./palette/typedPlace";
 import { liveAppOn } from "../state/liveSessions";
@@ -1195,7 +1195,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const said = currentRecipes(thingsHere, query); // recipes by typing them (palette/recipeRows.ts)
     const { rows: teamShown, hits: crossShown } = foldFound(theirs, crossFound, crossItems);
     const standard = kinOneRowsCapped(withoutShelfRows(standardRows, teamShown));
-    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutSaid(crossShown, said)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
+    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutButtons(withoutSaid(crossShown, said), standard)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
     // What takes any words: commands that say so, and the apps that are looked in only when asked to. One of them that does what
     // a quick row of Mini's does stands in for it.
     const typed = everything ? typedRows({ query, rows: all, listed: [...pinned, ...standard], aliases: custom.aliases, searches, actions, usage }) : [];

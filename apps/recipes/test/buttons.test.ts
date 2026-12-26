@@ -30,7 +30,7 @@ describe("a recipe as a button", () => {
     expect(asksLine([{ label: "Which day?" }, { label: "Title" }, { label: "Place" }])).toBe("Asks: Which day, Title and 1 more");
   });
   it("tells the command bar its steps, their apps and what is missing", () => {
-    const info = buttonInfo(asButton(a, "red", 1), (s) => s.label ?? "", (id) => declared.get(id)?.app, ["Focus"], "dev.mini.focus");
+    const info = buttonInfo({ ...a, button: { tone: "red", at: 1 } }, (s) => s.label ?? "", (id) => declared.get(id)?.app, ["Focus"], "dev.mini.focus");
     expect(info).toMatchObject({ title: a.title, tone: "red", needs: ["Focus"], get: "dev.mini.focus", steps: a.steps.map((s) => ({ label: s.label })) });
   });
 });

@@ -372,6 +372,14 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   };
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
   const stepWords = useWords(inputs, steps, actionSays);
+  const noun = tone ? "button" : "recipe";
+  const mayDo = (
+      <div>
+        <div class="lbl">What it may do</div>
+        <Segmented<Mode> kind="choice" label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
+      </div>
+  );
   const asks = <AskInputs inputs={inputs} setInputs={setInputs} keeps={(name) => saved.inputs.some((i) => i.name === name && !!recipe) || usesInput(name, [prompt, ...steps.map((s) => [s.input, s.each, s.when?.value, s.bot?.extra, s.bot?.send.map((x) => `{{${x}}}`)])])} />;
   const agentPart = <>
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={() => finishComposition("prompt", currentText.current.prompt)}>
@@ -415,14 +423,11 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
         <div class="sr-only" role="status">{list.said}</div>
       </div>
       {tone ? asks : agentPart}
-      <div>
-        <div class="lbl">What it may do</div>
-        <Segmented<Mode> kind="choice" label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
-        <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
-      </div>
+      {!tone && mayDo}
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>{tone ? "More options · the agent, actions, category" : "More options · what it asks you, actions, category and icon"}</summary>
         <div class="rc-more-body">
+        {tone && mayDo}
         <div class="rc-two">
           <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
           <div hidden={!!tone}>
@@ -442,22 +447,22 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
         </div>
       </details>
 
-      <WhenRow w={runs} recipe={written} />
+      {(!tone || recipe) && <WhenRow w={runs} recipe={written} />}
       {recipe && <EarlierVersions recipe={recipe} disabled={busy || isComposing} onUse={applyVersion} />}
       {error && <div class="rc-err" role="alert">{error}</div>}
-      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
+      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete {noun}</Button></div>}
     </Sheet>
       {picking && <PickStep title={picking.each ? `For each ${eachThing(picking.each)}…` : picking.change ? "Do something else" : steps.length ? "What should happen next?" : "What should it do first?"} sub={picking.each ? "Choose what to do with every one it finds." : undefined}
         choices={picking.change ? choices.filter((c) => c.id !== BOT_TRIGGER && c.id !== QUESTION) : picking.each ? forEachOne(choices, known).filter((c) => c.id !== BOT_TRIGGER && c.id !== QUESTION) : choices} onPick={choose} onClose={() => setPicking(null)} />}
       {asking && changed && (
-        <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
+        <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : `Discard this new ${noun}?`} width={420} onClose={() => onKeep?.()}
           sub="What you wrote has not been saved. If you discard it, it is gone."
-          footer={<><Button onClick={() => onKeep?.()}>Keep writing</Button><Button kind="danger" icon="trash" onClick={close} disabled={busy}>{recipe ? "Discard changes" : "Discard recipe"}</Button></>} />
+          footer={<><Button onClick={() => onKeep?.()}>Keep writing</Button><Button kind="danger" icon="trash" onClick={close} disabled={busy}>{recipe ? "Discard changes" : `Discard ${noun}`}</Button></>} />
       )}
       {confirmDelete && deletable && (
-        <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
+        <Dialog title={`Delete this ${noun}?`} width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}${followers.length ? ` ${goneWords(followers)}` : ""}`}
-          footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
+          footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete {noun}</Button></>} />
       )}
   </>);
 }

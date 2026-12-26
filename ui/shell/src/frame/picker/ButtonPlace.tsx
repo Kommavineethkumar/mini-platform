@@ -34,7 +34,7 @@ export function fieldFor(i: ButtonInput, things: Readonly<Record<string, Option[
   if (i.type === "day") return { ...base, type: "string", format: "mini-day" };
   const list = things[i.type];
   if (THINGS[i.type] && list) return { ...base, type: "enum", options: list };
-  return { ...base, type: "string", ...(i.multiline ? { multiline: true } : {}), ...(i.type === "folder" || i.type === "path" ? { description: i.type === "folder" ? "The folder's path in this workspace" : "The file's path in this workspace" } : {}) };
+  return { ...base, type: "string", ...(i.multiline ? { multiline: true } : {}), ...(i.type === "folder" ? { description: "The folder’s path in this workspace" } : i.type === "path" ? { description: "The file’s path in this workspace" } : i.placeholder ? { description: `For example: ${i.placeholder}` } : {}) };
 }
 
 /** Each step's mark while it goes: those before the one it is at are done, as Recipes goes through them in order. */
@@ -46,7 +46,7 @@ export function marksOf(run: ButtonRun | undefined, count: number): (StepState |
     return i < run.at ? "ok" : i === run.at ? "going" : null;
   });
 }
-const MARK: Record<StepState, [string, string]> = { ok: ["check", "Done"], error: ["warn", "Did not work"], denied: ["x", "Not allowed"], skipped: ["dot", "Left out"], waiting: ["help", "Waits for you"] };
+const MARK: Record<StepState, [string, string]> = { ok: ["check", "Done"], error: ["warn", "Did not work"], denied: ["x", "Not allowed"], skipped: ["minus", "Left out"], waiting: ["help", "Waits for you"] };
 
 export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, { kind: "button" }>; top: boolean; host: PlaceHost; pop: () => void }) {
   const b: ButtonRow = place.button;
@@ -80,7 +80,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
     const empty = fields.find((f) => !values[f.key]) ?? fields[0];
     const el = stage === "form" && empty ? box.current?.querySelector<HTMLElement>(`[data-field="${empty.key}"] :is(input,select,textarea)`) : box.current?.querySelector<HTMLElement>(".bp-main") ?? box.current;
     el?.focus({ preventScroll: true });
-  }, [top, stage]);
+  }, [top, stage, run?.undo]);
   // What it asks for and what it did are not drawn while Mini is locked.
   if (showsLock(protection.value)) return null;
 
@@ -108,7 +108,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
       if (stage === "form" && !composing(e) && keyIs("Mod+Enter", e)) { e.preventDefault(); submit(); }
       if (stage === "going" && !composing(e) && keyIs("Mod+.", e)) { e.preventDefault(); stopButton(b.id); }
     }}>
-      <div class="pal-head"><Crumb place={place} pop={pop} /><span class="bp-gap" />{stage === "going" && !waits && <Button size="sm" icon="stop" disabled={run?.stopping} onClick={() => stopButton(b.id)}>Stop</Button>}</div>
+      <div class="pal-head"><Crumb place={{ ...place, icon: "zap" }} title="Your buttons" pop={pop} /><span class="bp-gap" />{stage === "going" && !waits && <Button size="sm" icon="stop" disabled={run?.stopping} onClick={() => stopButton(b.id)}>Stop</Button>}</div>
       <div class="lp-body lp-pad bp-body">
         <div class="bp-top" data-end={tone || undefined}>
           <span class="bp-mark" aria-hidden="true">
@@ -120,7 +120,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
         {stage === "form" && <div class="bp-form">
           {fields.map((f) => <div key={f.key} data-field={f.key}><FieldInput f={f} value={values[f.key] ?? ""} error={errors[f.key]} idPrefix="bp_" onChange={(v) => set(f.key, v)} onEnter={submit} /></div>)}
         </div>}
-        <ol class="bp-steps" aria-label="Steps">
+        <ol class="bp-steps" aria-label="Steps" data-undone={run?.undo === "done" ? "" : undefined}>
           {b.steps.map((s, i) => {
             const m = marks[i], end = run?.end?.steps[i], said = m && m !== "going" ? MARK[m][1] : m === "going" ? (waits ? "Waits for your OK" : "Now") : stage === "first" && s.asks === "first" ? "Asks first" : null;
             return (
@@ -138,7 +138,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
           {stage === "needs" && <><Button class="bp-main" kind="primary" size="sm" icon="download" onClick={() => { host.close(); if (b.get) navigate(`library/show/${b.get}`); else openView({ appId: "core", viewId: "library" }); }}>Get {b.needs![0]}</Button><Button size="sm" onClick={pop}>Back</Button></>}
           {stage === "form" && <><Button kind="primary" size="sm" icon="play" onClick={submit}>Run</Button><Button size="sm" onClick={pop}>Back</Button></>}
           {stage === "first" && <><Button class="bp-main" kind="primary" size="sm" onClick={() => go(given ?? {}, asks)}>{asks.length === b.steps.length ? "Yes, run it" : "Yes, run it all"}</Button>{asks.length < b.steps.length && <Button size="sm" onClick={() => go(given ?? {}, [])}>Leave {asks.length === 1 ? "it" : "them"} out</Button>}<Button size="sm" onClick={pop}>Back</Button></>}
-          {waits && <><Button class="bp-main" kind="primary" size="sm" icon="shield" onClick={reviewWaiting}>Look and answer</Button><Button size="sm" onClick={() => stopButton(b.id)}>Stop</Button></>}
+          {waits && <><Button class="bp-main" kind="primary" size="sm" icon="shield" onClick={() => { host.close(); reviewWaiting(); }}>Look and answer</Button><Button size="sm" onClick={() => stopButton(b.id)}>Stop</Button></>}
           {end && <>
             {end.handoff ? <Button class="bp-main" kind="primary" size="sm" icon="agent" onClick={seeRun}>Go on with the Agent</Button>
               : end.status === "waiting" && end.runId ? <Button class="bp-main" kind="primary" size="sm" onClick={seeRun}>Answer it</Button>
@@ -149,7 +149,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
           </>}
         </div>
       </div>
-      <Foot name="Your buttons" main={main} />
+      <Foot name="Its runs are kept in Recipes" main={main} />
     </div>
   );
 }

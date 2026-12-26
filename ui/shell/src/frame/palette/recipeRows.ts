@@ -2,6 +2,7 @@
 // (`launcher.search`, picker/appThings.ts; apps/recipes/src/typedRows.ts). What Return does with them must be about the words as
 // they are typed now, and nobody should meet the same recipe twice, so this puts them in the list. Pure.
 import * as MINI from "@mini/types/appIds";
+import { BUTTON_ROW } from "../../state/buttonRows";
 import type { CrossHit } from "../../state/crossSearch";
 import { titleMatch, type PaletteItem } from "../../state/rank";
 import { thingGroupKey, thingOf } from "../picker/appThings";
@@ -22,6 +23,12 @@ export const currentRecipes = (things: readonly PaletteItem[], query: string): P
 export function withoutSaid(hits: readonly CrossHit[], things: readonly PaletteItem[]): CrossHit[] {
   const said = new Set(things.flatMap((i) => (isRecipes(i) ? thingOf(i)?.item.id ?? [] : [])));
   return said.size ? hits.filter((h) => !(h.appId === RECIPES_APP && ((h.kind === "recipe" && said.has(`say:${h.ref}`)) || (h.kind === "routine" && said.has(`run:${h.ref}`))))) : [...hits];
+}
+
+/** Without the recipes that are a button and listed as one: the button runs right here. */
+export function withoutButtons(hits: readonly CrossHit[], rows: readonly PaletteItem[]): CrossHit[] {
+  const pressed = new Set(rows.flatMap((r) => (r.id.startsWith(BUTTON_ROW) ? [r.id.slice(BUTTON_ROW.length)] : [])));
+  return pressed.size ? hits.filter((h) => !(h.appId === RECIPES_APP && h.kind === "recipe" && h.ref && pressed.has(h.ref))) : [...hits];
 }
 
 /** The actions behind Recipes' own rows for all routines: listed once, by the row that says what it would do now. */

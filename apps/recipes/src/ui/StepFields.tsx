@@ -38,7 +38,7 @@ export function StepFields({ n, input, fields, place, offers, problem, onInput, 
   const own = (fields ?? []).filter((f) => f.kind !== "other");
   const more = own.filter((f) => !front(f));
   const filled = more.some((f) => Object.hasOwn(values, f.key)) || more.some((f) => f.key === problem?.key);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => !!place.ask && !!fields && own.length > 0 && !own.some(front));
   useEffect(() => { if (filled) setOpen(true); }, [filled]);
   // Open by itself while the text is all there is to see, or is what needs looking at.
   const [techSet, setTech] = useState<boolean>();

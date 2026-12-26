@@ -15,8 +15,9 @@
 .bp-said b { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .bp-said span { color: var(--ink2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .bp-form { display: flex; flex-direction: column; gap: var(--sp-3); }
-.bp-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.bp-steps li { position: relative; display: flex; align-items: flex-start; gap: var(--sp-25); min-height: 36px; padding: var(--sp-15) 0; font-size: var(--fs-body); }
+.bp-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0; }
+.bp-steps[data-undone] { opacity: .55; }
+.bp-steps li { position: relative; margin: 0; display: flex; align-items: flex-start; gap: var(--sp-25); min-height: 24px; padding: var(--sp-15) 0; font-size: var(--fs-body); }
 .bp-steps li:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 10px; top: 30px; bottom: -6px; width: 2px; border-radius: 1px; background: var(--hair); }
 .bp-steps li[data-state="ok"]:not(:last-child)::before { background: color-mix(in oklab, var(--ok) 45%, transparent); }
 .bp-dot { position: relative; display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: var(--r-pill); background: var(--pill); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }

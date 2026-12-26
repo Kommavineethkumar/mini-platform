@@ -81,7 +81,7 @@ export const READY_BUTTONS: readonly Recipe[] = [
   own({
     id: "button-wrap-up", title: "Wrap up my day", icon: "moon", category: "other",
     description: "Writes the habits you did and the to-dos still open in your daily log, with a line of your own.",
-    inputs: [{ name: "line", label: "How did today go?", type: "text", placeholder: "Got the report out" }],
+    inputs: [{ name: "line", label: "How did today go?", type: "text", required: true, placeholder: "Got the report out" }],
     steps: [
       { label: "Look at today’s habits", action: "habits.today.v1", input: {} },
       { label: "List the ones you did", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.habits}}", where: { field: "today.state", is: "equals", value: "done" }, line: "  - {{item.name}}", empty: "  - None today" } },
