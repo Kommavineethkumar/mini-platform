@@ -114,7 +114,7 @@
 .cmd-picker, .cmd-find { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
 .cmd-picker-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 0 var(--sp-2) 0 var(--sp-3); }
 .cmd-picker-head > input { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: var(--ink); font: inherit; outline: none; }
-.cmd-picker:has(input:focus-visible), .cmd-find:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--focus-ring), var(--card-shadow); }
+.cmd-picker:has(input:focus-visible), .cmd-find:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .cmd-picker-list { max-height: 312px; overflow: auto; padding: var(--sp-1); border-top: 1px solid var(--hair); }
 .cmd-pick { width: 100%; min-height: 42px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; }
 .cmd-pick[aria-selected="true"] { background: var(--sel); }
