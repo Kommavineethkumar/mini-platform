@@ -1181,7 +1181,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await seed(c, chat(), [run("r1")]);
     await show(c);
     expect(root.querySelector(".ag-branch-bar")).toBeNull(); // one thread: no bar
-    await click(byLabel("Branch from this message: try it another way and keep this thread", root));
+    await click(byLabel("Try another direction from this message", root));
     await settle(40);
     await settle(); // The composer restores its draft before applying the branch prompt.
     const bar = () => root.querySelector<HTMLElement>(".ag-branch-bar")!;
@@ -1192,7 +1192,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     expect(tabs().filter((b) => b.getAttribute("aria-pressed") === "true").length).toBe(1);
     expect(input().value).toBe("Tidy my notes"); // the message came back to the composer to be changed
     expect(c.state.conv!.items.length).toBe(0);
-    expect(root.querySelector(".ag-topbar-badges")!.textContent).toContain(c.state.conv!.branches!.find((b) => b.id === active)!.label);
+    expect(root.querySelector(".ag-topbar-badges")!.textContent).toContain("New direction");
     const other = tabs().find((b) => b.getAttribute("aria-pressed") === "false")!;
     const sw = vi.spyOn(c, "switchChatBranch");
     await click(other);
