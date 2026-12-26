@@ -33,7 +33,7 @@
 .canvas-app :is(.ink-colours, .ink-nibs) { display: flex; align-items: center; }
 .canvas-app .ink-foot :is(.ink-nibs, .ink-rub) { position: relative; padding-left: var(--sp-3); }
 .canvas-app :is(.ink-nibs, .ink-rub)::before { content: ""; position: absolute; left: 0; top: 50%; height: 24px; width: 1px; translate: 0 -50%; background: var(--hair3); }
-.canvas-app .ink-rub { padding-block: var(--sp-2); }
+.canvas-app .ink-rub { flex: none; padding-block: var(--sp-2); }
 .canvas-app :is(.ink-colour, .ink-nib) { display: grid; place-items: center; width: 32px; height: 40px; border-radius: var(--r-md); }
 .canvas-app .ink-colour > span { width: 20px; height: 20px; border-radius: var(--r-round); background: var(--ink-c); transition: transform var(--dur-layout) var(--ease); }
 .canvas-app .ink-colour:hover > span { transform: scale(1.12); }
