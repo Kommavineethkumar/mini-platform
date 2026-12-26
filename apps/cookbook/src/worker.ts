@@ -24,6 +24,7 @@ import { dinnerDates, everyDay } from "./forSchedule";
 import { dishPages, keptAbout, keptList } from "./kept";
 import { type EaterValue, eaterProblem, EATERS, namedIn, namedText, readEaters, readFoods, WORDS_MAX, wordsIn } from "./notEaten";
 import { readWhole } from "./paste";
+import { type CookNow, cookNow, enough, isHome, maybeHome, PANTRY_MAX, stock, type Thing, type ThingOut, thingOut, thingsOut, useText } from "./pantry";
 import { type DayOut, DAY_MAX, inOrder, lastDay, MEAL_NAME_MAX, type Meal, type MealOut, mealOut, weekOut } from "./plan";
 import { counted, listed, neededText, typedText } from "./sentences";
 import {
@@ -46,7 +47,7 @@ export interface ShopInput { text?: string; dish?: string; servings?: number; fr
 export interface WeekOut { from: string; to: string; today: string; days: DayOut[]; /** Foods the person said to leave out. */ avoid?: string[] }
 export interface FillInput { from?: string; days?: number; busy?: { date: string; minutes?: number }[]; skip?: string[]; avoid?: string[]; dishes?: string[]; servings?: number; shopping?: boolean }
 /** What went on the shopping list with the plan. `notAdded`: kept dinners that name a food to leave out. */
-export interface FilledShopping { added: string[]; already: string[]; leftOut: string[]; notAdded: string[]; left: number }
+export interface FilledShopping { added: string[]; already: string[]; leftOut: string[]; atHome: string[]; notAdded: string[]; left: number }
 export interface ListOut { groups: GroupOut[]; left: number; ticked: number; text: string }
 
 export type Actions = {
@@ -67,15 +68,20 @@ export type Actions = {
   "cookbook.avoid.change.v1": { input: { add?: string[]; remove?: string[] }; output: Said & { items: string[]; planned: string[] } };
   "cookbook.week.change.v1": { input: { meal: string; date: string; to?: string; servings?: number }; output: Said & { meal: MealOut } };
   "cookbook.week.remove.v1": { input: { meal: string; date: string }; output: Said & { meal: MealOut } };
-  "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[] } };
+  "cookbook.week.needs.v1": { input: { from?: string; days?: number }; output: { meals: NeededMeal[]; leftOut: string[]; atHome: string[] } };
   "cookbook.shopping.list.v1": { input: Record<string, never>; output: ListOut };
   "cookbook.shopping.needed.v1": { input: { from?: string; days?: number }; output: ToBuyOut };
-  "cookbook.shopping.add.v1": { input: ShopInput; output: Said & { added: ItemOut[]; already: string[]; leftOut: string[]; left: number } };
+  "cookbook.shopping.add.v1": { input: ShopInput; output: Said & { added: ItemOut[]; already: string[]; leftOut: string[]; atHome: string[]; left: number } };
   "cookbook.shopping.tick.v1": { input: Which & { ticked?: boolean }; output: { message: string; /** Null: it was so already. */ undo: Undo | null; item: ItemOut; left: number } };
   "cookbook.shopping.change.v1": { input: { id: string; name?: string; amount?: string; group?: string }; output: Said & { item: ItemOut } };
   "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
+  "cookbook.pantry.get.v1": { input: Record<string, never>; output: { things: ThingOut[]; always: string[]; maybe: string[] } };
+  "cookbook.pantry.add.v1": { input: { text?: string; ticked?: boolean }; output: Said & { added: string[]; already: string[]; count: number } };
+  "cookbook.pantry.change.v1": { input: Which & { low?: boolean; use?: string | null; rename?: string; always?: boolean }; output: Said & { thing: ThingOut } };
+  "cookbook.pantry.remove.v1": { input: { ids?: string[]; name?: string; shopping?: boolean }; output: Said & { removed: string[]; count: number } };
+  "cookbook.cook.now.v1": { input: { missing?: number; limit?: number }; output: { dishes: CookNow[]; ready: number; atHome: number } };
   "cookbook.undo.v1": { input: { id: string; again?: boolean }; output: { message: string; undo: Undo } };
   "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
@@ -94,6 +100,8 @@ const TYPED_MAX = 4000;
 const WHOLE_MAX = 60_000;
 /** Dishes in one read: the host takes up to 500 keys. */
 const READ_DISHES = 400;
+/** Things offered to be ticked as at home, and how many may be missing of a dish that can nearly be cooked. */
+const MAYBE = 12, MISSING = 2;
 const DAY_HELP = "must be a real day written like 2026-12-24.";
 
 const today = (): string => dayOf(new Date());
@@ -224,24 +232,36 @@ async function rowsWithPages(ctx: WorkerCtx): Promise<DishRow[]> {
   return rows.map((r) => ({ ...r, page: r.page ?? pages.get(r.id) }));
 }
 
+/** What is at home and does not run low: it need not be bought. */
+const thereIn = (s: State): ((name: string) => boolean) => { const have = enough(s.pantry); return (name) => isHome(name, have); };
+
 /** Puts what these meals need on the list. One that is there already is left alone, or with `again` replaced by what it needs now. */
-function shopFor(s: State, meals: readonly Meal[], again: boolean): { put: Put; done: string[]; there: string[]; leftOut: string[] } {
-  const day = today(), done: string[] = [], there: string[] = [], leftOut: string[] = [], needs = meals.flatMap((m) => {
+function shopFor(s: State, meals: readonly Meal[], again: boolean): { put: Put; done: string[]; there: string[]; leftOut: string[]; atHome: string[] } {
+  const day = today(), done: string[] = [], there: string[] = [], leftOut: string[] = [], atHome: string[] = [], needs = meals.flatMap((m) => {
     const dish = m.dish ? s.dishes[m.dish] : undefined, state = stateOfMeal(s, m);
     if (!dish || state === "nothing") return [];
     if (state !== "new" && !again) { there.push(`${dish.name} (${dayInWords(m.date, day)})`); return []; }
     takeOut(s.shopping, `meal:${m.id}`);
-    const serves = m.serves ?? dish.serves, n = needsOf(dish, serves, { src: `meal:${m.id}`, day: m.date }, s.shopping.groups, s.basics);
+    const serves = m.serves ?? dish.serves, n = needsOf(dish, serves, { src: `meal:${m.id}`, day: m.date }, s.shopping.groups, s.basics, thereIn(s));
     s.shopping.meals[m.id] = { date: m.date, serves };
     done.push(dish.name);
     leftOut.push(...n.leftOut);
+    atHome.push(...n.atHome);
     return n.needs;
   });
-  return { put: put(s.shopping, needs, lineId, Date.now()), done, there, leftOut: [...new Set(leftOut)] };
+  return { put: put(s.shopping, needs, lineId, Date.now()), done, there, leftOut: [...new Set(leftOut)], atHome: [...new Set(atHome)] };
 }
 
-function shopAnswer(s: State, p: Put, already: string[], leftOut: string[], message: string): Omit<Actions["cookbook.shopping.add.v1"]["output"], "undo"> {
-  return { added: p.lines.map((l) => itemOut(l, today())), already, leftOut, left: left(s), message };
+function shopAnswer(s: State, p: Put, already: string[], leftOut: string[], message: string, atHome: string[] = []): Omit<Actions["cookbook.shopping.add.v1"]["output"], "undo"> {
+  return { added: p.lines.map((l) => itemOut(l, today())), already, leftOut, atHome, left: left(s), message };
+}
+
+/** One thing at home, by its id or its name. */
+function thingIn(s: State, which: Which): Thing {
+  const byId = which.id === undefined ? undefined : s.pantry.find((t) => t.id === which.id), name = which.name === undefined ? "" : oneLine(textOf(which.name, "name", 200));
+  const found = byId ?? (name ? s.pantry.find((t) => flat(t.name) === flat(name)) ?? s.pantry.find((t) => isHome(name, [t])) : undefined);
+  if (!found) throw refuse(name ? `“${name}” is not among what is at home.` : "That is not at home any more.", "not_found");
+  return found;
 }
 
 export default defineWorker<Actions>({
@@ -365,8 +385,8 @@ export default defineWorker<Actions>({
       };
       if (input?.shopping !== true) return { ...filled, message: filledText(filled, "") };
       const clean = (m: Meal): boolean => !not(m).length, r = shopFor(now, [...kept, ...planned].filter(clean), false), notAdded = kept.filter((m) => m.dish && !clean(m)).map((m) => `${now.dishes[m.dish ?? ""]?.name ?? m.name} (${dayInWords(m.date, day)})`);
-      const text = [neededText(r.put, r.done, r.there, r.leftOut) || "There is nothing to buy for these days.", notAdded.length ? `Not on the list: what ${listed(notAdded)} needs.` : ""].filter(Boolean).join(" ");
-      return { ...filled, shopping: { added: r.put.lines.map(lineText), already: r.there, leftOut: r.leftOut, notAdded, left: left(now) }, message: filledText(filled, text) };
+      const text = [neededText(r.put, r.done, r.there, r.leftOut, r.atHome) || "There is nothing to buy for these days.", notAdded.length ? `Not on the list: what ${listed(notAdded)} needs.` : ""].filter(Boolean).join(" ");
+      return { ...filled, shopping: { added: r.put.lines.map(lineText), already: r.there, leftOut: r.leftOut, atHome: r.atHome, notAdded, left: left(now) }, message: filledText(filled, text) };
     });
     return { ...out, ...undoOf(undo, out.shopping ? "Take these dinners and what they need back" : "Take these dinners off the plan") };
   },
@@ -441,7 +461,8 @@ export default defineWorker<Actions>({
       const out = mealOut(m, s.rows, s.shopping.meals);
       return { id: m.id, date: m.date, when: dayInWords(m.date, today()), name: out.name, servings: out.servings, state: stateOfMeal(s, m), shoppedFor: out.shoppedFor };
     });
-    return { meals, leftOut: shopFor(s, mealsBetween(s, from, days.length), false).leftOut };
+    const { leftOut, atHome } = shopFor(s, mealsBetween(s, from, days.length), false);
+    return { meals, leftOut, atHome };
   },
 
   // ---------------------------------------------------------------- shopping
@@ -478,8 +499,8 @@ export default defineWorker<Actions>({
         if (!dish) throw refuse("That dish is not here any more.", "not_found");
         const there = linesOf(s.shopping).some((l) => isLeft(l) && l.parts.some((p) => p.src === src));
         if (there && !again) return shopAnswer(s, { lines: [], fresh: 0, already: [] }, [dish.name], [], `${dish.name} is already on your list.`);
-        const n = needsOf(dish, servings ?? dish.serves, { src }, s.shopping.groups, s.basics), p = put(s.shopping, n.needs, lineId, Date.now());
-        return shopAnswer(s, p, [], [...new Set(n.leftOut)], neededText(p, [dish.name], [], n.leftOut));
+        const n = needsOf(dish, servings ?? dish.serves, { src }, s.shopping.groups, s.basics, thereIn(s)), p = put(s.shopping, n.needs, lineId, Date.now());
+        return shopAnswer(s, p, [], [...new Set(n.leftOut)], neededText(p, [dish.name], [], n.leftOut, [...new Set(n.atHome)]), [...new Set(n.atHome)]);
       });
       return { ...out, ...undoOf(undo, "Take it off the shopping list") };
     }
@@ -488,7 +509,7 @@ export default defineWorker<Actions>({
       const meals = mealsBetween(s, from, count).filter((m) => !only || only.has(m.id));
       if (!meals.some((m) => m.dish)) throw refuse(`No dish is planned from ${dayInWords(from, today())} on. Plan one first, or say what to buy.`, "not_found");
       const r = shopFor(s, meals, again);
-      return shopAnswer(s, r.put, r.there, r.leftOut, neededText(r.put, r.done, r.there, r.leftOut) || "There is nothing to buy for these days.");
+      return shopAnswer(s, r.put, r.there, r.leftOut, neededText(r.put, r.done, r.there, r.leftOut, r.atHome) || "There is nothing to buy for these days.", r.atHome);
     });
     return { ...out, ...undoOf(undo, "Take it off the shopping list") };
   },
@@ -552,6 +573,78 @@ export default defineWorker<Actions>({
     if (items.some((x) => x.length > THING_MAX)) throw refuse(`A name can be up to ${THING_MAX} characters.`);
     const { undo } = await change(ctx, {}, (s) => { s.basics = items; });
     return { items, message: items.length ? `Always at home: ${listed(items.slice(0, 12))}.` : "Nothing is left out of shopping now.", ...undoOf(undo, "Put the list of basics back") };
+  },
+
+  // ---------------------------------------------------------------- at home
+
+  async "cookbook.pantry.get.v1"(_input, ctx) {
+    const s = await read(ctx, { shopping: true });
+    return { things: thingsOut(s.pantry, s.shopping.groups), always: s.basics, maybe: maybeHome(s.rows.values(), s.basics, s.pantry, MAYBE) };
+  },
+
+  async "cookbook.pantry.add.v1"(input, ctx) {
+    const text = input?.text === undefined ? "" : textOf(input.text, "text", TYPED_MAX), bought = input?.ticked === true;
+    if (!text.trim() && !bought) throw refuse("Say what is at home, like “rice, eggs and onions”.");
+    const { out, undo } = await change(ctx, { shopping: true }, (s) => {
+      const names = typedNeeds(text, s.shopping.groups).map((n) => n.name);
+      if (text.trim() && !names.length) throw refuse("Say what is at home, like “rice, eggs and onions”.");
+      if (bought) {
+        const got = linesOf(s.shopping).filter((l) => !isLeft(l));
+        if (!got.length) throw refuse("Nothing is ticked on the shopping list.", "not_found");
+        // Soap and bin bags are no food: they leave the list, and nobody cooks with them.
+        for (const l of got) { if (l.group !== "home") names.push(l.name); delete s.shopping.lines[l.id]; }
+      }
+      const kept = names.filter((n) => !s.basics.some((b) => flat(b) === flat(n))), r = stock(s.pantry, kept, () => newId("p"), Date.now());
+      if (r.things.length > PANTRY_MAX) throw refuse(`There is room for ${PANTRY_MAX} things at home. Take off what is used up first.`, "conflict");
+      s.pantry = r.things;
+      return { added: r.fresh, already: [...r.again, ...names.filter((n) => !kept.includes(n))], count: r.things.length };
+    });
+    const { added, already } = out, there = already.length ? `${added.length ? "There already: " : ""}${listed(already.slice(0, 6))}${added.length ? "." : ` ${already.length === 1 ? "is" : "are"} there already.`}` : "";
+    const message = bought ? (added.length + already.length ? `Put ${counted(added.length + already.length, "thing")} away at home.` : "Took what is ticked off the list.") : [added.length ? `At home now: ${listed(added.slice(0, 6))}${added.length > 6 ? ` and ${added.length - 6} more` : ""}.` : "", there].filter(Boolean).join(" ");
+    return { ...out, message, ...undoOf(undo, bought ? "Put them back on the shopping list" : "Take them off again") };
+  },
+
+  async "cookbook.pantry.change.v1"(input, ctx) {
+    const { low, use } = input ?? {}, name = input?.rename === undefined ? undefined : capital(oneLine(textOf(input.rename, "rename", THING_MAX)));
+    if (name === "") throw refuse("Give it a name.");
+    if (use !== undefined && use !== null && !isDay(use)) throw refuse(`use ${DAY_HELP}`);
+    if (low === undefined && use === undefined && name === undefined && input?.always !== true) throw refuse("Say what changes: low, use, rename or always.");
+    const { out, undo } = await change(ctx, { shopping: true }, (s) => {
+      const t = thingIn(s, input ?? {}), next: Thing = { id: t.id, name: name ?? t.name, at: t.at, ...((low ?? t.low) ? { low: true as const } : {}), ...((use === undefined ? t.use : use) ? { use: (use ?? t.use) as string } : {}) };
+      if (name !== undefined && s.pantry.some((x) => x.id !== t.id && flat(x.name) === flat(name))) throw refuse(`${name} is there already.`, "conflict");
+      if (input?.always === true) {
+        if (s.basics.length >= BASICS_MAX) throw refuse(`The list can have up to ${BASICS_MAX} things.`);
+        s.pantry = s.pantry.filter((x) => x.id !== t.id);
+        if (!s.basics.some((b) => flat(b) === flat(next.name))) s.basics = [...s.basics, next.name];
+      } else s.pantry = s.pantry.map((x) => (x.id === t.id ? next : x));
+      return thingOut(next, s.shopping.groups);
+    });
+    const message = input?.always === true ? `You always have ${out.name.toLowerCase()} now.` : low === true ? `${out.name} runs low. It goes on the list when a dish needs it.` : low === false ? `There is enough ${out.name.toLowerCase()}.` : use ? `${out.name}: ${useText(use, today()).toLowerCase()}.` : `${out.name} is saved.`;
+    return { thing: out, message, ...undoOf(undo, `Put ${out.name} back as it was`) };
+  },
+
+  async "cookbook.pantry.remove.v1"(input, ctx) {
+    const ids = Array.isArray(input?.ids) ? new Set(input.ids) : null, buy = input?.shopping === true;
+    if (!ids && input?.name === undefined) throw refuse("Say what is used up: ids or a name.");
+    const { out, undo } = await change(ctx, { shopping: true }, (s) => {
+      const gone = ids ? s.pantry.filter((t) => ids.has(t.id)) : [thingIn(s, { name: input?.name })];
+      if (!gone.length) throw refuse("That is not at home any more.", "not_found");
+      const off = new Set(gone.map((t) => t.id));
+      s.pantry = s.pantry.filter((t) => !off.has(t.id));
+      if (buy) put(s.shopping, typedNeeds(gone.map((t) => t.name).join("\n"), s.shopping.groups), lineId, Date.now());
+      return { removed: gone.map((t) => t.name), count: s.pantry.length };
+    });
+    const names = out.removed.length > 3 ? counted(out.removed.length, "thing") : listed(out.removed), many = out.removed.length > 1;
+    return { ...out, message: buy ? `${names} ${many ? "are" : "is"} used up, and on the shopping list.` : `${names} ${many ? "are" : "is"} used up.`, ...undoOf(undo, `Put ${names} back`) };
+  },
+
+  async "cookbook.cook.now.v1"(input, ctx) {
+    const s = await read(ctx), most = input?.missing ?? MISSING, limit = input?.limit ?? SEARCH_LIMIT;
+    if (!Number.isInteger(most) || most < 0 || most > 20) throw refuse("missing must be a whole number from 0 to 20.");
+    if (!Number.isInteger(limit) || limit < 1 || limit > LIMITS.dishes) throw refuse(`limit must be a whole number from 1 to ${LIMITS.dishes}.`);
+    // With nothing written down, a dish of only basics is no answer to the question.
+    const all = s.pantry.length ? cookNow(s.rows.values(), s.basics, s.pantry, today(), s.avoid) : [];
+    return { dishes: all.filter((d) => d.missing.length <= most).slice(0, limit), ready: all.filter((d) => !d.missing.length).length, atHome: s.pantry.length };
   },
 
   async "cookbook.undo.v1"(input, ctx) {

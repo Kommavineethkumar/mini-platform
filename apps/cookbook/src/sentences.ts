@@ -13,6 +13,8 @@ const few = (names: readonly string[], max = 6): string => { const all = [...new
 
 export const leftOutText = (names: readonly string[]): string => (names.length ? `Left out, because you always have ${new Set(names).size === 1 ? "it" : "them"}: ${few(names)}.` : "");
 
+export const atHomeText = (names: readonly string[]): string => (names.length ? `At home already: ${few(names)}.` : "");
+
 /** After typing something onto the list. */
 export function typedText(p: Put, list = "your list"): string {
   const [one] = p.lines, already = p.already.length ? `${p.lines.length ? "Already there: " : ""}${few(p.already.map((l) => l.name))}${p.lines.length ? "." : ` ${p.already.length === 1 ? "is" : "are"} already on ${list}.`}` : "";
@@ -22,7 +24,7 @@ export function typedText(p: Put, list = "your list"): string {
 const oneText = (l: Line, fresh: boolean): string => (fresh ? `Added ${lineText(l)}.` : `Added to ${l.name}: ${lineAmount(l)} in all.`);
 
 /** After putting what dishes need on the list. */
-export function neededText(p: Put, dishes: readonly string[], there: readonly string[], leftOut: readonly string[]): string {
+export function neededText(p: Put, dishes: readonly string[], there: readonly string[], leftOut: readonly string[], atHome: readonly string[] = []): string {
   const added = !dishes.length ? "" : p.lines.length ? `Added ${counted(p.lines.length, "thing")} for ${dishes.length === 1 ? dishes[0] : counted(new Set(dishes).size, "dish", "dishes")}.` : `Nothing to buy for ${few(dishes)}.`;
-  return [added, there.length ? `${capital(few(there))} ${new Set(there).size === 1 ? "was" : "were"} already on your list.` : "", leftOutText(leftOut)].filter(Boolean).join(" ");
+  return [added, there.length ? `${capital(few(there))} ${new Set(there).size === 1 ? "was" : "were"} already on your list.` : "", atHomeText(atHome), leftOutText(leftOut)].filter(Boolean).join(" ");
 }

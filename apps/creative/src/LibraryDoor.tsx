@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // The way in to Decisions and actions (Library.tsx) from the list of sessions: one row over the list, once there is a session, and D.
 // Coming back from a card that was opened there goes back there, where it was left.
 import { useCallback, useEffect, useState } from "preact/hooks";
