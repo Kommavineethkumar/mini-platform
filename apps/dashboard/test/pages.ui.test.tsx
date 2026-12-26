@@ -109,13 +109,13 @@ describe("several dashboards", () => {
     const { s } = await mount(["Home"]);
     let params: (p: unknown) => void = () => undefined;
     wirePins({ initial: () => null, onIntent: () => undefined, onParams: (fn) => { params = fn; }, store: s });
-    params({ dashboard: "home" }); await settle();
+    params({ dashboard: "home" }); await soon(() => (s.page.value === "home" ? true : null));
     expect(s.page.value).toBe("home");
-    params({ tile: "n1" }); await settle();
+    params({ tile: "n1" }); await soon(() => (s.page.value === MAIN ? true : null));
     expect(s.page.value).toBe(MAIN);
-    params({ dashboard: "gone" }); await settle();
+    params({ dashboard: "gone" }); await soon(() => s.toastText.value || null);
     expect(s.toastText.value).toBe("That dashboard is no longer here.");
-    params({ newDashboard: true }); await settle();
+    params({ newDashboard: true }); await soon(() => modal.value);
     expect(modal.value).toEqual({ t: "new-dashboard" });
     s.dispose();
   });
