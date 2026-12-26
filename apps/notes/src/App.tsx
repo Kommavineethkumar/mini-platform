@@ -77,6 +77,7 @@ import { useSeamLandings, useSeamSources } from "./labs/useSeams";
 import { useTeamMeeting } from "./meeting/useTeamMeeting";
 import { useTeamToday } from "./today/useTeamToday";
 import { useToday } from "./today/useToday";
+import { StartPage } from "./start/StartPage";
 import { useNotePast } from "./past/useNotePast";
 import { useBringBack } from "./bringback/useBringBack";
 import { usePickNotes } from "./picknotes/usePickNotes";
@@ -1871,6 +1872,8 @@ export function App() {
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(liveParts.written(draft).text) }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} changeWithUndo={(...change) => { cards.forget(); return listAgain.change(...change); }} tickTodo={todos.tick} onConnections={connections.show}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
+          start={(more) => notes && <StartPage key={workspace.current} notes={notes} shared={team && !personalCopy} startNew={startNew} more={more} open={(id) => void openNote(id, true)} openTodo={(t) => void openNote(t.noteId, true).then((ok) => { if (ok) showTodo(refs, t.noteId, t); })}
+            tick={todos.tick} allTodos={todos.show} journal={today.start} announce={announce} />}
           dayStrip={<>{today.strip ?? teamToday.strip}{bringBack.strip}</>} onBringBack={bringBack.start} going={goThrough.way}
           sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}

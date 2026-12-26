@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  SECTION_FRESH_MAX, buildArc, buildDay, buildStacks, dateLabel, domainOf, flatten, foldCutoff, holdsOpen, hourLabel, isLayout, nowLabel, pileSubtitle, prettySite,
+  SECTION_FRESH_MAX, buildArc, buildDay, buildInbox, buildStacks, dateLabel, domainOf, flatten, foldCutoff, holdsOpen, hourLabel, isLayout, nowLabel, pileSubtitle, present, prettySite,
   snoozeChoices, snoozeLabel, splitEarlierEntries, splitEarlierNodes, tidyPrompt, tree,
   type SbEntry,
 } from "./sidebarModel";
@@ -84,6 +84,15 @@ describe("snooze", () => {
     expect(day.later.map((l) => [l.entry.title, l.label])).toEqual([["Materials — HIG", "Tonight"], ["Pricing — Stripe", "Tomorrow"], ["Q4 planning", "Mon 9:00"]]);
     expect(flatten(buildArc([a, b, c, d], NOW).tabs.map((r) => (r.type === "tab" ? r.node : r.folder.nodes[0])))).toHaveLength(1);
     expect(buildStacks([a, b, c, d], NOW).loose.map((e) => e.title)).toEqual(["Back already"]);
+  });
+});
+
+describe("put away by its app", () => {
+  const item = (id: string, o: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.creative", id, kind: "item", title: id, lastActiveAt: NOW, ...o });
+  it("is on no list and not among what comes back later, unless it is the open one", () => {
+    const rows = [item("a"), item("old", { archived: true }), item("open", { archived: true, state: { active: true } })];
+    expect(present(rows, NOW).map((e) => e.id)).toEqual(["a", "open"]);
+    expect(buildInbox(rows, NOW).later).toEqual([]);
   });
 });
 

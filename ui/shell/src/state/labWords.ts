@@ -273,7 +273,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   nightcrew: ["The night crew", "Night crew", "Run the night", "Overnight agents", "Morning standup"],
   nocode: ["No-code view"],
   notebook: ["Memory as a notebook", "Memory notebook", "What the agent remembers", "Waiting for you", "Strike out a memory"],
-  notecards: ["See your notes as cards", "Card view", "Grid of notes", "Notes wall", "Gallery of notes"],
+  notecards: ["See your notes as cards", "Card view", "Grid of notes", "Notes wall", "Gallery of notes", "Board of notes", "Timeline of notes"],
   notecomments: ["Comments on the text", "comment on a note", "comment on words in a note", "margin comments"],
   noteconnections: ["How your notes connect", "Note connections", "Links between notes", "Broken links in notes", "Notes with the same title", "Update links after a title changes", "Look at a linked note", "Preview a linked note", "Note card on a link"],
   noteformat: ["Format the words you choose", "Bold and italic", "Formatting bar", "Text formatting", "Make a link in a note"],

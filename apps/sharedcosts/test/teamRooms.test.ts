@@ -649,7 +649,7 @@ describe("while the app is open", () => {
   it("says that a group was not read yet, not that everyone is even", async () => {
     const cara = createTestHost({ manifest, kv: { [`group:${flat}`]: { v: 1, id: flat, name: "Flat", currency: "INR", people: [], months: [], changed: 1, team: { scope: "w:1", project: "", place: "Mini HQ", by: { id: "u1", name: "Asha" }, self: "u3", unread: true } } } });
     expect(await cara.run(worker, "sharedcosts.groups.list.v1", {})).toMatchObject({ groups: [{ state: "Not read yet", mine: "Not read yet" }] });
-    for (const a of ["explain", "summary", "export"]) expect(await said(cara.run(worker, `sharedcosts.${a}.v1`, { group: flat }))).toContain("has not been read on this computer yet");
+    for (const a of ["explain", "insights", "summary", "export"]) expect(await said(cara.run(worker, `sharedcosts.${a}.v1`, { group: flat }))).toContain("has not been read on this computer yet");
     expect(JSON.stringify(await cara.run(worker, "sharedcosts.widget.balances.v1", {}))).toContain("Not read yet");
     expect(JSON.stringify(await cara.run(worker, "sharedcosts.launcher.balances.v1", {}))).not.toContain("Everyone is even");
   });

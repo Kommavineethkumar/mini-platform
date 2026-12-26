@@ -114,6 +114,44 @@ it("asks for the earlier check-ins by itself when somebody goes back past them",
   expect(asked()).toBe(1);
 });
 
+/** Three a day of Asha's, back from today: 450 of them end 150 days ago. */
+const lots = (n: number) => Array.from({ length: n }, (_, i) => post(`x${String(n - i).padStart(4, "0")}`, local(2026, 12, 16, 9) - Math.floor(i / 3) * 86_400_000 - (i % 3) * 60_000, body(`- Work ${i}`, "", ""), asha));
+const goTo = async (day: string) => { const f = must(root.querySelector<HTMLInputElement>('[aria-label="Go to a date"]'), "date"); await act(async () => { f.value = day; f.dispatchEvent(new Event("input", { bubbles: true })); }); for (let i = 0; i < 4; i++) await settle(); };
+const pages = () => request.mock.calls.filter(c => String(c[2]).includes("before=")).length;
+
+it("reads on past the newest 200, a page at a time and only as far as the days that show", async () => {
+  state.updates = lots(650);
+  await mount(App); await calendar();
+  expect(pages()).toBe(0);
+  await goTo("2026-09-16");
+  expect(pages()).toBe(1);
+  expect(square("Asha, Wednesday").getAttribute("aria-label")).toContain("3 check-ins");
+  await press(square("Asha, Wednesday"));
+  expect(side()).toContain("Work 27");
+  expect(side()).not.toContain("Show in the list");
+  expect(side()).not.toContain("Reply");
+  // The end: nothing before it, and no word about a limit.
+  await goTo("2026-05-14");
+  expect(root.textContent).not.toContain("Only the newest");
+  expect(must(button("Earlier days"), "back").disabled).toBe(true);
+  // What was read stays while another view shows.
+  const before = pages();
+  await act(async () => { tab("Check-ins").click(); }); await settle(); await calendar();
+  expect(pages()).toBe(before);
+});
+
+it("says where it stops with a portal that cannot look further back", async () => {
+  state.updates = lots(450);
+  const plain = must(request.getMockImplementation(), "request");
+  request.mockImplementation((a, m, path, b) => plain(a, m, path.replace(/&before=.*/, ""), b));
+  try {
+    await mount(App); await calendar();
+    await goTo("2026-09-01");
+    expect(pages()).toBe(1);
+    expect(root.textContent).toContain("Only the newest 200 check-ins are here.");
+  } finally { request.mockImplementation(plain); }
+});
+
 it("keeps what it read when the project cannot be reached, and says so", async () => {
   await mount(App); await calendar();
   request.mockImplementationOnce(async () => { throw { code: "upstream_error" }; });

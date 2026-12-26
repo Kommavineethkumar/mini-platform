@@ -187,6 +187,10 @@ pub fn list_people(
     let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
     let limit = limit.unwrap_or(PEOPLE_PAGE_DEFAULT).clamp(1, PEOPLE_PAGE_MAX);
     let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    let finder = match &q {
+        Some(q) if full => Some(super::profiles::Finder::new(tx, &org.id, q)?),
+        _ => None,
+    };
     let mut active: Vec<(OrgMember, User)> =
         tx.org_members(&org.id)?.into_iter().filter(|(m, _)| m.status == MemberStatus::Active).collect();
     active.sort_by(|a, b| a.1.id.cmp(&b.1.id));
@@ -208,10 +212,11 @@ pub fn list_people(
             }
         }
     }
-    let matches = |m: &OrgMember, u: &User| match &q {
-        None => true,
-        Some(q) if !full => u.name.to_lowercase().contains(q.as_str()),
-        Some(q) => [Some(&u.name), Some(&u.email), m.title.as_ref()].into_iter().flatten().any(|s| s.to_lowercase().contains(q.as_str())),
+    // A guest finds people by name. Anybody else also by title, and by what people say they can help with or speak.
+    let matches = |m: &OrgMember, u: &User| match (&finder, &q) {
+        (Some(f), _) => f.find(m, u).is_some(),
+        (None, Some(q)) => u.name.to_lowercase().contains(q.as_str()),
+        (None, None) => true,
     };
     let mut page: Vec<&(OrgMember, User)> = active
         .iter()
@@ -227,11 +232,15 @@ pub fn list_people(
             if !full {
                 return json!({"userId": u.id, "name": u.name});
             }
-            json!({
+            let mut v = json!({
                 "userId": u.id, "name": u.name, "email": u.email, "role": m.role, "title": m.title,
                 "managerUserId": m.manager_user_id, "reports": reports.get(&u.id).copied().unwrap_or(0),
                 "teams": teams.remove(&u.id).unwrap_or_default(),
-            })
+            });
+            if let Some(found) = finder.as_ref().and_then(|f| f.find(m, u)).flatten() {
+                v["found"] = found.to_json();
+            }
+            v
         })
         .collect();
     Ok(json!({"people": people, "nextCursor": next}))

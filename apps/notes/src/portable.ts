@@ -4,6 +4,8 @@
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
 import { FORMULA } from "./rich/formula";
 import { isDiagram } from "./rich/diagram";
+import { columnsHtml } from "./columns/html";
+import { columnLines } from "./columns/model";
 import { boxHtml, diagramHtml, formulaHtml, richCss, type Mail } from "./rich/html";
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
@@ -213,7 +215,12 @@ function blocks(lines: string[]): string[] {
 
     if (QUOTE.test(text)) {
       const box = boxAt((k) => lines[k], i);
-      if (box) { out.push(boxHtml(box.head, box.head.title ? inline(box.head.title) : "", (mail?.blocks ?? ((t: string) => blocks(t.split("\n")).join("\n")))(box.body.join("\n")), mail)); i = box.to; continue; }
+      if (box) {
+        const title = box.head.title ? inline(box.head.title) : "", inside = (ls: readonly string[]) => (mail?.blocks ?? ((t: string) => blocks(t.split("\n")).join("\n")))(ls.join("\n"));
+        out.push(box.head.look === "columns" ? columnsHtml(box.head, title, columnLines(box.body).map(inside), !!mail) : boxHtml(box.head, title, inside(box.body), mail));
+        i = box.to;
+        continue;
+      }
       const inner: string[] = [];
       while (i < lines.length && QUOTE.test(line(lines, i))) { inner.push(line(lines, i).match(QUOTE)?.[1] ?? ""); i++; }
       out.push(`<blockquote>${blocks(inner).join("\n")}</blockquote>`);
