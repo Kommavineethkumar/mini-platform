@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { barsOf, clock, heardOf, piecesOf, recordingLink, recordingPath, recordingRow, recordingsOf, renamed, sayClock, wavOf, withWords, wordsUnder } from "../src/recordings/model";
 import { picturesOf } from "../src/pictures/model";
+import { markdownHtml } from "../src/portable";
 
 const A = "Recordings/Voice, Dec 26, 2 09 PM.webm", B = "Recordings/Walk (long) 50%.m4a";
 
@@ -21,6 +22,10 @@ describe("the line of a recording", () => {
   it("one in a code block is code", () => {
     expect(recordingsOf(`\`\`\`\n${recordingLink("a", A)}\n\`\`\`\n${recordingLink("b", B)}`).map((r) => r.path)).toEqual([B]);
   });
+});
+
+it("printed, copied or sent, it is its name: the sound stays here", () => {
+  expect(markdownHtml(`Plan\n\n${recordingLink("Site visit", A)}`)).toContain("<p><em>Voice recording: Site visit</em></p>");
 });
 
 describe("its name and its words", () => {

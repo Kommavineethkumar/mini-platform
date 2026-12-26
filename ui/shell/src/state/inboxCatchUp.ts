@@ -7,6 +7,7 @@ import { counted, inboxBack, inboxHeard, inboxItems, inboxOpen, inboxSnoozed, in
 import { CATCH_UP_AFTER_MS, catchUp, since } from "./inboxCatchUpLogic";
 import { arrivalSentence, flatten, group, noteTitle, workKey } from "./inboxLogic";
 import { backWords, snoozeKey } from "./inboxSnoozeLogic";
+import { WALK_FROM, openWalk } from "./inboxWalk";
 import { noteWords } from "./itemDiscussions";
 import { onNativeFocus, onWindowFront } from "./menusCore";
 import { contexts, toast, windowAttended } from "./store";
@@ -51,8 +52,8 @@ async function say(was: NonNullable<typeof left>): Promise<void> {
     announce(arrivalSentence(contexts.peek(), fresh, now, noteWords), { key: "inbox", coalesceMs: 6000 });
     return;
   }
-  const c = catchUp(flatten(group(contexts.peek(), fresh, now, noteWords)));
-  toast(c.text, { icon: "bell", private: true, ttl: 12_000, action: c.open ? "Open" : "Open inbox", onAction: () => { if (c.open) openInboxItem(c.open); else openInbox(); } });
+  const rows = flatten(group(contexts.peek(), fresh, now, noteWords)), c = catchUp(rows);
+  toast(c.text, { icon: "bell", private: true, ttl: 12_000, ...(rows.length >= WALK_FROM ? { second: { label: "Go through them", run: openWalk } } : {}), action: c.open ? "Open" : "Open inbox", onAction: () => { if (c.open) openInboxItem(c.open); else openInbox(); } });
 }
 
 let wired = false;

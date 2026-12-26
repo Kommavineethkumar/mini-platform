@@ -125,6 +125,20 @@ commands.
 
 **When to use.** Every permission prompt raised by an agent or a guest.
 
+## RemindMeDialog
+
+**Purpose.** "Remind me" about one item of an app: a reminder of Mini's own that opens the item again from its notice and from
+the Reminders page.
+
+**Props.** `what` (`text`: what the reminder says; `about`: `{ app, params }`, the view params that open the item), `invoke`
+(the app's own `mini.invoke`), `onClose`, `onSet(said, made)` (a line to say, such as "Reminder set for tomorrow at 9:00 AM"),
+`evening` / `morning` (the person's own times, in minutes of the day).
+
+**When to use.** From an item's "More" menu, as "Remind me about it…". It offers the few times that make sense now (in 1 hour,
+this evening, tomorrow morning, next week), a day and time of one's own, and "Keep reminding until done". The app declares
+`actions.invoke` for `platform.reminder.set.v1`. The times and the asking are pure, in `@mini/types/remindMe`. Keep names and
+amounts that others must not see out of `text`: a notice can be read over a shoulder.
+
 ## BecauseLine
 
 **Purpose.** One line that says why something is shown or happened ("Because you opened Atlas 3 times").

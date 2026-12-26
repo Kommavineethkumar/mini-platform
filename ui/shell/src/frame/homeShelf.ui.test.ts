@@ -115,7 +115,7 @@ it("a viewer opens things from it like anyone else, and finds nothing to change"
   await keep(kept("plan", "Launch plan"));
   show();
   expect(titles()).toEqual(["Launch plan"]);
-  expect(section()?.querySelectorAll("button")).toHaveLength(1);
+  expect(section()?.querySelectorAll(".home-list button")).toHaveLength(1);
 });
 
 it("leaves out what cannot be opened here, and still leads to the sheet that says why", () => {

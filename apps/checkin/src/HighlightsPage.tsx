@@ -7,6 +7,8 @@ import { dayWords } from "./days";
 import { heart, star } from "./highlightGlyphs";
 import { asText, fits, groupsOf, headline, markedBy, peopleIn, readSpan, thanksWords, type Moment, type Span } from "./highlights";
 import { key, type Client } from "./service";
+import { ShownCards } from "./ShownWork";
+import type { ShownWork } from "./useShownWork";
 import type { Highlights, TakenBack } from "./useHighlights";
 import "./highlights.css";
 
@@ -17,7 +19,7 @@ const FIND_FROM = 4;
 const capital = (s: string): string => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 /** `onOpen`: goes to a check-in in the list. `onBack`: to the check-ins, where lines are marked. */
-export function HighlightsPage({ good, ctx, client, onOpen, onBack }: { good: Highlights; ctx: Context; client: Client; onOpen(checkin: string): void; onBack(): void }) {
+export function HighlightsPage({ good, work, onNotice, ctx, client, onOpen, onBack }: { good: Highlights; work: ShownWork; onNotice(text: string): void; ctx: Context; client: Client; onOpen(checkin: string): void; onBack(): void }) {
   const { moments, shared } = good, [now] = useState(() => Date.now()), kept = key(ctx, "highlights-span");
   const [span, setSpan] = useState<Span | null>(null), [person, setPerson] = useState(EVERYONE), [query, setQuery] = useState("");
   const [said, setSaid] = useState(""), [undo, setUndo] = useState<TakenBack | null>(null), [problem, setProblem] = useState<string | null>(null);
@@ -87,13 +89,13 @@ export function HighlightsPage({ good, ctx, client, onOpen, onBack }: { good: Hi
     {any && !found.length && <Empty icon="search" title="Nothing found" sub={`No highlight ${who ? `with ${people.find(p => p.id === who)?.name} ` : ""}${query.trim() ? `mentions “${query.trim()}”` : "to show"}.`} action={<Button onClick={clear}>Show all</Button>} />}
     <div ref={list} class="hl-groups">{groups.map(g => <section key={g.start} class="hl-group" aria-labelledby={`hl-${g.start}`}>
       <div class="hl-when"><h3 id={`hl-${g.start}`}>{g.title}</h3>{g.sub && <span class="muted lab-small">{g.sub}</span>}</div>
-      <ol class="hl-cards">{g.items.map(m => <MomentCard key={m.key} m={m} good={good} now={now} onOpen={onOpen} onCopy={words => void copy(words, "Copied.")} onUnmark={() => void unmark(m)} onTakeBack={entry => void takeBack(m, entry, "Your thanks were taken back.")} />)}</ol>
+      <ol class="hl-cards">{g.items.map(m => <MomentCard key={m.key} m={m} good={good} work={work} onNotice={onNotice} now={now} onOpen={onOpen} onCopy={words => void copy(words, "Copied.")} onUnmark={() => void unmark(m)} onTakeBack={entry => void takeBack(m, entry, "Your thanks were taken back.")} />)}</ol>
     </section>)}</div>
     <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
   </section>;
 }
 
-function MomentCard({ m, good, now, onOpen, onCopy, onUnmark, onTakeBack }: { m: Moment; good: Highlights; now: number; onOpen(checkin: string): void; onCopy(words: string): void; onUnmark(): void; onTakeBack(entry: string): void }) {
+function MomentCard({ m, good, work, onNotice, now, onOpen, onCopy, onUnmark, onTakeBack }: { m: Moment; good: Highlights; work: ShownWork; onNotice(text: string): void; now: number; onOpen(checkin: string): void; onCopy(words: string): void; onUnmark(): void; onTakeBack(entry: string): void }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), box = useRef<HTMLLIElement>(null);
   const { shared } = good, own = m.thanks.find(t => t.mine), mayUnmark = good.canWrite && m.marks.length > 0 && (m.mine || m.marks.some(x => x.mine));
   const name = m.mine && shared ? "You" : m.who.name, title = m.line || `Thanks to ${m.mine ? "you" : m.who.name}`;
@@ -104,6 +106,7 @@ function MomentCard({ m, good, now, onOpen, onCopy, onUnmark, onTakeBack }: { m:
       <p class="hl-title" dir="auto">{title}</p>
       <p class="hl-meta muted">{shared && m.line && <><Avatar name={m.who.name} size={18} /><span>{name}</span><span aria-hidden="true">·</span></>}<time dateTime={new Date(m.said).toISOString()} title={new Date(m.said).toLocaleString()}>{capital(dayWords(m.said, now))}</time>
         {shared && m.marks.length > 0 && <><span aria-hidden="true">·</span><span>{markedBy(m.marks)}</span></>}{good.offline && [...m.marks, ...m.thanks].some(x => x.waiting) && <><span aria-hidden="true">·</span><span>Not sent yet</span></>}</p>
+      <ShownCards list={work.line({ on: m.on, words: m.words, who: m.who.id })} work={work} onNotice={onNotice} />
       {m.thanks.length > 0 && <ul class="hl-quotes" aria-label="Thanks">{m.thanks.map(t => <li key={t.entry}><Avatar name={t.name} size={20} /><p>{t.text ? <><span class="hl-text" dir="auto">“{t.text}”</span> <span class="muted">{t.mine ? "You" : t.name}</span></> : <span>{t.mine ? "You" : t.name} said thank you</span>}</p></li>)}</ul>}
     </div>
     <span class="hl-act" data-open={menu ? "" : undefined}><IconButton icon="more" label={`More for “${title}”`} haspopup="menu" expanded={!!menu} onClick={e => {

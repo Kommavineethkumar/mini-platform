@@ -13,13 +13,18 @@ import { failToast } from "../../state/store";
 const FEW = 3;
 const run = (job: ReminderJob) => void import("../../frame/palette/reminderRun").then((m) => m.runReminder(job), failToast);
 
+/** Those that came while Mini was closed stand first, under their own words, until each is answered; then those shown and not answered. */
 export function ShownEarlier({ now }: { now: number }) {
+  const all = wentOff.value.filter((w) => stillWaits(w, now)).reverse(), missed = all.filter((w) => w.missed), shown = all.filter((w) => !w.missed);
+  return <>{missed.length > 0 && <Waiting title="Missed while Mini was closed" all={missed} now={now} />}{shown.length > 0 && <Waiting title="Shown earlier" all={shown} now={now} />}</>;
+}
+
+function Waiting({ title, all, now }: { title: string; all: Went[]; now: number }) {
   const [every, setEvery] = useState(false);
-  const all = wentOff.value.filter((w) => stillWaits(w, now)).reverse(), rows = every ? all : all.slice(0, FEW);
-  if (!all.length) return null;
+  const rows = every ? all : all.slice(0, FEW);
   return (
-    <section aria-label="Shown earlier" class="rem-shown">
-      <h2 class="cap">Shown earlier</h2>
+    <section aria-label={title} class="rem-shown">
+      <h2 class="cap">{title}</h2>
       <ul class="rem-list">{rows.map((w) => <ShownRow key={`${w.at} ${w.text}`} w={w} now={now} />)}</ul>
       {all.length > rows.length && <Button size="sm" kind="ghost" onClick={() => setEvery(true)}>Show all {all.length}</Button>}
     </section>
