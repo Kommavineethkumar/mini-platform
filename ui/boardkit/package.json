@@ -8,7 +8,8 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./paint": "./src/paint.ts"
+    "./paint": "./src/paint.ts",
+    "./still": "./src/still.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

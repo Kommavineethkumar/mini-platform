@@ -42,6 +42,7 @@ export const HOME_STARTERS: readonly { label: string; text: string }[] = [
   { label: "Equipment log", text: "An equipment log that shows who has what and when it is due back. Keep each item with its kind, label and notes, and every loan with who has it and its dates. Show what is out now with late ones first, let me tick something when it is back, and give each item a page with everyone who had it. Remind me when something is due back." },
   { label: "Hiring tracker", text: "A hiring tracker for the people who apply to work with us. Keep each candidate with their role, stage, score and next step, and dated notes. Give me a board by stage, a list I can search and filter by role, and a page for each candidate. Show the next steps of this week and remind me on the day." },
   { label: "Content calendar", text: "A content calendar for what we publish. Keep each post with its channel, date, status, owner and text. Show the month on a calendar, a board from idea to published, and a list I can search and filter by channel. Remind me on the day a post goes out." },
+  { label: "Agent setup", text: "An Agent setup for checking a release, with Canvas stages, live controls, a Board Kit look, and its own screen to start and steer the Agent" },
 ];
 
 /**

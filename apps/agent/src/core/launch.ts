@@ -38,7 +38,7 @@
 import { ASKED_PARTS, parseAskedIn, parseIntentBack, parseSource, sourceOfView, type AskedIn, type SourceRef } from "@mini/sdk";
 import { CROSSING_ID, crossingOf, type Crossing } from "./customs-arrival";
 import { COMMIT_MESSAGE } from "./commitMessage";
-import type { HarnessStart } from "./harness/types";
+import type { ControlValue, HarnessStart } from "./harness/types";
 import type { TaskWords } from "./harness/pick";
 import { readTaskWords } from "./harness/board";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand, type ReplyTo } from "./types";
@@ -73,7 +73,7 @@ export interface Launch {
   /** The Board's task this is about: its words pick one of the person's setups (core/harness/board.ts), and do nothing else. */
   task?: TaskWords;
   /** An app's page starts work by the setup it brought: `app` as the host named the sender, with what was filled in there (core/harness/app.ts). */
-  setupOf?: { app: string; start: HarnessStart };
+  setupOf?: { app: string; start: HarnessStart; canvas?: boolean; openCanvas?: boolean };
   /** A setup of the person's, by its card on their board: the new chat starts with it, and nothing is sent. Only from Canvas, as the host named it. */
   bySetup?: string;
 }
@@ -235,14 +235,42 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   if (p.intent !== "ask.agent") return p;
   // One way back for the whole hand-off: it is the source of each thing that names none of its own.
   const from = backFrom(p.from, d), byCard = p.from === "dev.mini.canvas" && typeof d.bySetup === "string" && AGENT_REF.test(d.bySetup);
+  const byApp = d.setup === true && typeof p.from === "string" && AGENT_REF.test(p.from);
+  const openCanvas = byApp && d.openCanvas === true, canvas = byApp && (d.canvas === true || openCanvas);
+  const chat = typeof d.chat === "string" && AGENT_REF.test(d.chat) ? d.chat : byApp && !openCanvas ? NEW_CHAT : undefined;
   const attachments = from && Array.isArray(d.attachments) ? d.attachments.map((a) => (isRecord(a) && !a.from && !a.url ? { ...a, from } : a)) : d.attachments;
-  return { prompt: byCard && d.blank === true ? "" : str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(d.setup === true && typeof p.from === "string" && AGENT_REF.test(p.from) ? { setupOf: { app: p.from, start: startOf(d) } } : {}), ...(byCard ? { bySetup: d.bySetup } : {}), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
+  return {
+    prompt: (byCard || byApp) && d.blank === true ? "" : str(d.prompt),
+    attachments,
+    source: "intent",
+    replies: replyOf(d.reply, p.from),
+    ...(byApp ? { setupOf: { app: p.from as string, start: startOf(d), ...(canvas ? { canvas: true } : {}), ...(openCanvas ? { openCanvas: true } : {}) } } : {}),
+    ...(byCard ? { bySetup: d.bySetup } : {}),
+    ...(chat ? { chat } : {}),
+    ...(d.asked === true && p.from === ASKS ? { send: true } : {}),
+  };
 }
 
-/** The boxes and the time an app's page gives with its start. Which boxes there are is the setup's to say, when they are filled in. */
+/** The boxes, time, controls and stage stops an app's page gives with its start. Which ones exist is the setup's to say. */
 function startOf(d: Record<string, unknown>): HarnessStart {
   const fill = isRecord(d.fill) ? Object.fromEntries(Object.entries(d.fill).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1].trim()).slice(0, 12).map(([k, v]) => [k.slice(0, 40), v.slice(0, 4000)])) : {};
-  return { ...(Object.keys(fill).length ? { fill } : {}), ...(d.minutes === null || (typeof d.minutes === "number" && d.minutes >= 0) ? { minutes: d.minutes as number | null } : {}) };
+  const controls: Record<string, ControlValue> = {};
+  if (isRecord(d.controls)) {
+    for (const [k, v] of Object.entries(d.controls).slice(0, 12)) {
+      const id = k.slice(0, 40);
+      if (!id) continue;
+      if (typeof v === "boolean") controls[id] = v;
+      else if (typeof v === "number" && Number.isFinite(v)) controls[id] = v;
+      else if (typeof v === "string" && v.trim()) controls[id] = v.trim().slice(0, 40);
+    }
+  }
+  const stops = Array.isArray(d.stops) ? d.stops.filter((x): x is string => typeof x === "string" && !!x.trim()).slice(0, 8).map((x) => x.trim().slice(0, 40)) : [];
+  return {
+    ...(Object.keys(fill).length ? { fill } : {}),
+    ...(d.minutes === null || (typeof d.minutes === "number" && d.minutes >= 0) ? { minutes: d.minutes as number | null } : {}),
+    ...(Object.keys(controls).length ? { controls } : {}),
+    ...(stops.length ? { stops } : {}),
+  };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */

@@ -4,6 +4,7 @@
 import { K, updateKv } from "../store";
 import type { KvStore } from "../types";
 import { readTargets } from "./numbers";
+import { readArt, readKit, readPicture, readShows } from "./picture";
 import { readIndicator } from "./spec";
 import type { Stage } from "@mini/types/agentSetup";
 import { controlValue, readControl, readPanel, type Control, type ControlValue, type Panel } from "@mini/types/agentSetup";
@@ -18,6 +19,11 @@ export const newWork = (setup: string, now: number, picked?: string): WorkState 
 
 const KINDS: readonly NoteKind[] = ["choice", "guess", "saw", "varies", "answer"];
 const readControls = (x: unknown[]): Control[] => { const used = new Set<string>(); return x.slice(0, WORK_LIMITS.controls).flatMap((c) => readControl(c, used) ?? []); };
+const KIT_FROM = ["task", "setup", "you", "mini"] as const;
+function picturePart(x: Record<string, unknown>): Partial<WorkState> {
+  const kit = readKit(x.kit), taskKit = readKit(x.taskKit), from = KIT_FROM.find((f) => f === x.kitFrom), picture = readPicture(x.picture);
+  return { ...(kit ? { kit } : {}), ...(from && (kit || from === "mini") ? { kitFrom: from } : {}), ...(taskKit ? { taskKit } : {}), ...(isRecord(x.art) ? { art: readArt(x.art) } : {}), ...(picture ? { picture, shows: readShows(x.shows) } : {}) };
+}
 /** A stored record, read without trusting its shape. The parts Mini writes itself are checked for their kind, not word by word. */
 export function readWork(x: unknown): WorkState | undefined {
   if (!isRecord(x) || x.v !== 1 || typeof x.setup !== "string") return undefined;
@@ -40,6 +46,7 @@ export function readWork(x: unknown): WorkState | undefined {
     ...(isRecord(x.turned) ? { turned: Object.fromEntries(Object.entries(x.turned).filter(([, y]) => isRecord(y) && ["string", "number", "boolean"].includes(typeof y.value))) as NonNullable<WorkState["turned"]> } : {}),
     ...(Array.isArray(x.controls) ? { controls: readControls(x.controls) } : {}),
     ...(Array.isArray(x.panels) ? { panels: x.panels.flatMap((y) => { const p = isRecord(y) && typeof y.id === "string" ? readPanel(y, y.id) : ""; return typeof p === "string" ? [] : [{ ...p, at: num((y as Record<string, unknown>).at), ...(typeof (y as Record<string, unknown>).stage === "string" ? { stage: (y as { stage: string }).stage } : {}) }]; }) } : {}),
+    ...picturePart(x),
     ...(isRecord(x.outcome) && typeof x.outcome.text === "string" && Array.isArray(x.outcome.met) && Array.isArray(x.outcome.left) ? { outcome: x.outcome as unknown as Outcome } : {}),
     ...(isRecord(x.feedback) && typeof x.feedback.value === "string" ? { feedback: x.feedback as unknown as Feedback } : {}),
     ...(typeof x.picked === "string" ? { picked: x.picked } : {}),
@@ -102,14 +109,14 @@ export const toldChanges = (w: WorkState): WorkState => {
 // ---------------------------------------------------------------- the canvas (ui/work/deck/)
 
 /** Mini's plain stations, for a setup that names none. */
-export const PLAIN_STAGES: readonly Stage[] = [{ id: "look", label: "Look around" }, { id: "work", label: "Do the work" }, { id: "check", label: "Check it" }];
+export const PLAIN_STAGES: readonly Stage[] = [{ id: "look", label: "Look around", art: "globe" }, { id: "work", label: "Do the work", art: "wrench" }, { id: "check", label: "Check it", art: "checklist" }];
 export const stagesOf = (spec: Pick<WorkSpec, "stages">): readonly Stage[] => (spec.stages?.length ? spec.stages : PLAIN_STAGES);
 export const controlsOf = (spec: Pick<WorkSpec, "controls">, w: Pick<WorkState, "controls">): Control[] => [...(spec.controls ?? []), ...(w.controls ?? [])];
 export const valueOf = (c: Control, w: Pick<WorkState, "turned">): ControlValue => { const v = w.turned?.[c.id]; return (v && controlValue(c, v.value)) ?? c.start; };
-/** The person turns a control. The Agent hears of it at its next step. */
-export function turn(w: WorkState, spec: Pick<WorkSpec, "controls">, id: string, value: unknown, now: number): WorkState {
+/** The person (or an app screen) turns a control. The Agent hears of it at its next step. */
+export function turn(w: WorkState, spec: Pick<WorkSpec, "controls">, id: string, value: unknown, now: number, by?: string): WorkState {
   const c = controlsOf(spec, w).find((x) => x.id === id), v = c && controlValue(c, value);
-  return v === undefined || v === valueOf(c!, w) ? w : { ...w, turned: { ...w.turned, [id]: { value: v, at: now } } };
+  return v === undefined || v === valueOf(c!, w) ? w : { ...w, turned: { ...w.turned, [id]: { value: v, at: now, ...(by ? { by } : {}) } } };
 }
 export function addControl(w: WorkState, spec: Pick<WorkSpec, "controls">, x: unknown): { work: WorkState; id: string } | undefined {
   const made = readControl(x, new Set(controlsOf(spec, w).map((c) => c.id))), own = w.controls ?? [];

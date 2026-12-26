@@ -37,6 +37,27 @@ What a person can do at each part:
 * **Say something at a card.** The words go to the Agent with the card they were said at, and its answer stands under them, there and not at the end of a chat.
 * **Look nearer or further.** 35% to 120%, `See all of it`, and the ground can be taken hold of and moved.
 
+## Drawn with a board kit
+
+Over the parts of the work stands a picture of what is worked **on**: the page and what it loads, a text and its chapters, the options side by side. It is
+drawn with Mini's board kit ([`ui/boardkit`](../../ui/boardkit)), the one that session boards on Canvas are drawn with: cards with a small object on
+each, joined by cables.
+
+* **A kit for this work, made as it starts.** The Agent sends a note of kind `kit`: the words on the tags ("Visitors" in place of "Outside"), up to four
+  colours, a few objects of its own (a product photo, a review) and an object for each part of the work. Then it draws with a note of kind `board`, and sends
+  only what changed later. The board kit checks every word and shape; a mistake comes back as a sentence, and what stood there stays.
+* **Live numbers.** `shows` ties a part to a target, and Mini puts that target's newest reading on it, on its dial too. The Agent does not have to send it again.
+* **Press a part** to read all of it and to say something to the Agent about it. A number on the part says how much was said there.
+* **The person's kit wins.** `Board kit` in the controls has the one made for this task, the one kept for the setup, the person's own from Canvas (made in
+  Builder), and Mini's own. Once they picked one or changed a colour, the Agent draws with it and may not send another.
+* **It can stay.** `Use for every … task` keeps the kit with the setup, and `Save to my kits` puts it with their kits in Canvas. Only a press does either.
+
+A kit is a look and never an instruction: it holds no steps and grants nothing. One whose words read like an order or a secret can't be kept for a setup, and
+one from a task that read something private is not offered to be kept. The pictures are shown as images, so nothing in a kit reaches the page.
+
+`core/harness/picture.ts` has the rules, `ui/work/deck/Picture.tsx` and `Look.tsx` the screen, and `ui/boardkit/src/still.ts` the drawing, which Builder's kit
+maker uses too.
+
 ## Made for the kind of work
 
 A setup brings its own parts and controls, so the board for performance is not the board for writing:
@@ -45,9 +66,9 @@ A setup brings its own parts and controls, so the board for performance is not t
 | --- | --- | --- |
 | Performance | Measure, Find the cost, Change one thing, Measure again, Hand over | How far it may go, runs for each number, tries without a gain, keep the code easy to read |
 | Your own | One to a line, under **The parts of the work** in the setup | `Add a control` in the setup |
-| From an app made in Builder | `stages` in its block | `controls` in its block |
+| From an app made in Builder | `stages` in its block (with optional `art`) | `controls` in its block, plus optional `kit` board kit |
 
-While the task goes, the Agent can add a control or a panel (`work_note`, kinds `control`, `panel`, `stage`, `reply`). It cannot change the setup.
+While the task goes, the Agent can add a control or a panel (`work_note`, kinds `control`, `panel`, `stage`, `reply`, `kit`, `board`). It cannot change the setup.
 A setup without parts gets plain ones, so every setup has a canvas.
 
 ## One question, once
@@ -73,7 +94,6 @@ layout. These are the ideas that helped, and what became of them here:
 
 ## Left out for now
 
-* The full tests: the owner asked to leave them until the shape is settled. Types are checked, and each screen was looked at in Mini's window on Linux in light and dark.
 * Moving the cards by hand, and drawing on the canvas. `Lay out on a board` in Tasks is the place for that today.
 * A canvas for a chat without a setup.
 * Several tasks on one canvas. By setup and the "Agent work" board show those.

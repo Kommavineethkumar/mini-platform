@@ -62,19 +62,52 @@ describe("the package", () => {
 
   it("asks the person once, in plain words", () => {
     const asked = addedUses(undefined, ALL, []);
-    expect(usesLine(asked)).toBe("This lets the app show the Agent's work panel when it works by this app's setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.");
+    expect(usesLine(asked)).toBe("This lets the app show the Agent's work panel and canvas when it works by this app's setup, with what you fill in and what came out, fill in its boxes, turn its controls and set stage stops. It does not see the chat itself.");
     expect(addedUses(ALL, ALL, [])).toEqual([]);
   });
 
   it("is told to the model only when the request is about how the Agent works, or the app has one", () => {
     expect(agentSetupText("Make a screen where I steer the agent for performance work")).toBe(AGENT_SETUP_TEXT);
+    expect(agentSetupText("Build a custom harness with Canvas integration")).toBe(AGENT_SETUP_TEXT);
     expect(agentSetupText("A tracker for my plants")).toBe("");
     expect(agentSetupText("Make it blue", ALL)).toBe(AGENT_SETUP_TEXT);
   });
+
+  it("validates embedded board kits and stage art, emits the kit in the worker, and notes it cleanly", async () => {
+    const kit = { v: 1, id: "harbor", name: "Harbor", colors: { blue: "#1d6fb8", sun: "#f4b942" } };
+    const withCanvas = page(block({
+      ...SETUP,
+      stages: [{ id: "measure", label: "Measure", art: "dial" }, { id: "tune", label: "Tune", art: "wrench" }],
+      controls: [{ id: "depth", label: "Depth", shape: "steps", options: ["Quick", "Deep"], start: "Quick" }],
+      kit,
+    }));
+    expect(readAgentSetup(withCanvas).problems).toEqual([]);
+    expect(agentSetupOf(withCanvas)?.kit).toMatchObject({ id: "harbor", name: "Harbor" });
+    expect(surfaceNotes({ html: withCanvas })[0]).toContain("Canvas board kit (“Harbor”)");
+
+    const source = appWorkerSource(draft(withCanvas), { html: withCanvas })!;
+    const table = new Function(source.replace(/export default/, "return"))() as Record<string, () => Promise<Record<string, unknown>>>;
+    const offered = await table["com.acme.speed.agent-setup.v1"]!();
+    expect(offered.kit).toMatchObject({ id: "harbor", name: "Harbor" });
+
+    expect(wrong(page(block({ ...SETUP, kit: { name: "Bad", colors: { blue: "not-hex" } } })))).toContain("board kit that cannot be used");
+    expect(wrong(page(block({ ...SETUP, stages: [{ label: "A", art: "nonexistent" }, { label: "B" }] })))).toContain("stage art that is not in the board kit");
+  });
 });
 
-type Work = { watch(fn: (w: { running?: boolean; targets?: unknown[] } | null) => void): () => void; start(t: string, o?: unknown): Promise<string>; fill(id: string, t: string): Promise<string>; choose(id: string, to: string): Promise<string> };
-function open(o: { work?: unknown; live?: boolean; send?: unknown } = {}) {
+type Work = {
+  watch(fn: (w: Record<string, unknown> | null) => void): () => void;
+  start(t: string, o?: unknown): Promise<string>;
+  openCanvas(): Promise<string>;
+  openBoard(): Promise<string>;
+  fill(id: string, t: string): Promise<string>;
+  time(m: number | null): Promise<string>;
+  turn(id: string, v: unknown): Promise<string>;
+  stop(stage: string, on: boolean): Promise<string>;
+  choose(id: string, to: string): Promise<string>;
+};
+function open(o: { html?: string; work?: unknown; live?: boolean; send?: unknown } = {}) {
+  const html = o.html ?? ALL;
   const win = new Window({ url: "http://127.0.0.1:7561/apps/x/ui/index.html" }), calls: { action: string; input: unknown }[] = [];
   const state = { work: o.work ?? null };
   const host = {
@@ -86,7 +119,7 @@ function open(o: { work?: unknown; live?: boolean; send?: unknown } = {}) {
     ...(o.live === false ? { dump: () => ({}) } : {}), ...(o.send ? { send: o.send } : {}),
   };
   win.document.body.innerHTML = '<button id="go">Go</button>';
-  win.eval(appBootSource(surfacesOf(ALL), ALL));
+  win.eval(appBootSource(surfacesOf(html), html));
   const mb = (win as unknown as { __mb: { kv(h: unknown, o?: unknown): void; start(f: (l: unknown, s: unknown, mini: { work: Work }) => unknown): Promise<void> } }).__mb;
   let work!: Work;
   mb.kv(host, { use: true });
@@ -105,28 +138,87 @@ describe("mini.work in the page", () => {
     expect(await t.work.fill("targets", "Under 100 ms")).toBe("");
     await vi.waitFor(() => expect(seen).toHaveLength(2));
     expect(t.calls.filter((c) => c.action === AGENT_WORK_SET)).toEqual([{ action: AGENT_WORK_SET, input: { fill: { targets: "Under 100 ms" } } }]);
+    expect(await t.work.turn("depth", "Deep")).toBe("");
+    expect(await t.work.stop("measure", true)).toBe("");
+    expect(t.calls.filter((c) => c.action === AGENT_WORK_SET).slice(1)).toEqual([
+      { action: AGENT_WORK_SET, input: { turn: { id: "depth", value: "Deep" } } },
+      { action: AGENT_WORK_SET, input: { stop: { stage: "measure", on: true } } },
+    ]);
     stop();
     await t.win.happyDOM.close();
   });
 
-  it("starts the Agent only after a press, with what was filled in", async () => {
+  it("starts the Agent only after a press, with what was filled in, and opens Agent Canvas or Canvas board on press", async () => {
     const send = vi.fn(async () => ({ ok: true, status: "ok" })), t = open({ send });
     await t.ready;
     expect(await t.work.start("Make it fast")).toContain("only when you press a button");
     t.press();
     expect(await t.work.start("Make it fast", { fill: { targets: "Under 100 ms", empty: " " }, minutes: 5 })).toBe("");
     expect(send).toHaveBeenCalledExactlyOnceWith("ask.agent", { prompt: "Make it fast", setup: true, fill: { targets: "Under 100 ms" }, minutes: 5 });
+
+    expect(await t.work.openCanvas()).toContain("only when you press a button");
+    t.press();
+    expect(await t.work.openCanvas()).toBe("");
+    expect(send).toHaveBeenLastCalledWith("ask.agent", { prompt: "Speed work", blank: true, setup: true, openCanvas: true });
+
+    expect(await t.work.openBoard()).toContain("only when you press a button");
+    t.press();
+    expect(await t.work.openBoard()).toBe("");
+    expect(send).toHaveBeenLastCalledWith("canvas.open", { layWork: "all" });
     await t.win.happyDOM.close();
   });
 
-  it("has an example in the preview, and starts nothing there", async () => {
-    const t = open({ live: false });
+  it("defaults to Canvas mode and passes controls/stops when a setup has Canvas stages, controls or kit", async () => {
+    const html = page(block({
+      ...SETUP,
+      stages: [{ id: "measure", label: "Measure", art: "dial" }, { id: "check", label: "Check", art: "check" }],
+      controls: [{ id: "depth", label: "Depth", shape: "steps", options: ["Quick", "Deep"], start: "Quick" }],
+      kit: { v: 1, id: "harbor", name: "Harbor", colors: { blue: "#1d6fb8" } },
+    }));
+    const send = vi.fn(async () => ({ ok: true, status: "ok" })), t = open({ html, send });
     await t.ready;
-    const seen: { targets?: unknown[] }[] = [];
-    t.work.watch((w) => seen.push(w!));
+    t.press();
+    expect(await t.work.start("", { controls: { depth: "Deep" }, stops: ["check"] })).toBe("");
+    expect(send).toHaveBeenCalledWith("ask.agent", {
+      prompt: "Speed work",
+      blank: true,
+      setup: true,
+      fill: {},
+      controls: { depth: "Deep" },
+      stops: ["check"],
+      canvas: true,
+    });
+    await t.win.happyDOM.close();
+  });
+
+  it("renders a live interactive Canvas preview with Board Kit SVG and mutates controls/stops locally", async () => {
+    const html = page(block({
+      ...SETUP,
+      stages: [{ id: "measure", label: "Measure", art: "dial" }, { id: "check", label: "Check", art: "check" }],
+      controls: [{ id: "depth", label: "Depth", shape: "steps", options: ["Quick", "Deep"], start: "Quick" }],
+      kit: { v: 1, id: "harbor", name: "Harbor", colors: { blue: "#1d6fb8" } },
+    }));
+    const t = open({ html, live: false });
+    await t.ready;
+    const seen: Record<string, unknown>[] = [];
+    t.work.watch((w) => { if (w) seen.push(w); });
     await vi.waitFor(() => expect(seen[0]?.targets).toHaveLength(1));
+    expect((seen[0]?.picture as { svg?: string })?.svg).toMatch(/^data:image\/svg\+xml/);
+    expect((seen[0]?.kit as { name?: string })?.name).toBe("Harbor");
+
+    // Preview interactions update local sample state and notify watchers.
+    await t.work.turn("depth", "Deep");
+    await t.work.stop("check", true);
+    await vi.waitFor(() => {
+      const latest = seen.at(-1) as { controls?: { id: string; value: unknown }[]; stages?: { id: string; stop: boolean }[] };
+      expect(latest?.controls?.[0]?.value).toBe("Deep");
+      expect(latest?.stages?.[1]?.stop).toBe(true);
+    });
+
     t.press();
     expect(await t.work.start("x")).toContain("Nothing starts in this preview");
+    expect(await t.work.openCanvas()).toContain("Nothing opens in this preview");
+    expect(await t.work.openBoard()).toContain("Nothing opens in this preview");
     expect(t.calls).toEqual([]);
     await t.win.happyDOM.close();
   });

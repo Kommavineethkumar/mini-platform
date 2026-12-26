@@ -16,8 +16,8 @@ import { focusIn } from "./Rail";
 export interface CardHost { c: Controller; w: WorkState; /** Says something at a card. */ say: (on: string, about: string, text: string) => void; onSay?: (text: string) => void }
 
 /** The frame of a card: its kind in a word, what it holds, and what was said at it. */
-export function Card({ h, id, kind, title, tone, tools, wide, children }: { h: CardHost; id: string; kind: string; title: string; tone?: "ask" | "result" | "quiet"; tools?: ComponentChildren; wide?: boolean; children?: ComponentChildren }) {
-  const [saying, setSaying] = useState(false), [text, setText] = useState(""), talk = (h.w.talk ?? []).filter((t) => t.on === id);
+export function Card({ h, id, kind, title, tone, tools, wide, say: open, children }: { h: CardHost; id: string; kind: string; title: string; tone?: "ask" | "result" | "quiet"; tools?: ComponentChildren; wide?: boolean; /** Ready to be spoken to. */ say?: boolean; children?: ComponentChildren }) {
+  const [saying, setSaying] = useState(!!open), [text, setText] = useState(""), talk = (h.w.talk ?? []).filter((t) => t.on === id);
   const send = () => { if (!text.trim()) return; h.say(id, title, text.trim()); setText(""); setSaying(false); };
   return (
     <article class="dk-card" data-node={id} data-tone={tone} data-wide={wide || undefined} aria-label={`${kind}: ${title}`}>

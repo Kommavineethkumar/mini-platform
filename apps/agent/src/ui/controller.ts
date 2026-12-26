@@ -129,10 +129,11 @@ import { PROMPT_LIMITS } from "../core/promptLibrary";
 import { PromptActions } from "./controllerPrompts";
 import { SaidActions } from "./controllerSaid";
 import { SetupActions } from "./controllerSetups";
-import { appSetupId } from "../core/harness/app";
+import { appSetupId, chatOfApp } from "../core/harness/app";
 import { setupForTask } from "../core/harness/board";
 import type { TaskWords } from "../core/harness/pick";
 import { PanelActions } from "./work/panelActions";
+import { turnTo } from "./work/deck/side";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
 import type { AnswerCompareActions } from "./controllerAnswerCompare";
@@ -872,7 +873,10 @@ export class Controller {
       isDisposed: () => this.disposed,
     });
     this.setups = new SetupActions({
-      begin: (setup, start) => this.workPanel.begin(setup, start),
+      begin: async (setup, start, canvas) => {
+        if (canvas) await turnTo(this, "new", "canvas");
+        await this.workPanel.begin(setup, start);
+      },
       ask: async (action) => { const r = await platform.invoke(action, {}, undefined); return r.status === "ok" ? r.output : undefined; },
       kv: mini.kv,
       getState: () => this.state, set: (patch) => this.set(patch),
@@ -2538,10 +2542,28 @@ export class Controller {
     const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
     if (l.askedIn) void readGathered(this);
-    if (l.setupOf && !this.state.conv) void this.startSetup(l.setupOf);
+    if (l.setupOf?.openCanvas) void this.openAppCanvas(l.setupOf);
+    else if (l.setupOf && !this.state.conv) void this.startSetup(l.setupOf);
     if (l.bySetup && !this.state.conv) void this.setups.load().then(() => (this.disposed || this.state.conv ? false : this.setups.choose(l.bySetup)));
     if (l.task && !this.state.conv && !this.state.setup) void this.fitTask(l.task);
     if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
+  }
+
+  /** An app's page opens the Canvas side of its active work chat, or starts a new chat on the Canvas side if none exists yet. */
+  private async openAppCanvas(of: NonNullable<Launch["setupOf"]>): Promise<void> {
+    const found = await chatOfApp(this.store, of.app).catch(() => undefined);
+    if (this.disposed) return;
+    if (found) {
+      await turnTo(this, found.conv.id, "canvas");
+      if (this.state.conv?.id !== found.conv.id) await this.open(found.conv.id, undefined, { fresh: true });
+      return;
+    }
+    if (this.state.conv) {
+      this.enterNewChat(false);
+      void this.loadTemplates();
+      void this.restoreReview(undefined);
+    }
+    await this.startSetup({ ...of, canvas: true });
   }
 
   /** An app's page starts work by the setup it brought. One the person has not added yet is shown first: its words tell the Agent how to work. */
@@ -2550,11 +2572,12 @@ export class Controller {
     if (this.disposed || this.state.conv) return;
     const id = appSetupId(of.app), setup = this.state.setups.find((x) => x.id === id);
     if (!setup) {
-      this.setups.after = { id, start: of.start };
+      this.setups.after = { id, start: of.start, ...(of.canvas ? { canvas: true } : {}) };
       await this.setups.open();
       this.set({ setupsSheet: { ...this.state.setupsSheet, notice: "Add the app's setup, then press Use. What you filled in comes along." } });
       return;
     }
+    if (of.canvas) await turnTo(this, "new", "canvas");
     if (await this.setups.choose(id)) await this.workPanel.begin(setup, of.start);
   }
 

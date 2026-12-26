@@ -8,6 +8,7 @@ import { mini, type Kv } from "@mini/sdk";
 import { AGENT_OVERVIEW, readOverview, type AgentOverview, type WorkRow } from "@mini/types/agentWork";
 import { contextNow } from "./boardTasks";
 import { COORDS, type CanvasOp } from "./collab";
+import { openedWith } from "./layAsk";
 import { newClientId, type Doc, type DocOp, type ShapeId } from "./model";
 import type { ProjectOffer } from "./useProjectBoard";
 import type { ThingPlace } from "./things";
@@ -16,8 +17,11 @@ import { addWork, layWork, newWords, newWorkFor, readWorkMemo, rememberWork, WOR
 
 const BOARD_KEY = "mini.canvas.workboard.v1";
 export const workMemoKey = (board: string): string => `mini.canvas.workboard.v1:${board}`;
-/** Whether the Agent asked for its work on a board, from the params this view was opened with or sent. */
-export const wantsWork = (params: unknown): boolean => typeof params === "object" && params !== null && (params as { layWork?: unknown }).layWork === "all";
+/** Whether the Agent or an app asked for the Agent's work on a board, from the params this view was opened with or sent. */
+export const wantsWork = (params: unknown): boolean => {
+  const p = openedWith(params);
+  return typeof p === "object" && p !== null && (p as { layWork?: unknown }).layWork === "all";
+};
 export const WORK_OFF = "To have the Agent’s work here as live cards, turn on Cards from your other apps in Settings › Advanced › Labs, then press Lay out on a board again.";
 /** New work is looked for this often while the board is in sight. */
 const EACH_MS = 20_000;

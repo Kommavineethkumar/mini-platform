@@ -15,7 +15,8 @@ import type { RequestCheck } from "./request";
 import { checkSafety } from "./safety";
 import { aboutMinutes, fits, questionCost, spentOn } from "./time";
 import type { HarnessStart, Lesson, Met, Outcome, WorkSpec, WorkState } from "./types";
-import { addControl, putPanel, sayAt, stagesOf, addIndicator, addNote, addReading, changeWork, fillIn, line, newWork, openWork, setMinutes, toldChanges } from "./work";
+import { drawBoard, takeKit, useKit } from "./picture";
+import { addControl, putPanel, sayAt, setStop, stagesOf, turn, addIndicator, addNote, addReading, changeWork, fillIn, line, newWork, openWork, setMinutes, toldChanges } from "./work";
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
@@ -61,8 +62,8 @@ const NOTE_SPEC: ToolSpec = {
         items: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["choice", "guess", "saw", "varies", "reading", "stage", "panel", "control", "reply", "indicator", "lesson", "improve"] },
-            text: { ...LINE, description: "The line itself. choice: what you picked. indicator: its value. stage: what you set out to do there. panel, control: its title." },
+            kind: { type: "string", enum: ["choice", "guess", "saw", "varies", "reading", "stage", "panel", "control", "reply", "kit", "board", "indicator", "lesson", "improve"] },
+            text: { ...LINE, description: "The line itself. choice: what you picked. indicator: its value. stage: what you set out to do there. panel, control, board, kit: its title." },
             about: { type: "string", maxLength: 120, description: "choice: what it was about. reading: the target's id. indicator: its name. stage: its id. reply: the id of their line." },
             why: LINE,
             options: { type: "array", maxItems: 5, items: { type: "object", properties: { label: { type: "string", maxLength: 120 }, gives: { type: "string", maxLength: 160 }, costs: { type: "string", maxLength: 160 } }, required: ["label"] }, description: "choice: what else there was." },
@@ -88,6 +89,9 @@ const NOTE_SPEC: ToolSpec = {
               properties: { shape: { type: "string", enum: ["steps", "number", "switch"] }, options: { type: "array", maxItems: 5, items: { type: "string", maxLength: 24 } }, min: { type: "number" }, max: { type: "number" }, step: { type: "number" }, start: { type: ["string", "number", "boolean"] } },
               required: ["shape"],
             },
+            kit: { type: "object", description: "kit: the look for this work: words, colors, objects, stages. Send board with nothing in it first: the answer says how." },
+            board: { type: "object", description: "board: the picture of what is worked on, or only what changed in it." },
+            shows: { type: "object", description: "board: which target each part shows, as part id: target id." },
             tool: { type: "string", maxLength: 120, description: "saw, reading: the tool whose result shows it." },
           },
           required: ["kind", "text"],
@@ -133,14 +137,22 @@ export class HarnessRun {
     const h = new HarnessRun(p);
     const kept = await openKept(p.kv, p.setup.id).catch(() => undefined);
     h.lessons = kept ? inUse(kept) : [];
+    const own = kept?.kit ?? p.setup.work?.kit;
     // A new task in the same chat begins with the panel as the person left it, and without the last one's account.
     await h.change((w) => {
       const { outcome: _o, feedback: _f, heldAt: _h, ...rest } = w;
       const next = w.outcome && w.outcome.run !== p.run.id ? rest : w, s = p.start;
       if (!s || next.asked || next.notes.length || Object.keys(next.fill).length) return next;
-      const filled = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text, s.by), next);
-      return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}), ...s.canvas };
+      const knownStages = new Set(stagesOf(h.spec).map((x) => x.id));
+      let cur = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text, s.by), next);
+      if (s.minutes !== undefined) cur = setMinutes(cur, s.minutes);
+      cur = { ...cur, ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}), ...s.canvas };
+      for (const [id, val] of Object.entries(s.controls ?? {}).slice(0, 12)) cur = turn(cur, h.spec, id, val, p.now(), s.by);
+      for (const st of (s.stops ?? []).slice(0, 8)) if (knownStages.has(st)) cur = setStop(cur, st, true);
+      return cur;
     });
+    // The setup's own kit goes on each new task, unless the person took another for this one.
+    if (own) await h.change((w) => (w.kitFrom || w.picture ? w : useKit(w, own, "setup")));
     await h.signs({ ...(p.request ? { request: p.request } : {}) });
     if (!p.dry) await noteAppChat(p.kv, p.setup, p.chat).catch(() => undefined);
     h.started = p.run.steps.some((s) => s.kind === "tool");
@@ -281,6 +293,12 @@ export class HarnessRun {
         return typeof s === "string" ? { say: `"${text.slice(0, 60)}" is kept without proof. ${s}` } : true;
       }
       case "stage": return this.stage(n, text);
+      case "kit": case "board": {
+        // Worked out again inside the change, so what the person did in the meantime stays.
+        let out = { no: "" } as ReturnType<typeof drawBoard>;
+        await this.change((w) => { out = n.kind === "kit" ? takeKit(w, this.spec, text, n.kit) : drawBoard(w, this.spec, n.board, n.shows, { run: p.run.id, now: p.now() }); return "work" in out ? out.work : w; });
+        return "no" in out ? out.no : out.say ? { say: out.say } : true;
+      }
       case "panel": {
         const made = readPanel({ ...(isRecord(n.panel) ? n.panel : {}), title: text, ...(typeof n.unit === "string" ? { unit: n.unit } : {}) }, p.newId("panel"));
         if (typeof made === "string") return `The panel "${text}" was left out. ${made}`;

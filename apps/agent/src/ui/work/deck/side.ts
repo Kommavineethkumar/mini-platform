@@ -5,10 +5,12 @@ import type { Controller } from "../../controller";
 const KEY = "ui:chat-sides", MAX = 200;
 export type Side = "chat" | "canvas";
 let kept: Record<string, Side> | undefined;
+const listeners = new Set<() => void>();
 
 const keep = (c: Controller, key: string, s: Side): void => {
   const { [key]: _was, ...rest } = kept ?? {};
   kept = Object.fromEntries([...Object.entries(rest).slice(-MAX), [key, s]]) as Record<string, Side>;
+  for (const fn of listeners) fn();
   void Promise.resolve(c.store.kv.set(KEY, kept)).catch(() => { /* kept until the page closes */ });
 };
 const load = async (c: Controller): Promise<void> => {
@@ -21,9 +23,14 @@ export async function turnTo(c: Controller, chat: string, side: Side): Promise<v
 
 export function useSide(c: Controller, chat: string | undefined, can: boolean): [Side, (s: Side) => void] {
   const [, again] = useState(0), key = chat ?? "new";
+  useEffect(() => {
+    const fn = () => again((n) => n + 1);
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }, []);
   useEffect(() => { if (can && !kept) void load(c).then(() => again((n) => n + 1)); }, [can]);
   // The first message made the chat: it stays on the side it was written on.
   useEffect(() => { if (can && chat && kept && !kept[chat] && kept.new) keep(c, chat, kept.new); }, [chat, can]);
   const side = can ? kept?.[key] ?? (chat ? "chat" : kept?.new) ?? "chat" : "chat";
-  return [side, (s) => { keep(c, key, s); again((n) => n + 1); }];
+  return [side, (s) => { keep(c, key, s); }];
 }
