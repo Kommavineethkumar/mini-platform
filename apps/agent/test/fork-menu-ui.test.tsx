@@ -147,7 +147,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     // Twelve rows: what an answer can be turned into waits behind "More…".
     expect(menuItems()).toHaveLength(10);
     await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "More…"));
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Pin to the top", "Save to Notes", "Send to…", "Read aloud", "Save as slides", "More…", "Try another direction", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Pin to the top", "Save to Notes", "Send to…", "Read aloud", "Save as slides", "Save as a picture or file…", "Save as a skill…", "Try another direction", "Fork from here"]);
     await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Save as slides"));
     await vi.waitFor(() => expect(saved).toEqual(["Q3 review.pptx"]));
     await vi.waitFor(() => expect(said).toContain("Saved as Q3 review.pptx"));
