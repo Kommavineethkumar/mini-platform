@@ -142,6 +142,12 @@ export interface BoxShape {
    */
   table?: unknown;
   /**
+   * Set on a frame that arranges what it holds (autoStack.ts), and only on a frame: `{ v: 1, dir, gap, pad, align, wrap?, cols? }`. Its items
+   * stand in the order of their `parent.pos`, and their places and the frame's size are written as on any frame. Read leniently (`stackOf`):
+   * one that does not read is a plain frame. A build that does not know the field keeps it and draws the frame with its items where they are.
+   */
+  stack?: unknown;
+  /**
    * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
    * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
    * them and draws the shape plainly.
@@ -309,7 +315,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "stack"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -351,8 +357,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `thing` (things.ts), `page` (pages/page.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
-  // read (`sourceOf`, `thingOf`, `pageOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `page` (pages/page.ts), `sketched`, `talk`, `review`, `stack` and `timeline` are not refused here: one that does not
+  // read (`sourceOf`, `thingOf`, `pageOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `stackOf`, `timelineOf`) is read as none, and the rest stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }

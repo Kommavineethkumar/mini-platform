@@ -68,6 +68,8 @@ export function shortcutGroups({ tools, readOnly, comment, vote, dates, find = t
       { label: "Make the text larger", keys: [SIZE_KEYS.larger] },
       { label: "Make the text smaller", keys: [SIZE_KEYS.smaller] },
       { label: "Put in a new frame", keys: ["Mod+G"] },
+      { label: "Make a stack that keeps its spacing", keys: ["Shift+A"] },
+      { label: "In a stack, move along it", keys: [ARROWS] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
       { label: "Bring forward", keys: ["Shift+]"] },

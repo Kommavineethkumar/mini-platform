@@ -5,7 +5,10 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, mini } from "@mini/sdk";
 import { Avatar, Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner, LinkButton } from "@mini/kit";
+import { sharedStack } from "./autoStack";
 import { clipChoice, clipOps } from "./clip";
+import { StackFields, StackIcon } from "./StackFields";
+import type { Stacks } from "./useStacks";
 import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import { kindName } from "./kinds";
@@ -47,6 +50,8 @@ export interface ReviewPanelProps {
   /** The board may focus the selected shape's Comments heading after a deliberate keyboard pin press. */
   commentsTitleRef?: RefObject<HTMLHeadingElement>;
   onClose(trigger: HTMLButtonElement): void;
+  /** Stacks (useStacks.ts): what the selected ones keep, and making a frame one. */
+  stacks?: Stacks | undefined;
   /** More of the review round for the selection (the next version, for a frame). */
   children?: ComponentChildren;
 }
@@ -212,6 +217,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             </div>
           </Section>
         )}
+        {p.stacks && !p.readOnly && <StackSection doc={p.doc} selection={p.selection} stacks={p.stacks} />}
         {shapes.length > 0 && (
           <Section title="Colours">
             {boxes.length > 0 && <FillPick label="Fill" value={shared(boxes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />}
@@ -222,6 +228,25 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {p.children}
       </div>
     </aside>
+  );
+}
+
+/** What the selected stacks keep; for what could be one, the three ways to make it. */
+function StackSection({ doc, selection, stacks }: { doc: Doc; selection: readonly ShapeId[]; stacks: Stacks }) {
+  const same = sharedStack(doc, selection), [id, more] = selection;
+  if (same) return (
+    <Section title="Stack">
+      <StackFields now={same.now} onChange={(change) => stacks.set(same.ids, change)} onLoose={id !== undefined && more === undefined ? () => stacks.loose(id) : undefined} onPlain={() => stacks.plain(same.ids)} />
+    </Section>
+  );
+  if (stacks.can() !== "make") return null;
+  return (
+    <Section title="Stack">
+      <p class="review-hint">Keeps the spacing between items and makes room as they change.</p>
+      <div class="stack-make">
+        {(["row", "column", "grid"] as const).map((dir) => <Button key={dir} size="sm" label={`Stack in a ${dir}`} onClick={() => stacks.make(dir)}><span class="stack-pick"><StackIcon dir={dir} />{dir === "row" ? "Row" : dir === "column" ? "Column" : "Grid"}</span></Button>)}
+      </div>
+    </Section>
   );
 }
 

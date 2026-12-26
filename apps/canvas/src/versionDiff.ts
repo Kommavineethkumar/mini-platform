@@ -34,7 +34,7 @@ const freeEnd = (e: End): boolean => !("shape" in e);
 const listed = (words: readonly string[]): string => words.map((w, i) => (i && /^[A-Z]/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(", ");
 
 /** What a field of a few kinds of item is to a person. */
-const ABOUT: Readonly<Record<string, string>> = { table: "Cells", timeline: "Dates", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card" };
+const ABOUT: Readonly<Record<string, string>> = { table: "Cells", timeline: "Dates", stack: "Stack", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card" };
 
 /** The fields that only say where an item is: a change in nothing else is a move. */
 const PLACE = new Set(["x", "y"]);

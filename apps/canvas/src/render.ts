@@ -35,6 +35,7 @@ import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./tex
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
 import { layoutOf, tableOf } from "./table";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
+import { isStack, stackOf } from "./autoStack";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
@@ -67,6 +68,9 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
 
 export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[]; /** The cell of a table they are in, by "row.column". */ cell?: { id: ShapeId; cell: string } | null }
 
+/** What an empty stack says in itself. */
+const EMPTY_STACK = "Drop items here";
+
 export interface Scene {
   layout: Layout;
   /** Shapes drawn away from where the doc has them: my drag or resize in progress, a peer's live drag, and what they hold. */
@@ -87,6 +91,8 @@ export interface Scene {
   groupHandles?: boolean;
   /** The shape under the pointer, which a press would select: outlined faintly unless it is selected already. */
   under?: ShapeId | null;
+  /** The places that wait in a stack for what is in hand (autoStack.ts), each in its frame's own space. Live board only. */
+  slots?: readonly { into: ShapeId; box: Rect }[];
   /** Snap guides for the drag or resize in progress (snap.ts), in canvas coordinates. */
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
@@ -1384,6 +1390,30 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id), scene.checked?.get(id));
     if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
+  /** On a stack, under its items: the places that wait for what is in hand, and in an empty one on the live board, what it is for. */
+  const drawStackMarks = (id: ShapeId, s: BoxShape, m: Mat | undefined): void => {
+    const slots = scene.slots?.filter((x) => x.into === id) ?? [], empty = !slots.length && !!scene.crisp && isStack(s) && !(tree.children.get(id)?.length);
+    if (!m || !(slots.length || empty)) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const round = (r: Rect, by: number) => { g.beginPath(); if (typeof g.roundRect === "function") g.roundRect(r.x, r.y, r.w, r.h, Math.min(by, r.w / 2, r.h / 2)); else g.rect(r.x, r.y, r.w, r.h); };
+    if (slots.length) {
+      g.strokeStyle = pal.accent; g.fillStyle = pal.accent; g.lineWidth = 2 / zoom;
+      round({ x: 0, y: 0, w: s.w, h: s.h }, 0); g.stroke();
+      for (const { box } of slots) {
+        round(box, 6);
+        g.save(); g.globalAlpha *= 0.14; g.fill(); g.restore();
+        g.setLineDash([5 / zoom, 4 / zoom]); g.lineWidth = 1.5 / zoom; g.stroke(); g.setLineDash([]);
+      }
+    } else if (s.w * zoom >= 80 && s.h * zoom >= 40) {
+      const pad = Math.min(stackOf(s)?.pad ?? 0, s.w / 4, s.h / 4), size = 12 / zoom;
+      g.strokeStyle = pal.muted; g.fillStyle = pal.muted; g.lineWidth = 1 / zoom;
+      g.save(); g.globalAlpha *= 0.6; round({ x: pad, y: pad, w: s.w - pad * 2, h: s.h - pad * 2 }, 6); g.setLineDash([4 / zoom, 4 / zoom]); g.stroke(); g.setLineDash([]); g.restore();
+      g.font = `${size}px ${pal.font}`;
+      if (g.measureText(EMPTY_STACK).width <= s.w - pad * 2 - size) { g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(EMPTY_STACK, s.w / 2, s.h / 2); }
+    }
+    g.restore();
+  };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
@@ -1395,6 +1425,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       const m = p ? p.m : layout.transform(id);
       if (m) { g.save(); g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); drawAim(g, s, { x: 0, y: 0, w: s.w, h: s.h }, scene.aim, pal); g.restore(); }
     }
+    if (s.kind === "frame" && isBox(s)) drawStackMarks(id, s, p ? p.m : layout.transform(id));
     // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
     if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();

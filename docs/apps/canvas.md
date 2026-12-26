@@ -104,7 +104,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Edit the cells` for a table, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Make a stack…` (or `Turn back into loose items` for a [stack](#stacks)), `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -177,6 +177,26 @@ A frame can clip what it holds. Select one or more frames and run `Clip frame co
 - While you drag or resize a shape it is drawn whole, and so is the same shape on a teammate's board while they watch you; it is cut again when you let go. A frame you are dragging goes on clipping what it holds. A shape cannot be dropped into a frame at a point where that frame is itself hidden.
 - The same picture is drawn on the board, while presenting, in board history, in PNG and SVG exports and in the picture sent to the Agent.
 - Duplicating a frame, copying it out of history and copying a board keep the setting. Mermaid has no place for it, so `Copy the board as Mermaid` does not write it and frames made from Mermaid or by `Describe a diagram` do not clip.
+
+### Stacks
+
+A stack is a frame that arranges what it holds: in a row, a column or a grid, with the same space between every item. When an item grows, goes or is added, the others make room or close up, and the stack takes the size it needs.
+
+To make one, select two or more shapes and press `Shift+A`, or choose `Make a stack` in the toolbar's `Arrange`. It takes the way the shapes already run, their order and about the space they already have. The right-click menu's `More…` › `Make a stack…` and the command menu's `Stack in a row`, `Stack in a column` and `Stack in a grid` choose the way for you. With one frame selected, that frame becomes the stack. A timeline can't be one.
+
+Drag a shape over a stack and a dashed place shows where it would land, while the items there make room; let go to put it in. Drag an item out and the rest close up. Let go of an item in its own place and nothing changes. With `Alt` held a copy lands instead, and what you draw or place over a stack takes the nearest place too. With an item selected, the arrow keys move it along the stack, and the status line says which place it has.
+
+With the stack selected, the bar under it switches between row, column and grid, and lines the items up at the start, in the middle or at the end. Pull a mark between two items to change the spacing, or one along an edge to change the padding; `Shift` goes in steps of 8, and with the keyboard the arrow keys do the same. The last button has every number, and so has `Stack` in Inspect, where several stacks change together.
+
+- **A row** grows wider as items come in. Pull its side, or choose `When full` › `New line`, and it keeps its width and goes on in a new line.
+- **A column** is as wide as its widest item.
+- **A grid** keeps its number of columns and grows down. Pull its side to have as many columns as fit.
+
+Stacks can stand in stacks: when the inner one grows, so does the one round it. An empty stack keeps its size and says `Drop items here`. Lines are not arranged; they follow what they join. A hidden item leaves no hole. A turned stack has no marks to pull: set its numbers in the panel.
+
+`Turn back into loose items`, in the panel, in Inspect and in the right-click menu, takes the frame off and leaves everything where it stands. `Keep as a plain frame` keeps the frame and stops arranging. Each change is one undo step, with everything that moved for it.
+
+A stack is a frame with a `stack` field (`{ v, dir, gap, pad, align, wrap?, cols? }`); the order is the items' own order in the frame, and their places are stored as on any frame. A Canvas from before this keeps the field and shows a plain frame with the items where they are; the next change here puts them back in line. When two people drop something in the same place at once, both stay, one after the other.
 
 #### Where a frame stands
 
@@ -490,6 +510,8 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
 | `Change to rectangle`, `Change to ellipse`, `Change to diamond`, `Change to pill`, `Change to hexagon`, `Change to cylinder`, `Change to sticky note` | You can edit and the selection has a shape of another of these kinds. |
+| `Make a stack` (`Shift+A`), `Stack in a row`, `Stack in a column`, `Stack in a grid` | You can edit and two or more shapes, or one frame that is no stack or timeline, are selected. |
+| `Turn stack back into loose items`, `Keep stack as a plain frame` | You can edit and one stack is selected. |
 | `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
 | `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
 | `Name this frame` | You can edit and exactly one frame is selected. |
@@ -1641,6 +1663,8 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Pressed again after the copy was moved, or after an `Alt`-drag, it repeats that step. Does nothing on a view-only canvas. |
 | `Mod+G` | Put a new frame round the selection and type its name. |
+| `Shift+A` | Make the selection a [stack](#stacks). |
+| `Arrow`, on an item in a stack | Move it a place along the stack, or a line up or down. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
 | `Shift+Arrow` | Move the selection by 10 canvas units. |

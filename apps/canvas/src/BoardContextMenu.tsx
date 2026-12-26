@@ -15,6 +15,7 @@ import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
+import { STACK_DIRS, type StackDir } from "./autoStack";
 import { TIDY_UP_KEY } from "./Tidy";
 import { OpenLock, ToolIcon } from "./toolIcons";
 
@@ -61,6 +62,8 @@ export interface ContextActs {
   /** Put a new frame round the selection, or take the one selected frame off and keep what it holds. */
   frame(): void;
   unframe(): void;
+  /** Make the selection a stack, or turn the one selected back into loose items (useStacks.ts); absent when it is neither. */
+  stack?: { make(dir: StackDir): void } | { loose(): void } | undefined;
   /** Make the selected shapes another kind. */
   reshape(kind: ReshapeKind): void;
   /** Draw the words of the selected shapes at this size. */
@@ -136,6 +139,9 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   if (o.readOnly) return { groups: [opens, [...made, ...time], [copy, link, ...task], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", seldom: 4, run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
+  const stack: ContextRow[] = !a.stack ? [] : "loose" in a.stack ? [{ label: "Turn back into loose items", icon: "minus", run: a.stack.loose }]
+    : [{ label: "Make a stack…", icon: "grid", run: () => {}, choices: STACK_DIRS.map((d) => ({ label: d === "row" ? "Row" : d === "column" ? "Column" : "Grid", run: () => (a.stack && "make" in a.stack ? a.stack.make(d) : undefined) })) }];
+  const loose = !!a.stack && "loose" in a.stack;
   const kind = kindOf(o.doc, o.selection);
   const change: ContextRow[] = o.selection.some((id) => reshapable(o.doc.get(id))) ? [{
     label: "Change shape…", run: () => {},
@@ -163,7 +169,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const under = (part: MorePart, ...rows: ContextRow[]): ContextRow[] => rows.map((r) => ({ ...r, part }));
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
   return { more: atMostTen([
-    ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
+    ...under("Arrange", ...steps, ...stack, ...(frame && !loose ? tidy : []), ...around, ...(loose ? [] : off)),
     ...under("Change", ...middle, ...change, ...sizes, ...looks, ...flags),
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
