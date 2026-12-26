@@ -7,6 +7,7 @@ import type { RestoreReview } from "./core";
 import { type Own, tellOwn } from "./newhere/own";
 import type { PutBackAsk } from "./keepfolder/putBack";
 import type { TidyMoveInput } from "./tidy/move";
+import type { PutAsk, PutBackAsk as UnputAsk } from "./twofolders/actions";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
@@ -43,6 +44,11 @@ export const api = {
     return out;
   },
   move: (path: string, to: string) => did(files.call("files.move.v1", { path, to }), (out) => ({ did: "moved", from: path, to: out.path })),
+  /** Two folders side by side (twofolders/). */
+  compareFolders: (left: string, right: string) => files.call("files.folders.compare.v1", { left, right }),
+  listAll: (path: string) => files.call("files.folders.list.v1", { path }),
+  put: (ask: PutAsk) => did(files.call("files.folders.put.v1", ask), (out) => all("wrote", [...out.made, out.path])),
+  unput: (ask: UnputAsk) => did(files.call("files.folders.put.undo.v1", ask), (out) => ({ did: out.restored ? "wrote" : "gone", path: out.path })),
   /** In a workspace the person has, wherever this view is (across/): the host refuses one it does not know. */
   listIn: (context: Context, path: string) => files.call("files.list.v1", { path, includeHidden: true, includeGit: true }, { context }),
   arriveIn: (context: Context, input: ArriveInput) => files.call("files.arrive.v1", input, { context }),
