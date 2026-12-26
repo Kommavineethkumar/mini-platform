@@ -21,7 +21,7 @@ import { frameById, framesOf } from "./bridge";
 import { SCOPE_KINDS, groupByKind, namedInFull, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, layout, maxPanes, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, layout, maxPanes, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed, recents, resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
@@ -91,13 +91,13 @@ import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, getFromForm, getQuestion, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, wantForm, wantRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
-import { eventTaps, readSetting, paletteScoped, peerWindows } from "../state/store";
+import { eventTaps, readSetting, readWhere, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
 import { MORE_ICON, MORE_KINDS, opensWords } from "./palette/moreKinds";
 import { RECALL_SCOPE_GROUP_KEY, groupByApp, isScopeGroup, scopeGroupLabel, scopedEmpty, scopedLabel, withScopedRecall } from "./palette/scope";
 import { scopedRecallLabel, scopedRecallTitle } from "../state/recallWorkspace";
 import { BROWSE_ROW_ID, SKILLS_GROUP_KEY, browsePaneSkills, browseRow, isSkillRow, loadPaneSkills, pickAgentFrame, placeSkills, skillRows, startPaneSkill, type PaneSkill } from "./palette/agentSkills";
-import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, reloadOpened } from "../state/openedLately";
+import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, openedOn as keepsOpened, reloadOpened } from "../state/openedLately";
 import { checkOpened } from "../state/openedCheck";
 import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
 import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
@@ -163,6 +163,8 @@ import { KeptDetail } from "./palette/KeptDetail";
 import { keptOf } from "./palette/keptRows";
 import { ANSWER_ICON, moreIdOf, pastOf } from "./palette/instant";
 import { askedAs, useInstant } from "./palette/useInstant";
+import { useOpening } from "./palette/useOpening";
+import { leftOut as offAgain, openingLayout } from "../state/openingView";
 import { KEEP_KEY, useKeptSearches } from "./palette/useKeptSearches";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingChanges, thingMark } from "./picker/ThingParts";
@@ -723,6 +725,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     resetRecallNotIt();
     placeFilter.reset();
     reloadOpened();
+    if (session.seq > 1) void readWhere(); // The first time, the window has just asked (state/store.ts initAuxiliary).
     hideCalls();
     // Half-remembered (labs.recall) in the floating palette: the switch, the record and "Not it" are read afresh each time
     // it is shown, since this window stays alive while hidden and the main window is the one that records.
@@ -832,7 +835,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const byTime = useByTime({ on: everything && !byTeam.asked, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, before: keepSelected, make: crossItems, sessions: readRows ? { rows: searchRows, read: rowsRead } : null, type: fill });
   // Reminders and running timers, by their words or by name (palette/reminders.ts), and the one thing worth saying with nothing typed.
   const reminders = useReminders({ on: everything && !showsLock(protection.value), q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
-  const nextUp = useNextUp({ on: everything && !q.trim(), hide: othersLook, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, selected: () => searchSelection.current ?? onReturn.current });
+  const nextUp = useNextUp({ on: everything && !q.trim(), hide: othersLook, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, selected: () => searchSelection.current ?? onReturn.current, later: openingLayout.value.on && !openingLayout.value.hidden.includes("later") });
   // What apps find among their own things, for those the person lets see what is typed (picker/appThings.ts).
   const searches = useMemo(() => appSearches(offeredHere(apps.value, (x) => x.id, needsComputerApp, phoneMode.value), actions, custom), [apps.value, actions, custom, phoneMode.value]);
   const oneApp = only?.things, asksOne = useMemo(() => (oneApp ? searches.filter((s) => s.appId === oneApp) : searches), [oneApp, searches]);
@@ -1058,14 +1061,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // The apps that come with Mini, read once when the words mean a goal, so one whose app is not installed yet can be offered and add it.
   const bundled = bundledApps.value;
   useEffect(() => { if (!locked && !standalone) readForGoals(q); }, [q, locked, standalone]);
+  // With nothing typed: what was open last, what is still to come today and what is usual now, in the person's own order (palette/opening.ts).
+  const opening = useOpening({ on: everything && !q.trim(), opening: session.seq, all, today: nextUp.today, shownNext: nextUp.shown, late: nextUp.late, selected: () => searchSelection.current ?? onReturn.current, rows: () => searchRows(!othersLook), readRows: freshSearchRows,
+    isOpen: (appId, viewId) => layout.peek().items.some((i) => i.appId === appId && i.viewId === viewId),
+    arrangeAll: () => { close(); if (standalone) dispatchPalettePayload({ kind: "route", route: "settings/general", row: "launcher-opening" }); else openCore("settings", "general", { row: "launcher-opening", rowAt: Date.now() }); } });
   const ranked = useMemo(() => {
     const query = q.trim();
     const got = only && cross.place !== only.word ? wide.current : cross;
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
       ? liftOpened(exactFirst(currentHits(got, ws).filter((h) => (((APP_SEARCHED.has(h.kind) || h.close) && got.q === query) || lines.phrase || matches(query, h.title, h.url, h.sub, h.hay)) && lines.keeps(h)), lines.phrase ?? query), query, opened)
       : [];
+    const last = !query && everything ? opening.again(opened, ws) : { things: opened, apps: [] };
     const again = !query && scope === "all"
-      ? pickUpItems(only ? opened.filter((o) => only.kinds?.includes(o.kind)) : opened, (id) => { const a = appById.value.get(id); return a?.enabled === true ? a.manifest.name : null; }, crossItems)
+      ? [...pickUpItems(only ? opened.filter((o) => only.kinds?.includes(o.kind)) : last.things, (id) => { const a = appById.value.get(id); return a?.enabled === true ? a.manifest.name : null; }, crossItems), ...last.apps]
       : [];
     // Only one place: what its app found, and the last things opened there while nothing is typed.
     if (only) {
@@ -1243,7 +1251,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, hits: shownCross, pinned, suggested, sel: query ? [] : withOffers(selRows, tools.offers), noMatch, answers, undo, skills, words, again, instead, goals };
-  }, [inProjects.any, all, bundled, recipesHere, q, scope, agent, calc, instant.rows, instant.any, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, sort.after, glance.items, byTime.items, byTeam.items, reminders.items, needs.items, here.items, tools.found, tools.offers, lead, lines.any, people.items, things.rows, kept.items, searches, custom, everything, team, alias]);
+  }, [inProjects.any, all, bundled, recipesHere, q, scope, agent, calc, instant.rows, instant.any, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane, only, opened, offers, installedApps, quick, sort.after, glance.items, byTime.items, byTeam.items, reminders.items, needs.items, here.items, tools.found, tools.offers, lead, lines.any, people.items, things.rows, kept.items, searches, custom, everything, team, alias, session.seq, opening.read, openingLayout.value, offAgain.value, keepsOpened.value, recents.value, othersLook]);
 
   // "/", "plans/", "docs/no": that folder's own list in place of the search (palette/pathWalk.ts).
   const walk = usePathWalk({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted, q, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, setQ });
@@ -1346,7 +1354,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(placeCityOffer(lead.place(listed), city), quick, q), q, set), glance.glance, glance.items);
   })()), alias ? 1 : 0), alias ? 1 : 0), glance.items.length > 0, alias ? 1 : 0))))), q, examples), alias ? 1 : 0), alias ? 1 : 0))), taking, alias ? 1 : 0), alias ? 1 : 0), [inProjects.place, taking, listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, byTeam, nowNew, withApps, scope, tools.found, lead, people.place, lines, walk.place, reminders.place, needs.place, nextUp, examples, city, elsewhere.place]);
-  const groups = floating.place(mention.place(walk.shown || pasted ? ranks : instant.place(kept.place(ranks)), here.items));
+  const groups = floating.place(mention.place(walk.shown || pasted ? ranks : opening.place(instant.place(kept.place(ranks))), here.items));
   // Where what is typed was found, as chips under the field (palette/foundIn.ts). The Reel has a way of its own to say where to look.
   const foundPlaces = useFoundIn({ on: (everything || !!only) && !reelOn && !walk.shown && !mention.on && !pasted, q, answered: cross.q === q.trim() && cross.workspace === ws && cross.place === undefined, hits: "hits" in ranked ? ranked.hits ?? NO_HITS : NO_HITS, things: things.rows, place: only, take: placeFilter.take, off: placeFilter.off, say: setSaid, opening: session.seq });
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
@@ -1937,7 +1945,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     const again = pickUpOf(it);
-    if (again) out.push({ id: "pickup-remove", title: "Remove from this list", icon: "x", run: () => { forgetOpened(again.id, again.workspace ?? ws); setSaid(`Removed ${it.title} from this list.`); } });
+    if (again) out.push({ id: "pickup-remove", title: "Remove from this list", icon: "x", run: () => { forgetOpened(again.id, again.workspace ?? ws); opening.leaveOut(again.id); setSaid(`Removed ${it.title} from this list.`); } });
     if (callOn && it.kind === "action") out.push({ id: "call", title: "Copy as a command line", icon: "term", run: () => copyCall(it) });
     const quickRowOf = quickOf(it);
     if (quickRowOf) { if (quickRowOf.ask) out.length = 0; out.push({ id: "change", title: quickRowOf.ask ? mainLabel() : "Change it first", icon: "edit", key: "Tab", run: () => changeQuick(it) }); }
@@ -1959,7 +1967,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** A command by its name, in this window or, from the floating launcher, in the main one. */
   const pressCommand = (command: string) => { if (standalone) dispatchPalettePayload({ kind: "command", command }); else runCommand(command); };
   /** The menu keeps the row it was opened on: results that come in later never put another row under it. */
-  const openRowActions = () => { cameFrom.current = document.activeElement?.closest<HTMLElement>(".pal-detail :is(input, textarea, select, button)") ?? null; if (picks.on) group.open(); else if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
+  /** What can be done with the part of the opening view a row is in. */
+  const partMenu = (it: PaletteItem): RowAction[] => { const g = groups.find((x) => x.items.includes(it)); return (g && opening.menu(g, groups)) ?? []; };
+  const openRowActions = () => { cameFrom.current = document.activeElement?.closest<HTMLElement>(".pal-detail :is(input, textarea, select, button)") ?? null; if (picks.on) group.open(); else if (cur) setRowActions({ title: cur.title, actions: [...actionsFor(cur), ...partMenu(cur)] }); };
   const answerHere = (it: PaletteItem | undefined) => here.open(it, { host, actions, push, caret: !!whereTextGoes() });
   const askTyped = () => {
     if (mention.ask({ close, tooLong })) return;
@@ -2031,6 +2041,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const sortDeps = { host, push, clear: () => setQ("") };
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
+    if (item && !opts.asked && !locked) opening.note(item);
     if (item && sort.run(item, sortDeps)) return;
     if (!item || elsewhere.press(item, close) || mention.add(item) || (item.id === ASK_ID && mention.ask({ close, tooLong })) || lines.run(item) || people.run(item, peopleDeps) || kept.run(item) || instant.run(item) || reminders.run(item, reminderDeps) || needs.run(item, needsDeps) || runInProject(item, { close, onStage }) || adding.run(item)) return;
     if (runNowNew(item, { standalone, q, close, push, onStage, ask: (text) => run({ id: "agent:ask", kind: "agent", title: text, data: { text } }), snippet: (name) => { setScope("snippets"); setQ(""); setSnippetTitle(name); setEditingSnippet(true); }, send: (p) => { if (tooLong(p)) return false; dispatchPalettePayload(p); return true; } })) return;
@@ -2935,7 +2946,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><Icon name="history" size={13} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
                   : isElsewhereGroup(g)
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><WorkspaceMosaic seed={g.workspace} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
-                  : <div class="pal-sec" aria-hidden="true" hidden={!byTeam.asked && needsNoHeading(g, !!q.trim())}>{g.title}</div>}
+                  : <div class="pal-sec" aria-hidden="true" hidden={!byTeam.asked && needsNoHeading(g, !!q.trim())}>{g.title}{!q && (() => { const m = opening.menu(g, groups); return m && <button type="button" class="pal-sec-more" tabIndex={-1} title={`Move, keep or hide “${g.title}”`} onMouseDown={(e) => e.preventDefault()} onClick={() => setRowActions({ title: g.title, actions: m })}><Icon name="more" size={14} /></button>; })()}</div>}
                 {g.items.map((it) => {
                   const flatIdx = runningIdx++;
                   const selected = it.id === cur?.id;

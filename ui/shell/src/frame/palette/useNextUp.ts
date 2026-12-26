@@ -35,14 +35,20 @@ const keptFor = (ws: string, now: number) => (kept && kept.ws === ws && now - ke
 /** Tests only. */
 export const forgetNextUp = (): void => { kept = null; };
 
+/** The row that was selected as a part came in late; null when it was there from the start. */
+export interface LateAfter { next: string | null; later: string | null }
+
 export interface NextUpOptions {
   /** Nothing typed, everything looked in, unlocked. */
   on: boolean; /** Somebody else may see the screen (othersLook.ts). */ hide: boolean; actions: readonly ActionInfo[]; workspace: string; context?: Context; opening: number;
   /** The row selected now. */
   selected: () => string | null;
+  /** "Later today" is shown (useOpening.ts), so Schedule is asked for it also while "Next" is off. */
+  later?: boolean;
 }
+const NO_THINGS: Thing[] = [];
 
-export function useNextUp({ on, hide, actions, workspace, context, opening, selected }: NextUpOptions): { place: (groups: PaletteGroup[]) => PaletteGroup[] } {
+export function useNextUp({ on, hide, actions, workspace, context, opening, selected, later = false }: NextUpOptions): { place: (groups: PaletteGroup[]) => PaletteGroup[]; today: readonly Thing[]; shown: string | undefined; late: LateAfter } {
   // The floating launcher hears no change of the switch, so it reads it as it is shown.
   useMemo(reloadNextUp, [opening]);
   const show = nextUpOn.value && !lockedNow.value && !hide, went = wentOff.value;
@@ -53,7 +59,7 @@ export function useNextUp({ on, hide, actions, workspace, context, opening, sele
   const place = placeOf(workspace, context), key = `${place} ${opening}`;
   useEffect(() => { if (lockedNow.value) kept = null; }, [lockedNow.value]);
   useEffect(() => {
-    if (!on || !show || !appId || Date.now() - (keptFor(place, Date.now())?.at ?? 0) < FRESH_MS) return;
+    if (!on || !(show || (later && !hide && !lockedNow.value)) || !appId || Date.now() - (keptFor(place, Date.now())?.at ?? 0) < FRESH_MS) return;
     let live = true;
     const t = setTimeout(() => {
       const at = Date.now(), today = startOfDay(at);
@@ -65,7 +71,7 @@ export function useNextUp({ on, hide, actions, workspace, context, opening, sele
       }).catch(() => { /* no row, as on most days */ });
     }, ASK_AFTER_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [on, show, appId, key]);
+  }, [on, show, later, hide, appId, key]);
 
   // What was picked stays for this opening, and where: only its words move with the clock.
   const pick = useMemo((): NextUp | null => { const t = Date.now(); return on && show ? pickNextUp(keptFor(place, t)?.things ?? [], went, t) : null; }, [on, show, went, key, answer]);
@@ -82,5 +88,9 @@ export function useNextUp({ on, hide, actions, workspace, context, opening, sele
   const at = Math.max(now, Date.now() - TICK_MS), shown = pick && !isPast(pick, at) ? pick : null;
   const row = shown && nextRow(shown, Date.now());
   const item = useMemo((): PaletteItem | null => row, [shown, row?.title, row?.sub]);
-  return useMemo(() => ({ place: (groups) => placeNext(groups, item, stood.current.after, LEADS) }), [item]);
+  const today = later && !hide && on ? keptFor(place, Date.now())?.things ?? NO_THINGS : NO_THINGS, came = useRef<{ key: string; after: string | null; had: boolean }>({ key: "", after: null, had: false });
+  if (came.current.key !== key) came.current = { key, after: null, had: today.length > 0 };
+  if (today.length && !came.current.had) came.current = { key, after: selected(), had: true };
+  const nextAfter = stood.current.after, laterAfter = came.current.after, late = useMemo(() => ({ next: nextAfter, later: laterAfter }), [nextAfter, laterAfter]), event = shown?.is === "event" ? shown.hit.id : undefined;
+  return useMemo(() => ({ place: (groups) => placeNext(groups, item, stood.current.after, LEADS), today, shown: event, late }), [item, today, event, late]);
 }

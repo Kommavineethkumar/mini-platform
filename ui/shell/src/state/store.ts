@@ -2591,6 +2591,17 @@ function wireRuntimes() {
 
 // ------------------------------------------------------------------ startup
 let auxStarted = false;
+/**
+ * Which workspace is in front, for the floating launcher: it hears no events and loads no layout, so it asks as it starts and each
+ * time it is shown. Without it, what is kept for a workspace (kept searches, "Pick up again") would find none.
+ */
+export async function readWhere(): Promise<void> {
+  const tree = await api.contexts().catch(() => null);
+  if (!tree?.active) return;
+  const next = { ...tree, active: canonicalActive(tree) };
+  if (JSON.stringify(next) !== JSON.stringify(contexts.peek())) contexts.value = next;
+}
+
 export async function initAuxiliary() {
   if (auxStarted) return;
   auxStarted = true;
@@ -2603,6 +2614,7 @@ export async function initAuxiliary() {
     const [appList, settings] = await Promise.all([
       api.shellApps().catch(() => [] as ShellApp[]),
       api.coreSettings().catch(() => null),
+      isPaletteWindow ? readWhere() : undefined,
     ]);
     const t = themeFromSettings(settings);
     if (t) { themePref.value = t; ls.set("mini.theme", t); }

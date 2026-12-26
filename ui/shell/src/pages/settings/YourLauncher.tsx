@@ -3,7 +3,7 @@
 // pins (PalettePins.tsx) and "Reset the launcher". They are made in the launcher itself (a row's Actions menu) or by the agent. A list with nothing in it
 // is not drawn. Rows go by the launcher's own names (launcherTitles.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Toggle, formatShortcut } from "@mini/kit";
+import { Button, IconButton, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
 import { answersOn, clearAnswers, keepAnswers, reloadAnswers } from "../../state/calcHistory";
 import { launcherSearchOf } from "@mini/types/launcher";
@@ -12,6 +12,7 @@ import { changeLauncherSettings, forgetLauncherRow, launcherSettings, resetLaunc
 import { clearFoundWords, foundWords, reloadFoundWords, setFoundWord, type FoundWord } from "../../state/foundWords";
 import { hitOf, keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
 import { clearKept, forgetSearch, keptSearches, keptTitle, reloadKept, type KeptSearch } from "../../state/keptSearches";
+import { changeOpening, clearHabits, DEFAULT_LAYOUT, habits, layoutChanged, movedSection, openingLayout, pinnedSection, reloadOpening, SECTION_NAME, SECTION_SAYS, shownSection, type SectionId } from "../../state/openingView";
 import { nextUpOn, reloadNextUp, showNextUp } from "../../state/nextUp";
 import { placeName } from "../../frame/palette/foundIn";
 import { keptSub } from "../../frame/palette/keptRows";
@@ -28,9 +29,10 @@ import { Setting, SettingGroup } from "./SettingsUi";
 
 const count = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 /** What was changed, in words: "2 commands, 1 word of your own"; empty when nothing was. `found`: words for found things. `searches`: those that were kept. */
-export const launcherSummary = (s: LauncherSettings, found = 0, searches = 0): string => [
+export const launcherSummary = (s: LauncherSettings, found = 0, searches = 0, arranged = false): string => [
   ...count(s.commands.length, "command"), ...count(Object.keys(s.aliases).length + found, "word of your own", "words of your own"),
   ...count(s.hidden.length, "hidden row"), ...count(s.shown.filter(thingsAppOf).length, "app that sees what you type", "apps that see what you type"), ...count(s.shown.filter((r) => !thingsAppOf(r)).length, "row you chose to show", "rows you chose to show"), ...count(s.pins.length, "pin"), ...count(searches, "search you kept", "searches you kept"),
+  ...(arranged ? ["your own order before you type"] : []),
 ].join(", ");
 
 /** The changes that bring a deleted command back as it was, with its word, its place among the pins and its hiding. */
@@ -71,12 +73,52 @@ const keptPlace = (word: string): string | null => {
   return id ? (app ? plain(launcherSearchOf(app.manifest)?.title ?? app.manifest.name) : null) : placeName(word, []);
 };
 
+const PART_ID: Record<SectionId, string> = { again: "launcher-pick-up", next: "launcher-next-up", own: "launcher-part-own", later: "launcher-part-later", kept: "launcher-part-kept", usual: "launcher-part-usual" };
+const PART_HELP: Partial<Record<SectionId, string>> = {
+  again: "Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it.",
+  usual: "Mini counts which commands you run from the command bar in each part of the day, on workdays and at the weekend. It stays on this computer for 45 days. Turning it off empties it.",
+};
+
+/** The command bar before anything is typed: which parts it shows, in which order. */
+function OpeningView({ say, toast }: { say: (text: string) => void; toast: PageProps["toast"] }) {
+  const layout = openingLayout.value, box = useRef<HTMLDivElement>(null), usual = habits.value.length > 0;
+  const own: Partial<Record<SectionId, { on: boolean; set: (on: boolean) => void }>> = { again: { on: openedOn.value, set: keepOpened }, next: { on: nextUpOn.value, set: showNextUp } };
+  const order = [...layout.order.filter((s) => layout.pinned.includes(s)), ...layout.order.filter((s) => !layout.pinned.includes(s))];
+  useRowMotion(box, order);
+  return (
+    <SettingGroup boxRef={box} id="launcher-opening-view" title="Before you type" sub="What the command bar shows as it opens, from the top down.">
+      <Setting id="launcher-opening" title="Show these parts" sub="Off, the command bar opens on its commands."
+        control={<Toggle label="Show these parts" on={layout.on} onChange={(on) => { changeOpening((l) => ({ ...l, on })); say(""); }} />} />
+      {layout.on && order.map((s) => {
+        const name = SECTION_NAME[s], pinned = layout.pinned.includes(s), shown = !layout.hidden.includes(s) && own[s]?.on !== false;
+        const peers = order.filter((x) => layout.pinned.includes(x) === pinned), at = peers.indexOf(s);
+        const move = (dir: 1 | -1) => { changeOpening((l) => movedSection(l, s, dir, order)); say(`${name} is number ${order.indexOf(s) + 1 + dir}.`); };
+        return (
+          <Setting key={s} flipKey={s} id={PART_ID[s]} title={name} sub={SECTION_SAYS[s]} help={PART_HELP[s]}
+            control={<span class="row-acts" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}>
+              <IconButton icon="up" label={`Move ${name} up`} disabled={at === 0} onClick={() => move(-1)} />
+              <IconButton icon="down" label={`Move ${name} down`} disabled={at === peers.length - 1} onClick={() => move(1)} />
+              <IconButton icon="pin" label={`Keep ${name} at the top`} pressed={pinned} onClick={() => { changeOpening((l) => pinnedSection(l, s, !pinned)); say(pinned ? `${name} is no longer kept at the top.` : `${name} is kept at the top.`); }} />
+              <Toggle label={name} on={shown} onChange={(on) => { own[s]?.set(on); changeOpening((l) => shownSection(l, s, on)); if (s === "usual" && !on) clearHabits(); say(on ? "" : s === "again" || s === "usual" ? "Off. The list is empty." : ""); }} />
+            </span>} />
+        );
+      })}
+      {(layoutChanged(layout) || usual) && (
+        <div class="set-row"><div class="tx"><div class="su">{usual ? `Mini has counted ${habits.value.length} ${habits.value.length === 1 ? "command" : "commands"} you ran.` : "You changed the order or what is shown."}</div></div>
+          {usual && <Button size="sm" onClick={() => { clearHabits(); toast("Mini forgot which commands you usually run."); }}>Forget them</Button>}
+          {layoutChanged(layout) && <Button size="sm" onClick={() => { const was = layout; changeOpening(() => DEFAULT_LAYOUT); toast("Before you type is as it came.", { label: "Undo", run: () => changeOpening(() => was) }); }}>Put back the order</Button>}
+        </div>
+      )}
+    </SettingGroup>
+  );
+}
+
 export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins: boolean }) {
   const s = launcherSettings.value;
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); reloadKept(); reloadAnswers(); }, []);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); reloadKept(); reloadAnswers(); reloadOpening(); }, []);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
@@ -122,24 +164,19 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const reset = async () => {
     setAsking(false);
     const no = await resetLauncherSettings();
-    if (!no) { clearFoundWords(); clearKept(); clearAnswers(); }
+    if (!no) { clearFoundWords(); clearKept(); clearAnswers(); clearHabits(); changeOpening(() => DEFAULT_LAYOUT); }
     setSaid(no ?? "The command bar is as it came.");
     if (!no) toast("The command bar is as it came.");
   };
-  const summary = launcherSummary(s, found.length, kept.length);
+  const summary = launcherSummary(s, found.length, kept.length, layoutChanged(openingLayout.value));
   return (
     <>
       <SettingGroup id="launcher" title="Your command bar" sub={`What you changed in ${formatShortcut("Mod+K")}. To change more, pick a row there and press ${formatShortcut("Mod+K")} again.`}>
         <Setting id="launcher-make" title="Commands of your own" sub="Add an event or a note without opening an app, or do several things with one press."
           control={<Button onClick={() => openCore("commands")}>Open your commands</Button>} />
-        <Setting id="launcher-pick-up" title="Pick up again" sub="Before you type, the command bar shows the last few things you opened from it."
-          help="Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it."
-          control={<Toggle label="Pick up again" on={openedOn.value} onChange={(on) => { keepOpened(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
         <Setting id="launcher-answers" title="Recent answers" sub="The command bar keeps the last sums, conversions and dates it worked out for you."
           help="Type = on its own in the command bar to see them. They stay on this computer for a week. Turning it off empties the list."
           control={<Toggle label="Recent answers" on={answersOn.value} onChange={(on) => { keepAnswers(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
-        <Setting id="launcher-next-up" title="Show what is next" sub="Before you type, the command bar shows an event that is about to start, or a reminder you have not answered."
-          control={<Toggle label="Show what is next" on={nextUpOn.value} onChange={(on) => { showNextUp(on); setSaid(""); }} />} />
         {asking ? (
           <div class="set-row" role="group" aria-label="Reset the command bar" data-ask="">
             <div class="tx"><div class="ti">Reset the command bar?</div><div class="su">This removes {summary}. It cannot be undone.</div></div>
@@ -152,6 +189,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
         )}
         <span class="sr-only" role="status" aria-live="polite">{said}</span>
       </SettingGroup>
+      <OpeningView say={setSaid} toast={toast} />
       {s.commands.length > 0 && (
         <SettingGroup boxRef={own} id="launcher-commands" title="Your commands" sub="Open one to change its steps, its word or its shortcut.">
           {s.commands.map((c) => (

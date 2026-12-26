@@ -178,14 +178,15 @@ export async function refreshSidebar() {
 const rowsAreHere = () => rowsWorkspace === activeWorkspaceId.peek();
 /**
  * The rows the launcher's search may read: of the workspace in front, of apps that are on, and never a private one or any while
- * Mini is locked. All apps' rows, also where the sidebar itself is narrowed to the apps of its window.
+ * Mini is locked. All apps' rows, also where the sidebar itself is narrowed to the apps of its window. `mine`: nobody else sees the
+ * screen, so an app that keeps its rows from others (Notes) is read too; a row that is private itself never is.
  */
-export function searchRows(): SbEntry[] {
+export function searchRows(mine = false): SbEntry[] {
   if (!rowsAreHere() || audienceContext.peek().locked) return [];
   const on = appById.peek(), gone = hidden.peek();
   return sidebarEntries.peek().filter((e) => {
     const app = on.get(e.appId);
-    return !!app?.enabled && !gone.has(keyOf(e)) && !e.redacted && !(e.private ?? isManifestPrivate(app.manifest));
+    return !!app?.enabled && !gone.has(keyOf(e)) && !e.redacted && !(e.private ?? (!mine && isManifestPrivate(app.manifest)));
   });
 }
 /**

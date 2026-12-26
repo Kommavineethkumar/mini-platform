@@ -55,6 +55,7 @@ export const ROW_ABOUT: Readonly<Record<string, string>> = {
   "lasso-enabled": "A small bar of shortcuts beside what you select.",
   "lasso-shortcuts": "Choose, order and add the shortcuts in that bar.",
   "launcher": "Your own words, commands and hidden rows in the command bar.",
+  "launcher-opening": "What the command bar shows before you type, and in which order.",
   "launcher-reset": "Put the command bar back to how Mini came.",
   "layout-mode": "How much of Mini shows around what you have open.",
   "link-apps": "Which app opens a link that comes from another app.",

@@ -177,7 +177,7 @@ const ICON: Record<ThingKind, string> = { event: "cal", date: "cal", task: "kanb
 const TITLE: Record<Glance["ask"], string> = { day: "Your day", week: "Your week", next: "What's next", due: "Due", free: "Free time" };
 export const glanceTitle = (g: Glance): string => TITLE[g.ask];
 
-const thingRow = (t: Thing, now: number, day: boolean): PaletteItem => ({
+export const thingRow = (t: Thing, now: number, day: boolean): PaletteItem => ({
   id: `${PREFIX}${t.kind}:${t.appId}:${t.ref}:${t.day}`, kind: KIND[t.kind], title: t.title, sub: lineOf(t, now, day), icon: t.date?.icon ?? ICON[t.kind],
   data: t.date ? { glance: "date", open: { appId: t.appId, name: t.date.appName, params: t.date.params } } satisfies GlanceData : t.hit ?? { glance: "reminder", reminder: readReminders({ reminders: [t.row] })[0] ?? { id: t.ref, text: t.title, repeat: null, at: t.at } } satisfies GlanceData,
 });
