@@ -93,6 +93,9 @@
 .lp-at { fill: var(--raised); }
 .lp-dot { fill: var(--lab-c); }
 
+/* Ink is light in the dark, where a shadow of it would glow. */
+:root[data-theme="dark"] :is(.lab-pic, .lp-pop) { filter: none; }
+
 @container (max-width: 560px) { .lab-hero-pic { flex-basis: 100%; min-height: 0; } .lab-hero-tx { padding: var(--sp-4); } }
 @media (forced-colors: active) {
   .lab-card, .lab-tile, .lab-hero { border: 1px solid ButtonText; }
