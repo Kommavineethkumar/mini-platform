@@ -13,6 +13,7 @@ import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
 import { PartField } from "./DayPartsLine";
 import { ProjectField } from "./ProjectTiles";
+import { StackField } from "./Stack";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
@@ -47,6 +48,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         </div>
         {store.editing.value && store.dayParts.on && <PartField store={store} inst={inst} title={title} />}
         <ProjectField store={store} inst={inst} title={title} />
+        <StackField store={store} inst={inst} title={title} />
         <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>

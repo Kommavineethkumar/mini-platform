@@ -5,6 +5,7 @@ import type { CustomWidget, Doc, Instance, Kind, MapSpec, Size, WidgetDecl, Widg
 import { KINDS, MIN_REFRESH, SIZES } from "./types";
 import { BUILTIN_DEFAULTS, builtinSpec } from "./builtins";
 import { insertIndexForCell, type Cols } from "./grid";
+import { readStack, sizeStack, tidyStacks } from "./stacks";
 
 export const DOC_KEY = "dashboard.v1";
 export const EXPORT_FORMAT = "mini.dashboard/v1";
@@ -75,7 +76,8 @@ export const addInstance = (d: Doc, inst: Instance, at?: number): Doc => {
   items.splice(at ?? items.length, 0, inst);
   return touch(d, { items });
 };
-export const removeInstance = (d: Doc, id: string): Doc => touch(d, { items: d.items.filter((i) => i.id !== id) });
+/** A stack that is left with one tile is a tile again. */
+export const removeInstance = (d: Doc, id: string): Doc => touch(d, { items: tidyStacks(d.items.filter((i) => i.id !== id)) });
 export const setOrder = (d: Doc, ids: string[]): Doc => {
   const by = new Map(d.items.map((i) => [i.id, i]));
   const items = ids.map((id) => by.get(id)).filter((i): i is Instance => !!i);
@@ -91,7 +93,8 @@ export function toTop(items: readonly Instance[], id: string): string[] | null {
   ids.splice(at, 0, id);
   return ids;
 }
-export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, size } : i)) });
+/** The tiles that share a spot with it take the size too. */
+export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: sizeStack(d.items, id, size) });
 export const setInput = (d: Doc, id: string, input: Record<string, unknown> | undefined, title?: string): Doc =>
   touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, input, ...(title !== undefined ? { title: title || undefined } : {}) } : i)) });
 /**
@@ -194,9 +197,10 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     if (isObj(it.input)) inst.input = it.input;
     const title = s(it.title, 80); if (title) inst.title = title;
     if (isObj(it.style)) { const st = storableWidgetStyle(it.style); if (st) inst.style = st; }
+    Object.assign(inst, readStack(it));
     items.push(inst);
   }
-  return { v: 1, items, customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
+  return { v: 1, items: tidyStacks(items), customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
 }
 
 /** The tiles of a stored dashboard that `sanitizeDoc` leaves out, with their own widgets: a newer Mini's, or damaged. They are the person's all the same. */

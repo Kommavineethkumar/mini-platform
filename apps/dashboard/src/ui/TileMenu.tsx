@@ -13,6 +13,7 @@ import { pinShown } from "./PinTiles";
 import { ProjectItems } from "./ProjectTiles";
 import { audience, redact } from "./Redacted";
 import { canChooseTile } from "./tileChoice";
+import { membersOf } from "./Stack";
 
 export const TILE_MENU_WIDTH = 210;
 const menu = signal<{ id: string; x: number; y: number } | null>(null);
@@ -60,6 +61,7 @@ export function TileMenu({ store }: { store: Store }) {
   const close = () => { menu.value = null; };
   const send = sendable(store, inst), canEdit = !store.fixed.value;
   const left = Math.max(8, Math.min(m.x, window.innerWidth - TILE_MENU_WIDTH - 8));
+  const stacked = canEdit && !!membersOf(store, inst), name = nameOf(store, inst);
   return (
     <Popover x={left} y={m.y} width={TILE_MENU_WIDTH} label={`More for ${nameOf(store, inst)}`} onClose={close}>
       {send && <MenuItem icon="send" onClick={() => { close(); void sendOn(store, send); }}>Send to…</MenuItem>}
@@ -67,6 +69,8 @@ export function TileMenu({ store }: { store: Store }) {
       {canChooseTile(store, inst) && <MenuItem icon="sliders" onClick={() => { close(); modal.value = { t: "choices", id: inst.id }; }}>Choose what it shows…</MenuItem>}
       {canEdit && <MenuItem icon="edit" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>Edit widget…</MenuItem>}
       {canEdit && toTop(store.doc.value?.items ?? [], inst.id) && <MenuItem icon="up" onClick={() => { close(); store.moveToTop(inst.id, nameOf(store, inst)); }}>Move to top</MenuItem>}
+      {stacked && <MenuItem icon="pin" onClick={() => { close(); const on = !inst.stackPin; store.pinInStack(inst.id, on); store.did(on ? `${name} stays in front.` : "The stack chooses again."); }}>{inst.stackPin ? "Unpin from the front" : "Pin in front"}</MenuItem>}
+      {stacked && <MenuItem icon="popout" onClick={() => { close(); store.unstack(inst.id); store.did(`${name} has its own spot.`); }}>Take out of the stack</MenuItem>}
       <ProjectItems store={store} inst={inst} title={nameOf(store, inst)} done={close} />
       {canEdit && <MenuItem icon="trash" onClick={() => { close(); takeOff(store, inst); }}>Remove</MenuItem>}
     </Popover>
