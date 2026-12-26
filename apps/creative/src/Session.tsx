@@ -29,6 +29,8 @@ import { BRING_LABEL, commandsFor, REACT_TEXT, type CommandCard, type CommandDo,
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
+import { ReportDialog } from "./ReportDialog";
+import type { ReportSource } from "./report";
 import { copyText, explain, ME, sessionPeople, SessionScope, useRoom, type Room } from "./rooms";
 import { LivePhone } from "./livePhone";
 import { ReactionFloat } from "./liveSignals";
@@ -2785,6 +2787,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Launch cards (Labs, LaunchSheet.tsx): the recap offers a card for the session, posted to the workspace's Launches shelf.
   const launchOn = useLaunchCardLab();
   const [launchOpen, setLaunchOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const inkOn = useInkLab();
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   // Game modes (Labs; games.ts): the game being played, and the sheet that starts one.
@@ -4433,12 +4436,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     go.busy = true;
     void go.onNext().catch(go.failed(NEXT_FAILED)).finally(() => { go.busy = false; });
   } } } : undefined), [onward, ended]);
+  const onReport = useCallback(() => setReportOpen(true), []);
   const next = useMemo<NextJobs>(() => ({
-    ...nextOne,
+    ...nextOne, ...(copyable ? { report: onReport } : {}),
     ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, ...(mayTask ? { link: onRecapTask } : {}),
-  }), [hasTasks, mayTask, nextOne, planned]);
+  }), [hasTasks, mayTask, nextOne, planned, copyable]);
   const onRecapLaunch = useCallback(() => setLaunchOpen(true), []);
-  const share = useMemo<ShareJobs>(() => ({ send: onRecapSend, note: onRecapNote }), []);
+  const share = useMemo<ShareJobs>(() => ({ send: onRecapSend, note: onRecapNote, report: onReport }), []);
   const copyRecapNow = useRef(copyRecap);
   copyRecapNow.current = copyRecap;
   const onRecapCopy = useCallback(() => copyRecapNow.current(), []);
@@ -5088,6 +5092,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const showVotes = useCallback(() => setRules({ ...ctxRef.current.rules, hidden: false }), [setRules]);
   const openWrapUp = useCallback(() => setWrapOpen(true), []);
   // What the live layer kept of the session that ended: who hosted it and when it started and ended.
+  // Make a report… (ReportDialog.tsx): the board as Copy summary reads it, with the same words beside it, drawn again as it changes.
+  const reportSource = (): ReportSource => {
+    const read = readBoard(), lanes = read.lanes.map((l) => l.lane), says = live?.snapshot()?.state;
+    const first = read.lanes.reduce((at, l) => l.cards.reduce((x, c) => Math.min(x, c.card.at), at), Number.POSITIVE_INFINITY);
+    const start = says?.startedAt, end = says?.endedAt;
+    return {
+      title: opening.title, kind, board: veiled ? veil(read) : read, veiled, entries,
+      day: recapDay(opening.starts ?? start ?? (Number.isFinite(first) ? first : Date.now())), ...(start && end ? { ran: end - start } : {}), host: says?.host ?? null,
+      namesOff, faceDown: down.length, open: stillOpen, answers: answerLines(answers.q.answers), tasks: outcomes,
+      actions: actionsNow.current, sealed: agreementNow.current.sealed, weighed: decideOn, themes: themesNow.current,
+      parked: ticketsNow.current.map((t) => ({ id: t.id, card: t.card, lane: laneTitle(lanes, t.card.lane) })),
+      looking: stillLooking(looks.value.looks, cardWords), next: nextLine(plans.followUps),
+    };
+  };
   const liveEnd = wrapOpen ? (live?.snapshot()?.state ?? null) : null;
   // The wrap-up's Copy as a checklist: like Copy summary, says nothing when another copy or another room overtook it.
   const copyWrap = async (text: string): Promise<boolean | null> => {
@@ -6011,13 +6029,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />
       )}
       {room && board.cards > 0 && <RecapPanel recap={board} groups={recapParted} share={share} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} tasks={outcomes} could={copyable && cardTasks.many && (ended || outcomes.size > 0) ? couldBeTasks(nextTasks, cardTasks.value.task) : 0} onCould={onRecapTasks} looking={stillLooking(looks.value.looks, cardWords, me.id)} onTasks={onTasks} sentOn={sentShown} onSentOpen={onSentOpen} followUps={plans.followUps} onPlan={plans.value.open} canVote={!rs.readOnly && !ended} onNotes={iHosted ? openNotes : undefined} onCard={onRecapCard} />}
+      {room && reportOpen && board.cards > 0 && <ReportDialog key={opening.session} session={opening.session} source={reportSource()} allowed={canCopy} onClose={() => setReportOpen(false)} />}
       {room && wrapOpen && (
         <WrapUp title={opening.title} kind={kind} board={board} open={stillOpen} entries={entries} veiled={veiled} hues={hues}
           host={liveEnd?.host ?? null} start={liveEnd?.startedAt} end={liveEnd?.endedAt ?? undefined}
           canRun={canRun} onShowVotes={showVotes} canSend={copyable}
           onApp={(id) => { setWrapOpen(false); void makeApp(id ? cardsNow.current.get(id) ?? null : null); }}
           onBoard={() => { setWrapOpen(false); void putOnBoard(); }}
-          onCopy={copyWrap} onClose={() => setWrapOpen(false)} />
+          onReport={() => { setWrapOpen(false); setReportOpen(true); }} onCopy={copyWrap} onClose={() => setWrapOpen(false)} />
       )}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
