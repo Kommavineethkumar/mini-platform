@@ -12,6 +12,7 @@ export function HomeSection({ title, name, children, more, attrs }: { title: str
   const id = useId(), menu = useContext(PartMenu);
   return (
     <section class="home-sec" data-home={name} data-flip-key={menu ? `part:${name}` : undefined} aria-labelledby={id} {...attrs}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a right-click opens the menu the button beside the title has */}
       <div class="home-sec-head" data-rest-scope={menu ? "" : undefined} onContextMenu={menu ? (ev) => { ev.preventDefault(); menu.open(name, title, ev.clientX, ev.clientY); } : undefined}>
         <h3 class="home-sec-title" id={id}>{title}</h3>
         {menu && <span class="home-sec-menu" data-rest="hover"><IconButton icon="more" size={14} label={`Arrange ${title}`} title="Move or hide" haspopup="menu" expanded={menu.on === name} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu.open(name, title, b.left, b.bottom); }} /></span>}

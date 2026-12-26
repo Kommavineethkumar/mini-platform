@@ -145,6 +145,7 @@ function Cover({ page }: { page: RefObject<HTMLElement> }) {
     <>
       <div ref={box} class="harr-covers" role="radiogroup" aria-label="Cover" onKeyDown={onKey}>
         {all.map((c) => (
+          // biome-ignore lint/a11y/useSemanticElements: a picture to pick with the arrow keys, as the kit's RadioGroup draws its rows
           <button key={c ?? "none"} type="button" role="radio" class="harr-cover" aria-checked={c === cover} tabIndex={c === cover ? 0 : -1} disabled={off} onClick={() => pick(c)}>
             <span class="harr-art">{c ? <CoverArt id={c} /> : <span class="harr-none"><Icon name="minus" size={16} /></span>}{c === cover && <span class="harr-tick"><Icon name="check" size={12} /></span>}</span>
             <span class="harr-cover-name">{c ? homeCover(c)?.name : "None"}</span>
