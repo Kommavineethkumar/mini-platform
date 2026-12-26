@@ -42,6 +42,7 @@ import { peerStroke } from "./ink/live";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { newLineFields } from "./styling";
+import { pulledTo } from "./table";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { todayKey } from "./timeline";
 import { aimNow, stretchPreview } from "./timelineAim";
@@ -277,12 +278,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       }
     }
     if (m.kind === "resizing" && m.group) {
-      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
+      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, pulledTo(s, patch as Partial<BoxShape>)); }
     } else if (m.kind === "resizing") {
       const s = doc.get(m.id), r = localRect(m.id, resized ?? m.rect);
       // A stack is drawn as it will be let go: a row wraps, a grid takes its columns, and it is as tall as what it holds.
       if (stackOf(s)) for (const [id, next] of attempted(doc, [{ op: "update", id: m.id, patch: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) } as Partial<Shape> }])) changes.set(id, next);
-      else if (isBox(s)) changes.set(m.id, { ...s, ...r });
+      else if (isBox(s)) changes.set(m.id, pulledTo(s, r));
     }
     // A line's label slid along it: the line with its label where the hand has it.
     if (m.kind === "labelling" && m.moved) { const s = doc.get(m.id); if (isConnector(s)) changes.set(m.id, { ...s, labelAt: m.spot }); }

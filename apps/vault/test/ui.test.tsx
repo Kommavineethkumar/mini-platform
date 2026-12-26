@@ -781,7 +781,7 @@ it("opens the item that was open again when the person comes back, and not one t
   await act(async () => render(<App />, host));
   await flush();
   await act(async () => found("Shop", [...host.querySelectorAll<HTMLButtonElement>(".item")][1]).click());
-  expect(button("Show or edit in Settings")).toBeDefined();
+  expect(button("Show in Settings")).toBeDefined();
   const away = async (shown: boolean) => { await act(async () => mock.handlers.visibility?.(shown)); await flush(); };
   await away(false);
   expect(host.querySelector(".detail")).toBeNull();

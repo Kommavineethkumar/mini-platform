@@ -401,6 +401,8 @@ What the team here is working toward, in words, and how far it is (`frame/GoalsD
 * **Reached is a person's word.** All the work done does not mean the goal is, so "Mark as reached" is a press. Reached goals stay under "Reached
   lately" for sixty days, with "Open again".
 * **On Home** the first three are a section of their own, for everybody in the place (`frame/HomeGoals.tsx`, [home.md](home.md)).
+* **In check-ins.** In a project, "Use in check-ins" hands one goal to Check-ins: its id, words and day, on a press, as no app may read what a
+  team has here. What people say of it there, and how sure they are, is shown under the goal (`state/goalWords.ts`) and changes nothing about it.
 * **Everybody who may write here may change them,** and each change has "Undo". When a teammate changed the same goal a moment before, the
   dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
 

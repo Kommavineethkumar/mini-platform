@@ -1,10 +1,10 @@
 // Single-key shortcuts for the Schedule header. They only fire when the person is not typing, no dialog or menu is
 // open, and no modifier is held, so they never steal a letter from a field or a shortcut from Mini itself. Undo is the one
 // with a modifier (Mod+Z), and a field keeps that one for its own text.
-export type Shortcut = "search" | "today" | "date" | "previous" | "next" | "undo" | "new" | "print" | "taller" | "shorter" | "week" | "day" | "month" | "agenda";
+export type Shortcut = "search" | "today" | "date" | "previous" | "next" | "undo" | "new" | "print" | "taller" | "shorter" | "week" | "day" | "month" | "year" | "agenda";
 
 /** The letters: N for a new event, P to print, + and - for how tall an hour is, and one for each view. */
-const LETTERS: Partial<Record<string, Shortcut>> = { t: "today", g: "date", n: "new", p: "print", "+": "taller", "=": "taller", "-": "shorter", w: "week", d: "day", m: "month", a: "agenda" };
+const LETTERS: Partial<Record<string, Shortcut>> = { t: "today", g: "date", n: "new", p: "print", "+": "taller", "=": "taller", "-": "shorter", w: "week", d: "day", m: "month", y: "year", a: "agenda" };
 
 type KeyLike = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "defaultPrevented" | "isComposing"> & { target: EventTarget | null };
 

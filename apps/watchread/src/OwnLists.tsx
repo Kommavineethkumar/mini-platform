@@ -3,6 +3,7 @@
 import { BusyButton, Button, Chip, ChipGroup, Dialog, ErrorNote, Field, IconButton, MenuItem, Popover, RollingFigures, SETTLE_SM, useSettle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
+import { useEscapeHere } from "./escapeHere";
 import type { OwnList, Row } from "./rows";
 import { fold, LIST_MAX } from "./title";
 
@@ -14,13 +15,14 @@ export function ListChips({ row, all, onChange }: { row: Row; all: readonly OwnL
   const [adding, setAdding] = useState(false), [name, setName] = useState(""), box = useRef<HTMLElement>(null), was = useRef(false);
   // The keyboard goes into the box, and back to its button when the box goes.
   useEffect(() => { if (adding) box.current?.querySelector("input")?.focus(); else if (was.current) box.current?.querySelector<HTMLElement>(".wr-new-list")?.focus(); was.current = adding; }, [adding]);
+  useEscapeHere(box, adding, () => { setAdding(false); setName(""); });
   const on = row.lists ?? [], toggle = (l: string) => void onChange(isOn(row, l) ? on.filter((x) => fold(x) !== fold(l)) : [...on, l]);
   const add = () => { const said = name.trim(); setAdding(false); setName(""); if (said && !isOn(row, said)) void onChange([...on, all.find((l) => fold(l.name) === fold(said))?.name ?? said]); };
   return (
     <section ref={box}><h3 class="lbl" id="wr-own">On your lists</h3>
       <div class="wr-own">
         {all.length > 0 && <ChipGroup labelledBy="wr-own">{all.map((l) => <Chip key={l.name} pressed={isOn(row, l.name)} onClick={() => toggle(l.name)}>{l.name}</Chip>)}</ChipGroup>}
-        {adding ? <form class="wr-own-new" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setAdding(false); setName(""); } }}>
+        {adding ? <form class="wr-own-new" onSubmit={(e) => { e.preventDefault(); add(); }}>
           <Field ariaLabel="Name of the new list" value={name} onInput={(v) => setName(v.slice(0, LIST_MAX))} placeholder="Book club" onEnter={add} /><Button onClick={add}>Add</Button></form>
           : <Button size="sm" kind="ghost" icon="plus" class="wr-new-list" onClick={() => setAdding(true)}>New list</Button>}
       </div>

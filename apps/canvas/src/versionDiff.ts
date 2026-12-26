@@ -34,7 +34,7 @@ const freeEnd = (e: End): boolean => !("shape" in e);
 const listed = (words: readonly string[]): string => words.map((w, i) => (i && /^[A-Z]/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(", ");
 
 /** What a field of a few kinds of item is to a person. */
-const ABOUT: Readonly<Record<string, string>> = { table: "Cells", ink: "Its line", timeline: "Dates", stack: "Stack", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
+const ABOUT: Readonly<Record<string, string>> = { table: "Cells", art: "Picture", ink: "Its line", timeline: "Dates", stack: "Stack", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
   curve: "Line style", fromMark: "Line style", toMark: "Line style", corners: "Corners", sheer: "See-through fill", shadow: "Shadow",
   textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style", part: "Part" };
 

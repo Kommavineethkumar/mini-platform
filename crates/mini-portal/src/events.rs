@@ -2667,6 +2667,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // Readers have something else to read. What is only planned, held or deleted changes nothing for them.
         "announcement.publish" | "announcement.edit" | "announcement.take_down" | "announcement.put_back" | "announcement.remind"
             if detail["live"] == json!(true) => "announcement.changed",
+        "time_away.add" | "time_away.change" | "time_away.cancel" | "time_away.cover_declined" => "time_away.changed",
         "partner_share.create" => "partner_share.created",
         "partner_share.revoke" => "partner_share.revoked",
         "partner_share.open" => "partner_share.opened",
@@ -2686,6 +2687,12 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // A former reader cannot pass a scope check after deletion or removal. Ask org members to
         // re-read their own tree without revealing which scope, person, or operation changed it.
         "org.tree_changed" => Draft {
+            org_id: org.to_owned(), kind, audience: Audience::Org, at: a.at, actor_id: None,
+            target_kind: "org".into(), target_id: org.to_owned(), workspace_id: None, project_id: None,
+            data: json!({}),
+        },
+        // Guests share this stream and may not know who is away: no name, day or id, only that it is worth reading again.
+        "time_away.changed" => Draft {
             org_id: org.to_owned(), kind, audience: Audience::Org, at: a.at, actor_id: None,
             target_kind: "org".into(), target_id: org.to_owned(), workspace_id: None, project_id: None,
             data: json!({}),
