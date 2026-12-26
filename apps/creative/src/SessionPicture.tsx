@@ -2,7 +2,7 @@
 // tile, so its words stay in proportion; colours come from the page, so it follows light, dark and every look of Mini.
 import { useMemo, useRef } from "preact/hooks";
 import { useFieldId } from "@mini/kit";
-import { pictureWords, wrapped, type BoardPicture, type PictureCard } from "./boardPicture";
+import { pictureWords, wrapped, type BoardPicture, type PictureCard, type PictureLane } from "./boardPicture";
 import { LANES, type Kind } from "./model";
 import { usePicture } from "./readPictures";
 
@@ -33,7 +33,7 @@ function placeCards(cards: readonly PictureCard[], more: number, width: number, 
 /** The drawing alone, for a picture that has been read; `null` draws the empty lanes of its kind while it is on its way. */
 export function BoardDrawing({ picture, kind }: { picture: BoardPicture | null; kind: Kind }) {
   const id = useFieldId("picture");
-  const lanes = picture?.lanes ?? LANES[kind].map((l) => ({ id: l.id, title: l.title, cards: [], more: 0 }));
+  const lanes = picture?.lanes ?? LANES[kind].map((l): PictureLane => ({ id: l.id, title: l.title, cards: [], more: 0 }));
   const width = (W - 2 * PAD - GAP * (lanes.length - 1)) / Math.max(1, lanes.length), words = width >= WORDS_FROM;
   const drawn = useMemo(() => lanes.map((l) => ({ ...l, ...placeCards(l.cards, l.more, width, words) })), [picture, kind]);
   const x = (i: number) => PAD + i * (width + GAP);
@@ -44,8 +44,9 @@ export function BoardDrawing({ picture, kind }: { picture: BoardPicture | null; 
         {drawn.map((l, i) => <clipPath key={l.id} id={`${id}-${i}`}><rect x={x(i)} y={PAD} width={width} height={H - 2 * PAD} rx="7" /></clipPath>)}
       </defs>
       {drawn.map((l, i) => (
-        <g key={l.id} clip-path={`url(#${id}-${i})`}>
+        <g key={l.id} data-color={l.color} clip-path={`url(#${id}-${i})`}>
           <rect class="bd-lane" x={x(i)} y={PAD} width={width} height={H - 2 * PAD} rx="7" />
+          {l.color && <rect class="bd-own" x={x(i)} y={PAD} width={width} height="2.4" />}
           {words ? <text class="bd-title" font-size="7.4" font-weight="600" x={x(i) + INSET + 2} y={PAD + 12}>{wrapped(l.title, Math.floor((width - 24) / 4.1), 1)[0]}</text> : <rect class="bd-line" x={x(i) + INSET} y={PAD + 7} width={width * 0.5} height="3" rx="1.5" />}
           {words && l.cards.length > 0 && <text class="bd-count" font-size="6.6" x={x(i) + width - INSET - 2} y={PAD + 12} text-anchor="end">{l.cards.length + l.more}</text>}
           {l.spots.map(({ c, y, h, lines, image }, n) => {

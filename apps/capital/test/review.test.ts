@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "../src/core";
-import { carriedWords, carrySteps, headline, lastChange, nextWeek, nextWeekName, placesIn, readCarried, readReview, type Review, reviewFromParams, reviewOf, reviewText, starters, valueWords, versusWords, weekFacts, weekToOffer, withLine } from "../src/review/reviewModel";
+import { carriedWords, carrySteps, headline, lastChange, nextWeek, nextWeekName, placesIn, plannedThere, readCarried, readReview, type Review, reviewFromParams, reviewOf, reviewText, starters, valueWords, versusWords, weekFacts, weekToOffer, withLine } from "../src/review/reviewModel";
 
 // Dec 14 to 20 and Dec 21 to 27, 2026, are weeks from Monday.
 const FROM = "2026-12-14";
@@ -111,4 +111,13 @@ describe("reviews that were kept", () => {
     expect(reviewText(weekFacts([hour("a", FROM, { score: 4 })], FROM), words, "2026-12-26").replace(/ |–/g, m => (m === "–" ? "-" : " "))).toMatch(/^Week review, Dec 14\s-\s20\n1 hour closed\. None in the week before\.\nAverage value 4\.0 of 5\.\n\nWhere the time went\n- Learning: 1 hour\n\nWhat went well\?\nShipped it\n\nWhat will you change\?\nOne thing at a time\n\nCarried over\n- Draft: In the backlog$/);
     expect([reviewFromParams({ review: FROM }), reviewFromParams({ review: true }), reviewFromParams({ review: "x" }), reviewFromParams(null)]).toEqual([FROM, true, undefined, undefined]);
   });
+});
+
+it("finds an hour that the next week has already, and not one from before it", () => {
+  const row = (id: string, date: string, o: object = {}): Row => ({ id, date, startTime: "09:00", intention: "Write", status: "planned", ...o });
+  const open = row("a", "2026-12-23"), later = row("c", "2026-12-30"), hours = [open, later, row("b", "2026-12-29", { intention: " write " }), row("d", "2026-12-28", { status: "completed" }), row("e", "2027-01-04")];
+  expect(plannedThere(hours, open, "2026-12-27")?.id).toBe("b");
+  expect(plannedThere([open, row("e", "2027-01-04")], open, "2026-12-27")).toBeUndefined();
+  // In the same week, one that was before it does not count.
+  expect(plannedThere(hours, later, "2026-12-27")).toBeUndefined();
 });

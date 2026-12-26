@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { LANE_CARDS, pictureOf, pictureWords, wrapped } from "../src/boardPicture";
 import { hiddenCard, calmCardId } from "../src/calm";
 import { RULES_ID, type Entry, type Item } from "../src/model";
+import { laneEntryId } from "../src/laneItems";
+import { parkId } from "../src/park";
 import { newRound, ROUND_ID } from "../src/round";
 
 const NOW = 1_800_000_000_000, amy = { id: "amy", name: "Amy" }, ben = { id: "ben", name: "Ben" };
@@ -20,7 +22,18 @@ it("draws the lanes and cards as the board has them, in the order people gave th
   expect([many.lanes[0]?.cards.length, many.lanes[0]?.more]).toEqual([LANE_CARDS, 20 - LANE_CARDS]);
 });
 
+it("has the session's own lanes: their names, colours and order", () => {
+  const lane = { id: laneEntryId("ideas"), value: { t: "lane", title: "Wild ideas", color: "teal", pos: 99_000_000, gone: "", by: amy, at: NOW } as Item };
+  const p = pictureOf([card("a", "One"), lane], "brainstorm", NOW);
+  expect(p.lanes.map((l) => l.title)).toEqual(["Shortlist", "Decided", "Wild ideas"]);
+  expect(p.lanes[2]).toMatchObject({ color: "teal", cards: [{ text: "One" }] });
+});
+
 describe("what a picture never says", () => {
+  it("a card in the Parking lot", () => {
+    const p = pictureOf([card("a", "Here"), card("b", "Later"), { id: parkId("b"), value: { t: "park", card: "b", by: amy, at: NOW } as Item }], "brainstorm", NOW);
+    expect(texts(p)[0]).toEqual(["Here"]);
+  });
   it("the words of a card in a writing round, also to its writer, until the round is over", () => {
     const round = newRound(5, amy, NOW - 60_000), entries = [card("old", "Before", { at: NOW - 90_000 }), card("mine", "Secret plan"), card("anon", "Secret too", { by: undefined, anon: true }), { id: ROUND_ID, value: round as Item }];
     const p = pictureOf(entries, "brainstorm", NOW);

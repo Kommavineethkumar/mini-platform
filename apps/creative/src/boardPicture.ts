@@ -4,14 +4,15 @@
 // A picture hangs where anyone may look over a shoulder, and nobody asked before it was drawn, so it says less than the board does:
 // - a card written in a writing round shows its back until the round is over, also to the person who wrote it;
 // - a card written at a breakout table shows its back until everyone is back;
-// - a card the host hid is not there at all;
+// - a card the host hid, or one put in the Parking lot, is not there at all;
 // - while votes are hidden there is no count, no order by votes and no sign that there are votes;
 // - no name is ever drawn, so a session with its names off keeps them off, and so does every other.
 // Pure: SessionPicture.tsx draws it and readPictures.ts reads the rooms.
 import { breakoutOf, breakoutOn, cardTables, joinsOf } from "./breakout";
 import { calmOf, withoutCalm } from "./calm";
-import { boardOf, isLabel, oneLine, rulesOf, veil, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
+import { boardOf, isLabel, oneLine, rulesOf, veil, type CardView, type Entry, type Item, type Kind, type Label, type Lane } from "./model";
 import { arranged, placesOf } from "./places";
+import { ticketsOf, withoutParked } from "./park";
 import { roundOf, roundOn } from "./round";
 
 export interface PictureCard {
@@ -24,7 +25,7 @@ export interface PictureCard {
   /** A small copy of the card's picture, a `data:` address checked by the board's own reader. */
   image?: string;
 }
-export interface PictureLane { id: string; title: string; cards: PictureCard[]; more: number }
+export interface PictureLane { id: string; title: string; /** The colour people gave it. */ color?: Lane["color"]; cards: PictureCard[]; more: number }
 export interface BoardPicture { lanes: PictureLane[]; cards: number; down: number; /** When to look again, because cards turn over then. */ until?: number }
 
 /** More cards than this never fit a lane of the picture. */
@@ -37,7 +38,8 @@ const imageOf = (c: CardView): string | undefined => {
 };
 
 export function pictureOf(all: readonly Entry<Item>[], kind: Kind, now: number, arrangement?: Readonly<Record<string, unknown>>): BoardPicture {
-  const entries = [...withoutCalm(all as Entry<Item>[], calmOf(all as Entry<Item>[]))] as Entry<Item>[];
+  const shown = [...withoutCalm(all as Entry<Item>[], calmOf(all as Entry<Item>[]))] as Entry<Item>[];
+  const entries = withoutParked(shown, ticketsOf(shown));
   const hidden = rulesOf(entries).hidden;
   const board = arranged(boardOf(entries, kind, ""), placesOf(arrangement));
   const seen = hidden ? veil(board) : board;
@@ -53,7 +55,7 @@ export function pictureOf(all: readonly Entry<Item>[], kind: Kind, now: number, 
       const image = imageOf(c);
       return { id: c.id, text: oneLine(c.card.text, WORDS), ...(isLabel(c.card.label) ? { label: c.card.label } : {}), ...(!hidden && c.votes > 0 ? { votes: c.votes } : {}), ...(image ? { image } : {}) };
     });
-    return { id: lane.id, title: lane.title, cards: drawn.slice(0, LANE_CARDS), more: Math.max(0, drawn.length - LANE_CARDS) };
+    return { id: lane.id, title: lane.title, ...(lane.color ? { color: lane.color } : {}), cards: drawn.slice(0, LANE_CARDS), more: Math.max(0, drawn.length - LANE_CARDS) };
   });
   const until = Math.min(writing?.ends ?? Infinity, away?.ends ?? Infinity);
   return { lanes, cards: seen.cards, down, ...(Number.isFinite(until) ? { until } : {}) };

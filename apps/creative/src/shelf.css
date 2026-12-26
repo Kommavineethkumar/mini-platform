@@ -43,7 +43,7 @@
 
 /* ---------------------------------------------------------------- the gallery */
 .creative-app.home.gallery { --gallery-measure: max(var(--home-measure), 1240px); }
-.creative-app.home.gallery :is(.sessions, .list-tools) { max-width: var(--gallery-measure); margin-inline: max(var(--sp-3), calc((100% - var(--gallery-measure)) / 2)); }
+.creative-app.home.gallery :is(.sessions, .list-tools, .library-door) { max-width: var(--gallery-measure); margin-inline: max(var(--sp-3), calc((100% - var(--gallery-measure)) / 2)); }
 .creative-app.home.gallery .session-search { margin-inline-start: max(var(--sp-3), calc((100% - var(--gallery-measure)) / 2)); }
 .creative-app .sessions ul.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr)); gap: var(--sp-3); }
 .creative-app .session-row.tile { position: relative; display: block; min-width: 0; padding: 0; overflow: hidden; }
@@ -69,6 +69,7 @@
 /* The drawing itself. Its sizes are parts of the picture, which scales as one: they are not text sizes of the page. */
 .board-drawing { --bd-paper: var(--raised); --bd-lane: color-mix(in srgb, var(--ground) 72%, transparent); }
 .bd-lane { fill: var(--bd-lane); stroke: var(--line); stroke-width: .6; }
+.bd-own { fill: var(--own, var(--k)); }
 .bd-paper { fill: var(--bd-paper); stroke: var(--line); stroke-width: .6; }
 .board-drawing text { fill: var(--ink); }
 .board-drawing .bd-count, .board-drawing .bd-more { fill: var(--muted); }
