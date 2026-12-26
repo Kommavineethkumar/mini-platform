@@ -28,7 +28,7 @@ import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
 import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
@@ -2018,11 +2018,7 @@ export function App() {
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
         if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
-        else {
-          doc = new Map(store.current.doc);
-          for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
-          for (const id of e.removed) doc.delete(id as ShapeId);
-        }
+        else doc = heard(store.current.doc, e);
         // What an undo or a redo put somewhere else glides there: a whole step at once, though its shapes may be heard one by one.
         if (travelled.current) {
           const moved = movedOnly(was, doc, e.entries.map((x) => x.id as ShapeId));

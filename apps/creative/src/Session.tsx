@@ -181,6 +181,9 @@ import { nextLine, SCHEDULE_APP, type Plan as Planned } from "./plans";
 import { CardCover, CardDetailMarks, CardDetailsDialog, RecapDetails } from "./CardDetails";
 import { CARD_DETAILS_ROW, copiedText, detailLines, detailsOf, detailText, NO_DETAILS, searchText } from "./cardDetailRules";
 import { CardDetailsContext, useCardDetails } from "./useCardDetails";
+import { BoardTotal, LaneTotal, SizeSetup, SizeStage, SizingNow, SIZE_WORK, STOP_SIZING } from "./SizeStage";
+import { sizeLine, totalOf } from "./sizes";
+import { SizesContext, useSizes } from "./useSizes";
 import { answerLines, NO_QUESTIONS, openIn, questionsOf } from "./answers";
 import { AnswersProvider, CardAnswers, CardTop, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
 import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
@@ -1119,6 +1122,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         </form>
       )}
       <CardDetailMarks id={view.id} text={card.text} />
+      <SizingNow id={view.id} />
       {/* Answers (CardAnswers.tsx): what people answered on a card that asks something, and Answer. */}
       <CardAnswers id={view.id} text={card.text} />
       {/* The task this card became (CardTask.tsx), and where it stands on the Board; and when it is planned (PlanChips.tsx). */}
@@ -1657,6 +1661,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
       {naming && tools ? <LaneNameField value={lane.title} label={`Name of ${lane.title}`} onDone={rename} /> : <h2 draggable={tools && !hidden && !panel ? true : undefined} title={tools ? "Double-click to rename, drag to move" : undefined} onDblClick={tools ? () => setNaming(true) : undefined}><span class="lane-ic" aria-hidden="true"><Icon name={LANE_ICON[lane.id] ?? "list"} size={14} /></span><span class="lane-name">{lane.title}</span>{inLane.length > 0 && <span class="count">{every ? `${cards.length} of ${every.length}` : cards.length}</span>}{takes && over && <span class="drop-here">Drop here</span>}</h2>}
       {tools && !naming && <LaneMenu lane={lane} tools={tools} onRename={() => setNaming(true)} onAddAfter={(i) => onLaneAfter?.(i)} onAll={() => onAllLanes?.()} />}
       <LaneOpen cards={inLane} lane={lane.id} />
+      <LaneTotal cards={inLane} />
       {/* Once the board has cards elsewhere, an empty lane says what belongs in it; a brand-new board stays quiet. */}
       {!readonly && inLane.length === 0 && others && !offered && <p class="lane-hint muted">{lane.hint}</p>}
       {folding && (
@@ -2481,7 +2486,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
       <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" title={open ? "Hide the recap" : "Show the recap"} onClick={() => { reveal.current = false; setOpen(!open); }}>
         <Icon name="right" size={12} />
         <span class="recap-name">Recap</span>
-        <span class="muted">{tallyOf(recap)}</span>
+        <span class="muted">{tallyOf(recap)}<BoardTotal /></span>
       </button>
       {open && (
         <div class="recap-body" id="creative-recap" onAnimationEnd={(e) => { if (e.target === e.currentTarget) showRecap(); }}>
@@ -4216,11 +4221,24 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track, failed: (text) => setNotice({ tone: "error", text }), lost: (id, text, reason) => setDrafts((previous) => [...previous.filter((d) => d.id !== id), { id, text, reason }]),
   });
   openDetailsNow.current = details.open;
-  const detailOf = (card: string) => cardDetails.get(card), detailLinesOf = useCallback((card: string) => detailLines(cardDetails.get(card)), [cardDetails]);
+  const detailOf = (card: string) => cardDetails.get(card);
+  // Sizing the work (sizes.ts): the round everyone chooses in, and each card's size, which goes wherever its details go.
+  const [sizeSetup, setSizeSetup] = useState(false);
+  // Whoever can only look does not choose, so nobody waits for them.
+  const sizeHere = useMemo(() => { const look = new Set(peers.filter((p) => p.role === "viewer").map((p) => p.id)); return agreeHere.filter((p) => (p.id === me.id ? !rs.readOnly : !look.has(p.id))); }, [agreeHere, peers, me.id, rs.readOnly]);
+  const sizing = useSizes({
+    room, ready: ready && rs.room === room, me, readonly: rs.readOnly || rewinding, entries, all: rs.entries, here: sizeHere,
+    locked: (card) => { const lane = laneHolding(card), lock = lane && locksNow.current.get(lane.id); return !!lock && !lock.free; },
+    track, failed: (text) => setNotice({ tone: "error", text }), said: setSaid,
+  });
+  const cardSizes = sizing.cards.sizes, sizeTotal = useMemo(() => totalOf(board.lanes.flatMap((l) => l.cards), cardSizes)?.text ?? "", [board, cardSizes]);
+  const detailLinesOf = useCallback((card: string) => [sizeLine(cardSizes.get(card)), ...detailLines(cardDetails.get(card))].filter(Boolean), [cardDetails, cardSizes]);
+  /** A card's size, notes and checklist, for a task, a note or another app. */
+  const detailWords = (card: string) => [sizeLine(cardSizes.get(card)), detailText(detailOf(card))].filter(Boolean).join("\n\n");
   // The tasks cards became (cardTasks.ts): given down to the cards, and the dialog that makes one.
   const cardTasks = useCardTasks({
     room, entries: rs.entries, ready: ready && rs.room === room, back: { session: opening.session, title: opening.title, kind }, me, readonly: rs.readOnly,
-    details: (card) => detailText(detailOf(card)), said: setSaid, tell: (text) => setNotice({ tone: "ok", text }), failed: (text) => setNotice({ tone: "error", text }),
+    details: detailWords, said: setSaid, tell: (text) => setNotice({ tone: "ok", text }), failed: (text) => setNotice({ tone: "error", text }),
     focus: (card) => lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`)?.focus(),
   });
   const cardTaskNow = useRef<CardTasks | null>(null);
@@ -4269,7 +4287,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const copyCardNow = useRef<(c: CardView) => Promise<boolean>>(async () => false);
   copyCardNow.current = async (c) => {
     setSaid("");
-    const ok = await copyOutline(() => copiedText(c.card.text, detailOf(c.id)));
+    const ok = await copyOutline(() => copiedText(c.card.text, detailWords(c.id)));
     if (ok) { setNotice((n) => (n?.what === COPY_CARD_FAILED ? null : n)); setSaid(`Copied ${oneLine(c.card.text, 40)}`); }
     else if (ok === false) setNotice({ tone: "error", what: COPY_CARD_FAILED, text: `${COPY_CARD_FAILED}: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.` });
     return ok === true;
@@ -4293,7 +4311,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const read = readBoard(), sealed = agreementNow.current.sealed, actions = actionsNow.current;
     const words = (id: string) => cards.get(id)?.card.text;
     return {
-      answers: answerLines(answers.q.answers), tasks: marksOf(outcomes), details: detailLinesOf, open: stillOpen,
+      answers: answerLines(answers.q.answers), tasks: marksOf(outcomes), details: detailLinesOf, sized: sizeTotal, open: stillOpen,
       ...(names ? { looking: stillLooking(looks.value.looks, cardWords), told: new Set([...actions.map((a) => a.card), ...[...sealed.values()].map((x) => x.card)]) } : {}),
       more: {
         // What the group agreed on (Agree together), decided and why (Weigh up a choice), and who does what by when (Action items), all Labs.
@@ -4400,7 +4418,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const makeApp = (card: CardView | null) => sendFromSession("builder", () => {
     const read = readBoard();
     const shown = veiled ? veil(read) : read;
-    const prefill = card ? cardPrefill(sessionBack(), card, detailText(detailOf(card.id))) : sessionPrefill(sessionBack(), shown, veiled);
+    const prefill = card ? cardPrefill(sessionBack(), card, detailWords(card.id)) : sessionPrefill(sessionBack(), shown, veiled);
     return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
   });
   // What next (nextJobs.ts): the recap, the picked cards or a follow-up to an app the person picks in the shell's chooser. The board
@@ -4445,7 +4463,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const sendCard = (card: CardView) => {
     const lane = readBoard().lanes.find((l) => l.cards.some((c) => c.id === card.id)), now = lane?.cards.find((c) => c.id === card.id);
     if (!lane || !now) return Promise.resolve(false);
-    return sendNext(cardShare(sessionBack(), lane.lane.title, now, detailText(detailOf(card.id))));
+    return sendNext(cardShare(sessionBack(), lane.lane.title, now, detailWords(card.id)));
   };
   // Send to, for the cards selected on the board (PickedBar.tsx): stickies or slides in Canvas, a note, or a list for any app.
   const sendPicked = async (to: SendPicked) => {
@@ -4464,7 +4482,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return toNotes(sessionBack(), outlineText(kind, veiled ? veil(read) : read, veiled, recapDay(opening.starts ?? Date.now()), { ...recapSays(false), next: nextLine(plans.followUps) }));
   });
   // One card as a note, from its details: its words are the title, and its notes and checklist what is in it.
-  const noteOf = (c: CardView) => sendFromSession("notes", () => toNotes({ session: opening.session, title: c.card.text }, copiedText(c.card.text.trim(), detailOf(c.id))));
+  const noteOf = (c: CardView) => sendFromSession("notes", () => toNotes({ session: opening.session, title: c.card.text }, copiedText(c.card.text.trim(), detailWords(c.id))));
   const openCard = details.opened === null ? undefined : cards.get(details.opened);
   const openHere = openCard && !namesOff ? (live?.snapshot()?.people ?? []).filter((p) => !p.me && p.focus === openCard.id).map((p) => p.name) : [];
   // Add to a task… (addToTask.ts): Board opens and asks which task keeps a link to this session. Only its title and the way
@@ -5064,7 +5082,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r || going.length === 0 || copying.current) return;
     copying.current = true;
     setSaid("");
-    const scope = r.scope.key, words = cardsText(going.length), made = copiesOf(going, to.kind, me, Date.now(), undefined, cardDetails), what = `${words} could not be copied to ${to.title}`;
+    const scope = r.scope.key, words = cardsText(going.length), made = copiesOf(going, to.kind, me, Date.now(), undefined, cardDetails, cardSizes), what = `${words} could not be copied to ${to.title}`;
     void track(inSession(mini.collab, scope, to.session, (o) => o.batch(made.flatMap((m) => [{ op: "set" as const, id: m.id, value: m.card as Item }, ...(m.more ?? [])])))).then(() => {
       if (ctxRef.current.room !== r) return;
       setNotice((n) => (n?.tone === "ok" || n?.what === what ? null : n));
@@ -5192,7 +5210,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return {
       title: opening.title, kind, board: veiled ? veil(read) : read, veiled, entries,
       day: recapDay(opening.starts ?? start ?? (Number.isFinite(first) ? first : Date.now())), ...(start && end ? { ran: end - start } : {}), host: says?.host ?? null,
-      namesOff, faceDown: down.length, open: stillOpen, answers: answerLines(answers.q.answers), tasks: outcomes, details: cardDetails,
+      namesOff, faceDown: down.length, open: stillOpen, answers: answerLines(answers.q.answers), tasks: outcomes, details: cardDetails, sizes: cardSizes,
       actions: actionsNow.current, timeline: timelineNow.current, sealed: agreementNow.current.sealed, weighed: decideOn, themes: themesNow.current,
       parked: ticketsNow.current.map((t) => ({ id: t.id, card: t.card, lane: laneTitle(lanes, t.card.lane) })),
       looking: stillLooking(looks.value.looks, cardWords), next: nextLine(plans.followUps),
@@ -5711,6 +5729,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // What is running now, and its way out.
       canRun && roundLabOn && roundLive && { key: "round-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(finishRound)}>Finish the writing round</MenuItem> },
       canRun && bo.lab && bo.live && !!bo.b && { key: "groups-end", rank: 1, row: <MenuItem icon="users" onClick={menuDo(() => { if (bo.b) writeBreakout(BREAKOUT_ID, bringTablesBack(bo.b, ctxRef.current.me, Date.now()), BREAKOUT_FAILED); })}>Bring everyone back</MenuItem> },
+      canRun && !!sizing.round.table && { key: "size-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(sizing.round.finish)}>{STOP_SIZING}</MenuItem> },
       canRun && warmLabOn && warmLive && { key: "warm-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(finishWarm)}>Finish the warm-up</MenuItem> },
       !!live && huddleOn && inHuddle(live) && { key: "huddle-end", rank: 1, row: <MenuItem icon="logout" onClick={menuDo(() => { if (live) leaveHuddle(live); })}>Leave the huddle</MenuItem> },
       // Where the session goes on.
@@ -5758,6 +5777,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       commandsOn && { key: "commands", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
       !!looks.value.ask && { key: "ask-look", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
       { key: "keys", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
+      canRun && !rewinding && board.cards > 0 && !sizing.round.table && { key: "size", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSizeSetup(true))}>{SIZE_WORK}</MenuItem> },
       // Tips while you learn (Labs, SessionTips.tsx): only once they were turned off.
       tipsOn && tipMemory.off && { key: "tips", rank: 3, row: <MenuItem icon="info" onClick={menuDo(showTipsAgain)}>{TIPS_AGAIN_LABEL}</MenuItem> },
       // The order of the cards as one checked pair, at the foot.
@@ -5775,6 +5795,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     <AboutLab.Provider value={togetherOn}>
     <AnswersProvider value={answers}>
     <CardDetailsContext.Provider value={details}>
+    <SizesContext.Provider value={sizing.cards}>
     <Sources.Provider value={sources}>
     <CardTasksProvider value={cardTasks.value}>
     <LooksProvider value={looks.value}>
@@ -5956,6 +5977,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           card={agreement.call.card} by={agreement.call.by} agreed={agreement.agreed} here={agreeHere} me={me}
           canAgree={!rs.readOnly} canRun={canRun} onAgree={() => agree(true)} onWithdraw={() => agree(false)} onDecide={decide} onDrop={dropCall}
         />
+      )}
+      {room && !loading && !rewinding && sizing.round.table && (
+        <SizeStage round={sizing.round} sizes={cardSizes} lanes={board.lanes} me={me.id} canChoose={!rs.readOnly} canRun={canRun} names={!namesOff} onDetails={details.open} />
       )}
       {room && !loading && <CalmBand state={calm} me={me.id} />}
       {/* Sessions over days (Labs, overDays.ts): the parts on a clock, everyone's hour of the day, notes for whoever's next. */}
@@ -6147,6 +6171,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && board.cards > 0 && <RecapPanel recap={board} groups={recapParted} share={share} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} tasks={outcomes} could={copyable && cardTasks.many && (ended || outcomes.size > 0) ? couldBeTasks(nextTasks, cardTasks.value.task) : 0} onCould={onRecapTasks} looking={stillLooking(looks.value.looks, cardWords, me.id)} onTasks={onTasks} sentOn={sentShown} onSentOpen={onSentOpen} followUps={plans.followUps} onPlan={plans.value.open} canVote={!rs.readOnly && !ended} onNotes={iHosted ? openNotes : undefined} onCard={onRecapCard} timeline={timelineRecap} />}
       {room && reportOpen && board.cards > 0 && <ReportDialog key={opening.session} session={opening.session} source={reportSource()} allowed={canCopy} onClose={() => setReportOpen(false)} />}
+      {room && sizeSetup && canRun && board.cards > 0 && (
+        <SizeSetup lanes={board.lanes} sizes={cardSizes} picked={picked.map((c) => c.id)} first={sizing.cards.scale} free={(lane) => laneLocks.get(lane.id)?.free !== false} onStart={sizing.round.start} onClose={() => setSizeSetup(false)} />
+      )}
       {room && openCard && (
         <CardDetailsDialog key={openCard.id} view={openCard} lane={laneHolding(openCard.id)?.title ?? ""} veiled={veiled} here={openHere}
           answers={answers.q.asks.has(openCard.id) || answers.q.answers.has(openCard.id)} onEdit={() => commandDo.edit(openCard.id)} task={cardTasks.value.act(openCard.id)}
@@ -6190,6 +6217,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     </LooksProvider>
     </CardTasksProvider>
     </Sources.Provider>
+    </SizesContext.Provider>
     </CardDetailsContext.Provider>
     </AnswersProvider>
     </AboutLab.Provider>
