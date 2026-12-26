@@ -94,7 +94,7 @@ try {
     await frame.getByRole("button", { name: /^Copy \d+ items$/ }).click();
     await line(frame).waitFor();
     assert.ok(on("Backup/Trip/Photos/harbour.svg") && on("Backup/Trip/Old notes.md") && !on("Backup/Trip/Insurance.txt")); assert.equal(read("Backup/Trip/Budget.csv"), read("Trip/Budget.csv"));
-    await frame.locator('.two-diff[data-state="onlyRight"]').waitFor(); await snap(page, "two-matched-light-wide");
+    await frame.waitForFunction(() => document.querySelectorAll('.two-diff[data-state="onlyRight"]').length === 1); await snap(page, "two-matched-light-wide");
     await line(frame).getByRole("button", { name: "Undo" }).click(); await line(frame).getByText("Undone.").waitFor();
     assert.ok(!on("Backup/Trip/Photos") && on("Backup/Trip/Insurance.txt")); assert.match(read("Backup/Trip/Budget.csv"), /Hotel/);
   });
