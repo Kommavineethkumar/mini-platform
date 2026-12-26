@@ -104,7 +104,7 @@ export function called(sheet: Sheet, c: Chart): string {
   if (c.name) return c.name;
   if (c.kind === "dots" && c.dots) return `${name(c.dots.y)} against ${name(c.dots.x)}`;
   const what = measureName(sheet, c.q.measure);
-  if (c.kind === "figure") return what;
+  if (c.kind === "figure") return c.q.by ? `${what}, latest ${eachWords(sheet, c.q.by)}` : c.q.measure.of === "sum" && !c.q.compare ? `${what} in all` : what;
   return `${what} by ${eachWords(sheet, c.q.by)}${c.split !== undefined ? ` and ${name(c.split)}` : ""}`;
 }
 /** Its own conditions in words, for the line under its name. */

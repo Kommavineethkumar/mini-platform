@@ -64,7 +64,7 @@ export function Settings({ sheet, c, at, onChange, onClose, narrow, wide }: { /*
           <Segmented<string> kind="choice" label="Height" items={[{ value: "0", label: "Low" }, { value: "1", label: "Medium" }, { value: "2", label: "Tall" }]} value={String(c.tall ?? 1)} onChange={(v) => put({ tall: v === "1" ? undefined : Number(v) as Tall })} />
           {wide && <Segmented<string> kind="choice" label="Width" items={[{ value: "half", label: "Half" }, { value: "full", label: "Full" }]} value={c.half ? "half" : "full"} onChange={(v) => put({ half: v === "half" || undefined })} />}
         </div>
-        <Checkbox size="sm" checked={!!c.all} label="All rows" sub={narrow || c.all ? "Also those that Find and the conditions leave out" : "Whatever Find and the conditions leave out later"} onChange={(on) => put({ all: on || undefined })} />
+        <Checkbox size="sm" checked={!!c.all} label="All rows" sub={narrow ? "Also those that Find and the conditions leave out now" : "Also while Find or a condition leaves some out"} onChange={(on) => put({ all: on || undefined })} />
       </div>
     </Popover>
   );
