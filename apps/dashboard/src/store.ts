@@ -776,6 +776,9 @@ export class Store {
   }
   /** Read an app's tiles again: something was just sent to it from here, and the tile that shows it should not wait its turn. */
   refreshApp(app: string): void { for (const i of this.doc.peek()?.items ?? []) if ((i.ref.t === "app" && i.ref.app === app) || (this.pins.refOf(i) && i.input?.from === app)) this.refresh(i.id); }
+  /** Something went to an app from here: its tiles show it, and so does Recent activity. */
+  sent(app: string): void { this.refreshApp(app); this.refreshRecent(); }
+  private refreshRecent(): void { for (const i of this.doc.peek()?.items ?? []) if (i.ref.t === "builtin" && i.ref.id === "activity") this.refresh(i.id); }
   /** The other tiles about the same app: what was just pressed in one of them may show in them too. */
   private refreshBeside(instId: string): void {
     const about = (i: Instance): unknown => (i.ref.t === "app" ? i.ref.app : this.pins.refOf(i) ? i.input?.from : undefined);
@@ -792,7 +795,7 @@ export class Store {
     const was = this.again.get(instId);
     if (was !== undefined) this.clock.clearTimer(was);
     this.again.set(instId, this.clock.setTimer(() => {
-      this.refresh(instId);
+      this.refresh(instId); this.refreshRecent();
       // By then the read that was under way has ended; this one only takes what Mini has.
       this.again.set(instId, this.clock.setTimer(() => { this.again.delete(instId); this.dedupeCache.clear(); this.scheduler.refresh(instId); }, 2 * READ_AGAIN_MS));
     }, READ_AGAIN_MS));

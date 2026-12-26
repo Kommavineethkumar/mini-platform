@@ -36,7 +36,7 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
-import { type SelectedPages, extendLine, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords } from "./selectionPages";
+import { type SelectedPages, extendLine, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords, wordsToFind } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
@@ -675,6 +675,10 @@ export function App() {
       const start = session.state.status === "idle" && rootRef.current?.querySelector<HTMLInputElement>(".find-all input");
       if (start) { start.focus(); start.select(); return; }
       const generation = session.state.generation;
+      // The words selected on the pages are what is looked for; else, on opening, the words looked for last in this PDF. Either way
+      // the pages stay where they are until the person moves on.
+      const words = wordsToFind(scroller.current) ?? (L.findOpen || lastFind.current?.generation !== generation ? null : lastFind.current.text);
+      if (words) { typeFind(words); findHeld.current = true; }
       L.findOpen = true; setFindOpen(true);
       if (widthRef.current >= 760) { if (!L.sidebar) findBroughtSide.current = true; if (tabNow.current !== "results") tabBeforeFind.current = tabNow.current; setTab("results"); L.sidebar = true; setSidebar(true); }
       setTimeout(() => {
@@ -1365,6 +1369,15 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  // The words looked for last, for the next time Find opens in this PDF; emptying the field forgets them.
+  const lastFind = useRef<{ generation: number; text: string } | null>(null);
+  // The words came back by themselves: the match they start at is shown as the first, and gone to only on Enter or a step.
+  const findHeld = useRef(false);
+  const typeFind = (text: string) => {
+    findHeld.current = false;
+    lastFind.current = text.trim() ? { generation: session.state.generation, text } : null;
+    setFindText(text);
+  };
   const closeFind = () => {
     const root = rootRef.current;
     const bar = findRef.current?.closest(".findbar");
@@ -1408,7 +1421,7 @@ export function App() {
   const newSearch = useRef(false);
   useLayoutEffect(() => {
     const next = found.hits.findIndex((h) => h.page >= session.state.page), at = next >= 0 ? next : found.truncated ? found.hits.length - 1 : 0;
-    newSearch.current = found.hits.length > 0;
+    newSearch.current = found.hits.length > 0 && !findHeld.current;
     liveCursor.current = at; setCursor(at);
   }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { jump.leave(h.page, "find"); blockTarget.current = h.blockId; session.goto(h.page); }, []);
@@ -1425,6 +1438,7 @@ export function App() {
   const chooseReflowHit = (index: number) => {
     const hit = found.hits[index];
     if (!hit) return false;
+    findHeld.current = false;
     liveCursor.current = index;
     setCursor(index); jumpHit(hit);
     say(`Match ${index + 1} of ${reflowMatchCount}, page ${hit.label}`);
@@ -1449,7 +1463,7 @@ export function App() {
   const pageFindOn = ready && view === "page" && findOpen;
   const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
   useEffect(() => { if (query) labs.unlight(); }, [query]);
-  const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
+  const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page, stay: findHeld });
   const findOpts = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
   const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
   const scrollerFind = useMemo<ScrollerFind | null>(() => (pageFindOn && query ? { query, opts: findOpts, hit: hitAt } : null),
@@ -1459,6 +1473,7 @@ export function App() {
   useEffect(() => {
     const g = pf.go;
     if (!g || !pageFindOn) return;
+    findHeld.current = false;
     jump.leave(g.page, "find");
     pagesHandle.current?.showMark?.(g.page);
     observePage(g.page);
@@ -1467,8 +1482,11 @@ export function App() {
     findRef.current?.value.trim() === query && session.state.status === "ready" && s.generation === session.state.generation;
   const stepFind = (dir: 1 | -1) => {
     if (!currentFindResult()) return;
-    if (view !== "page") { stepHit(dir); return; }
-    const r = pf.step(dir);
+    // The first press goes to the match that is already counted as the first.
+    const held = findHeld.current;
+    findHeld.current = false;
+    if (view !== "page") { if (held) chooseReflowHit(liveCursor.current); else stepHit(dir); return; }
+    const r = held && pf.current ? pf.pick(pf.current) : pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${pageLabels?.[r.hit.page - 1] || r.hit.page}`);
   };
 
@@ -1822,6 +1840,9 @@ export function App() {
     lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
+    // With Find closed they open it, at the words looked for last.
+    findNext: () => { if (layers.current.findOpen && findText.trim()) stepFind(1); else ui.current.focusFind(); },
+    findPrev: () => { if (layers.current.findOpen && findText.trim()) stepFind(-1); else ui.current.focusFind(); },
     present: () => present("key"),
     // The bar lies over the top of the page.
     selectText: () => { if (selectParagraph(scroller.current, 60)) scroller.current?.focus({ preventScroll: true }); },
@@ -2041,7 +2062,7 @@ export function App() {
           zoomOpen={popover === "zoom"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
           onChange={change} canReflow={!s.textless} onPage={jumpTo} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
-          onSizeStep={sizeStep} pageInput={pageInput}
+          onSizeStep={sizeStep} pageInput={pageInput} labels={pageLabels}
           onLeavePageField={() => scroller.current?.focus({ preventScroll: true })} />
       )}
       {ready && !presenting && findOpen && (
@@ -2052,7 +2073,7 @@ export function App() {
               onCompositionStart={() => markFindComposition(true)}
               onCompositionEnd={(e) => {
                 if (!findComposition.current) return;
-                setFindText(e.currentTarget.value);
+                typeFind(e.currentTarget.value);
                 markFindComposition(false);
               }}
               onBlur={() => {
@@ -2060,7 +2081,7 @@ export function App() {
                 setFindText(settledFind);
                 markFindComposition(false);
               }}
-              onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
+              onInput={(e) => typeFind((e.currentTarget as HTMLInputElement).value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || findComposition.current || e.isComposing || e.keyCode === 229) return;
                 e.preventDefault();

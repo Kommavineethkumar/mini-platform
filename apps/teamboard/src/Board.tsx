@@ -48,7 +48,7 @@ import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
 import { useBoardMotion, useLineGlide } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, addedBack, addedLeft, addedWords, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
-import type { UndoAdded, UndoDelete, UndoDue, UndoProject, UndoStep } from "./undo";
+import type { UndoAdded, UndoDelete, UndoDue, UndoTitle, UndoProject, UndoStep } from "./undo";
 import { onlySamples, untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { ListItem, UnsureItem } from "./TasksFromList";
 import { BringTasks, exportTasks, NoImport } from "./BringTasks";
@@ -100,6 +100,7 @@ import { InProjectChip, useInProject } from "./InProjectChip";
 import { inProject } from "./inProject";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { CardMenu, CardMenuButton, useCardMenu } from "./CardMenu";
+import { RenameBox, RenameBy, type Renaming } from "./RenameCard";
 import { DueRead, useDueRead } from "./DueRead";
 import "./cardRow.css";
 import { HereAlreadyList } from "./HereAlreadyList";
@@ -1175,6 +1176,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canApprove = !personal && canApproveRuns(can, mePerson);
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
+  // The tasks before and after the open one, in the order they are drawn in: its column, its table or its timeline.
+  const [beside, setBeside] = useState<{ prev: string | undefined; next: string | undefined }>({ prev: undefined, next: undefined });
+  const [stepped, setStepped] = useState<1 | -1 | 0>(0);
+  useEffect(() => {
+    if (!openId) { if (stepped) setStepped(0); return; }
+    const here = [...(page.current?.querySelectorAll<HTMLElement>("[data-task]") ?? [])].find((n) => n.dataset.task === openId && !n.closest('[role="dialog"]'));
+    const list = here ? [...new Set([...(here.closest(".col, .tv, .tl-un, .tl-grid") ?? page.current ?? document).querySelectorAll<HTMLElement>("[data-task]")].map((n) => n.dataset.task))] : [];
+    const at = list.indexOf(openId), prev = at > 0 ? list[at - 1] : undefined, next = at < 0 ? undefined : list[at + 1];
+    if (prev !== beside.prev || next !== beside.next) setBeside({ prev, next });
+  });
+  const stepTo = (id: string, by: 1 | -1) => {
+    setStepped(by);
+    [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    setOpenId(id);
+  };
   // Not before it is known who I am: a task of mine has its row already.
   const openRow = open && data && meId ? shownTask(open, data.board, meId) : null;
   useEffect(() => openRows.current?.show(openRow), [openRow?.id, openRow?.title, openRow?.subtitle, openRow?.mine]);
@@ -1266,6 +1282,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
     } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
     finally { if (shared) reschedulingSharedCards.delete(t.id); }
   };
+  const [renameId, setRenameId] = useState<string | null>(null);
+  /** A new name typed on the card, and the old one by its Undo. */
+  const rename = async (t: Task, title: string, undoing?: UndoTitle) => {
+    if (!data || t.title === title || liveBoardApi.current !== api) return;
+    const fresh = await write(() => api.updateTask(t.id, { title, ...(data.board.personal ? {} : { base: t }) }));
+    if (!fresh || liveBoardApi.current !== api) return;
+    if (fresh.id !== t.id || fresh.title !== title) { mini.ui.toastError("Board could not confirm the new name. Check the task before trying again."); return; }
+    since.own(t, { ...t, title });
+    replaceTask(fresh, { keepNewer: !data.board.personal });
+    void sync(true);
+    if (undoing) { say(undoAnnouncement(undoing)); return; }
+    setUndo({ kind: "title", id: t.id, title, from: t.title, expires: Date.now() + UNDO_MS });
+    say(`Renamed to ${title}. Press Z to undo.`);
+  };
+  const renaming: Renaming = { id: renameId, keep: (t, title) => void rename(t, title), close: (t, byKey) => { setRenameId(null); if (byKey) showCard(t.id); } };
   /** A step ticked in the open sheet: only its notes changed, so the sidebar's list has nothing new to read. */
   const afterStep = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
@@ -1971,6 +2002,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
       else void handTask(now, null).then((back) => { if (back) say(undoAnnouncement(u)); });
       return;
     }
+    if (u.kind === "title") {
+      const now = tasks.find((t) => t.id === u.id);
+      if (!now || now.title !== u.title) mini.ui.toast("This task has a newer name, so it stays.");
+      else void rename(now, u.from, u);
+      return;
+    }
     if (u.kind === "due") {
       const now = tasks.find((t) => t.id === u.id);
       if (!now || (now.due ?? null) !== u.to) mini.ui.toast("This task has a newer date. The earlier change was not undone.");
@@ -1998,12 +2035,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-mini-region="toolbar"] [aria-label="More"]')?.focus({ preventScroll: true }); }, 0);
   };
   /** A card made in a dialog: into view, and the keyboard with it, unless a task's sheet is open over the board. */
-  const showCard = (id: string) => window.setTimeout(() => {
+  const showCard = (id: string, tries = 5) => window.setTimeout(() => {
+    if (openIdNow.current) return;
     const card = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
-    if (!card || openIdNow.current) return;
+    // On a busy computer the card may not be drawn yet.
+    if (!card) { if (tries > 0) showCard(id, tries - 1); return; }
     card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card.focus({ preventScroll: true });
-  }, 0);
+  }, tries === 5 ? 0 : 40);
   /** A deleted card takes the keyboard's place with it: the card after it (or before it) in its list gets the focus. */
   const focusBeside = (id: string) => {
     const gone = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
@@ -2201,6 +2240,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
       if (id) cardMenu.openAt(id);
     }
+    else if (intent === "rename") {
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      if (id && view === "board") setRenameId(id); else if (id) setOpenId(id);
+    }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
       const cur = els.findIndex((n) => n === document.activeElement || n.contains(document.activeElement));
@@ -2352,7 +2395,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const labCovered = !!open || !!held || !!completion || !!recoveredTaskDraft;
 
   return (
-    <div ref={page} class={`tb mini-root${embedded ? " embedded" : ""}`}>
+    <div ref={page} class={`tb mini-root${embedded ? " embedded" : ""}${stepped ? " tb-stepping" : ""}`}>
       <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
@@ -2549,7 +2592,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "board" && nothingMatches && noMatches}
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue} onDragOver={overBoard} onDragEnter={overBoard} onDrop={(e) => { const at = dragRef.current ? columnAt(e.clientX, e.clientY) : null; if (at) dropOn(e, at.id); }}>
-          <OpenBy.Provider value={openBy}>
+          <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}>
           {columns.map((c) => (
             <ColumnView key={c.id} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} cameFrom={cameFrom} quietDays={quiet.days} since={sinceOnly} several={several}
               onTalk={canTalk && c.id !== doneColumn && groups[c.id]?.length ? () => void talkInSession(c.name, groups[c.id] ?? [], say) : undefined}
@@ -2559,7 +2602,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v, d, said) => quickAdd(c.id, t, v, d, said)} onQuickLines={(l, v) => quickAddLines(c.id, l, v)}
               onOpen={(t) => setOpenId(t.id)} onMenu={cardMenu.openAt} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
-          </OpenBy.Provider>
+          </RenameBy.Provider></OpenBy.Provider>
         </div>
       )}
       </GoingBy.Provider></RequestBy.Provider></FollowBy.Provider></NewBy.Provider></WaitingHere.Provider></div>}
@@ -2632,7 +2675,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
           meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} /><TaskCode task={open} /></>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} talk={talk} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); if (from !== t.column && t.column === doneColumn) void doneTime.after([t]); }} onReviewCompletion={(column) => {
+          beside={{ ...beside, stepped, go: stepTo }}
+          onClose={() => { setOpenId(null); if (stepped) showCard(open.id); }} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); if (from !== t.column && t.column === doneColumn) void doneTime.after([t]); }} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
               void load();
@@ -2643,7 +2687,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
+          }} onOpenTask={(id) => { setStepped(0); setOpenId(id); }} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
           onDeleted={(_id, was, no) => { setOpenId(null); tookOff(open, was, no); }} />
       )}
       {data && open && linkingTo === open.id && (
@@ -2861,7 +2905,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       <FinishedBar finished={finished} />
       <CardMenu menu={cardMenu} tasks={tasks} columns={columns} done={doneColumn} today={today}
         first={view === "board" ? (t) => groups[t.column]?.[0]?.id === t.id : undefined} onTop={(t) => void doMove(t.id, t.column, 0)}
-        onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
+        onRename={view === "board" ? (t) => setRenameId(t.id) : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
         onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} onTake={!personal && meId ? (t) => void takeTask(t) : undefined} />
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
@@ -3176,6 +3220,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
       <Icon name={gate === "open" ? "agent" : "shield"} size={14} />
     </button>
     {canWrite && <CardMenuButton task={task} onOpen={onMenu} />}
+    <RenameBox task={task} />
     </li>
   );
 }

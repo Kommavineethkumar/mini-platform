@@ -29,6 +29,8 @@ export interface WebviewEvent {
   state?: "started" | "progress" | "completed" | "failed" | "confirmed"; filename?: string | null; name?: string | null; path?: string | null;
   /** `navigated` (CR B3c). */
   canGoBack?: boolean; canGoForward?: boolean;
+  /** `navigated` (Chromium pack): the page there is the site's own (`true`) or the engine's error page for an address that did not open. */
+  opened?: boolean;
   /** `progress` (0..1, optional: without it the bar trickles) and `audible`. */
   progress?: number; audible?: boolean;
   /** `sharing`: whether the page shares its screen (a live `getDisplayMedia` video track), latest wins. */
