@@ -749,6 +749,11 @@ New app. Add it from the Library.
 
 - **Send an invoice:** Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay.
 
+### Countdowns
+
+- **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
+- **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
+
 ### Watch and read
 
 New app. Add it from the Library.
@@ -756,6 +761,7 @@ New app. Add it from the Library.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.
+- **Not out yet:** Write “out 9 Jan” after a title. It waits by itself until that day, and goes to Schedule in one press.
 - **Your year:** Look back month by month, on what you loved and what stood out, and copy it to send to someone.
 
 ### Workouts

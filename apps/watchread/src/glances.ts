@@ -54,7 +54,7 @@ function item(r: Row, today: string): LauncherItem {
   const step = r.state === "underway" ? stepWord(r) : undefined;
   const facts = [
     ["List", r.state === "finished" && r.stopped ? "Stopped halfway" : STATE_WORD[r.state]], ["Where you are", r.at], ["Left", r.left], ["Finished", r.ended && fullDate(r.ended)], ["How it was", r.verdict && VERDICT_WORD[r.verdict]],
-    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
+    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Comes out", r.soon && r.out && fullDate(r.out)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
   ] as const;
   const run = (title: string, icon: string, action: string, input: Record<string, unknown>): LauncherAction => ({ do: "run", title, icon, action, input, after: "refresh" });
   return {
