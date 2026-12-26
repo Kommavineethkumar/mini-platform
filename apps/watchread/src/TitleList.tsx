@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { ContinueCard } from "./Continue";
 import { yearOf } from "./days";
-import { byLastDay, bySoonest, newsFirst, type Row, STATE_WORD, type Year } from "./rows";
+import { byLastDay, bySoonest, newsFirst, type Row, STATE_WORD, upNextOf, type Year } from "./rows";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import { Dots, Tile } from "./Tile";
 
@@ -80,10 +80,11 @@ export function TitleList({ groups, view, searched, beside, children, onAbove, .
   );
 }
 
-export const openGroups = (rows: readonly Row[], today: string): Group[] => (["back", "underway", "hurry", "waiting", "soon"] as const).flatMap((state): Group[] => {
-  if (state === "back" || state === "hurry") { const of = byLastDay(rows.filter((r) => (state === "back" ? r.back : r.hurry && r.state === "waiting"))); return of.length ? [{ key: state, title: state === "back" ? "To give back" : "Not for long", note: String(of.length), rows: of }] : []; }
+export const openGroups = (rows: readonly Row[], today: string): Group[] => (["back", "underway", "next", "hurry", "waiting", "soon"] as const).flatMap((state): Group[] => {
+  if (state === "next") { const of = upNextOf(rows); return of.length ? [{ key: state, title: "Up next", note: String(of.length), rows: of }] : []; }
+  if (state === "back" || state === "hurry") { const of = byLastDay(rows.filter((r) => (state === "back" ? r.back : r.hurry && r.state === "waiting" && !r.next))); return of.length ? [{ key: state, title: state === "back" ? "To give back" : "Not for long", note: String(of.length), rows: of }] : []; }
   if (state === "soon") { const of = bySoonest(rows.filter((r) => r.soon)); return of.length ? [{ key: state, title: "Not out yet", note: String(of.length), rows: of }] : []; }
-  const all = rows.filter((r) => r.state === state && !r.soon && !(r.hurry && state === "waiting")), of = state === "waiting" ? newsFirst(all, today) : all;
+  const all = rows.filter((r) => r.state === state && !r.soon && !((r.hurry || r.next) && state === "waiting")), of = state === "waiting" ? newsFirst(all, today) : all;
   return of.length ? [{ key: state, title: STATE_WORD[state], note: String(of.length), rows: of, ...(state === "underway" ? { covers: true as const } : {}) }] : [];
 });
 

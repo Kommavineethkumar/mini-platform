@@ -1,0 +1,39 @@
+/* "Start from a layout…" (LayoutGallery.tsx): groups, cards with a picture each, and the picked one larger beside them. */
+.mini-dialog.canvas-gallery .db { overflow: hidden; }
+.gallery { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; height: min(620px, 68vh); }
+.gallery-find { display: flex; gap: var(--sp-2); align-items: center; }
+.gallery-find > :first-child { flex: 1; min-width: 0; }
+.gallery-main { display: grid; grid-template-columns: 148px minmax(0, 1fr) 320px; gap: var(--sp-4); flex: 1; min-height: 0; }
+.gallery[data-tight] .gallery-main { grid-template-columns: minmax(0, 1fr) 260px; }
+.gallery[data-narrow] .gallery-main { grid-template-columns: minmax(0, 1fr); }
+.gallery[data-narrow] .gallery-find { flex-direction: column; align-items: stretch; }
+.gallery[data-narrow] .gallery-find > :first-child { flex: none; }
+.gallery-views { display: flex; flex-direction: column; gap: var(--sp-05); overflow: auto; }
+.gallery-views button { padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.gallery-views button:hover { background: var(--hover); }
+.gallery-views button[aria-current] { background: var(--press); color: var(--ink); font-weight: var(--fw-medium); }
+.gallery-list { display: flex; flex-direction: column; gap: var(--sp-5); min-height: 0; padding: var(--sp-05) var(--sp-1) var(--sp-4); overflow: auto; overscroll-behavior: contain; }
+.gallery-list .layouts { margin-top: 0; }
+.gallery-group { display: grid; gap: var(--sp-2); }
+.gallery-group h3 { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.gallery-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-3) var(--sp-2); }
+.gallery-card { display: grid; grid-template-rows: auto auto 1fr; gap: var(--sp-05); min-width: 0; padding: var(--sp-1); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.gallery-thumb { display: grid; place-items: center; height: 96px; margin-bottom: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); overflow: hidden; transition: border-color var(--dur-fast, 120ms); }
+.gallery-card:hover .gallery-thumb { border-color: var(--hair3); }
+.gallery-card[aria-pressed="true"] .gallery-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.gallery-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.gallery-name { padding-inline: var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+.gallery-blurb { padding-inline: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
+.gallery-look { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; overflow: auto; padding: 1px; }
+.gallery-picture { display: grid; place-items: center; flex: 0 1 300px; min-height: 160px; border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); overflow: hidden; }
+.gallery[data-narrow] .gallery-picture { flex: 1 1 auto; }
+.gallery-picture .starter-sketch { max-width: 240px; }
+.gallery-about h3 { margin: 0; color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.gallery-about p { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.layout-picture { display: block; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+.layout-picture canvas { display: block; width: 100%; height: 100%; }
+/* The four on an empty board: as large as the sketch of a timeline beside them. */
+.starter-card .starter-thumb { display: block; width: 100%; max-width: 96px; height: 58px; }
+:root[data-motion="reduced"] .gallery-thumb { transition: none; }
+@media (prefers-reduced-motion: reduce) { .gallery-thumb { transition: none; } }
+@media (forced-colors: active) { .gallery-card[aria-pressed="true"] .gallery-thumb { outline: 2px solid Highlight; } .gallery-views button[aria-current] { border: 1px solid Highlight; } }

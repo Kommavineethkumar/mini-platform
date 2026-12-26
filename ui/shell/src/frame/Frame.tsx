@@ -421,6 +421,8 @@ export function Frame() {
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
   useEffect(() => whenIdle(wireNextSteps), []);
+  // The history of settings changes (Settings › General › Changes) follows from the start, so a change made anywhere is on it.
+  useEffect(() => whenIdle(() => { void import("../pages/settings/settingsHistory").then((m) => { m.wireSettingsHistory(); }, () => {}); }), []);
   const lm = layoutMode.value;
   // A full-window core page (Themes) stands over the shell; drawn into the class so a re-render never drops it.
   const themesCover = layoutState.value.items.some((i) => i.appId === "core" && i.viewId === "themes");

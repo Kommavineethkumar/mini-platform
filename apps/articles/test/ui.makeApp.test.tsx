@@ -45,7 +45,7 @@ it("hands over a saved page by its own way back", async () => {
   expect(placeOf(sent()[0]?.data.back.params)).toEqual({ tab: "saved", reading: { kind: "page", id: "bread" } });
 });
 
-it("keeps a full menu to ten rows, and shows the rest in place", async () => {
+it("keeps a full menu to ten rows, all of them in sight now that the text size has its own panel", async () => {
   const voice = fakeVoice();
   vi.stubGlobal("speechSynthesis", voice.engine); vi.stubGlobal("SpeechSynthesisUtterance", voice.Utterance);
   await start({ width: 340, change: (s) => {
@@ -58,10 +58,8 @@ it("keeps a full menu to ten rows, and shows the rest in place", async () => {
   await press(row("post:tidepoolnotes:limpet"));
   await more();
   expect(items().length).toBeLessThanOrEqual(10);
-  for (const name of ["Open page", "Read aloud", "Highlights", "More…"]) expect(item(name), name).toBeTruthy();
-  expect(item(LABEL)).toBeUndefined();
-  await press(must(item("More…")));
-  expect(document.activeElement?.textContent).toContain("Back to the start");
+  for (const name of ["Open page", "Read aloud", "Highlights", "Back to the start"]) expect(item(name), name).toBeTruthy();
+  expect(item("More…")).toBeUndefined();
   await press(must(item(LABEL)));
   expect(sent()[0]?.data.back.params).toEqual({ site: "tidepoolnotes", post: "limpet" });
 });

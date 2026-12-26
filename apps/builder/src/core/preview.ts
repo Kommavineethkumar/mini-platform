@@ -5,6 +5,7 @@ import { deriveCaps } from "./app/permissions";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
+import { callIdOk, callSamples } from "./app/siteCalls";
 import { webIdOk, webSamples } from "./app/webData";
 import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
@@ -229,7 +230,7 @@ export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click
 /** The sample answers the page brings, and rows for each website's data it reads (app/webData.ts). */
 function previewSamples(page: string) {
   const { samples } = readSamples(page);
-  return [...samples.filter((s) => !webIdOk(s.of)), ...webSamples(page, samples, new Date())];
+  return [...samples.filter((s) => !webIdOk(s.of) && !callIdOk(s.of)), ...webSamples(page, samples, new Date()), ...callSamples(page, samples)];
 }
 
 /**
