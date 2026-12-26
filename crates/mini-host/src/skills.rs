@@ -501,6 +501,14 @@ pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body
     create_locked(state, ctx, &root, name, &prepared, false)
 }
 
+/// Save a personal skill from an explicit shell-mediated flow (e.g. copying a team skill to Personal while
+/// viewing an organisation context). Always checks collisions against personal/user-scoped skills only (never
+/// an org context) and runs the same validation, locking, symlink, limit, and read-back verification as [`save`].
+pub(crate) fn save_personal(state: &S, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+    let personal_ctx = Context { workspace: "local:ws_home".into(), ..Default::default() };
+    save(state, &personal_ctx, name, description, body)
+}
+
 /// The create step of a save, under [`WRITE_LOCK`]. With `copying_builtin` the bundled skill of that name does not make
 /// the name taken: the new personal skill is a copy that shadows it.
 fn create_locked(state: &S, ctx: &Context, root: &Path, name: &str, p: &Prepared, copying_builtin: bool) -> MiniResult<Value> {

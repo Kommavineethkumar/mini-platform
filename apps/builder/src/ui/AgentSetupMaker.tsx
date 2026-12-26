@@ -1,6 +1,6 @@
 // Guided custom Agent setup ("harness") maker inside Builder's StartNew sheet: choose a preset, customize Canvas stages,
 // live controls, inputs, watch signs, and attach a Canvas Board Kit (or color palette) with a live board preview.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Field, IconButton, Select, TextArea } from "@mini/kit";
 import { CATALOG, type BoardDoc, type BoardKit, type Link, type Part } from "@mini/boardkit";
 import { asImage, kitPicture } from "@mini/boardkit/still";
@@ -8,8 +8,10 @@ import { blueprintToSetupInput, type WorkBlueprint } from "@mini/sdk";
 import { slug, type FillRole, type RuleId } from "@mini/types/agentSetup";
 import {
   buildAgentHarnessDraft,
+  exportStandaloneSetupFile,
   HARNESS_PRESETS,
   HARNESS_RULES,
+  importStandaloneSetupFile,
   STAGE_ART_CHOICES,
   type HarnessControlDraft,
   type HarnessDraftInput,
@@ -84,8 +86,11 @@ export function AgentSetupMaker({
   );
   const [kitKey, setKitKey] = useState("palette:Harbor");
   const [savedKits, setSavedKits] = useState<BoardKit[]>([]);
+  const [importedKit, setImportedKit] = useState<BoardKit | undefined>();
   const [nameError, setNameError] = useState<string | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
+  const [fileNotice, setFileNotice] = useState<string | undefined>();
+  const filePicker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!shelf) return;
@@ -102,6 +107,7 @@ export function AgentSetupMaker({
 
   const activeKit = useMemo<BoardKit | undefined>(() => {
     if (kitKey === "none") return undefined;
+    if (kitKey === "imported") return importedKit;
     if (kitKey.startsWith("saved:")) return savedKits.find((k) => k.id === kitKey.slice(6));
     if (kitKey.startsWith("palette:")) {
       const pName = kitKey.slice(8);
@@ -110,7 +116,7 @@ export function AgentSetupMaker({
       return { v: 1, id: slug(`${spec.name || pName}-${pName}`).replace(/_/g, "-") || "kit", name: `${pName} look`, colors: { ...set.colors } };
     }
     return undefined;
-  }, [kitKey, savedKits, spec.name]);
+  }, [kitKey, importedKit, savedKits, spec.name]);
 
   const artOptions = useMemo(() => {
     const custom = (activeKit?.objects ?? []).map((o) => ({ value: o.name, label: `${o.name} (kit)` }));
@@ -186,9 +192,41 @@ export function AgentSetupMaker({
 
   const kitOptions = [
     { value: "none", label: "Mini's own look" },
+    ...(importedKit ? [{ value: "imported", label: `${importedKit.name} (from file)` }] : []),
     ...COLOR_SETS.filter((c) => Object.keys(c.colors).length > 0).map((c) => ({ value: `palette:${c.name}`, label: `${c.name} palette` })),
     ...savedKits.map((k) => ({ value: `saved:${k.id}`, label: `${k.name} (from Canvas)` })),
   ];
+
+  const exportFile = () => {
+    setFailed(undefined);
+    setFileNotice(undefined);
+    try {
+      const out = exportStandaloneSetupFile({ ...spec, ...(activeKit ? { kit: activeKit } : {}) });
+      const url = URL.createObjectURL(new Blob([out.text], { type: "application/json;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = out.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setFileNotice(`Exported ${out.name}. Import it directly in Agent › Setups.`);
+    } catch (e) {
+      setFailed((e as Error).message || "Could not export the setup file.");
+    }
+  };
+
+  const importFile = (file: File) => {
+    setFailed(undefined);
+    setFileNotice(undefined);
+    void file.text().then((text) => {
+      const res = importStandaloneSetupFile(text);
+      if (!res.ok) { setFailed(res.message); return; }
+      setPreset("blank");
+      setSpec(res.draft);
+      setNameError(undefined);
+      if (res.kit) { setImportedKit(res.kit); setKitKey("imported"); }
+      setFileNotice(`Loaded ${res.draft.name} from ${file.name}.`);
+    }, () => setFailed("Could not read that file."));
+  };
 
   return (
     <div class="asm" data-testid="agent-setup-maker">
@@ -312,8 +350,18 @@ export function AgentSetupMaker({
         <div class="asm-preview">
           <img src={previewSvg} alt={`Canvas preview for ${spec.name || "Agent setup"}`} />
         </div>
+        <div class="asm-row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <input ref={filePicker} type="file" accept=".mini-setup.json,.json,application/json" hidden aria-hidden="true" tabIndex={-1} onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) importFile(file);
+          }} />
+          <Button size="sm" kind="ghost" onClick={exportFile}>Export setup file</Button>
+          <Button size="sm" kind="ghost" onClick={() => filePicker.current?.click()}>Import setup file</Button>
+        </div>
+        {fileNotice && <p class="muted small" role="status">{fileNotice}</p>}
         <p class="muted small">
-          Creates a working Mini app with this setup, live Canvas controls, a Board Kit look, and quick buttons to open Agent Canvas or Mini Canvas&apos;s Agent work board. You can keep editing it by chat or code afterwards.
+          Creates a working Mini app with this setup, live Canvas controls, a Board Kit look, and quick buttons to open Agent Canvas or Mini Canvas&apos;s Agent work board. Or export a standalone setup file to share directly with Agent.
         </p>
       </aside>
     </div>

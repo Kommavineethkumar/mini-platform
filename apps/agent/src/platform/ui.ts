@@ -121,6 +121,20 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       await forgetSkill(platform, `profile:${name}`).catch(() => undefined);
       return { name, description: String(was?.description ?? ""), body: String(was?.body ?? "") };
     },
+    copySkillToPersonal(skill) {
+      if (typeof window === "undefined" || !window.parent || window.parent === window) return;
+      const onResult = (event: MessageEvent) => {
+        const d: unknown = event.data;
+        if (!d || typeof d !== "object" || (d as { type?: unknown }).type !== "mini.skill.copyToPersonal.result") return;
+        window.removeEventListener("message", onResult);
+        const r = d as { ok?: unknown; id?: unknown; hash?: unknown };
+        if (r.ok === true && typeof r.id === "string" && r.id) {
+          void allowSkill(platform, { id: r.id, ...(typeof r.hash === "string" ? { hash: r.hash } : {}) }).catch(() => undefined);
+        }
+      };
+      window.addEventListener("message", onResult);
+      window.parent.postMessage({ type: "mini.skill.copyToPersonal", ...skill }, "*");
+    },
     askBudget: (q, signal) => o.onBudget(q, signal),
     promptLabels(scope) {
       try {

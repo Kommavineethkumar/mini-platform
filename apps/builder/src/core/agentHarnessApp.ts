@@ -2,7 +2,7 @@
 // Produces a self-contained, accessible HTML app carrying `<script type="application/json" data-mini-setup>` (including optional
 // Canvas Board Kit, stages and controls) and a live `mini.work` interface that works both in Builder's preview and once installed.
 import { CATALOG, checkKit, type BoardKit } from "@mini/boardkit";
-import { slug, type FillRole, type RuleId } from "@mini/types/agentSetup";
+import { isRecord, readOffer, readSpec, slug, type FillRole, type RuleId } from "@mini/types/agentSetup";
 import { draftOf } from "./blueprints";
 import { commit, withApp } from "./app/history";
 import { isGlyph } from "./appIcon";
@@ -907,4 +907,100 @@ export async function buildAgentHarnessDraft(input: HarnessDraftInput, base: Dra
     surfaces: ["main"],
   };
   return withApp(next, app);
+}
+
+export const STANDALONE_SETUP_FORMAT = "mini.agent.setup";
+export const STANDALONE_SETUP_VERSION = 1;
+export const STANDALONE_SETUP_ENDING = ".mini-setup.json";
+const STANDALONE_SETUP_MAX_BYTES = 128 * 1024;
+
+function safeSetupFileName(name: string): string {
+  const base = name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "");
+  return `${Array.from(base).slice(0, 60).join("").trim() || "Agent setup"}${STANDALONE_SETUP_ENDING}`;
+}
+
+/**
+ * Export a custom Agent setup as a standalone `.mini-setup.json` file that Agent can import directly,
+ * without packaging a full Builder `.minipkg` app bundle.
+ */
+export function exportStandaloneSetupFile(input: HarnessDraftInput): { name: string; text: string } {
+  const block = buildSetupBlock(input);
+  const name = String(block.name || "Agent setup");
+  const { name: _n, kit, ...specRaw } = block;
+  const spec = readSpec(specRaw);
+  if ("error" in spec) throw new Error(spec.error);
+  const payload = {
+    format: STANDALONE_SETUP_FORMAT,
+    version: STANDALONE_SETUP_VERSION,
+    setup: {
+      name,
+      work: {
+        spec,
+        ...(isRecord(kit) ? { kit } : {}),
+      },
+    },
+  };
+  return { name: safeSetupFileName(name), text: `${JSON.stringify(payload, null, 2)}\n` };
+}
+
+/**
+ * Read a standalone `.mini-setup.json` file (or raw setup block JSON) back into Builder's AgentSetupMaker draft shape.
+ */
+export function importStandaloneSetupFile(text: string): { ok: true; draft: HarnessDraftInput; kit?: BoardKit } | { ok: false; message: string } {
+  if (typeof text !== "string" || !text.trim()) return { ok: false, message: "This file is empty." };
+  if (new TextEncoder().encode(text).length > STANDALONE_SETUP_MAX_BYTES) {
+    return { ok: false, message: "This setup file is larger than 128 KB." };
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return { ok: false, message: "This file is not valid JSON." }; }
+  if (!isRecord(raw)) return { ok: false, message: "This file does not contain an Agent setup." };
+
+  let name = "";
+  let specRaw: unknown;
+  let kitRaw: unknown;
+  if (raw.format !== undefined) {
+    if (raw.format !== STANDALONE_SETUP_FORMAT || raw.version !== STANDALONE_SETUP_VERSION || !isRecord(raw.setup)) {
+      return { ok: false, message: "This file is not a supported Mini Agent setup file." };
+    }
+    name = typeof raw.setup.name === "string" ? raw.setup.name.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+    const work = isRecord(raw.setup.work) ? raw.setup.work : undefined;
+    specRaw = work?.spec;
+    kitRaw = work?.kit;
+  } else {
+    const offer = readOffer(raw);
+    if ("error" in offer) return { ok: false, message: offer.error };
+    name = offer.name;
+    specRaw = offer.spec;
+    kitRaw = offer.kit;
+  }
+
+  if (!name) return { ok: false, message: "This setup has no name." };
+  const spec = readSpec(specRaw);
+  if ("error" in spec) return { ok: false, message: `This setup has no editable workflow: ${spec.error}` };
+
+  let kit: BoardKit | undefined;
+  if (isRecord(kitRaw)) {
+    const checked = checkKit({ ...kitRaw, v: 1 }, { kept: true });
+    if ("kit" in checked) kit = checked.kit;
+  }
+
+  const draft: HarnessDraftInput = {
+    name,
+    about: spec.about,
+    method: spec.method,
+    fits: [...spec.fits],
+    stages: (spec.stages?.length ? spec.stages : [{ label: "Understand", about: "", art: "book" }, { label: "Work", about: "", art: "wrench" }, { label: "Verify", about: "", art: "check" }])
+      .map((s) => ({ label: s.label, about: s.about ?? "", art: s.art ?? "" })),
+    controls: (spec.controls ?? []).map((c): HarnessControlDraft =>
+      c.shape === "steps"
+        ? { label: c.label, ...(c.about ? { about: c.about } : {}), shape: "steps", options: [...c.options], start: c.start }
+        : c.shape === "number"
+          ? { label: c.label, ...(c.about ? { about: c.about } : {}), shape: "number", min: c.min, max: c.max, step: c.step, ...(c.unit ? { unit: c.unit } : {}), start: c.start }
+          : { label: c.label, ...(c.about ? { about: c.about } : {}), shape: "switch", start: c.start },
+    ),
+    fill: spec.fill.map((f) => ({ id: f.id, label: f.label, role: f.role, ...(f.need ? { need: true } : {}), ...(f.hint ? { hint: f.hint } : {}) })),
+    rules: spec.indicators.flatMap((i) => (i.rule ? [i.rule] : [])),
+    ...(kit ? { kit } : {}),
+  };
+  return { ok: true, draft, ...(kit ? { kit } : {}) };
 }

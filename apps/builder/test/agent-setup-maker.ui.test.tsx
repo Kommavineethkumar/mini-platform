@@ -55,10 +55,12 @@ describe("StartNew -> Agent setup maker", () => {
     expect(kindBtn).toBeDefined();
     await act(async () => { kindBtn?.click(); });
 
-    await vi.waitFor(() => expect(document.querySelector("[data-testid=agent-setup-maker]")).not.toBeNull());
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=agent-setup-maker]")).not.toBeNull(), { timeout: 5000 });
     // Wait for shelf.list() to populate the saved Canvas kit and auto-select it.
     await vi.waitFor(() => expect(document.body.textContent).toContain("Ops board (from Canvas)"));
     expect(document.querySelector<HTMLImageElement>(".asm-preview img")?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    expect(document.body.textContent).toContain("Export setup file");
+    expect(document.body.textContent).toContain("Import setup file");
 
     // Switch to Speed work preset and press Create.
     const speedBtn = [...document.querySelectorAll<HTMLButtonElement>(".asm-preset")].find((b) => b.textContent?.includes("Speed work"));

@@ -4,7 +4,8 @@
 import { scanText } from "../core/guard";
 import { allowSkill, setSkillOff, takeFolderAsRead } from "../core/skillChoices";
 import { saveRefusal } from "../core/skillDraft";
-import type { SkillInfo } from "../core/types";
+import { sourceLabel } from "../core/skills";
+import type { SkillBody, SkillInfo } from "../core/types";
 import type { SkillEditHost } from "./controllerSkillEdit";
 import type { SkillsSheetState } from "./uiState";
 
@@ -125,5 +126,35 @@ export class SkillKeepActions {
     } catch (e) {
       if (!this.host.isDisposed() && this.sheet().open) this.patch({ removed: was, error: saveRefusal(e)?.message ?? `Could not bring /${was.name} back.` });
     }
+  }
+
+  /** Whether the host platform supports the shell-mediated Team Skill -> Personal copy dialog. */
+  canCopyToPersonal(): boolean {
+    return typeof this.host.platform.copySkillToPersonal === "function";
+  }
+
+  /** Ask the Mini shell to open its explicit review dialog to save a personal copy of a team skill. */
+  async copyToPersonal(skill: SkillInfo, loaded?: SkillBody): Promise<void> {
+    if (!skill.source.startsWith("team:") || !this.host.platform.copySkillToPersonal) return;
+    if (this.busy()) return;
+    let body = loaded;
+    if (!body) {
+      if (!this.host.platform.peekSkill) {
+        this.patch({ error: `Could not open /${skill.name} to copy it.` });
+        return;
+      }
+      body = await this.host.platform.peekSkill(skill.id, this.host.context()).catch(() => undefined);
+    }
+    if (this.host.isDisposed()) return;
+    if (!body) {
+      this.patch({ error: `Could not open /${skill.name} to copy it.` });
+      return;
+    }
+    this.host.platform.copySkillToPersonal({
+      name: body.name,
+      description: body.description || skill.description,
+      body: body.body,
+      from: sourceLabel(skill.source, skill.scope),
+    });
   }
 }

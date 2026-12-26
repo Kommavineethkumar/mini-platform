@@ -96,8 +96,10 @@ import { kickSheet } from "../state/kickOffStore";
 import { weekSheet } from "../state/weekRecapStore";
 import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
+import { copySkillRequest } from "../state/skillCopy";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
+const CopySkillToPersonal = lazyComponent(() => import("./CopySkillToPersonal").then((m) => m.CopySkillToPersonal));
 const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
 const SpaceDialogs = lazyComponent(() => import("./sidebar/SpaceDialogs").then((m) => m.SpaceDialogs));
 const WidgetChoices = lazyComponent(() => import("./WidgetChoices").then((m) => m.WidgetChoices));
@@ -292,6 +294,7 @@ export function Overlays() {
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />
+      {copySkillRequest.value && <CopySkillToPersonal key={copySkillRequest.value.name} request={copySkillRequest.value} />}
       {appReview.value && <AppReview />}
       <QuickStyleMount />
       <PastedHandMount />

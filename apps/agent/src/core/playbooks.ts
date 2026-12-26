@@ -146,7 +146,7 @@ export function schemaHash(schema: unknown): string {
 type Method = Pick<PlaybookRevision, "title" | "summary" | "steps" | "params" | "tools" | "reviewPoints" | "outcome" | "sharedAction">;
 
 /** The content a revision's hash covers: the method, not who published it or when. */
-function methodHash(m: Method): string {
+export function methodHash(m: Method): string {
   return schemaHash({ title: m.title, summary: m.summary, steps: m.steps, params: m.params, tools: m.tools,
     reviewPoints: m.reviewPoints, outcome: m.outcome, sharedAction: m.sharedAction });
 }

@@ -1432,6 +1432,8 @@ export interface AgentPlatform {
   canSaveSkills?(): Promise<boolean>;
   /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
   saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string; hash?: string }>;
+  /** Ask the Mini shell to open its explicit review dialog to copy a team skill into Personal (`POST /api/v1/skills/personal`). */
+  copySkillToPersonal?(skill: { name: string; description: string; body: string; from?: string }): void;
   /**
    * Change the description and steps of a skill the person has saved; for a starter skill, save their own copy that wins its
    * name. `copied` says which. Rejects with the host's refusal (see `saveRefusal`).

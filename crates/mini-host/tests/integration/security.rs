@@ -2804,3 +2804,96 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn skills_personal_is_shell_only_local_only_and_never_leaks_body() {
+    let t = start_with(false, |profile| {
+        let s = mini_store::Store::open(&profile.join("mini.db")).unwrap();
+        s.account_upsert(&mini_store::AccountRow {
+            id: "acct_team".into(),
+            portal_url: "https://portal.example".into(),
+            user: json!({ "id": "u_1", "email": "a@example.com", "name": "A" }),
+            me: json!({ "orgs": [{ "id": "org_acme", "name": "Acme", "role": "member", "workspaces": [
+                { "id": "ws_team", "name": "Engineering", "role": "member", "projects": [] }
+            ] }] }),
+            status: "online".into(),
+            token_item: None,
+            created_at: now_ms(),
+            updated_at: now_ms(),
+        })
+        .unwrap();
+    })
+    .await;
+    // Switch active context to the org workspace: shell-mediated copy must still save into Personal,
+    // while apps, agent runs, CLI, external agents, and remote/relay sessions are all refused.
+    let (st, _) = t
+        .put(
+            "/api/v1/contexts/active",
+            &t.shell,
+            json!({ "account": "acct_team", "org": "org_acme", "workspace": "acct_team/ws_team" }),
+        )
+        .await;
+    assert_eq!(st, 200);
+
+    let payload = json!({
+        "name": "release-notes",
+        "description": "SecretDescriptionMarker for release notes",
+        "body": "1. SecretBodyMarker gather changes.\n2. Write summary."
+    });
+
+    // Refusal tests: app token, agent run token, external MCP token, CLI token, anonymous, and remote/relay shell session.
+    let app_pkg = pkg(&t.pkgs, "plain_skill_caller", manifest("dev.test.caller", "test", json!([]), json!([])));
+    t.install(&app_pkg, &[]).await;
+    let app_tok = t.app_token("dev.test.caller").await;
+    let run_tok = t.token_like(mini_store::TokenKind::AgentRun, Some("dev.mini.agent"), json!({ "runId": "r1" }));
+    let cli_tok = t.token_like(mini_store::TokenKind::Cli, None, json!({}));
+    let ext_tok = t.external_token("ExternalAgent").await;
+    let relay_shell = t.token_like(
+        mini_store::TokenKind::Shell,
+        None,
+        json!({ "relay": true, "relayScope": "full", "relaySession": "sess_remote", "relayEpoch": 0 }),
+    );
+    for (label, tok) in [
+        ("app", Some(app_tok)),
+        ("agent_run", Some(run_tok)),
+        ("cli", Some(cli_tok)),
+        ("external", Some(ext_tok)),
+        ("anon", None),
+    ] {
+        let (st, e) = call_h("POST", t.url("/api/v1/skills/personal"), tok, Some(payload.clone()), vec![]).await;
+        assert!(matches!(st, 401 | 403), "{label} must be refused: {st} {e}");
+    }
+    let (st, e) = t.post("/api/v1/skills/personal", &relay_shell, payload.clone()).await;
+    assert_eq!(st, 403, "relay shell must be refused: {e}");
+    assert_eq!(e["error"]["detail"]["reason"].as_str(), Some("remote_session"), "{e}");
+    assert!(!t._dir.path().join("profile/skills").exists(), "nothing written by refused callers");
+
+    // Local shell succeeds even while active context is an org workspace.
+    let (st, saved) = t.post("/api/v1/skills/personal", &t.shell, payload.clone()).await;
+    assert_eq!(st, 200, "{saved}");
+    assert_eq!(saved["id"], "profile:release-notes");
+    assert_eq!(saved["name"], "release-notes");
+    assert_eq!(saved["source"], "profile");
+    let skill_md = std::fs::read_to_string(t._dir.path().join("profile/skills/release-notes/SKILL.md")).unwrap();
+    assert!(skill_md.contains("SecretBodyMarker"));
+
+    // Duplicate name is refused with 409 conflict (never overwrites).
+    let (st, dup) = t.post("/api/v1/skills/personal", &t.shell, payload.clone()).await;
+    assert_eq!(st, 409, "{dup}");
+    assert_eq!(dup["error"]["detail"]["reason"].as_str(), Some("name_taken"), "{dup}");
+
+    // Bad input is refused with 400.
+    let (st, bad) = t
+        .post("/api/v1/skills/personal", &t.shell, json!({ "name": "../escape", "description": "desc", "body": "steps" }))
+        .await;
+    assert_eq!(st, 400, "{bad}");
+
+    // Activity log records the copy without ever storing description or body.
+    let (st, log) = t.get("/api/v1/activity?limit=50", &t.shell).await;
+    assert_eq!(st, 200, "{log}");
+    let serialized = serde_json::to_string(&log).unwrap();
+    assert!(serialized.contains("skills.personal.save"), "copy should be logged: {serialized}");
+    assert!(!serialized.contains("SecretDescriptionMarker"), "description must never appear in activity log");
+    assert!(!serialized.contains("SecretBodyMarker"), "body must never appear in activity log");
+
+    t.host.stop().await.unwrap();
+}

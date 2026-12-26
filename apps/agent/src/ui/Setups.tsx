@@ -15,6 +15,7 @@ import { ScopePicker } from "./bots/ScopePicker";
 import { IMODE_INFO, MODE_INFO, displayModelName, modelLabel } from "./Composer";
 import type { Controller, UiState } from "./controller";
 import { EFFORT_INFO } from "./effort";
+import { saveBlob } from "./keepFile";
 import { WorkEditor } from "./work/WorkEditor";
 
 /** A setup in one line: only what it sets, in the words the message box uses. */
@@ -46,6 +47,7 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
   const [work, setWork] = useState<SetupWork | undefined>(edit.work);
   const own = isOwnId(edit.id), changed = own && !edit.work?.own;
   const [asking, setAsking] = useState(false);
+  const [exportNote, setExportNote] = useState<string>();
   /** A limit that cannot be read: the words, and the box they are about. */
   const [refused, setRefused] = useState<{ box: "steps" | "cost" | "work"; text: string }>();
   const { saving, error } = s.setupsSheet;
@@ -60,6 +62,29 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
     if (work && !(specOf(work).about.trim() && specOf(work).method.trim())) { setRefused({ box: "work", text: "Say what it is for and how to work, or take the way of working out." }); return; }
     setRefused(undefined);
     void c.setups.save({ name: name.current?.value ?? "", maxSteps: most.value, costBudgetUsd: spend.value, apps, ...(work ? { work } : edit.work ? { work: null } : {}) });
+  };
+  const doExport = () => {
+    if (saving || !c.setups.exportFile) return;
+    const most = readLimit("steps", steps.current?.value ?? ""), spend = readLimit("cost", cost.current?.value ?? "");
+    if (!most.ok) { setRefused({ box: "steps", text: most.message }); steps.current?.focus(); return; }
+    if (!spend.ok) { setRefused({ box: "cost", text: spend.message }); cost.current?.focus(); return; }
+    const snapshot: Setup = {
+      ...edit,
+      name: (name.current?.value ?? edit.name).trim() || edit.name,
+      ...(most.value !== undefined ? { maxSteps: most.value } : { maxSteps: undefined }),
+      ...(spend.value !== undefined ? { costBudgetUsd: spend.value } : { costBudgetUsd: undefined }),
+      ...(apps.length ? { apps } : { apps: undefined }),
+      ...(work ? { work } : { work: undefined }),
+    };
+    const out = c.setups.exportFile(snapshot);
+    if (!out.ok) { setRefused({ box: "work", text: out.message }); setExportNote(undefined); return; }
+    setRefused(undefined);
+    if (saveBlob(out.name, out.text, "application/json;charset=utf-8")) {
+      const leftNote = out.left.length ? ` Left out: ${out.left.join(" ")}` : "";
+      setExportNote(`Exported ${out.name}.${leftNote}`);
+    } else {
+      setRefused({ box: "work", text: "Could not download the setup file." });
+    }
   };
   const small = { fontSize: "var(--fs-sm)" };
   const wrong = (box: "steps" | "cost") => (refused?.box === box ? { "aria-invalid": true, "aria-describedby": `${id}-wrong` } : {});
@@ -94,14 +119,67 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It can still read in every app you have allowed.</div>
         </div>
       </details>
+      {exportNote && <div class="muted" role="status" style={small}>{exportNote}</div>}
       {(refused || error) && <ErrorNote id={`${id}-wrong`} error={refused?.text || error} />}
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         {!isNew && (!own || changed) && (asking
           ? <><span style={small}>{own ? `Go back to Mini's ${edit.name}? Your changes to it go.` : `Delete ${edit.name}?`}</span><Button size="sm" disabled={saving} onClick={() => setAsking(false)}>Keep it</Button><Button size="sm" kind="danger" disabled={saving} onClick={() => void c.setups.remove(edit.id)}>{own ? "Go back" : "Delete"}</Button></>
           : <Button size="sm" kind="ghost" disabled={saving} onClick={() => setAsking(true)}>{own ? "Go back to Mini's…" : "Delete…"}</Button>)}
+        {!asking && typeof c.setups.exportFile === "function" && <Button size="sm" kind="ghost" disabled={saving} onClick={doExport}>Export</Button>}
         <span style={{ flex: 1 }} />
         <Button size="sm" disabled={saving} onClick={() => c.setups.cancelEdit()}>Cancel</Button>
         <Button size="sm" kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : isNew ? "Save and use" : "Save"}</Button>
+      </div>
+    </form>
+  );
+}
+
+function SetupImportReview({ c, s, importing }: { c: Controller; s: UiState; importing: NonNullable<UiState["setupsSheet"]["importing"]> }) {
+  const id = useFieldId("setup-import");
+  const nameRef = useRef<HTMLInputElement>(null);
+  const { saving, error } = s.setupsSheet;
+  const spec = importing.setup.work ? specOf(importing.setup.work) : undefined;
+  useEffect(() => { nameRef.current?.focus(); }, []);
+  const submit = (e: Event) => {
+    e.preventDefault();
+    if (!saving) void c.setups.confirmImport(nameRef.current?.value ?? importing.setup.name);
+  };
+  return (
+    <form class="mini-settle-sm" aria-label="Import Agent setup" onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+      <div style={{ fontWeight: "var(--fw-semibold)" }} role="status">Import this setup?</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>From {importing.fileName}. Review it first; an imported setup never grants permissions.</div>
+      <div>
+        <label class="lbl" for={id}>Name</label>
+        <input ref={nameRef} id={id} class="inp" defaultValue={importing.setup.name} maxLength={SETUP_LIMITS.name} disabled={saving} autocomplete="off" />
+      </div>
+      <div style={{ fontSize: "var(--fs-sm)" }}>
+        <div class="muted">Summary</div>
+        <div>{setupWords({ id: "preview", ...importing.setup }, s) || "Uses your chat’s current choices"}</div>
+      </div>
+      {spec && (
+        <div style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+          <div class="muted">How the Agent works</div>
+          <pre class="inp" style={{ margin: 0, whiteSpace: "pre-wrap", maxHeight: 160, overflowY: "auto", fontFamily: "inherit" }}>{spec.method}</pre>
+          {spec.stages && spec.stages.length > 0 && (
+            <div class="muted">Stages: {spec.stages.map((st) => st.label).join(" → ")}</div>
+          )}
+          {spec.controls && spec.controls.length > 0 && (
+            <div class="muted">Controls: {spec.controls.map((ct) => ct.label).join(", ")}</div>
+          )}
+          {importing.setup.work?.kit && (
+            <div class="muted">Board kit: {importing.setup.work.kit.name}</div>
+          )}
+        </div>
+      )}
+      {importing.notes.length > 0 && (
+        <ul class="muted" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
+          {importing.notes.map((n, i) => <li key={i}>{n}</li>)}
+        </ul>
+      )}
+      {error && <ErrorNote error={error} />}
+      <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
+        <Button size="sm" disabled={saving} onClick={() => c.setups.cancelImport()}>Cancel</Button>
+        <Button size="sm" kind="primary" type="submit" disabled={saving}>{saving ? "Importing…" : "Import setup"}</Button>
       </div>
     </form>
   );
@@ -114,12 +192,23 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
   const used = s.setup;
   const orphan = used && !s.setups.some((x) => x.id === used.id) && !isOwnId(used.id) ? used : undefined;
   const mine = s.setups, minis = (c.setups.all?.() ?? []).filter((x) => !mine.includes(x));
-  // The kit keeps the handler it was first given, so it reads the live state: Escape leaves the editor first.
-  const close = () => { if (c.state.setupsSheet.edit) c.setups.cancelEdit(); else c.setups.close(); };
+  const picker = useRef<HTMLInputElement>(null);
+  // The kit keeps the handler it was first given, so it reads the live state: Escape leaves the editor or import review first.
+  const close = () => {
+    if (c.state.setupsSheet.importing) c.setups.cancelImport();
+    else if (c.state.setupsSheet.edit) c.setups.cancelEdit();
+    else c.setups.close();
+  };
   // The list and the editor take turns in the sheet: back from the editor, the list settles in as the editor did.
   const body = useRef<HTMLUListElement>(null);
-  useActedSettle(body, sheet.edit ? sheet.edit.id || "new" : "list");
+  useActedSettle(body, sheet.edit ? sheet.edit.id || "new" : sheet.importing ? "import" : "list");
   const use = (id: string | undefined) => { void c.setups.choose(id).then((ok) => { if (ok) c.setups.close(); }); };
+  const onPickFile = (file: File) => {
+    void file.text().then(
+      (text) => c.setups.beginImport?.(text, file.name),
+      () => c.setups.beginImport?.("", file.name),
+    );
+  };
   const row = (x: Setup, deleted = false) => {
     const current = s.setup?.id === x.id;
     return (
@@ -139,11 +228,21 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
   };
   return (
     <Sheet title="Setups" sub="How the Agent works on one kind of task. A setup stays with the chat you use it in." width={520} onClose={close} label="Setups"
-      footer={sheet.edit ? undefined : <>
+      footer={sheet.edit || sheet.importing ? undefined : <>
+        {typeof c.setups.beginImport === "function" && <>
+          <input ref={picker} type="file" accept=".mini-setup.json,.json,application/json" hidden aria-hidden="true" tabIndex={-1} onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) onPickFile(file);
+          }} />
+          <Button size="sm" kind="ghost" disabled={!!sheet.saving} onClick={() => picker.current?.click()}>Import…</Button>
+        </>}
         {s.actions.some((a) => a.id === "builder.apps.list.v1") && <Button size="sm" kind="ghost" title="An app of your own that is the Agent's screen for one kind of work" onClick={() => c.setups.makeInBuilder()}>Make one in Builder…</Button>}
         <Button size="sm" kind={s.setups.length ? undefined : "primary"} onClick={() => c.setups.startNew()}>Save this chat's choices…</Button>
       </>}>
-      {sheet.edit
+      {sheet.importing
+        ? <SetupImportReview key={sheet.importing.fileName} c={c} s={s} importing={sheet.importing} />
+        : sheet.edit
         ? <SetupEditor key={sheet.edit.id || "new"} c={c} s={s} edit={sheet.edit} isNew={!!sheet.isNew} />
         : <>
           {sheet.notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{sheet.notice}</div>}

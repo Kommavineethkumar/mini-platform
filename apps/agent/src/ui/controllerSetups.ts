@@ -2,6 +2,7 @@
 // A setup belongs to the chat it was picked in. Opening another chat, or a new one, brings back the choices from before, so a
 // model or a looser mode picked for one kind of work never follows the person into the next chat.
 import { SETUPS_KEY, SETUP_LIMITS, readSetups, setupName, type Setup } from "../core/setups";
+import { makeSetupFile, parseSetupFile, type ExportSetupResult } from "../core/setupFile";
 import { isOwnId, specOf, withOwn } from "../core/harness/builtin";
 import { offeredSetup, setupOffers } from "../core/harness/app";
 import type { HarnessStart, SetupWork, WorkSpec } from "../core/harness/types";
@@ -212,6 +213,52 @@ export class SetupActions {
       this.patch({ saving: false, edit: undefined, isNew: undefined, notice: isOwnId(id) ? `${setup.name} is as it came with Mini again.` : `${setup.name} deleted. Chats that use it keep its limits.` });
     } catch (e) {
       this.patch({ saving: false, error: `Could not delete this setup: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+
+  /** Build a standalone `.mini-setup.json` file for a saved, app-brought, or Mini setup. */
+  exportFile(setupOrId: string | Setup): ExportSetupResult {
+    const target = typeof setupOrId === "string" ? this.all().find((x) => x.id === setupOrId) : setupOrId;
+    if (!target) return { ok: false, message: "That setup could not be found." };
+    return makeSetupFile(target);
+  }
+
+  /** Parse a picked `.mini-setup.json` file and open the review screen before saving anything. */
+  beginImport(text: string, fileName: string): void {
+    if (this.host.getState().setupsSheet.saving) return;
+    const parsed = parseSetupFile(text);
+    if (!parsed.ok) {
+      this.patch({ importing: undefined, error: parsed.message, notice: undefined });
+      return;
+    }
+    this.patch({ edit: undefined, isNew: undefined, importing: { setup: parsed.setup, notes: parsed.notes, fileName }, error: undefined, notice: undefined });
+  }
+
+  cancelImport(): void {
+    if (!this.host.getState().setupsSheet.saving) this.patch({ importing: undefined, error: undefined });
+  }
+
+  /** Save a reviewed imported setup under `nameInput`, refusing clashes and limits cleanly. */
+  async confirmImport(nameInput: string): Promise<void> {
+    const { importing, saving } = this.host.getState().setupsSheet;
+    if (!importing || saving) return;
+    const name = setupName(nameInput);
+    if (!name) { this.patch({ error: "Give the setup a name." }); return; }
+    const setup: Setup = { ...importing.setup, id: this.host.newId(), name };
+    const clash = (list: Setup[]) => list.some((x) => x.name.toLowerCase() === name.toLowerCase());
+    this.patch({ saving: true, error: undefined });
+    try {
+      let refused = "";
+      await this.write((list) => {
+        if (clash(list)) refused = `You already have a setup called ${name}. Choose another name.`;
+        else if (list.length >= SETUP_LIMITS.count) refused = `You can keep ${SETUP_LIMITS.count} setups. Delete one first.`;
+        return refused ? list : [...list, setup];
+      });
+      if (this.host.isDisposed()) return;
+      if (refused) { this.patch({ saving: false, error: refused }); return; }
+      this.patch({ saving: false, importing: undefined, error: undefined, notice: `${name} imported.` });
+    } catch (e) {
+      if (!this.host.isDisposed()) this.patch({ saving: false, error: `Could not import this setup: ${e instanceof Error ? e.message : String(e)}` });
     }
   }
 

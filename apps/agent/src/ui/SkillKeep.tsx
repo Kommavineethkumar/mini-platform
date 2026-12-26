@@ -33,6 +33,9 @@ export function SkillMore({ c, skill, origin, disabled }: { c: Controller; skill
         <Popover x={at.x} y={at.y} width={MENU_WIDTH} label={`More for /${skill.name}`} onClose={close}>
           {origin ? <MenuItem icon="edit" onClick={pick(() => void c.openSkillEdit(skill.name))}>Edit</MenuItem>
             : <MenuItem icon="book" onClick={pick(() => void c.skillKeep.open(skill.id))}>Read</MenuItem>}
+          {skill.source.startsWith("team:") && c.skillKeep?.canCopyToPersonal?.() && (
+            <MenuItem icon="copy" onClick={pick(() => void c.skillKeep.copyToPersonal(skill))}>Copy to Personal…</MenuItem>
+          )}
           <MenuItem icon="minus" onClick={pick(() => void c.skillKeep.setOff(skill.id, true))}>Turn off</MenuItem>
           {origin === "copy" && <MenuItem icon="history" onClick={pick(() => c.askResetSkill(skill.name))}>Reset to original</MenuItem>}
           {origin === "own" && <MenuItem icon="trash" danger onClick={pick(() => c.skillKeep.askRemove(skill.name))}>Remove…</MenuItem>}
@@ -57,8 +60,11 @@ export function SkillReader({ c, read, skill }: { c: Controller; read: NonNullab
         <textarea class="inp skill-steps" readOnly rows={10} aria-label={`What /${read.name} tells the Agent`} value={shown.body} />
         <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>A skill guides the Agent. It never gives it more access than the chat has.</div>
       </>}
-      <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button size="sm" disabled={read.working} onClick={() => c.skillKeep.close()}>{waits ? "Not now" : "Close"}</Button>
+        {skill.source.startsWith("team:") && shown && c.skillKeep?.canCopyToPersonal?.() && (
+          <Button size="sm" kind="ghost" disabled={read.working} onClick={() => void c.skillKeep.copyToPersonal(skill, shown)}>Copy to Personal…</Button>
+        )}
         {waits && shown && <Button size="sm" disabled={read.working} onClick={() => void c.skillKeep.setOff(skill.id, true)}>Keep it off</Button>}
         {waits && shown && <Button size="sm" kind="primary" disabled={read.working} onClick={() => void c.skillKeep.allow()}>{read.working ? "Turning on…" : "Use this skill"}</Button>}
       </div>

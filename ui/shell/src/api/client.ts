@@ -813,6 +813,9 @@ export const api = {
     .then((a) => { noteActionNames(a?.actionNames); return a?.storage && a.storageBytes === undefined ? { ...a, storageBytes: a.storage.bytes } : a; }),
   /** Editable Builder source bundled with an installed app (`builder-source.json`). Shell-only. */
   appSource: (id: string) => req<{ source: unknown }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
+  /** Shell-mediated save of a personal skill copy (e.g. from a team skill). Local shell only. */
+  savePersonalSkill: (body: { name: string; description: string; body: string }) =>
+    req<{ id: string; name: string; description: string; source: string; bytes: number; hash?: string }>("POST", "/api/v1/skills/personal", body),
   /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
   programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),

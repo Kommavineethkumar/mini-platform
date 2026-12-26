@@ -143,6 +143,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/servers/{name}/disable", post(mcp_disable))
         .route("/skills", get(list_skills))
         .route("/skills/read", get(read_skill))
+        .route("/skills/personal", post(save_personal_skill))
         .route("/intents", get(list_intents))
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
@@ -2182,6 +2183,39 @@ async fn read_skill(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Jso
         Ok(crate::skills::read_json(&s, &ctx, q.get("id").map(String::as_str).unwrap_or(""))?)
     })
     .await?)
+}
+
+/// Shell-mediated save of a personal skill copy (e.g. copying a team skill to Personal while in an org context).
+/// Refuses non-shell callers (apps, runs, CLI, external agents) and remote/relay sessions. Never logs description or body.
+async fn save_personal_skill(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    if c.relay_session.is_some() {
+        return Err(ApiError(
+            MiniError::forbidden("A skill can only be saved on the computer itself.")
+                .with_detail(json!({ "reason": "remote_session" })),
+        ));
+    }
+    let name = b.get("name").and_then(Value::as_str).map(str::to_string).ok_or_else(|| err(ErrorCode::InvalidInput, "name is required."))?;
+    let description = b.get("description").and_then(Value::as_str).map(str::to_string).ok_or_else(|| err(ErrorCode::InvalidInput, "description is required."))?;
+    let body = b.get("body").and_then(Value::as_str).map(str::to_string).ok_or_else(|| err(ErrorCode::InvalidInput, "body is required."))?;
+    let logged_name = if crate::skills::valid_name(&name) { name.clone() } else { "skill".into() };
+    let state_for_log = s.clone();
+    let res = off_worker(move || Ok(crate::skills::save_personal(&s, &name, &description, &body)?)).await;
+    let ok_flag = res.is_ok();
+    state_for_log.activity(mini_contract::ActivityEvent {
+        id: new_id("act"),
+        at: now_ms(),
+        actor: Actor::User,
+        app_id: None,
+        kind: "skill.copy".into(),
+        action: Some("skills.personal.save".into()),
+        summary: if ok_flag { format!("Copied skill /{logged_name} to Personal") } else { format!("Could not copy skill /{logged_name} to Personal") },
+        result: if ok_flag { "ok".into() } else { "error".into() },
+        detail: json!({ "name": logged_name }),
+        task: None,
+        context: None,
+    });
+    ok(res?)
 }
 
 fn skills_access(s: &S, c: &Caller) -> Result<(), ApiError> {

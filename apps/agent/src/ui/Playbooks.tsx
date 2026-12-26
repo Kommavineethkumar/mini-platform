@@ -11,8 +11,9 @@ import "./playbooks.css";
 import { useKeepFocusNear } from "./keyFocus";
 import { useActedSettle, useRoom } from "./motion";
 import { useSlashFind } from "./slashFind";
+import { saveBlob } from "./keepFile";
 import type { Mini } from "@mini/sdk";
-import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
+import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PlaybookStep, type PreparedPlaybookRun } from "../core/playbooks";
 import type { PlaybookRef, Run, SideEffect } from "../core/types";
 import { PlaybookActions, type PlaybookPortalTarget, type PlaybookShareReview, type PortalPlaybookEntry,
   type PortalPlaybookSuccessor, type PortalSuccessorReview, type SharedPlaybookSelection, type ReviewedSharedAction, type SharedActionOption, type SharedActionOptionPage, type SharedActionCursor } from "./controllerPlaybooks";
@@ -120,12 +121,20 @@ export function PlaybooksPage({ c, onOpenChat }: { c: PlaybookHost; onOpenChat?:
 
 function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () => void }) {
   const who = c.playbooks.who();
+  const canPublish = c.playbooks.canPublish(who);
   const [list, setList] = useState<PlaybookIndex[] | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
   const [picked, setPicked] = useState<PlaybookIndex | undefined>();
+  const [importing, setImporting] = useState<{ draft: PlaybookDraft; warnings: string[]; fileName: string } | undefined>();
+  const [importTitle, setImportTitle] = useState("");
+  const [importRepin, setImportRepin] = useState(true);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState<string | undefined>();
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState<"newest" | "name">("newest");
+  const importPicker = useRef<HTMLInputElement>(null);
   useSlashFind("Find a playbook");
   const shownList = useRef<HTMLUListElement>(null);
   useListMotion(shownList, shownPlaybooks(list ?? [], query, order).map((p) => p.id), { view: query });
@@ -144,18 +153,81 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
     return () => { live = false; };
   }, [c, attempt]);
 
+  const onPickImport = (file: File) => {
+    setNotice(undefined);
+    setImportError(undefined);
+    void file.text().then((text) => {
+      const parsed = c.playbooks.parseImportFile(text);
+      if (!parsed.ok) {
+        setImporting(undefined);
+        setImportError(parsed.message);
+        return;
+      }
+      setImporting({ draft: parsed.draft, warnings: parsed.warnings, fileName: file.name });
+      setImportTitle(parsed.draft.title);
+      setImportRepin(true);
+    }, () => {
+      setImporting(undefined);
+      setImportError("Could not read that file.");
+    });
+  };
+
+  const confirmImport = async () => {
+    if (!importing || importBusy) return;
+    setImportBusy(true);
+    setImportError(undefined);
+    try {
+      const saved = await c.playbooks.importDraft(importing.draft, { title: importTitle, repinTools: importRepin });
+      setImporting(undefined);
+      setNotice(`Imported “${saved.title}” into this project.`);
+      setAttempt((a) => a + 1);
+    } catch (e) {
+      setImportError(msg(e));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
   if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks are for projects"
     sub="A playbook is a way of working saved from a finished chat, so the next one can follow the same steps. Switch to a project to save or run one."
     action={onOpenChat && <Button onClick={onOpenChat}>Back to chat</Button>} /></div>;
-  if (picked) return <div ref={pageRef} class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
+  if (picked) return <div ref={pageRef} class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} onForked={(forked) => {
+    setPicked(undefined);
+    setNotice(`Forked “${forked.title}” into this project.`);
+    setAttempt((a) => a + 1);
+  }} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
     <div ref={pageRef} class="pb-page">
-      <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
+      <Section
+        title="Playbooks"
+        sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}
+      >
+        {notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{notice}</div>}
+        {importError && <ErrorNote error={importError} />}
+        {importing && (
+          <fieldset class="pb-flow pb-preview" aria-label="Import playbook">
+            <p style={{ margin: 0 }}><strong>Import playbook from {importing.fileName}?</strong></p>
+            <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>Review the steps first. Importing never grants tool permissions.</p>
+            <Field label="Title" value={importTitle} disabled={importBusy} onInput={setImportTitle} />
+            {importing.draft.summary && <p style={{ margin: 0 }}>{importing.draft.summary}</p>}
+            <ol class="pb-steps">
+              {importing.draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}
+            </ol>
+            {importing.draft.tools.length > 0 && (
+              <Checkbox checked={importRepin} disabled={importBusy} onChange={setImportRepin} label="Refresh pinned tool contracts for my installed apps" />
+            )}
+            {importing.warnings.map((w, i) => <p key={i} class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{w}</p>)}
+            <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+              <Button size="sm" disabled={importBusy} onClick={() => { setImporting(undefined); setImportError(undefined); }}>Cancel</Button>
+              <Button size="sm" kind="primary" disabled={importBusy} onClick={() => void confirmImport()}>{importBusy ? "Importing…" : "Import playbook"}</Button>
+            </div>
+          </fieldset>
+        )}
         {error ? <>
           <ErrorNote error={error} />
           <Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry playbooks</Button>
         </> : list === undefined ? <Spinner /> : list.length === 0 ? (
-          <Empty icon="book" title="No playbooks yet" sub={c.playbooks.canPublish(who) ? "Open a finished run and choose Save as playbook." : "Someone who can publish in this project can save a finished run as one."} />
+          <Empty icon="book" title="No playbooks yet" sub={canPublish ? "Open a finished run and choose Save as playbook, or import a playbook file." : "Someone who can publish in this project can save a finished run as one."} />
         ) : (<>
           {list.length > 1 && <div class="pb-find">
             <Field value={query} onInput={setQuery} icon="search" placeholder="Find a playbook" ariaLabel="Find a playbook" trailing={query ? undefined : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
@@ -179,21 +251,34 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
           </ul>
           )}
         </>)}
+        {canPublish && !importing && (
+          <div class="pb-flow">
+            <input ref={importPicker} type="file" accept=".mini-playbook.json,.json,application/json" hidden aria-hidden="true" tabIndex={-1} onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (file) onPickImport(file);
+            }} />
+            <Button size="sm" kind="ghost" disabled={importBusy} onClick={() => importPicker.current?.click()}>Import playbook file…</Button>
+          </div>
+        )}
       </Section>
       <PendingPortalPublication c={c} />
       <PendingFixtureChecks c={c} />
-      <PortalPlaybookLibrary c={c} onStarted={onOpenChat} />
+      <PortalPlaybookLibrary c={c} onStarted={onOpenChat} onForked={(forked) => {
+        setNotice(`Forked “${forked.title}” into this project.`);
+        setAttempt((a) => a + 1);
+      }} />
     </div>
   );
 }
 
-function PortalPlaybookLibrary({ c, onStarted }: { c: PlaybookUi; onStarted?: (() => void) | undefined }) {
+function PortalPlaybookLibrary({ c, onStarted, onForked }: { c: PlaybookUi; onStarted?: (() => void) | undefined; onForked?: ((rev: PlaybookRevision) => void) | undefined }) {
   const target = c.playbooks.portalTarget(false);
   return target ? <PortalLibraryViews key={JSON.stringify([target.key, target.account, target.projectId, target.author])}
-    c={c} target={target} onStarted={onStarted} /> : null;
+    c={c} target={target} onStarted={onStarted} onForked={onForked} /> : null;
 }
 
-type PortalLibraryProps = { c: PlaybookUi; target: PlaybookPortalTarget; onStarted?: (() => void) | undefined };
+type PortalLibraryProps = { c: PlaybookUi; target: PlaybookPortalTarget; onStarted?: (() => void) | undefined; onForked?: ((rev: PlaybookRevision) => void) | undefined };
 
 function PortalLibraryViews(props: PortalLibraryProps) {
   const [archiveSelected, setArchiveSelected] = useState(false);
@@ -203,7 +288,7 @@ function PortalLibraryViews(props: PortalLibraryProps) {
     switchView={canPublish ? () => setArchiveSelected(!archive) : undefined} />;
 }
 
-function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: PortalLibraryProps & {
+function PortalProjectLibrary({ c, target, onStarted, onForked, archive, switchView }: PortalLibraryProps & {
   archive: boolean; switchView: (() => void) | undefined;
 }) {
   const [library, setLibrary] = useState<Awaited<ReturnType<PlaybookActions["listPortalPlaybooks"]>>>();
@@ -504,6 +589,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {adopting && <PlaybookRunForm c={c} shared={adopting}
           index={{ projectId: adopting.entry.projectId, id: adopting.entry.playbookId, title: adopting.entry.title,
             latest: adopting.entry.revision, updatedAt: 0 }} onBack={() => setAdopting(undefined)}
+          {...(onForked ? { onForked: (f) => { setAdopting(undefined); onForked(f); } } : {})}
           {...(onStarted ? { onStarted } : {})} />}
       </>}
       {retirementMessage && <p role="status">{retirementMessage}</p>}
@@ -604,10 +690,12 @@ function SuccessorNotice({ successor }: { successor?: PortalPlaybookSuccessor | 
   </section>;
 }
 
-export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
+export function PlaybookRunForm({ c, index, onBack, onStarted, onForked, shared }: {
   c: PlaybookUi; index: PlaybookIndex; onBack?: () => void; onStarted?: (convId: string) => void;
+  onForked?: (rev: PlaybookRevision) => void;
   shared?: SharedPlaybookSelection;
 }) {
+  const canPublish = c.playbooks.canPublish(c.playbooks.who());
   const [revision, setRevision] = useState(index.latest);
   const [readAttempt, setReadAttempt] = useState(0);
   const [rev, setRev] = useState<PlaybookRevision | undefined>();
@@ -615,6 +703,15 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
   const [problems, setProblems] = useState<PlaybookProblem[]>([]);
   const [ready, setReady] = useState<PreparedPlaybookRun | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [shareNote, setShareNote] = useState<string | undefined>();
+  const [forking, setForking] = useState(false);
+  const [forkTitle, setForkTitle] = useState("");
+  const [forkSummary, setForkSummary] = useState("");
+  const [forkOutcome, setForkOutcome] = useState("");
+  const [forkSteps, setForkSteps] = useState<PlaybookStep[]>([]);
+  const [forkRepin, setForkRepin] = useState(true);
+  const [forkBusy, setForkBusy] = useState(false);
+  const [forkError, setForkError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   // What Check found comes in over the button, which makes room for it.
   const room = useRoom(ready ? "ready" : "");
@@ -628,7 +725,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
 
   useEffect(() => {
     let live = true;
-    setRev(undefined); setReady(undefined); setProblems([]); setError(undefined);
+    setRev(undefined); setReady(undefined); setProblems([]); setError(undefined); setShareNote(undefined); setForking(false);
     const read = shared ? c.playbooks.loadPortalForCheck(shared.target, shared.entry, shared.recommendedFrom) : c.playbooks.load(index.id, revision);
     read.then((r) => { if (live && inScope()) { setRev(r); setInputs(initialInputs(r)); } }, (e) => {
       if (live && inScope()) setError(msg(e) || "Could not read this playbook revision.");
@@ -683,6 +780,55 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
     } finally { starting.current = false; setBusy(false); }
   };
 
+  const exportPlaybook = () => {
+    if (!rev) return;
+    setError(undefined);
+    setShareNote(undefined);
+    const out = c.playbooks.exportRevision(rev);
+    if (!out.ok) { setError(out.message); return; }
+    if (saveBlob(out.name, out.text, "application/json;charset=utf-8")) {
+      setShareNote(`Exported ${out.name}.`);
+    } else {
+      setError("Could not download the playbook file.");
+    }
+  };
+
+  const openFork = () => {
+    if (!rev) return;
+    setForkTitle(`${rev.title} (copy)`);
+    setForkSummary(rev.summary);
+    setForkOutcome(rev.outcome);
+    setForkSteps(rev.steps.map((s) => ({ ...s })));
+    setForkRepin(true);
+    setForkError(undefined);
+    setShareNote(undefined);
+    setForking(true);
+  };
+
+  const saveFork = async () => {
+    if (!rev || forkBusy) return;
+    if (!inScope()) { setForkError("The project changed. Open a playbook in the current project."); return; }
+    setForkBusy(true);
+    setForkError(undefined);
+    try {
+      const saved = await c.playbooks.fork(rev, {
+        title: forkTitle,
+        summary: forkSummary,
+        outcome: forkOutcome,
+        steps: forkSteps,
+        repinTools: forkRepin,
+      });
+      if (!active.current) return;
+      setForking(false);
+      setShareNote(`Forked as “${saved.title}”.`);
+      onForked?.(saved);
+    } catch (e) {
+      if (active.current) setForkError(msg(e));
+    } finally {
+      if (active.current) setForkBusy(false);
+    }
+  };
+
   const revisions = shared ? [] : Array.from({ length: index.latest }, (_, i) => index.latest - i).map((n) => ({ value: String(n), label: n === index.latest ? `Revision ${n} (latest)` : `Revision ${n}` }));
   return (
     <section class="pb-form" aria-label="Run a playbook">
@@ -697,11 +843,38 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
             setRevision(next);
           }
         }} width={170} />}
+        {rev && <Button size="sm" kind="ghost" disabled={busy || forkBusy} onClick={exportPlaybook}>Export</Button>}
+        {rev && canPublish && !forking && <Button size="sm" kind="ghost" disabled={busy || forkBusy} onClick={openFork}>Fork</Button>}
       </div>
+      {shareNote && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{shareNote}</div>}
       <ErrorNote error={error} />
       {!rev ? (error ? <div><Button size="sm" onClick={() => {
         if (inScope() && renderedInputRevision === inputRevision.current) setReadAttempt(readAttempt + 1);
-      }}>Retry revision</Button></div> : <Spinner />) : (
+      }}>Retry revision</Button></div> : <Spinner />) : forking ? (
+        <fieldset class="pb-flow pb-preview" aria-label="Fork playbook">
+          <p style={{ margin: 0 }}><strong>Fork {rev.title}</strong></p>
+          <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>Saves your own editable copy in this project. The original revision stays unchanged and no permissions carry over.</p>
+          <Field label="Title" value={forkTitle} disabled={forkBusy} onInput={setForkTitle} />
+          <Field label="Summary" value={forkSummary} disabled={forkBusy} onInput={setForkSummary} />
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div class="lbl">Steps</div>
+            {forkSteps.map((st, idx) => (
+              <Field key={st.id} label={`Step ${idx + 1}`} value={st.text} disabled={forkBusy} onInput={(val) => {
+                setForkSteps((xs) => xs.map((x, j) => (j === idx ? { ...x, text: val } : x)));
+              }} />
+            ))}
+          </div>
+          <Field label="Outcome" value={forkOutcome} disabled={forkBusy} onInput={setForkOutcome} />
+          {rev.tools.length > 0 && (
+            <Checkbox checked={forkRepin} disabled={forkBusy} onChange={setForkRepin} label="Refresh pinned tool contracts for my installed apps" />
+          )}
+          <ErrorNote error={forkError} />
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+            <Button size="sm" disabled={forkBusy} onClick={() => setForking(false)}>Cancel</Button>
+            <Button size="sm" kind="primary" disabled={forkBusy} onClick={() => void saveFork()}>{forkBusy ? "Saving fork…" : "Save fork"}</Button>
+          </div>
+        </fieldset>
+      ) : (
         <>
           <div class="pb-sub" data-pb="pinned">
             Revision {rev.revision} · {rev.hash.slice(0, 8)} · published {ago(rev.publishedAt)}{rev.note ? ` · ${rev.note}` : ""}

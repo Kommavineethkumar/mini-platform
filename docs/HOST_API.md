@@ -95,6 +95,7 @@ The standard restrictions on scoped tokens still apply. Read again when support 
 | --- | --- | --- | --- |
 | GET | `/api/v1/skills?context=current` | S, A with `actions.invoke` | CONTRACT § 3.9: `{skills: [{id, name, description, source, bytes, shadowed, version?}]}`; sources are `profile`, `app:<appId>` and, for a context in a connected org, `team:<orgId>` (ids `team:<orgId>:<name>` for the org's own, `team:<orgId>:workspace:<id>:<name>` / `team:<orgId>:project:<id>:<name>` for those published to the context's workspace or project; `version` = the portal's integer version, `scope` = `org`/`workspace`/`project`, `scopeId` for the last two) |
 | GET | `/api/v1/skills/read?id=` | S, A with `actions.invoke` | One skill with `body` |
+| POST | `/api/v1/skills/personal` | S (local only) | Shell-mediated save of a personal skill copy (`{name, description, body}`) into `<profile>/skills/<name>/SKILL.md` without weakening `skills.write`'s `403 org_context` refusal. Refuses apps, agent runs, CLI, external agents, and remote/relay sessions (`403 remote_session`); never overwrites an existing skill (`409 name_taken`) or logs `description`/`body` |
 
 ## Intents (CONTRACT § 3.8, `crates/mini-host/src/intents.rs`)
 

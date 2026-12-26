@@ -23,9 +23,18 @@ import {
   type PlaybookInputValue,
   type PlaybookReview,
   type PlaybookRevision,
+  type PlaybookStep,
   type PreparedPlaybookRun,
   type PreparePlaybookResult,
 } from "../core/playbooks";
+import {
+  forkPlaybookDraft,
+  makePlaybookFile,
+  parsePlaybookFile,
+  repinPlaybookTools,
+  type ExportPlaybookResult,
+  type ParsePlaybookResult,
+} from "../core/playbookFile";
 import type { AgentStore } from "../core/store";
 import type { ActionInfo, KvStore, Mode, Run } from "../core/types";
 import { batchStorageUnsupported, fixtureRehearsal, listFixtureChecks, type FixtureCheckItem } from "./playbookFixtureRehearsal";
@@ -239,6 +248,86 @@ export class PlaybookActions {
     return publishPlaybook(this.h.kv, draft, {
       projectId: this.need(who), role: who.role,
       ...(o.id ? { id: o.id } : {}), ...(o.note?.trim() ? { note: o.note.trim() } : {}),
+    });
+  }
+
+  /** Export a local or Portal-shared playbook revision as a standalone `.mini-playbook.json` file. */
+  exportRevision(rev: PlaybookRevision): ExportPlaybookResult {
+    return makePlaybookFile(rev);
+  }
+
+  /** Parse and validate an imported `.mini-playbook.json` file before review. */
+  parseImportFile(text: string): ParsePlaybookResult {
+    return parsePlaybookFile(text);
+  }
+
+  private async uniqueId(projectId: string, title: string): Promise<string> {
+    const existing = new Set((await listPlaybooks(this.h.kv, projectId)).map((p) => p.id));
+    const base = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "playbook";
+    let id = base;
+    for (let n = 2; existing.has(id); n++) id = `${base.slice(0, 34)}-${n}`;
+    return id;
+  }
+
+  /** Fork any local or Portal-shared playbook revision into a new editable playbook in the current project. */
+  async fork(
+    rev: PlaybookRevision,
+    edits: { title?: string; summary?: string; steps?: PlaybookStep[]; outcome?: string; repinTools?: boolean; note?: string } = {},
+  ): Promise<PlaybookRevision> {
+    const who = this.who();
+    const projectId = this.need(who);
+    const draft = forkPlaybookDraft(rev, {
+      author: who.id,
+      ...(edits.title !== undefined ? { title: edits.title } : {}),
+      ...(edits.summary !== undefined ? { summary: edits.summary } : {}),
+      ...(edits.steps !== undefined ? { steps: edits.steps } : {}),
+      ...(edits.outcome !== undefined ? { outcome: edits.outcome } : {}),
+      catalog: this.h.catalog(),
+      repinTools: edits.repinTools ?? true,
+      dropSharedAction: true,
+    });
+    const id = await this.uniqueId(projectId, draft.title);
+    return publishPlaybook(this.h.kv, draft, {
+      projectId,
+      id,
+      role: who.role,
+      ...(edits.note?.trim() ? { note: edits.note.trim() } : { note: `Forked from ${rev.title} r${rev.revision}` }),
+    });
+  }
+
+  /** Import a reviewed PlaybookDraft from a `.mini-playbook.json` file into the current project. */
+  async importDraft(
+    draft: PlaybookDraft,
+    opts: { title?: string; repinTools?: boolean; note?: string } = {},
+  ): Promise<PlaybookRevision> {
+    const who = this.who();
+    const projectId = this.need(who);
+    const title = (opts.title ?? draft.title).replace(/\s+/g, " ").trim().slice(0, 120);
+    const baseRev: PlaybookRevision = {
+      ...draft,
+      projectId,
+      id: "import",
+      revision: 1,
+      hash: "",
+      publishedAt: 0,
+    };
+    const checked = forkPlaybookDraft(baseRev, {
+      author: who.id,
+      title,
+      summary: draft.summary,
+      steps: draft.steps,
+      outcome: draft.outcome,
+      catalog: this.h.catalog(),
+      repinTools: opts.repinTools ?? true,
+      dropSharedAction: true,
+    });
+    const tools = opts.repinTools === false ? draft.tools.map((t) => ({ ...t })) : repinPlaybookTools(draft.tools, this.h.catalog());
+    const id = await this.uniqueId(projectId, checked.title);
+    return publishPlaybook(this.h.kv, { ...checked, tools }, {
+      projectId,
+      id,
+      role: who.role,
+      ...(opts.note?.trim() ? { note: opts.note.trim() } : { note: "Imported from file" }),
     });
   }
 

@@ -626,12 +626,24 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
     } finally { review.pending = false; }
   };
 
+  const copyToPersonal = () => {
+    if (!shown || typeof window === "undefined" || !window.parent || window.parent === window) return;
+    window.parent.postMessage({
+      type: "mini.skill.copyToPersonal",
+      name: shown.name,
+      description: shown.description || "",
+      body: shown.body,
+      from: `${s.org.name} · ${where}`,
+    }, "*");
+  };
+
   return (
     <Sheet title={<span class="mono">{skill.name}</span>} label={`Skill ${skill.name}`} sub={skill.description || undefined} width={540} onClose={close}
       footer={<>
         {canRetract && <Button kind="danger" onClick={retract}>Retract</Button>}
         <span style={{ flex: 1 }} />
         {shown && <CopyButton text={shown.body} label="Copy" />}
+        {shown && <Button onClick={copyToPersonal}>Copy to Personal…</Button>}
         {publisher && <Button kind="primary" icon="edit" onClick={onEdit}>Publish new version</Button>}
       </>}>
       <KV keyWidth={110} rows={[
