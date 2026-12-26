@@ -2,6 +2,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherCommandsOf } from "@mini/types/launcher";
+import { widgetOptionProblems } from "@mini/types/widgetOptions";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker, { type Actions } from "../src/worker";
@@ -146,6 +147,7 @@ describe("one countdown, always in view", () => {
     const found = await run("countdowns.launcher.find.v1", { query: "trip" }); expect(checkLauncherScreen(found)).toBeNull(); expect(JSON.stringify(found)).toContain("Done: Book the hotel");
   });
   it("offers what it can be set to, found by words", async () => {
+    expect(widgetOptionProblems(manifest.widgets[1]?.options, manifest.actions)).toEqual([]);
     await run("countdowns.add.v1", { text: "Exam 14 March" }); await run("countdowns.add.v1", { text: "Trip 3 May" });
     expect((await run("countdowns.widget.choices.v1", {})).choices.map((c) => [c.label, c.hint])).toEqual([["Exam", "80 days"], ["Trip", "130 days"]]); expect((await run("countdowns.widget.choices.v1", { find: "tri" })).choices).toHaveLength(1);
   });
