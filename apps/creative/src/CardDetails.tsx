@@ -306,7 +306,7 @@ function Window({ b, view, lane, veiled, here, answers, onEdit, task, onNote }: 
         <Button kind="primary" onClick={b.close}>Done</Button>
       </>}>
       <div class="detail-desk" data-details={id}>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the window starts here, so a screen reader reads the card first */}
+        {/* The window starts here, so a screen reader reads the card first. */}
         <section class="detail-card" data-cover={d.cover ?? undefined} tabIndex={-1} aria-label="The card">
           {label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}
           <CardMedia media={card.media} at={card.at} words={card.text} />

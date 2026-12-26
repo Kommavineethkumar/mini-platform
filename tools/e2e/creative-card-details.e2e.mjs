@@ -43,7 +43,7 @@ try {
   await on(frame, "bread").waitFor();
 
   await check("a card shows its cover, how far its checklist is and that it has notes", async () => {
-    assert.match(await on(frame, "bread").locator(".detail-marks").innerText(), /2\/4\s*Notes/);
+    assert.match(await on(frame, "bread").locator(".detail-marks").textContent(), /2\/4\s*Notes/);
     assert.equal(await on(frame, "bread").locator('.card-cover[data-cover="amber"]').count(), 1);
     assert.equal(await on(frame, "stall").locator(".detail-marks, .card-cover").count(), 0);
     await snap(page, "details-board-light");
@@ -98,7 +98,7 @@ try {
     await frame.getByRole("button", { name: "Done", exact: true }).click();
     await closed(frame);
     assert.equal(await on(frame, "bread").locator('.card-cover[data-cover="teal"]').count(), 1);
-    assert.match(await on(frame, "bread").locator(".detail-marks").innerText(), /3\/5/);
+    assert.match(await on(frame, "bread").locator(".detail-marks").textContent(), /3\/5/);
   });
 
   await check("a card without details opens with D, at its notes", async () => {
@@ -131,13 +131,13 @@ try {
     await undo.waitFor(); await page.waitForTimeout(350);
     await undo.click();
     await on(frame, "bread").locator(".detail-marks").waitFor();
-    assert.match(await on(frame, "bread").locator(".detail-marks").innerText(), /3\/5\s*Notes/);
+    assert.match(await on(frame, "bread").locator(".detail-marks").textContent(), /3\/5\s*Notes/);
   });
 
   await check("the recap and the report tell the notes and the checklist", async () => {
     if (await frame.locator(".recap-toggle[aria-expanded=false]").count()) await frame.locator(".recap-toggle").click();
     await frame.getByText("Mira has the ladles.").first().waitFor();
-    const said = await frame.locator(".recap").first().innerText();
+    const said = await frame.locator(".recap").first().textContent();
     assert.ok(said.includes("Mira has the ladles.") && said.includes("Borrow the three big pots"), said);
     await snap(page, "details-recap-light");
     await frame.getByRole("button", { name: "Send or save" }).click();

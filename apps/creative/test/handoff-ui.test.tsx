@@ -799,9 +799,9 @@ describe("one card", () => {
     expect(front).toHaveLength(10);
     expect(front.slice(-2)).toEqual(["More for this card", "Delete"]);
     expect(front).toContain("Send to…");
-    expect(item("Add a sticker")).toBeUndefined();
+    expect(item("Make an app from this")).toBeUndefined();
     await press("More for this card");
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Add a sticker", "Show only Action cards", "Connect to…"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "SelectX", "Make an app from this", "Show only Action cards", "Connect to…"]);
     await press("Back");
     expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
   });

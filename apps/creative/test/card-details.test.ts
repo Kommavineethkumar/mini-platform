@@ -92,7 +92,7 @@ describe("where they go with their card", () => {
   it("is found, told in the recap, and goes along to a task, an app and Builder", () => {
     const board = boardOf(all, "brainstorm", "u_ana"), details = detailsOf(all), more = detailText(details.get("a")), view = board.lanes[0]?.cards[0];
     if (!view) throw new Error("no card");
-    expect([...(findCards(board, { ...NO_FIND, words: "second then" }, undefined, (id) => details.get(id)?.notes + " " + detailLines(details.get(id)).join(" ")) ?? [])]).toEqual(["a"]);
+    expect([...(findCards(board, { ...NO_FIND, words: "second then" }, undefined, (id) => `${details.get(id)?.notes} ${detailLines(details.get(id)).join(" ")}`) ?? [])]).toEqual(["a"]);
     expect(recapText("Plan", "brainstorm", board, "Today", { details: (c) => detailLines(details.get(c)) })).toContain("- Card a\n  - First line\n  - Second: https://example.com/x\n  - [x] Do this\n  - [ ] Then this\n- Card b");
     expect(cardTaskWords("Card a", "Plan", more).notes).toContain("- [x] Do this");
     expect(cardShare({ session: "s", title: "Plan", kind: "brainstorm" }, "Ideas", view, more)?.data).toMatchObject({ text: `Card a\n\n${more}\n` });

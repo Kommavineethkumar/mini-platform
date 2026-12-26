@@ -107,8 +107,8 @@
 .creative-app .detail-covers { grid-template-columns: repeat(5, auto); }
   .creative-app .detail-dot-pick { inline-size: 44px; block-size: 44px; }
 }
-@media (prefers-reduced-motion: reduce) { .creative-app :is(.card-cover, .detail-marks, .detail-bar > i, .detail-step, .detail-step-text, .detail-off) { transition: none !important; animation: none; } }
-:root[data-motion="reduced"] .creative-app :is(.card-cover, .detail-marks, .detail-bar > i, .detail-step, .detail-step-text, .detail-off) { transition: none !important; animation: none; }
+@media (prefers-reduced-motion: reduce) { .creative-app :is(.card-cover, .detail-marks, .detail-bar > i, .detail-step, .detail-step-text, .detail-off), .creative-app .detail-steps[data-dragging] > .detail-step:not(.dragged), .creative-app .detail-step .detail-off { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app :is(.card-cover, .detail-marks, .detail-bar > i, .detail-step, .detail-step-text, .detail-off), :root[data-motion="reduced"] .creative-app .detail-steps[data-dragging] > .detail-step:not(.dragged), :root[data-motion="reduced"] .creative-app .detail-step .detail-off { transition: none; animation: none; }
 @media (forced-colors: active) {
   .creative-app .card-cover, .creative-app .detail-dot-pick > i { forced-color-adjust: none; }
   .creative-app .detail-marks { border-color: ButtonText; }
