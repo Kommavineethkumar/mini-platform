@@ -183,6 +183,15 @@ export function giveBack(t: Thing, on: unknown, mistake: boolean, today: string)
   return { ...rest, past: [...t.past, { ...loan, returned }].slice(-PAST_MAX) };
 }
 
+const PEOPLE_MAX = 12;
+/** Everyone something was lent to, once, whoever borrowed last first. */
+export function borrowersOf(things: readonly Thing[]): string[] {
+  const loans = things.flatMap((t) => [...t.past, ...(t.loan ? [t.loan] : [])]).sort((a, b) => (a.since < b.since ? 1 : a.since > b.since ? -1 : 0));
+  const seen = new Map<string, string>();
+  for (const { to } of loans) if (!seen.has(fold(to))) seen.set(fold(to), to);
+  return [...seen.values()].slice(0, PEOPLE_MAX);
+}
+
 // ---------------------------------------------------------------- finding
 
 /** Letters without case or accents, so “kuhlschrank” finds “Kühlschrank”. */

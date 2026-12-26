@@ -101,6 +101,11 @@ body { margin: 0; overflow: hidden; }
 .bl-foot-start.btn { margin-inline-start: calc(-1 * var(--sp-3)); }
 .bl-deleted { margin-inline: calc(-1 * var(--sp-3)); }
 .bl-deleted > p { padding-inline: var(--sp-3); }
+.bl-prices { display: flex; flex-direction: column; gap: var(--sp-3); }
+.bl-price { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.bl-price-of { display: flex; flex: 1 1 11em; flex-direction: column; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.bl-price-of > .muted { font-size: var(--fs-sm); }
+.bl-price > :last-child { flex: 0 1 11em; }
 .bl-ins { display: flex; flex-direction: column; gap: var(--sp-1); }
 .bl-total { padding-bottom: var(--sp-3); }
 .bl-total b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
