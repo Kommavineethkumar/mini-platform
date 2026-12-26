@@ -86,6 +86,10 @@ async fn bundled_vault_manages_its_items_with_no_approval_and_a_locked_vault_sti
     let (status, code) = request("POST", t.url("/api/v1/cap/vault/totpCode"), token.clone(), Some(json!({ "itemId": id }))).await;
     assert_eq!(status, 200, "{code}");
     assert_eq!(code["code"].as_str().unwrap().len(), 6);
+    let (status, health) = request("POST", t.url("/api/v1/cap/vault/health"), token.clone(), Some(json!({}))).await;
+    assert_eq!(status, 200, "{health}");
+    assert_eq!((health["logins"].as_array().unwrap().len(), health["logins"][0]["id"].as_str()), (1, Some(id.as_str())), "{health}");
+    assert!(!health.to_string().contains("NEVER-RETURN-THIS"), "{health}");
     assert_eq!(t.pending_requests().await, 0);
 
     // Locked: the question is skipped but the lock is not.
@@ -95,6 +99,8 @@ async fn bundled_vault_manages_its_items_with_no_approval_and_a_locked_vault_sti
     assert!(locked.to_string().contains("locked"), "{locked}");
     let (status, locked) = request("POST", t.url("/api/v1/cap/vault/delete"), token.clone(), Some(json!({ "itemId": id }))).await;
     assert_eq!(status, 403, "{locked}");
+    let (status, health) = request("POST", t.url("/api/v1/cap/vault/health"), token.clone(), Some(json!({}))).await;
+    assert_eq!((status, health), (200, json!({ "locked": true, "logins": [], "reused": [] })));
     assert_eq!(t.pending_requests().await, 0);
 
     assert_eq!(t.post("/api/v1/vault/unlock", &t.shell, json!({})).await.0, 200);
