@@ -5,6 +5,7 @@ import { type Update, bare, healthLabel, type Context } from "./core";
 import { answersIn, isAutomatic, newestFirst, parseCheckin } from "./checkinBody";
 import { localDay } from "./days";
 import { RUN_ACTION, type CheckRun, type ProjectCheck } from "./projectcheck";
+import type { Way } from "./places";
 import type { Wait, WaitKind } from "./waits";
 
 const APP_ID = "dev.mini.checkin";
@@ -17,7 +18,7 @@ const NAMED = 3;
 const TITLE_MAX = 120, GLANCE_MAX = 24;
 
 type Tint = "ok" | "warn" | "danger";
-interface Open { app: string; view: string; params?: { waits: string } }
+interface Open { app: string; view: string; params?: { waits?: string } & Partial<Way> }
 interface Item { id: string; title: string; subtitle: string; icon?: string; tint?: Tint; time?: number; open: Open; action?: { id: string; label: string; input: { checkId: string; trigger: "retry"; retryPeriod: string }; done: string } }
 export interface CheckinWidget {
   kind: "list" | "empty"; title: string; updatedAt: number;
@@ -29,7 +30,9 @@ export interface CheckinWidget {
 }
 export interface Weekly { check: ProjectCheck; runs: CheckRun[] }
 export interface Release { id: string; title: string; words: string }
-export interface WidgetInput { feed: readonly Update[]; /** The list is a project's, read by everyone in it. */ shared: boolean; /** What waits for this person, what matters most first (waits.ts). */ waits?: readonly Wait[]; weekly?: readonly Weekly[]; release?: Release; now: number }
+/** New thanks for this person: "Asha and Ben thanked you", and what for or what they wrote. */
+export interface Thanked { title: string; words: string; at: number }
+export interface WidgetInput { feed: readonly Update[]; /** The list is a project's, read by everyone in it. */ shared: boolean; /** What waits for this person, what matters most first (waits.ts). */ waits?: readonly Wait[]; thanked?: Thanked; weekly?: readonly Weekly[]; release?: Release; now: number }
 
 const open: Open = { app: APP_ID, view: "main" };
 const TINT: Record<Update["health"], Tint> = { on_track: "ok", at_risk: "warn", off_track: "danger" };
@@ -79,7 +82,7 @@ function waiting(weekly: readonly Weekly[]): Item[] {
 export const checkIsHere = (check: ProjectCheck, c: Context): boolean =>
   bare(check.scope.workspace) === bare(c.workspace) && (!c.project || bare(check.scope.project) === bare(c.project));
 
-export function checkinWidget({ feed, shared, waits = [], weekly = [], release, now }: WidgetInput): CheckinWidget {
+export function checkinWidget({ feed, shared, waits = [], thanked, weekly = [], release, now }: WidgetInput): CheckinWidget {
   const posts = newestFirst(feed), rest = waits.length - NAMED;
   const base = {
     title: "Check-ins", updatedAt: now,
@@ -95,7 +98,9 @@ export function checkinWidget({ feed, shared, waits = [], weekly = [], release, 
     };
   };
   const items = [
-    ...waited(waits), ...waiting(weekly), ...posts.slice(0, LISTED).map(row),
+    ...waited(waits), ...waiting(weekly),
+    ...(thanked ? [{ id: "thanks", title: oneLine(thanked.title), subtitle: oneLine(thanked.words), icon: "star", tint: "ok" as const, time: thanked.at, open: { ...open, params: { place: "highlights" as const } } }] : []),
+    ...posts.slice(0, LISTED).map(row),
     ...(release ? [{ id: `release:${release.id}`, title: release.title, subtitle: release.words, icon: "flag", open }] : []),
   ];
   if (!items.length) return { ...base, kind: "empty", empty: { text: shared ? "No check-ins in this project yet." : "No check-ins yet. What you write stays on this device." } };

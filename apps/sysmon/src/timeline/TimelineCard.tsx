@@ -3,6 +3,7 @@
 import { Button, Chip, EmptyPanel, IconButton, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { bytes, cpu as pct } from "../core/format";
+import { type OpenPart, PartLink } from "../part/PartLink";
 import { PageMore, type MoreRow } from "../ui/PageMore";
 import { Chart, Strip } from "./Chart";
 import { csvName, toCsv } from "./csv";
@@ -35,7 +36,7 @@ function saveFile(name: string, text: string): boolean {
 const change = (by: number, m: "mem" | "cpu") => (Math.abs(by) < (m === "mem" ? 5 * 1024 ** 2 : 0.5) ? "same" : `${by > 0 ? "+" : "−"}${say(Math.abs(by), m)}`);
 
 /** The parts of one moment, largest first; `pin`: with what changed since that one. */
-function Parts({ slot, pin, metric }: { slot: Slot; pin: Slot | null; metric: "mem" | "cpu" }) {
+function Parts({ slot, pin, metric, open }: { slot: Slot; pin: Slot | null; metric: "mem" | "cpu"; open?: OpenPart }) {
   const rows = partsAt(slot, metric), top = Math.max(1e-9, ...rows.map((p) => p[metric])), was = new Map(pin?.parts.map((p) => [p.name, p[metric]]));
   if (!rows.length) return <p class="muted tl-none">Mini hardly used the processor then.</p>;
   return (
@@ -43,7 +44,7 @@ function Parts({ slot, pin, metric }: { slot: Slot; pin: Slot | null; metric: "m
     <ul class="tl-parts" role="list" aria-label={metric === "mem" ? "Memory by part of Mini" : "Processor by part of Mini"}>
       {rows.map((p) => (
         <li key={p.name}>
-          <span class="tl-part-n">{p.name}</span>
+          <span class="tl-part-n">{open && p.name !== REST ? <PartLink part={p.name} open={open} /> : p.name}</span>
           <span class="tl-part-b" aria-hidden="true"><span class={p.name === REST ? "rest" : undefined} style={{ width: `${Math.max(1, (p[metric] / top) * 100)}%` }} /></span>
           <span class="num tl-part-v">{say(p[metric], metric)}</span>
           {pin && <span class="num muted tl-part-c">{p.name === REST ? "" : change(p[metric] - (was.get(p.name) ?? 0), metric)}</span>}
@@ -53,7 +54,7 @@ function Parts({ slot, pin, metric }: { slot: Slot; pin: Slot | null; metric: "m
   );
 }
 
-export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: boolean; openLibrary?: () => void }) {
+export function TimelineCard({ feed, table, openLibrary, openPart }: { feed: Feed; table: boolean; openLibrary?: () => void; openPart?: OpenPart }) {
   const [, bump] = useState(0);
   useEffect(() => feed.subscribe(() => bump((n) => n + 1)), [feed]);
   const record = feed.record, now = useMemo(() => feed.now(), [record]);
@@ -234,7 +235,7 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
             {beside && <p class="tl-beside" data-much={beside === "much more than usual" ? "" : undefined}>{upper(beside)}</p>}
             <p class="muted num">{metric === "cpu" ? `${bytes(at.mem)} of memory` : `Processor ${pct(at.cpu)}`}</p>
           </div>
-          {metric === "disk" ? <p class="muted tl-none">Mini measures its folders every few hours. What is in them is under Disk, above.</p> : <Parts slot={at} pin={pin === at ? null : pin} metric={metric} />}
+          {metric === "disk" ? <p class="muted tl-none">Mini measures its folders every few hours. What is in them is under Disk, above.</p> : <Parts slot={at} pin={pin === at ? null : pin} metric={metric} open={openPart} />}
         </>}
       </div>
       {pin ? (
