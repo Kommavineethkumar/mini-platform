@@ -208,7 +208,7 @@ export interface SumInput {
 }
 
 /** Where the session stands, in a line or two: how many cards from how many people, where they are, what leads. */
-export function sumText({ board, kind, veiled, groups, ended }: SumInput): string {
+export function sumText({ board, veiled, groups, ended }: SumInput): string {
   const lead = ended ? `${ended} ` : "";
   if (board.cards === 0) return `${lead}No cards yet. ${board.lanes[0]?.lane.title ?? "The first lane"} is a good place to start.`;
   const all = board.lanes.flatMap((l) => l.cards);

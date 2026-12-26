@@ -2,7 +2,7 @@
 // over the lanes says how many there are and offers to move them to Done, as one step with one Undo (Session.tsx). Nothing moves
 // by itself, and nothing goes back to the Board. Only a kind of session with a lane for what is finished has the line.
 import type { Standing } from "./cardTasks";
-import { type Board, type CardView, type Kind, type Lane } from "./model";
+import type { Board, CardView, Kind, Lane } from "./model";
 import { cardsText } from "./picked";
 
 const FINISHED: Partial<Record<Kind, string>> = { build: "done" };
