@@ -78,6 +78,18 @@ describe("somebody else's skill", () => {
     expect(root.textContent).toContain("/style is ready.");
   });
 
+  it("with none ready yet, the sheet says to read one first; every row is named in words, with what to type beside it", async () => {
+    const { c } = setup([{ ...TEAM, id: "team:acme:house-style", name: "house-style" }]);
+    await c.openSkills();
+    await draw(c);
+    expect(root.textContent).toContain("Read one and turn it on, then it is ready to try.");
+    expect(root.textContent).not.toContain("Pick one to try.");
+    expect(root.textContent).toContain("House style /house-style");
+    await press(c, "Read /house-style");
+    await press(c, "Use this skill");
+    expect(root.textContent).toContain("Pick one to try.");
+  });
+
   it("asks again when its words changed, and the yes is to the words on screen", async () => {
     const { c, set } = setup();
     await c.openSkills();
