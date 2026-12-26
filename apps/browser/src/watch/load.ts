@@ -4,7 +4,8 @@
 // muted, its downloads held, and closed as soon as it is read. What either may cost is core/backgroundLimits.ts.
 import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
 import { overLimit, restBefore, BACKGROUND_LIMITS } from "../core/backgroundLimits";
-import { looksSignedIn, NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/neverList";
+import { looksSignedIn } from "../core/signedIn";
 import type { PartRef } from "../core/pagePart";
 import { outlineScript, type PageTree, treeOfAnswer, treeOfHtml } from "../core/pagePartTree";
 import { type PageTable, readTables } from "../core/pageTables";
@@ -16,7 +17,7 @@ import { checkIn, READ_SCRIPT, readAnswer, readHtml, watchUrl } from "./core/pag
 import { onlyPart, saysAsPicked } from "./core/part";
 import { asSeen, findTable, tableLines, type TableRef } from "./table/ref";
 import type { ProblemCode, Reading, Via } from "./core/types";
-import { get } from "./store";
+import { get } from "./stored";
 import { shopPage, shopScript } from "../shop/core/shopScript";
 
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
@@ -25,7 +26,7 @@ export interface LoadCtx { cap(capability: string, op: string, args?: Record<str
  * same page is read from it (`fromLook`), so that the site is asked once.
  */
 export interface OneLook { url: string; plain?: Extract<Loaded, { ok: true }>; page?: { reading: Reading; tree?: PageTree; shop?: NonNullable<Reading["shop"]> } }
-export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable; look?: OneLook } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
+export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string; /** The table that was asked for. */ table?: PageTable; /** What the page's own script asked its site for, as addresses. */ asked?: string[]; look?: OneLook } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
 
 const HTML_MAX = 1_500_000, FETCH_MS = 20_000, POLL_MS = 500, HOPS_MAX = 5;
 /** The view instance of pages opened out of sight: no Browser view has this name, so none ever shows or closes them. */
@@ -37,6 +38,8 @@ let closedAt: number | undefined;
 const SCREENS_MAX = 12;
 /** A page as its script has drawn it. */
 export const HTML_SCRIPT = `(() => { try { return document.documentElement.outerHTML.slice(0, ${HTML_MAX}); } catch (e) { return null; } })()`;
+/** The addresses a page's script asked for data at: what stands on the page often comes from there, ready to be read as data (../siteData). */
+export const ASKED_SCRIPT = `(() => { try { return performance.getEntriesByType("resource").filter((e) => e.initiatorType === "fetch" || e.initiatorType === "xmlhttprequest").map((e) => String(e.name).slice(0, 2048)).slice(0, 60); } catch (e) { return []; } })()`;
 const OUTLINE_SCRIPT = outlineScript(), TABLES_SCRIPT = pageTablesScript();
 /** The page as only its table, for the watcher to compare, and the table itself. */
 function onlyTable(page: Reading, answer: unknown, ref: TableRef): { reading: Reading | null; table?: PageTable } {
@@ -104,7 +107,7 @@ async function fetched(ctx: LoadCtx, url: string, rules: Rules): Promise<Loaded>
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; /** Its markup too, as it stands once it is drawn. */ html?: boolean; part?: PartRef; table?: TableRef; waiting?: boolean; drawn?: (r: Reading) => boolean; /** What other watches of this page would open it for. */ also?: Also; look?: OneLook; rules: Rules }): Promise<Loaded | null> {
+export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; /** Its markup too, as it stands once it is drawn. */ html?: boolean; /** And what its script asked for. */ asked?: boolean; part?: PartRef; table?: TableRef; waiting?: boolean; drawn?: (r: Reading) => boolean; /** What other watches of this page would open it for. */ also?: Also; look?: OneLook; rules: Rules }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const rest = want.waiting ? 0 : restBefore(closedAt, Date.now());
   if (rest) await wait(rest);
@@ -116,7 +119,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true, stayOut: { ownNetwork: true, ...want.rules.blocked.held } }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, html: unknown, only: Reading | null = null, tree: PageTree | null = null, grid: PageTable | undefined, no: ProblemCode | undefined;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, cut: ReturnType<typeof overLimit>, sold: ReturnType<typeof shopPage> = null, html: unknown, asked: unknown, only: Reading | null = null, tree: PageTree | null = null, grid: PageTable | undefined, no: ProblemCode | undefined;
   const { part, table } = want;
   /** Its own script may have led the page away, to where the engine did not let it go (`stayOut`): then it stands where it was, mostly empty. */
   const keptFrom = async (): Promise<ProblemCode | undefined> => {
@@ -169,6 +172,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
     if ((want.shop || want.also?.shop) && last && !no) sold = shopPage(await ask(shopScript()), last.url);
     if (want.also?.parts && !tree && last && !no && !cut) tree = treeOfAnswer(await ask(OUTLINE_SCRIPT));
     if (want.html && last && !no) html = await ask(HTML_SCRIPT);
+    if (want.asked && last && !no) asked = await ask(ASKED_SCRIPT);
   } finally {
     await wv("close", { id }).catch(() => {});
     if (id.startsWith("cr_")) closedAt = Date.now(); // CONTRACT § 3.6: the ids of an off-screen Chromium's pages
@@ -179,7 +183,7 @@ export async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: numbe
   const { ready: _r, size: _s, bytes: _b, ...reading } = last, { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
   if (want.look) want.look.page = { reading, ...(tree ? { tree } : {}), ...(sold ? { shop: seen } : {}) };
   if ((part || table) && !readingProblem(reading, url)) return only ? { ok: true, reading: { ...only, via: "page" }, bytes, ...(grid ? { table: grid } : {}) } : { ok: false, problem: table ? "table_gone" : "part_gone", bytes };
-  return { ok: true, reading: { ...reading, ...(sold && want.shop ? { shop: seen } : {}) }, bytes, ...(typeof html === "string" ? { html } : {}) };
+  return { ok: true, reading: { ...reading, ...(sold && want.shop ? { shop: seen } : {}) }, bytes, ...(typeof html === "string" ? { html } : {}), ...(Array.isArray(asked) ? { asked: asked.filter((u): u is string => typeof u === "string") } : {}) };
 }
 
 /** What is asked of every address that the page at `url` leads to. */

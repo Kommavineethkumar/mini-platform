@@ -1108,11 +1108,17 @@ export const revokeInvite = (o: string, id: string) => req("DELETE", `/orgs/${en
 
 export const workspaces = async (o: string, targetAccount?: string) => asList<Workspace>(await req("GET", `/orgs/${enc(o)}/workspaces`, undefined, targetAccount), "workspaces");
 export const createWorkspace = (o: string, body: { name: string; slug: string }) => req<any>("POST", `/orgs/${enc(o)}/workspaces`, body).then((r): Workspace => r?.workspace ?? r);
-export const patchWorkspace = (ws: string, body: { name?: string; slug?: string; description?: string; leadUserId?: string | null }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
+/**
+ * A form's changes, with `base`: what it showed for them, so that a field a teammate has changed since is refused (`newerValues`). An older
+ * Portal ignores it. An empty description goes as "", since the Portal takes null for "not changed".
+ */
+const changed = <T extends { description?: string | null }>(body: T, base?: object) => ({ ...body, ...(body.description === null ? { description: "" } : {}), ...(base ? { base } : {}) });
+type WorkspacePatch = { name?: string; slug?: string; description?: string; leadUserId?: string | null };
+export const patchWorkspace = (ws: string, body: WorkspacePatch, base?: WorkspacePatch) => req<any>("PATCH", `/workspaces/${enc(ws)}`, changed(body, base)).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
 export const projects = async (ws: string) => asList<Project>(await req("GET", `/workspaces/${enc(ws)}/projects`), "projects");
 export const createProject = (ws: string, body: { name: string; slug: string } & Pick<ProjectPatch, "status"> & { description?: string; targetDate?: string }) => req<any>("POST", `/workspaces/${enc(ws)}/projects`, body).then((r): Project => r?.project ?? r);
-export const patchProject = (p: string, body: ProjectPatch) => req<any>("PATCH", `/projects/${enc(p)}`, body).then((r): Project => r?.project ?? r);
+export const patchProject = (p: string, body: ProjectPatch, base?: Record<string, unknown>) => req<any>("PATCH", `/projects/${enc(p)}`, changed(body, base)).then((r): Project => r?.project ?? r);
 
 // ---------------------------------------------------------------- moving a project to another portal (Prompt 37)
 
@@ -1152,7 +1158,7 @@ export function normMilestone(r: any): Milestone {
 export const milestones = async (p: string) => asList(await req("GET", `/projects/${enc(p)}/milestones`), "milestones").map(normMilestone);
 export const workspaceMilestones = async (ws: string) => asList(await req("GET", `/workspaces/${enc(ws)}/milestones`), "milestones").map(normMilestone);
 export const createMilestone = (p: string, body: { title: string; description?: string; dueDate?: string }) => req<any>("POST", `/projects/${enc(p)}/milestones`, body).then((r) => normMilestone(r?.milestone ?? r));
-export const patchMilestone = (id: string, body: { title?: string; description?: string | null; dueDate?: string | null; status?: "open" | "closed" }) => req<any>("PATCH", `/milestones/${enc(id)}`, body).then((r) => normMilestone(r?.milestone ?? r));
+export const patchMilestone = (id: string, body: { title?: string; description?: string | null; dueDate?: string | null; status?: "open" | "closed" }, base?: Record<string, unknown>) => req<any>("PATCH", `/milestones/${enc(id)}`, changed(body, base)).then((r) => normMilestone(r?.milestone ?? r));
 export const deleteMilestone = (id: string) => req("DELETE", `/milestones/${enc(id)}`);
 
 export function normUpdate(r: any): ProjectUpdate {
@@ -1541,8 +1547,10 @@ export async function policies(o: string): Promise<PolicyRowDto[]> {
   }
   return out;
 }
-export const saveDraftPolicy = (o: string, area: string, json: unknown) => req("PUT", `/orgs/${enc(o)}/policies/${enc(area)}`, { json });
-export const publishPolicy = (o: string, area: string, note?: string) => req("POST", `/orgs/${enc(o)}/policies/${enc(area)}/publish`, note ? { note } : {});
+/** The time of the version that was changed, for settings that are saved whole. In the address: an older Portal refuses or keeps an unknown key of these bodies. */
+const seenVersion = (at?: number) => at === undefined ? "" : `?expectedUpdatedAt=${at}`;
+export const saveDraftPolicy = (o: string, area: string, json: unknown, seen?: number) => req<{ policy?: { publishedAt?: number } }>("PUT", `/orgs/${enc(o)}/policies/${enc(area)}${seenVersion(seen)}`, { json });
+export const publishPolicy = (o: string, area: string, note?: string, seen?: number) => req("POST", `/orgs/${enc(o)}/policies/${enc(area)}/publish${seenVersion(seen)}`, note ? { note } : {});
 /** Impact preview of the Agent policy draft (Prompt 57): simulation only, nothing is dispatched. */
 /** Reading, answering and deciding one task, for the answers in Home's "Needs you" (answerHere.ts). */
 export const answersFor = (targetAccount: string) => answersApi((method, path, body) => req(method, path, body, targetAccount), normTask);
@@ -1713,9 +1721,9 @@ export const orgApps = async (o: string) => asList<AppWithSettings>(await req("G
 /** Effective settings of an app at an organisation, a workspace (`workspace`) or a project (`project`). */
 export const appConfig = (o: string, appId: string, scope: { workspace?: string; project?: string } = {}) =>
   req<AppConfig>("GET", `/orgs/${enc(o)}/apps/${enc(appId)}/config${qs({ workspace: scope.workspace, project: scope.project })}`);
-/** Sets keys at one level; a `null` value clears the key there so it is inherited again. */
-export const putAppConfig = (level: ConfigLevel, id: string, appId: string, values: Record<string, unknown>) =>
-  req<AppConfig>("PUT", `${level === "org" ? "/orgs" : level === "workspace" ? "/workspaces" : "/projects"}/${enc(id)}/apps/${enc(appId)}/config`, { values });
+/** Sets keys at one level; a `null` value clears the key there so it is inherited again. `base`: what was shown for them (`newerValues`). */
+export const putAppConfig = (level: ConfigLevel, id: string, appId: string, values: Record<string, unknown>, base?: Record<string, unknown>) =>
+  req<AppConfig>("PUT", `${level === "org" ? "/orgs" : level === "workspace" ? "/workspaces" : "/projects"}/${enc(id)}/apps/${enc(appId)}/config`, { values, ...(base ? { base } : {}) });
 
 export const boardTemplates = async (o: string) => asList<BoardTemplate>(await req("GET", `/orgs/${enc(o)}/board-templates`), "templates");
 export const applyBoardTemplate = (o: string, templateId: string, body: { level: ConfigLevel; workspaceId?: string; projectId?: string; moveTasks?: boolean; resetBelow?: boolean; dryRun?: boolean }) =>
@@ -2225,7 +2233,7 @@ export async function orgAccess(o: string): Promise<{ access: OrgAccess; canEdit
   const r: any = await req("GET", `/orgs/${enc(o)}/access`);
   return normAccess(r);
 }
-export const putOrgAccess = async (o: string, body: { joinMode: string; allowedDomains: string[]; ssoProvider: unknown }) => normAccess(await req("PUT", `/orgs/${enc(o)}/access`, body));
+export const putOrgAccess = async (o: string, body: { joinMode?: string; allowedDomains?: string[]; ssoProvider?: unknown }, base?: object) => normAccess(await req("PUT", `/orgs/${enc(o)}/access`, base ? { ...body, base } : body));
 function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
   const a = r?.access ?? {};
   return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
@@ -2280,7 +2288,7 @@ export const orgFederation = async (o: string) => {
   const r = await orMissing(req("GET", `/orgs/${enc(o)}/federation`));
   return r ? normOrgFederation(r) : null;
 };
-export const putOrgFederation = async (o: string, body: { enabled: boolean; allow: string[]; deny: string[] }) => normOrgFederation(await req("PUT", `/orgs/${enc(o)}/federation`, body));
+export const putOrgFederation = async (o: string, body: { enabled: boolean; allow: string[]; deny: string[] }, seen?: number) => normOrgFederation(await req("PUT", `/orgs/${enc(o)}/federation${seenVersion(seen)}`, body));
 /** Where the signed-in person's mail from outside arrives; `null` on a portal without federation routes. */
 export const myFederation = async () => {
   const r = await orMissing(req("GET", "/me/federation"));

@@ -92,7 +92,9 @@ export function roomStore(room: NotesRoom, ifSeqOf?: (id: string) => number | un
     async remove(id) {
       const cur = room.get(id)?.value;
       if (!cur) return false;
-      await room.batch([{ op: "del", id }, ...(cur.pinned ? pinOp(id, false) : [])]);
+      // The note as it is seen here, and not with what a teammate writes in it before this arrives.
+      const ifSeq = ifSeqOf?.(id);
+      await room.batch([{ op: "del", id, ...(ifSeq !== undefined ? { ifSeq } : {}) }, ...(cur.pinned ? pinOp(id, false) : [])]);
       return true;
     },
   };
