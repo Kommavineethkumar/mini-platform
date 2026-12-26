@@ -43,6 +43,11 @@ is in; declare it, and give such a run no more than your other actions do. The o
 | `title` | One line, at most 120 characters. |
 | `kind` | What it is, in a word: "Plant". |
 | `detail?` | A few words to tell it from another, at most 120 characters. |
+| `state?` | For the preview, how it stands: `{ label, tone? }`. `label` is a word or two ("Done", at most 24 characters); `tone` is `neutral`, `ok`, `progress` or `warn`. |
+| `facts?` | For the preview, up to four plain things: `[{ label: "Room", value: "Kitchen" }]`, the label at most 24 characters and the value 80. |
+
+`state` and `facts` are optional: an app without them goes on as it is. Name them in your action's `output`. The rule for `detail` holds for
+them too, and it is stricter than it looks: never an amount, an address, a phone number, a code, or a line of what the person wrote.
 
 **Leave out** a key that is gone, and one this caller may not see. Say no more about it: Mini has the same words for both, so that nobody
 can tell them apart. Think of a shared screen: a name and a day, never an amount, an address or a line of the text.
@@ -63,6 +68,15 @@ mini.shared.onOpen((key) => {
 the item is not there, say so in one line. When the person has typed something that is not saved, keep it: open the item after they are done,
 or ask first. Never open a team's item for a `mine:` key, or the person's own for a bare one: a link can come
 from a stranger.
+
+### A button of your own
+
+```ts
+<Button onClick={() => mini.shared.showLinked()}>Linked items</Button>
+mini.shared.showLinked({ add: true });   // straight to the search for one more
+```
+
+It opens Mini's own list for the item `linkable` named. Your app hears nothing of what is in it or what is chosen there.
 
 ## To link items from your own code
 
