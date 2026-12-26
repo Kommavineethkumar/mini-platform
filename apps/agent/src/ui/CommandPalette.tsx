@@ -272,7 +272,7 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
   return [...hits.filter((x) => x.label.toLowerCase().startsWith(first)), ...hits.filter((x) => !x.label.toLowerCase().startsWith(first))];
 }
 
-function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+function PaletteDialog({ c, s, onTasks, onSearch }: { c: Controller; s: UiState; onTasks?: () => void; onSearch?: ((query: string) => void) | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -288,7 +288,9 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
-  const list = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
+  const commands = filterCommands(q.trim() ? all : listedAtFirst(all), q).slice(0, 60);
+  // Whatever the words find here, they may have been said in a chat: the last row looks there.
+  const list = onSearch && q.trim() ? [...commands, { id: "said.search", label: `Search all chats for “${q.trim()}”`, group: "Everything said", icon: "search", run: () => onSearch(q.trim()) }] : commands;
   const indexOf = (id?: string) => id === undefined ? 0 : list.findIndex((cmd) => cmd.id === id);
   const active = indexOf(sel);
   const currentQuery = () => input.current?.value === q;
@@ -320,7 +322,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
             else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(list[index]); }
           }} />
         <div id="ag-palette-list" class="ag-palette-list" role="listbox" aria-label="Commands">
-          {list.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
+          {commands.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
           {list.map((cmd, i) => {
             const head = cmd.group !== group ? (group = cmd.group) : "";
             return (
@@ -375,10 +377,10 @@ function ShortcutsDialog({ c }: { c: Controller }) {
 }
 
 /** The palette and the shortcuts sheet, each shown while its flag is on. */
-export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
+export function CommandPalette({ c, s, onTasks, onSearch }: { c: Controller; s: UiState; onTasks?: () => void; onSearch?: (query: string) => void }) {
   return (
     <>
-      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} />}
+      {s.paletteOpen && <PaletteDialog c={c} s={s} onTasks={onTasks} onSearch={onSearch} />}
       {s.shortcutsOpen && !s.paletteOpen && <ShortcutsDialog c={c} />}
     </>
   );

@@ -14,6 +14,14 @@ In a chat where you have sent two or more messages, a column of short dashes run
 
 The rail reads the conversation, not the page, so messages the thread has not mounted are still on it. Its tests are in `apps/agent/test/turn-rail.test.tsx` (the rail alone) and `apps/agent/test/ui-polish.test.tsx` (a click through a windowed chat).
 
+## Finding something said in a chat
+
+**In every chat.** Press **Search** at the top right of the Agent, type a few words and choose **Search all chats for…**, or press **See every message** under the results in the chat list. You see the messages themselves under the chats they are in, and beside them the message in its place. Narrow down by who said it, when, what it has (code, a file or a link) and where. Put words in quotes to find them side by side. A press opens the chat at that message with the words marked.
+
+**In this chat.** ⌘F opens the find bar. Enter goes to the next match, and marks beside the scrollbar show where the others are. Its layers button looks for the same words in every chat.
+
+How it is built: [agent-search](../design/agent-search.md).
+
 ## Looking back at earlier chats
 
 The model can look back at the person's earlier chats with two of the Agent's own tools, `agent.conversations.search.v1` (find chats by the words in them, and by a day or a stretch of days with `since` and `until`; a date is a whole day in the person's own time zone) and `agent.conversations.read.v1` (read the newest turns of one chat). They are offered whenever the Agent's own memory tools are, and a chat with Memory off leaves them out with the others.

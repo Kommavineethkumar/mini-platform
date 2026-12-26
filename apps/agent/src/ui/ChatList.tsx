@@ -708,8 +708,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
               <div class="muted" role="status">No chat matches “{query}”.{leftOut && ` ${leftOut.why}`}</div>
               {leftOut && <Button size="sm" onClick={searchAll}>{leftOut.action}</Button>}
             </div>
-          ) : (
-            search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
+          ) : (<>
+            {c.saidSearch && <button type="button" class="ag-every-match" onClick={() => { c.saidSearch.show(query); onPicked?.(); }}><Icon name="search" size={14} />See every message</button>}
+            {search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) openHit(h.id); }}>
                 <span class="hit-top">
                   <span class="t">{foundWords(byId.get(h.id)?.title ?? h.title, query)}</span>
@@ -717,8 +718,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 </span>
                 {h.excerpt && <span class="s">{foundWords(h.excerpt, query)}</span>}
               </button>
-            ))
-          )
+            ))}
+          </>)
         ) : (
           <>
             {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="compact" icon="chat" title="No chats yet" body="What you ask is kept here, so you can come back to it." secondary={{ label: "Import chats", haspopup: "dialog", onClick: () => c.set({ importChats: true }) }} />}
