@@ -34,7 +34,7 @@ import { SubagentCard } from "../src/ui/parts";
 import type { UiState } from "../src/ui/uiState";
 import { KETTLE } from "./drawings";
 import { action, done, text, tool } from "./fake";
-import { closeMore, moreOn, moreRow, pickMore } from "./headerMore";
+import { closeMore, makeFromList, moreOn, moreRow, pickMore } from "./headerMore";
 import { studioHarness } from "./studioHarness";
 import { Pill, botLook } from "@mini/kit";
 import type { MailItem, Message } from "@mini/types";
@@ -655,7 +655,7 @@ describe("Bot · create", () => {
       const { c } = await start();
       await act(() => render(<Chat c={c} />, env.root));
       await settle();
-      await click(button("New bot"));
+      await makeFromList("New bot");
       const sheet = one('.mini-sheet[aria-label="New bot"]');
       expect(sheet?.querySelector(".bot-create")).toBeTruthy();
       expect(sheet?.querySelector('[role="tablist"][aria-label="Steps"]')).toBeTruthy();

@@ -1,53 +1,55 @@
-/* The Agent's side list (ChatList.tsx). Three parts, from the top: how to start or find a chat, the places beside the chats,
-   and the chats. What can be pressed first is raised, what is open is filled as in every Mini list, and everything else lies flat.
-   Colour is kept for what is going on: the agent's own for work and for what waits on the person. Drawer: agent.css. */
-.ag-list { width: 256px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
-.ag-list-top { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-2) var(--sp-1); }
-
-/* New chat, and the arrow to the other ways inside the same raised piece: the one raised thing of the column, with the agent's
-   colour in its plus and nowhere else. Its plus, the places' icons, the search's and the bots' faces
-   stand in one column (--ag-lead wide), and their words in another. */
-.ag-list { --ag-lead: 28px; } /* style-ok: a bot's face is this wide */
-.ag-start { display: flex; align-items: center; min-height: var(--hit-lg); border-radius: var(--c-btn-r, var(--r-lg)); background: var(--btn-sheen), var(--pill); box-shadow: var(--pill-shadow); transition: box-shadow var(--dur-fast) var(--ease); }
-.ag-start:hover { box-shadow: var(--hover-shadow); }
-.ag-new {
-  flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3);
-  border: 0; border-radius: inherit; background: transparent; color: var(--ink);
-  font: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: start;
+/* The Agent's side list (ChatList.tsx), set like a page: a name, words, and room between them. What tells things apart is the type:
+   large for the list's name, strong for a day, plain for a chat that was read. Nothing has a box of its own but the open chat, which
+   is filled in ink, and New. Colour is kept for what is going on: the agent's for work and for what waits on the person, blue for
+   what is new, red for what failed. Everything starts at one edge (--list-edge), with the marks in the margin before it.
+   Drawer: agent.css. */
+.ag-list {
+  --list-pad: var(--sp-15); --row-pad: var(--sp-25); --list-edge: calc(var(--list-pad) + var(--row-pad));
+  --name-lh: calc(var(--fs-body) * 1.35); /* style-ok: a name can take two lines, so they stand a little apart */
+  --name-pad: max(var(--sp-15), calc((var(--row) - var(--name-lh)) / 2));
+  width: 284px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--ground);
 }
-.ag-new:active { background: var(--press); }
-.ag-start-more { flex: none; display: flex; align-items: center; padding-inline: var(--sp-05); border-inline-start: 1px solid var(--hair); }
-.ag-new-plus { flex: none; width: 20px; height: 20px; margin-inline: calc((var(--ag-lead) - 20px) / 2); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: color-mix(in srgb, var(--agent) 78%, black); /* style-ok: deepens the agent colour under its white plus, as .ag-attn does */ color: var(--on-accent); }
+.ag-list-top { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-25) var(--sp-2); padding: var(--sp-35) var(--list-edge) var(--sp-15); }
+.ag-list-top > :not(.ag-list-name, .ag-start) { grid-column: 1 / -1; }
+.ag-list-name { margin: 0; font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); } /* style-ok: the one large word of the column */
 
-/* Search, with the button that narrows the list inside its end. */
+/* New, with the arrow to what else can be made in the same button. */
+.ag-start { display: flex; align-items: stretch; min-height: var(--hit); border-radius: var(--c-btn-r, var(--r-pill)); background: var(--ink-fill); color: var(--on-ink); }
+.ag-new { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-3) 0 var(--sp-25); border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ag-start:has(.ag-start-more) .ag-new { padding-inline-end: var(--sp-05); }
+.ag-new-plus { display: flex; }
+.ag-start-more { display: flex; align-items: center; }
+.ag-start-more > .ib { width: var(--hit-sm); height: 100%; margin-inline-end: var(--sp-05); border-radius: inherit; background: transparent; color: inherit; opacity: .75; }
+.ag-start:hover { background: color-mix(in srgb, var(--ink-fill) 88%, var(--ground)); }
+.ag-start-more > .ib:is(:hover, [aria-expanded="true"]) { background: transparent; color: inherit; opacity: 1; }
+
+/* The places beside the chats: words on one line. How many tasks run stands at the word's shoulder. */
+.ag-places { display: flex; flex-wrap: wrap; column-gap: var(--sp-4); }
+.ag-place { display: flex; align-items: flex-start; gap: var(--sp-05); min-height: var(--hit-sm); padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-title); font-weight: var(--fw-medium); }
+.ag-place-word { padding-block-end: 2px; border-block-end: 2px solid transparent; } /* style-ok: the line under the open place */
+.ag-place:hover { color: var(--ink); }
+.ag-place[aria-current] { color: var(--ink); }
+.ag-place[aria-current] > .ag-place-word { border-color: var(--agent); }
+.ag-place-n { color: var(--agent-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
+/* Search is a line to write on, with the button that narrows the list at its end. */
 .ag-seek { position: relative; display: flex; align-items: center; }
-.ag-seek-icon { position: absolute; inset-inline-start: var(--sp-3); width: var(--ag-lead); display: flex; justify-content: center; color: var(--muted); pointer-events: none; }
+.ag-seek-icon { position: absolute; inset-inline-start: 0; display: flex; color: var(--muted); pointer-events: none; }
 .ag-list .inp { width: 100%; height: var(--field-h); border: 0; border-radius: var(--c-field-r, var(--r-lg)); background: var(--fill2); box-shadow: none; padding: 0 var(--sp-2); font: inherit; font-size: var(--field-fs); color: var(--ink); outline: none; }
 .ag-list .inp::placeholder { color: var(--muted); }
-.ag-seek > .inp { padding-inline: calc(var(--sp-3) + var(--ag-lead) + var(--sp-2)) calc(var(--icon-hit) + var(--sp-1)); }
-.ag-seek > .ib { position: absolute; inset-inline-end: var(--sp-05); }
 .ag-list .inp:hover { background: var(--fill2); }
 .ag-list .inp:focus { background: var(--field); box-shadow: 0 0 0 2px var(--progress); } /* style-ok: the ring every field of the list has had */
+.ag-list .ag-seek > .inp { padding-inline: var(--sp-6) var(--icon-hit); border-radius: 0; background: transparent; box-shadow: inset 0 -1px 0 var(--hair2); }
+.ag-list .ag-seek > .inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: inset 0 -1px 0 var(--muted); }
+.ag-list .ag-seek > .inp:focus { box-shadow: inset 0 -2px 0 var(--progress); } /* style-ok: the line the field stands on, in the colour of every field's ring */
+.ag-seek > .ib { position: absolute; inset-inline-end: calc(-1 * var(--sp-15)); }
 .ag-narrow { display: flex; flex-direction: column; gap: var(--sp-15); }
 .ag-narrow[hidden] { display: none; }
-.ag-narrow > .inp { padding-inline-start: var(--sp-3); }
-.ag-list .ag-filter-bar { gap: var(--sp-05); padding: 0; }
-.ag-list .ag-filter-bar button[aria-pressed="true"] { background: var(--pill); box-shadow: var(--pill-shadow); font-weight: var(--fw-medium); }
-
-/* The places: ordinary rows with a word each, so none of them is a riddle. */
-.ag-places { display: flex; flex-direction: column; gap: 1px; padding-block: 0 var(--sp-05); }
-.ag-places .mini-lr { border-radius: var(--c-row-r, var(--r-md)); }
-.ag-places :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-inline-start: var(--sp-3); }
-.ag-places .mini-lr-lead { width: var(--ag-lead); justify-content: center; }
-.ag-places .mini-lr-title { font-weight: var(--fw-medium); }
-/* The way to make a bot stays in sight, at the end of the row, where the other rows say how much is running. */
-.ag-places .mini-lr[data-actions] { padding-inline-end: var(--sp-05); }
-.ag-places .mini-lr-actions { opacity: 1; }
-.ag-places .mini-lr-actions .btn { width: var(--hit-sm); padding: 0; gap: 0; justify-content: center; }
-.ag-places .mini-lr-meta { color: var(--agent-ink); font-size: var(--fs-meta); }
+.ag-list .ag-filter-bar { gap: var(--sp-05); padding: 0; margin-inline: calc(-1 * var(--sp-2)); }
+.ag-list .ag-filter-bar button[aria-pressed="true"] { background: var(--sel); font-weight: var(--fw-semibold); }
 
 /* Search hits and kept answers: words over words. */
-.ag-list .hit { display: flex; flex-direction: column; gap: var(--sp-05); border: 0; background: transparent; text-align: start; padding: var(--sp-15) var(--sp-3); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
+.ag-list .hit { display: flex; flex-direction: column; gap: var(--sp-05); border: 0; background: transparent; text-align: start; padding: var(--sp-15) var(--row-pad); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
 .ag-list .hit:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ag-list .hit-top { display: flex; align-items: baseline; gap: var(--sp-2); }
 .ag-list .hit .t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
@@ -56,59 +58,67 @@
 .ag-list .hit .s { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---- the chats */
-/* Left of every name is a margin with the row's one mark in it: blue for new, red for failed, the agent's for one that waits. The marks
-   stand in a line of their own, and the names keep their room. */
-.ag-list .list-head { padding-inline-start: var(--sp-3); }
-.ag-list-rows { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--sp-15) var(--sp-2) var(--sp-3); }
+.ag-list-rows { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--sp-15) var(--list-pad) var(--sp-5); }
+/* A day is a heading of the page: strong ink, with room over it, so few of them are needed and each is found at once. */
+.ag-list .list-head { min-height: 0; margin: var(--sp-5) 0 var(--sp-05); padding: var(--sp-1) var(--row-pad); font-size: var(--fs-lead); letter-spacing: var(--track-title); }
+.ag-list .list-head:first-child { margin-top: var(--sp-1); }
+.ag-list .list-head:not([data-tone]) { color: var(--ink); }
+.ag-list-gap { flex: none; height: var(--sp-4); }
+.ag-list-gap:first-child { height: 0; }
+
 .ag-list .row { position: relative; flex: none; padding: 0; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; text-align: start; }
 /* The kit's row hover loses to the transparent rule above, so it is said again, before the open row's own fill. */
 .ag-list .row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.ag-list .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); }
 .conv-open {
-  flex: 1; min-width: 0; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-3);
+  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--name-pad) var(--row-pad);
   border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: start;
 }
-.ag-list .conv-open > :is(.ubadge, .ag-status-dot) { position: absolute; inset-inline-start: 2px; top: calc(50% - 3px); width: 6px; height: 6px; } /* style-ok: in the middle of the row's margin */
+.conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } /* style-ok: air between a name and the line under it */
+/* A name takes a second line before it is cut. One that was read is quieter than one that is new, open or under the pointer. */
+.ag-list .row .t { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; line-height: var(--name-lh); color: var(--ink2); transition: color var(--dur-fast) var(--ease); }
+.ag-list .row:is(:hover, :focus-within, .unread, .is-bot) .t { color: var(--ink); }
+.ag-list .row:is(.unread, .wants, [aria-current="page"]) .t { font-weight: var(--fw-semibold); }
+.conv-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
+/* What stands at the end of a row is on the name's first line. */
+.ag-list .conv-open > :is(.status, .conv-spin, .ag-fork-badge) { flex: none; display: flex; align-items: center; min-height: var(--name-lh); }
+.ag-list .status { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.ag-list .status:is(.needs, .working) { color: var(--agent-ink); }
+.ag-list .status.failed { color: var(--danger-ink); }
+/* What a chat is (pinned, forked, branched, in a folder of its own) is a small mark; its words are on the row's card and for a screen reader. */
+.ag-list .ag-fork-badge { padding: 0; background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-meta); }
+/* The ring of a chat at work is the agent's all round, so it is seen as well when it stands still (reduced motion). */
+.ag-list .conv-spin { --hair2: color-mix(in srgb, var(--agent) 45%, transparent); }
+/* The one dot of a row stands in the margin before its name: blue for new, red for failed, the agent's for one that waits. */
+.ag-list .conv-open > :is(.ubadge, .ag-status-dot) { position: absolute; inset-inline-start: 1px; top: calc(var(--name-pad) + var(--name-lh) / 2 - 3px); width: 6px; height: 6px; } /* style-ok: in the row's margin, at the middle of the first line */
 .ag-list .ubadge { background: var(--accent); }
 .ag-list .ag-status-dot.waiting { background: var(--agent); }
-/* The ring of a chat at work is the agent's all round, so it is seen as well when it stands still (reduced motion). */
-.ag-list .conv-spin { display: flex; --hair2: color-mix(in srgb, var(--agent) 45%, transparent); }
-.conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } /* style-ok: air between a name and the line under it */
-/* A chat that is read is quieter than one that is new, open or under the pointer: the eye goes down the new ones first. */
-.ag-list .row .t { flex: none; line-height: var(--lh-tight); color: var(--ink2); transition: color var(--dur-fast) var(--ease); }
-.ag-list .row:is(:hover, :focus-within, .unread, .is-bot, [aria-current="page"]) .t { color: var(--ink); }
-.ag-list .row:is(.unread, [aria-current="page"]) .t { font-weight: var(--fw-semibold); }
-.conv-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
+
 /* A bot is somebody: a face that shows its state, its name with when it was last heard, and under both what it is on or last said. */
-.ag-list .is-bot .conv-open { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: center; gap: 2px 0; min-height: 46px; padding-inline-start: var(--sp-3); } /* style-ok: the face with air above and below, its two lines close together */
+.ag-list .is-bot .conv-open { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: center; gap: 0; padding-block: var(--sp-1); }
 .ag-list .is-bot .conv-open > .ag-orb { grid-area: 1 / 1 / span 2; margin-inline-end: var(--sp-2); align-self: center; }
 .ag-list .is-bot .conv-open:not(:has(.conv-line)) > .ag-orb { grid-row-end: auto; }
 .ag-list .is-bot .conv-body { display: contents; }
-.ag-list .is-bot .conv-open .t { grid-area: 1 / 2; }
+.ag-list .is-bot .conv-open .t { grid-area: 1 / 2; -webkit-line-clamp: 1; line-clamp: 1; }
 .ag-list .is-bot .conv-line { grid-area: 2 / 2 / auto / -1; }
 .ag-list .is-bot .conv-open > :is(.status, .ag-fork-badge, .conv-spin) { grid-row: 1; margin-inline-start: var(--sp-15); }
+.ag-list .is-bot .conv-open > :is(.ubadge, .ag-status-dot) { top: calc(50% - 3px); } /* style-ok: beside the middle of the face */
 .ag-list .is-bot.trouble .conv-line { color: var(--danger-ink); }
 .ag-list .is-bot.unread .conv-line { color: var(--ink2); }
-.ag-list .row:has(.conv-line) .conv-open { padding-block: var(--sp-1); }
-.ag-list .status { flex: none; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
-.ag-list .status:is(.needs, .working) { color: var(--agent-ink); }
-.ag-list .status.failed { color: var(--danger-ink); }
-/* What a chat is (forked, branched, in a folder of its own) is a small mark here; its words are in the tip and for a screen reader. */
-.ag-list .ag-fork-badge { flex: none; min-height: 0; padding: 0; background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-meta); }
+.ag-more-bots { flex: none; align-self: flex-start; min-height: var(--row); padding: 0 var(--row-pad); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+.ag-more-bots:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 
-/* What waits on the person: the only rows with a colour of their own, so they are found first. */
-.ag-list .row.wants { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); }
-.ag-list .row.wants:hover { background: linear-gradient(var(--hover), var(--hover)), var(--agent-wash); }
-.ag-list .row.wants[aria-current="page"] { background: linear-gradient(var(--sel), var(--sel)), var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent); }
-.ag-list .row.wants + .row.wants { margin-top: var(--sp-05); }
-.ag-list .row.wants .t { font-weight: var(--fw-semibold); }
-.ag-list .row.wants .conv-line { color: var(--agent-ink); }
+/* What waits on the person stands first, on a line in the agent's colour. */
+.ag-list .row.wants { width: auto; margin-inline-start: var(--row-pad); border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: inset 2px 0 0 var(--agent); }
 
-/* A project's chats hang on a line under its name; the line ends at the last of them, and is the agent's at the open one. */
-.ag-list .row.in-project { width: auto; margin-inline-start: 26px; } /* style-ok: past the folder icon the line hangs from */
-.ag-list .row.in-project::before { content: ""; position: absolute; inset-inline-start: -7px; inset-block: -1px 0; border-inline-start: 1px solid var(--hair2); pointer-events: none; } /* style-ok: under the middle of the folder icon */
-.ag-list .row.in-project.last::before { inset-block-end: 50%; width: 5px; border-block-end: 1px solid var(--hair2); border-end-start-radius: var(--r-xs); } /* style-ok: the turn at the end of the line */
-.ag-list .row.in-project[aria-current="page"]::before { border-color: var(--agent); }
+/* The open chat, in ink: the one filled thing of the page, so where you are is seen from across the room. */
+.ag-list .row[aria-current="page"], .ag-list .row[aria-current="page"]:hover { background: var(--ink-fill); color: var(--on-ink); }
+.ag-list .row[aria-current="page"] :is(.t, .conv-line, .status, .ag-fork-badge, .ib) { color: var(--on-ink); }
+.ag-list .row[aria-current="page"] :is(.conv-line, .status, .ag-fork-badge) { opacity: .75; }
+.ag-list .row[aria-current="page"] .ib:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--on-ink) 18%, transparent); }
+.ag-list .row[aria-current="page"] :focus-visible { outline-color: var(--progress); }
+/* While Tasks, Bots or Shared chats is open, the chat to come back to is only washed: one thing at a time is filled. */
+.ag-list .row[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.ag-list .row[aria-current="true"] .t { color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* The row's actions show on hover, and always for the keyboard (focus inside the row) and for fingers (no hover there).
    Archive is a short way for a pointer only; everybody has it in the row's menu. */
@@ -134,10 +144,12 @@
 .ag-card-dim { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 
 /* A word from the list itself, where its rows would be. */
-.ag-list-say { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); }
+.ag-list-say { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-15) var(--row-pad); font-size: var(--fs-sm); }
 .ag-list-waiting { width: 100%; display: flex; flex-direction: column; gap: var(--sp-35); padding-top: var(--sp-1); }
-.ag-list .ag-search-none { padding-inline: var(--sp-3); }
+.ag-list .ag-search-none { padding-inline: var(--row-pad); }
 
 @media (forced-colors: active) {
-  .ag-start, .ag-list .row.wants { border: 1px solid ButtonText; }
+  .ag-start { border: 1px solid ButtonText; }
+  .ag-list .row.wants { border-inline-start: 2px solid Highlight; }
+  .ag-list .row[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
