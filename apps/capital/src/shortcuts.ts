@@ -32,6 +32,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: [mac ? "⌥" : "Alt", "1–5"], label: "Switch section" },
   { keys: ["/"], label: "Search Backlog or History" },
   { keys: [mac ? "⌘" : "Ctrl", "Shift", "K"], label: "Plan an hour" },
+  { keys: ["U"], label: "Usual days, on Today" },
   { keys: [mac ? "⌥" : "Alt", "R"], label: "Review a week" },
   { keys: ["←", "→"], label: "Earlier or later week, in the week view and a review" },
   { keys: [mac ? "⌘" : "Ctrl", "Z"], label: "Undo the last change" },

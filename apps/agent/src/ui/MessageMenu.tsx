@@ -343,7 +343,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
   const answer = what === "answer" && !!text.trim();
-  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
+  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
@@ -357,6 +357,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
         <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
           <span class="l"><Icon name="grid" size={14} />Put on a board</span>
           <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
+        </button>
+      )}
+      {answer && notes && (
+        <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); c.set({ exportChat: { id: notes.id, item: itemId } }); }}>
+          <span class="l"><Icon name="image" size={14} />Save as a picture or file…</span>
+          <span class="s">With what you asked, in a style you pick</span>
         </button>
       )}
       {canTeach && (

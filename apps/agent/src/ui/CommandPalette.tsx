@@ -189,6 +189,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
       const runId = conv.lastRunId;
       out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "refresh", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
     }
+    if (conv.items.length) out.push({ id: "chat.export", label: "Export this chat…", group: "This chat", icon: "download", words: "save share pdf picture image png web page html print word document style preview", run: () => c.set({ exportChat: { id: conv.id } }) });
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.link.copy", label: "Copy link to this chat", group: "This chat", icon: "link", words: "url address share ai://", run: () => copyChatLink(c, conv.id) });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "download", words: "export download with steps", run: () => exportChat(c, "file") });

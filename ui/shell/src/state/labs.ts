@@ -613,6 +613,7 @@ export type LabId =
   | "unfold"
   | "versions"
   | "videonotes"
+  | "voice"
   | "wakelater"
   | "walkboard"
   | "walkcheckin"
@@ -1749,6 +1750,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A calm line at the top of a Creative session says the newest thing someone else did there and counts a burst up in place; press it for the last few happenings. Kenji is writing shows under a lane while someone types in it, and coming back after a while says what happened meanwhile. On Creative's list, Live now shows who is in a session right now and what they are doing, with Hop in.",
     where: "Creative, the top of a session, under its lanes, and Live now on the list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsActivity" },
+  },
+  // Live accessibility: a busy live session told to a screen reader in calm, short lines through one voice, with what
+  // it said kept in Recently said (voice.ts and LiveVoice.tsx in the Creative app).
+  {
+    id: "voice",
+    name: "Hear live sessions calmly",
+    sentence: "A screen reader hears what other people do in a Creative session, new cards, moves, votes and reactions, in short lines that never talk over each other: a burst becomes one line, news waits while you type, and Recently said lists everything said, with how much you want to hear.",
+    where: "Creative, in a session (Alt+Shift+H, or More › Recently said)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsVoice" },
   },
   // Creative: How it went, for the host (apps/creative/src/hostNotes.ts), from the team pulse in Vinny's "Apps made together"
   // prototype, turned into the host's quiet reading after a session. Worked out and kept on the host's device only.
@@ -3057,9 +3067,16 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
   },
   {
+    id: "notelook",
+    name: "An icon and a cover for a note",
+    sentence: "Give a note an emoji and a cover: a colour, a gradient, a pattern or one of its own pictures. They show on top of the note, in the list and on cards. The words of the note stay as they are.",
+    where: "Open note: More, \"Icon and cover…\"; also in the menu of a note in the list",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteLook" },
+  },
+  {
     id: "notecards",
     name: "See your notes as cards",
-    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
   },
@@ -3139,6 +3156,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds \"What takes up space\" to the More menu in Files: the folder on screen by size, its biggest files, and files kept more than once, each to open or move to Trash.",
     where: "Files, More: \"What takes up space\"",
     switch: { kind: "app", app: FILES_APP, key: "labsSpace" },
+  },
+  {
+    id: "quicklook",
+    name: "Quick look and details",
+    sentence: "Press Space on a file to see it large over the list, and the arrow keys for the next one. Pictures zoom, documents scroll, sound and video play. A details panel gives a file's size, date and more, what a folder holds in all, and the totals of picked files.",
+    where: "Files: Space on a file, or the eye and the panel beside an open file's name",
+    switch: { kind: "app", app: FILES_APP, key: "labsLook" },
   },
   {
     id: "comparefiles",
