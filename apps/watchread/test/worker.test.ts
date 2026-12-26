@@ -301,3 +301,12 @@ describe("thoughts and lines", () => {
     const { id } = await add("Dune book"), t = await run("watchread.thoughts.add.v1", { id, text: "अ".repeat(2000) }), gone = await run("watchread.thoughts.delete.v1", { id, thought: t.thought.id }); expect(new TextEncoder().encode(JSON.stringify(gone.undo.input)).length).toBeLessThan(8192);
   });
 });
+
+describe("the last day somebody has it", () => {
+  it("comes back out of a file, is said in the widget, and can be taken away and put back", async () => {
+    const t = await add("Dune book, library, due 3 Jan 2027"); expect(t).toMatchObject({ until: "2027-01-03", where: "Library", hurry: true });
+    await run("watchread.move.v1", { id: t.id, to: "underway" }); expect(await run("watchread.widget.underway.v1", {})).toMatchObject({ items: [{ subtitle: expect.stringContaining("due back 3 Jan") }] });
+    const back = readList(listCsv(await all()), "Watch and read.csv", {}, TODAY); expect("items" in back && back.items[0]).toMatchObject({ name: "Dune", until: "2027-01-03" });
+    const r = await run("watchread.update.v1", { id: t.id, until: "" }); expect(r.title).not.toHaveProperty("until"); await undo(r.undo); expect((await all())[0]?.until).toBe("2027-01-03");
+  });
+});
