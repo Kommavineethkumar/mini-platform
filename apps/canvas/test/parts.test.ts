@@ -161,6 +161,15 @@ describe("following the original", () => {
     expect(changesOf(l, COPY).find((c) => c.id === mine)?.what).toEqual(["style", "outline"]);
     expect(syncOps(l, COPY, d)).toEqual([]);
   });
+  it("a pen drawing keeps its line in a part, and a copy follows a new one", () => {
+    let { l } = placed();
+    const ink = { v: 1, p: "a", w: 3 }, mine = inCopy(l, TITLE);
+    l = run(l, [{ op: "update", id: TITLE, patch: { ink } as Partial<Shape> }]);
+    const d = partFrom(l).drawing;
+    l = run(l, syncOps(l, COPY, d));
+    expect(s(l, mine)).toMatchObject({ ink });
+    expect(syncOps(l, COPY, d)).toEqual([]);
+  });
   it("two devices that follow at once write the same shapes", () => {
     const { l } = placed(), next = run(l, [{ op: "create", id: id(9), shape: box({ parent: { id: FRAME, pos: "d" } }) }]), d = partFrom(next).drawing;
     expect(syncOps(next, COPY, d)).toEqual(syncOps(new Layout(new Map(next.doc)), COPY, d));
