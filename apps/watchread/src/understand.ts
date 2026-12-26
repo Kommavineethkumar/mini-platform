@@ -5,10 +5,10 @@ import { titleInLink } from "./link";
 import { isDay, readDay } from "./days";
 import { fold, type Kind, type Length } from "./title";
 
-export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; out?: string; season?: number; episode?: number; notes?: string }
+export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; out?: string; lists?: string[]; season?: number; episode?: number; notes?: string }
 type Facts = Partial<Omit<Understood, "name">>;
 /** What the person already uses, so that "from ravi" is the Ravi of the other titles. `thisYear`: a later year is part of a title. */
-export interface Known { thisYear: number; /** For a day without its year: the next one there is. */ today?: string; from?: readonly string[]; where?: readonly string[] }
+export interface Known { thisYear: number; /** For a day without its year: the next one there is. */ today?: string; /** The person's own lists. */ lists?: readonly string[]; from?: readonly string[]; where?: readonly string[] }
 
 const KIND_WORDS: Record<Kind, string> = {
   film: "short films?|films?|movies?|documentary|documentaries", series: "mini-?series|mini series|limited series|docuseries|tv shows?|tv series|series|shows?|tv|sitcom|anime",
@@ -141,6 +141,9 @@ export function understand(line: string, known: Known): Understood {
   const found: Facts = {}, links: string[] = [], notes: string[] = [];
   /** What was said first stands: the end of the line is read before its middle. */
   const keep = (f: Facts) => { for (const [k, v] of Object.entries(f)) if (!(k in found)) Object.assign(found, { [k]: v }); };
+  // "#halloween": on that list. A number after the mark is part of a title: "Dune #2".
+  const lists: string[] = [];
+  s = s.replace(/(^|[\s,;])#(\p{L}[\p{L}\p{N}_-]{1,39})(?=$|[\s,;])/gu, (_all, before: string, tag: string) => { const said = tag.replace(/[_-]+/g, " "); lists.push(known.lists?.find((l) => fold(l).replace(/\s/g, "") === fold(said).replace(/\s/g, "")) ?? capital(said)); return before; });
   s = s.replace(/https?:\/\/\S+/gi, (u) => { links.push(u); return " "; }).replace(/\s+/g, " ").trim();
   // A link alone, or with nothing but who told of it: many links hold the title.
   const said = links.length === 1 && (!s || /^(?:,|(?:from|via|recommended by|suggested by|told by) )/i.test(s)) ? titleInLink(links[0] ?? "", known.thisYear) : null;
@@ -173,11 +176,11 @@ export function understand(line: string, known: Known): Understood {
   keep(linked);
   let name = unquote(s.replace(/\s*:$/, "").trim());
   // Nothing but facts: then it was a title after all, like “Film” or “1917”.
-  if (!name) return { name: all || line.trim() };
+  if (!name) return { name: all || line.trim(), ...(lists.length ? { lists } : {}) };
   if (name === name.toLowerCase()) name = capital(name);
   const place = found.where ? KIND_AT.get(found.where) : undefined, kind = found.kind ?? place ?? (found.by ? "book" : undefined);
   const note = [...notes, ...links].join("\n");
-  return { name, ...found, ...(kind ? { kind } : {}), ...(note ? { notes: note } : {}) };
+  return { name, ...found, ...(kind ? { kind } : {}), ...(note ? { notes: note } : {}), ...(lists.length ? { lists } : {}) };
 }
 
 // ---------------------------------------------------------------- many lines

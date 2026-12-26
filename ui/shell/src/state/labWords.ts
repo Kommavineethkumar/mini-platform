@@ -157,6 +157,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   filestory: ["About this file", "where a file came from", "what uses this file", "links to a file", "broken links to files", "update links after a rename", "is this file still needed"],
   filetables: ["Sort and add up a table", "Sort a CSV file", "Filter rows", "Add up a column", "Total and average", "Copy as table"],
   filetree: ["The whole folder tree", "Tree view", "Expand folders"],
+  fileviews: ["Icons, columns and groups in Files", "Icon view", "Thumbnails in Files", "Column view", "Group files", "Sort files into groups", "Grid of files"],
   filldetails: ["Fill in your details", "Autofill", "Fill forms", "Address in forms"],
   fillhours: ["Fill in hours from your day", "Hours not here yet"],
   fillsign: ["Fill in and sign", "fill in a form", "sign a pdf", "signature"],
