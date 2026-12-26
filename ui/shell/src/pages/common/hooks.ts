@@ -242,6 +242,25 @@ export function useSettleBelow(ref: RefObject<HTMLElement | null>, key: string):
   }, [key]);
 }
 
+/** The figures in words, taken out: "45%" and "46%" are the same words, so a line that counts by itself does not blink. */
+const sameWords = (a: string, b: string) => a.replace(/\d+/g, "#") === b.replace(/\d+/g, "#");
+/** What new words start from: they can be read in their first frame, also a warning. */
+const WORDS_FROM = 0.35;
+
+/**
+ * Words that say what a choice does ("On: requests reach you outside Mini.") come up where the old ones stood when a press changed
+ * them. They stand still, since they are about to be read, and nothing plays for a line that changes by itself or only counts.
+ */
+export function useNewWords(ref: RefObject<HTMLElement | null>, words: string | undefined): void {
+  const last = useRef(words);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = words;
+    if (was === undefined || words === undefined || sameWords(was, words) || !personActed()) return;
+    if (ref.current) settle(ref.current, { scale: 1, opacity: WORDS_FROM });
+  }, [words]);
+}
+
 /**
  * The kit's `useListMotion` for a page of the shell. `keys` is undefined until the rows have been read once: a page opens on a
  * press in this same document, so its first rows would otherwise arrive as if they had been added (`ready`). `off` keeps one

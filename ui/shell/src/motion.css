@@ -91,6 +91,20 @@
 .menu-more, .lp-in { display: flex; flex-direction: column; flex: none; --motion-shift: 0px; }
 .lp-in { gap: inherit; }
 
+/* ---------------------------------------------------------------- Settings (docs/design/design-system/motion.md § 5, "Settings")
+   The place of a part that a press shows or takes away (SettingsUi Room): no box of its own, so the card lays out as without it. */
+.set-room { display: contents; }
+/* The settings opened lately hang under the field: they drop from it, and go back up. */
+.set-recent { transform-origin: top; animation: mini-menu-in var(--dur-layout) var(--ease-settle); --exit: on; --exit-y: -2px; }
+/* The dot of a setting that was just changed. Those that were changed before the page opened are simply there. */
+.set-changed[data-now] { animation: set-dot var(--dur-slow) var(--ease-pop) backwards; }
+@keyframes set-dot { from { opacity: 0; transform: scale(2.4) } }
+/* The "?" bubble comes as a tooltip does. The one with Put back in it fades off the row it put back. */
+.set-tip { animation: mini-fade var(--dur-fast) var(--ease); }
+.set-tip[data-change] { --exit: on; }
+:root[data-motion="reduced"] :is(.set-recent, .set-changed[data-now]) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.set-recent, .set-changed[data-now]) { animation-name: mini-fade; } }
+
 /* ---------------------------------------------------------------- overlays arrive on the kit's soft landing
    The command palette, the launcher, the Look panel and the activity card take the kit's overlay time and settle curve
    (ui/kit/src/motion.css): most of the way in the first frames, then a landing with no overshoot. They take keys from
