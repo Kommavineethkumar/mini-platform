@@ -72,6 +72,11 @@ function errorMessage(error: unknown): string {
   return "storage rejected the write";
 }
 
+/** A new project with nothing in it yet, not kept anywhere. */
+export const newProject = (name: string, bp: string, projectId: string): Draft & { projectId: string } => ({
+  ...draftOf(bp), projectId, id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`, name,
+});
+
 export class Store {
   private saves: Promise<void> = Promise.resolve();
   private memory = new Map<string, unknown>();
@@ -291,12 +296,7 @@ export class Store {
   }
   /** A new project. With `projectId`, the one kept under that id starts again from nothing (an agent's draft being built). */
   async create(name: string, bp = DEFAULT_BLUEPRINT, projectId: string = uniqueId()): Promise<Draft> {
-    const draft = {
-      ...draftOf(bp),
-      projectId,
-      id: `com.acme.project${projectId.replace(/[^a-z0-9]/gi, "").toLowerCase()}`,
-      name,
-    };
+    const draft = newProject(name, bp, projectId);
     await this.save(draft);
     return draft;
   }

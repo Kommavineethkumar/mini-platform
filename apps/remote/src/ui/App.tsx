@@ -163,7 +163,9 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
   const toPhone = inMini ? <SentToPhone s={sent} onPair={onPair} /> : null;
 
   // A press that went well is a tick on its button for a moment, and nothing a screen reader hears. What needs more words is a notice.
-  const done = !ctl.notice && Object.entries(ctl.feedback).some(([key, f]) => f === "ok" && !key.startsWith("req:"));
+  // A step of a person's own button is no end of it: My buttons says how that goes, and on the bar only its end is said.
+  const done = !ctl.notice && Object.entries(ctl.feedback).some(([key, f]) => f === "ok" && !key.startsWith("req:") && !key.startsWith("page:"));
+  const own = layout === "strip" ? pages.runs.all[0] : undefined;
 
   // The phone layout has its own main part, between its header and its tabs.
   const Root = layout === "mobile" ? "div" : "main";
@@ -179,7 +181,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
-      <p class="sr-only" role="status">{done ? "Done." : ""}</p>
+      <p class="sr-only" role="status">{done ? "Done." : own?.state === "done" ? `${own.button.label}: Done.` : ""}</p>
       <NoticePill notice={ctl.notice} />
     </Root>
   );

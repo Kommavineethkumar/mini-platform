@@ -1,10 +1,10 @@
 // One sitting: the cards that are ready, in the order they are shown, and what happens as each is answered. Pure. Every answer is
 // saved by the worker at once, so a sitting itself is never stored: leaving it loses nothing, and coming back starts with what is
 // still ready.
-import { type Card, orderOf, pairKey, turned } from "./decks";
+import { type Card, type How, orderOf, pairKey, turned } from "./decks";
 import type { Answer, Plan } from "./schedule";
 
-export interface Item { deck: string; deckName: string; card: Card }
+export interface Item { deck: string; deckName: string; card: Card; /** How it is answered: turned over when left out. */ how?: Exclude<How, "flip"> }
 /** One answer, with what Undo needs. */
 export interface Step { item: Item; before: Plan; after: Plan; answer: Answer; queue: Item[] }
 export interface Sitting {
@@ -74,6 +74,12 @@ export function shuffled<T>(list: readonly T[], random: () => number = Math.rand
 export function back(s: Sitting): Sitting {
   const last = s.steps[s.steps.length - 1];
   return last ? { ...s, queue: last.queue, steps: s.steps.slice(0, -1) } : s;
+}
+
+/** The cards of `deck` are answered another way from here on, also those that Undo goes back to. */
+export function answerBy(s: Sitting, deck: string, how: How): Sitting {
+  const set = (i: Item): Item => { if (i.deck !== deck) return i; const { how: _was, ...item } = i; return how === "flip" ? item : { ...item, how }; };
+  return { ...s, queue: s.queue.map(set), steps: s.steps.map((x) => ({ ...x, item: set(x.item), queue: x.queue.map(set) })) };
 }
 
 /** The card on screen was edited (`card`), or taken out: paused, deleted, or changed in another window (null). */
