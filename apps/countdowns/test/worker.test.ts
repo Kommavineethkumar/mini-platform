@@ -123,3 +123,30 @@ it("gives an undo that Mini can offer also with as many times as are kept", asyn
   await run("countdowns.update.v1", { id: countdown.id, runs }); const r = await run("countdowns.restart.v1", { id: countdown.id });
   expect(new TextEncoder().encode(JSON.stringify(r.undo.input)).length).toBeLessThan(8192);
 });
+
+describe("one countdown, always in view", () => {
+  const widget = async (countdown?: string) => { const w = await run("countdowns.widget.one.v1", countdown ? { countdown } : {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+  it("shows the next one until one is chosen, with the steps still to do, and says when the chosen one is gone", async () => {
+    expect(checkWidgetData(manifest.widgets[1]?.preview)).toBeNull(); expect(await widget()).toMatchObject({ kind: "empty" });
+    const exam = (await run("countdowns.add.v1", { text: "Exam 14 March", start: "2026-10-05" })).countdown, trip = (await run("countdowns.add.v1", { text: "Trip 3 May", steps: [{ text: "Book the hotel", date: "2026-12-20" }, { text: "Pack" }] })).countdown;
+    expect(await widget()).toMatchObject({ kind: "metric", value: 80, unit: "days to go", caption: "Exam · Sunday 14 March 2027 · 50% of the way" });
+    expect(await widget(trip.id)).toMatchObject({ kind: "list", value: 130, chosen: { text: "Trip" }, subtitle: "Monday 3 May 2027", items: [{ title: "Book the hotel", tint: "warn", action: { label: "Mark done" } }, { title: "Pack" }] });
+    await run("countdowns.delete.v1", { id: trip.id }); expect(await widget(trip.id)).toMatchObject({ value: 80, chosen: { gone: "countdown" } }); expect((await widget(exam.id)).glance?.text).not.toContain("Exam");
+  });
+  it("counts up with how that stands beside the longest", async () => {
+    const { countdown } = await run("countdowns.add.v1", { text: "Haircut 1 October 2026" }); await run("countdowns.restart.v1", { id: countdown.id, on: "2026-12-01" });
+    expect(await widget(countdown.id)).toMatchObject({ kind: "metric", value: 23, unit: "days", caption: "38 days until your longest, 61 days" });
+  });
+  it("ticks a step from the card or by its words, and takes that back", async () => {
+    const { countdown } = await run("countdowns.add.v1", { text: "Trip 3 May", steps: [{ text: "Book the hotel" }, { text: "Book the train" }] }), step = (await widget(countdown.id)).items?.[0]?.action;
+    await host.run(worker, step?.id ?? "", step?.input); expect((await widget(countdown.id)).items?.map((i) => i.title)).toEqual(["Book the train"]);
+    // The hotel is done, so "book" is the train now.
+    const r = await run("countdowns.step.tick.v1", { name: "trip", step: "book" }); expect(await widget(countdown.id)).toMatchObject({ kind: "metric" }); await undo(r.undo); await host.run(worker, step?.undo?.id ?? "", step?.undo?.input);
+    expect((await widget(countdown.id)).items).toHaveLength(2); await expect(run("countdowns.step.tick.v1", { name: "trip", step: "book" })).rejects.toThrow("Several steps fit"); await expect(run("countdowns.step.tick.v1", { name: "trip", step: "fly" })).rejects.toThrow("has no step like “fly”");
+    const found = await run("countdowns.launcher.find.v1", { query: "trip" }); expect(checkLauncherScreen(found)).toBeNull(); expect(JSON.stringify(found)).toContain("Done: Book the hotel");
+  });
+  it("offers what it can be set to, found by words", async () => {
+    await run("countdowns.add.v1", { text: "Exam 14 March" }); await run("countdowns.add.v1", { text: "Trip 3 May" });
+    expect((await run("countdowns.widget.choices.v1", {})).choices.map((c) => [c.label, c.hint])).toEqual([["Exam", "80 days"], ["Trip", "130 days"]]); expect((await run("countdowns.widget.choices.v1", { find: "tri" })).choices).toHaveLength(1);
+  });
+});
