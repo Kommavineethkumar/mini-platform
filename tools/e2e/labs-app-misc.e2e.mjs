@@ -394,7 +394,7 @@ async function appLabs(s) {
     await f.getByRole("button", { name: "Save close-out" }).click();
     await f.getByText("completed", { exact: false }).first().waitFor();
     await f.getByRole("button", { name: "7-day patterns" }).click();
-    const closed = f.locator("dl[aria-label='This week'] .kpi").filter({ has: f.locator("dt", { hasText: /^Closed hours$/ }) }).locator("dd");
+    const closed = f.locator("dl[aria-label='This week'] .mini-stat").filter({ has: f.locator("dt", { hasText: /^Closed hours$/ }) }).locator("dd");
     await closed.waitFor();
     assert.equal(await f.locator(".cw").count(), 0, "sentences are shown with the lab off");
     const closedHours = await seen(closed);
