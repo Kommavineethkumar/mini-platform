@@ -5,6 +5,7 @@ import { Layout } from "../src/spatial";
 import { STARTER_GAP } from "../src/starters";
 import { layoutProblem, layoutSketch, LAYOUT_SHAPES, MAX_LAYOUTS, LAYOUT_BYTES, placeLayout, readLayouts, takeLayout, tooLarge, type LayoutEntry } from "../src/teamLayouts";
 import { COLLAB_LIMITS } from "@mini/types";
+import { makeTable, tableOf, tableRows } from "../src/table";
 
 const box = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "neutral", stroke: "neutral", ...o });
 const F = "a:1" as ShapeId, N1 = "a:2" as ShapeId, N2 = "a:3" as ShapeId, HEAD = "a:4" as ShapeId, LINE = "a:5" as ShapeId, PIC = "a:6" as ShapeId, THING = "a:7" as ShapeId, HID = "a:8" as ShapeId;
@@ -111,5 +112,11 @@ describe("on a board", () => {
     expect(parts.map((p) => p.as)).toEqual(expect.arrayContaining(["frame", "note", "ink", "arrow"]));
     expect(parts[0]?.as).toBe("frame");
     for (const p of parts) if (p.as !== "arrow") { expect(p.x).toBeGreaterThanOrEqual(3.9); expect(p.x + p.w).toBeLessThanOrEqual(78.1); expect(p.y + p.h).toBeLessThanOrEqual(46.1); }
+  });
+
+  it("keeps a table with its cells", () => {
+    const doc = new Map<ShapeId, Shape>([["a:1" as ShapeId, { kind: "table", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 280, h: 76, rot: 0, fill: "neutral", stroke: "neutral", table: makeTable([["Who", "When"], ["Asha", "Monday"]], { head: true }) } as Shape]]);
+    const kept = takeLayout(doc, ["a:1" as ShapeId], false)?.drawing.shapes[0]?.[1] as BoxShape;
+    expect(tableRows(tableOf(kept) as never)).toEqual([["Who", "When"], ["Asha", "Monday"]]);
   });
 });

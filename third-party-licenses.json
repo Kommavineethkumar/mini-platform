@@ -9980,6 +9980,7 @@
         "windows"
       ],
       "usedBy": [
+        "apps/qrcodes",
         "apps/vault"
       ],
       "source": "npm",

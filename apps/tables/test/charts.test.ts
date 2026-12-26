@@ -107,6 +107,10 @@ describe("figures", () => {
       if (q.measure.of !== "average") for (const step of f.steps) expect(step.cells.reduce((n, x) => n + (x.value ?? 0), 0)).toBeCloseTo(step.value ?? 0, 6);
     }
   });
+  it("tells a value that reads like the name of the empty cells from them", async () => {
+    const s = await sheetOf("Shop,Who,Amount\nNo Shop,Ann,1\n,Ann,20\nRail,Lin,300\n,Lin,4000\nRail,Ann,5\nNo Shop,Lin,60\n"), f = finished(figures(s, null, mend(s, chart({ q: { measure: { of: "sum", column: 2 }, by: { column: 0 }, only: [] }, split: 1 }))));
+    expect(f.steps.map((x) => [x.label, x.value, x.cells.reduce((n, c) => n + (c.value ?? 0), 0)])).toEqual([["No Shop", 4020, 4020], ["Rail", 305, 305], ["No Shop", 61, 61]]);
+  });
   it("count only the rows that Find and the conditions leave, and name them by their place in the table", async () => {
     const s = await sheetOf(CSV), rows = keep(s, [{ column: 2, is: "any", values: ["Lin"] }]), c = mend(s, chart({ q: { measure: { of: "sum", column: 3 }, by: { column: 1 }, only: [] } })), f = finished(figures(s, rows, c)), a = answer(s, { ...c.q, only: [{ column: 2, is: "any", values: ["Lin"] }] });
     expect(f.steps.map((x) => [x.label, x.shown, x.rows])).toEqual(a.groups.map((g) => [g.label, g.shown, g.rows]));

@@ -1,6 +1,6 @@
 // Several events from what another app sent (sentMany.ts): the lines that name a day, each ticked, with its name, day and time to
 // change. Nothing is made until Add, and one Undo takes all of it back.
-import { Button, Checkbox, Dialog, Icon, Segmented } from "@mini/kit";
+import { Button, Checkbox, DateInput, Dialog, Icon, Segmented } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Draft, Visibility } from "./form";
 import type { Person } from "./model";
@@ -105,9 +105,9 @@ export function SeveralEvents(p: SeveralEventsProps) {
             {r.include && <div class="sv-main">
               <div class="sv-fields">
                 <input class="inp sv-title" aria-label={`Title of event ${r.key}`} aria-describedby={hint} value={r.title} maxLength={LIMITS.title} readOnly={adding} aria-invalid={bad === "title" || undefined} onInput={(e) => edit(r.key, { title: e.currentTarget.value })} />
-                <input class="inp sv-date" type="date" aria-label={`Date of “${r.title}”`} aria-describedby={bad === "date" ? hint : undefined} aria-invalid={bad === "date" || undefined} value={r.date} readOnly={adding} onInput={(e) => edit(r.key, { date: e.currentTarget.value })} />
+                <DateInput class="inp sv-date" boxClass="sv-date" aria-label={`Date of “${r.title}”`} aria-describedby={bad === "date" ? hint : undefined} aria-invalid={bad === "date" || undefined} value={r.date} readOnly={adding} onInput={(date) => edit(r.key, { date })} />
                 {/* Several whole days: when they end. Emptied, it is one day, which can have a time. */}
-                {r.last ? <><span class="sv-to" aria-hidden="true">to</span><input class="inp sv-date" type="date" aria-label={`Last day of “${r.title}”`} aria-describedby={bad === "last" ? hint : undefined} aria-invalid={bad === "last" || undefined} value={r.last} min={r.date} readOnly={adding} onInput={(e) => edit(r.key, { last: e.currentTarget.value })} /></>
+                {r.last ? <><span class="sv-to" aria-hidden="true">to</span><DateInput class="inp sv-date" boxClass="sv-date" aria-label={`Last day of “${r.title}”`} aria-describedby={bad === "last" ? hint : undefined} aria-invalid={bad === "last" || undefined} value={r.last} min={r.date} readOnly={adding} onInput={(last) => edit(r.key, { last })} /></>
                   : <input class="inp sv-time" type="time" aria-label={`Start of “${r.title}”, empty for the whole day`} aria-describedby={bad === "time" ? hint : undefined} aria-invalid={bad === "time" || undefined} value={r.start} readOnly={adding} onInput={(e) => edit(r.key, { start: e.currentTarget.value })} />}
               </div>
               <p id={hint} class={`sv-line${problem ? " bad" : ""}`}>{problem ?? <>{about}{r.last ? `${daysOn(r)} days. ` : r.start ? "" : "Whole day. "}{p.page && `${rowRepeats(r, now)} `}{r.said && `${r.said} `}{r.under && <><q>{r.under}</q>, </>}{r.line && <q>{r.line}</q>}</>}</p>
