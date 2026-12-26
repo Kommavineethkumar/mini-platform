@@ -43,7 +43,7 @@ try {
     const both = await list("Overview");
     assert.deepEqual(both.dashboards.map((d) => d.name), ["Overview", "Study"]);
     assert.deepEqual(both.widgets.map((w) => w.id), first);
-    assert.equal((await list()).dashboard.name, "Study");
+    await until("the one in front noted as the last open", async () => (await list()).dashboard.name === "Study");
     await snap(page, "dashboard-several-tabs");
   });
 
