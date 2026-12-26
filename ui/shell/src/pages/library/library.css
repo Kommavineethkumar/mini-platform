@@ -480,6 +480,22 @@
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: var(--lh); padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
+/* Used lately: what the app really did, a row each with two weeks of small bars. */
+.lib-used { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); }
+.lib-used h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.lib-used ul { list-style: none; margin: 0; padding: 0; }
+.lib-used li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.lib-used li + li { border-top: 1px solid var(--line); }
+.lib-used p { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.lib-used-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.lib-used-name b { font-weight: var(--fw-medium); }
+.lib-used-when { min-width: 84px; text-align: right; font-size: var(--fs-sm); color: var(--muted); }
+.lib-used-bars { flex: none; fill: var(--line); }
+.lib-used-bars .on { fill: var(--accent); }
+.lib-used-none { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
+.lib-howlong { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); font-size: var(--fs-sm); }
+@media (max-width: 479px) { .lib-used-bars { display: none; } }
+
 /* Which actions of other apps, one line for each app. */
 .lib-each dl { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .lib-each dt { font-weight: var(--fw-medium); }

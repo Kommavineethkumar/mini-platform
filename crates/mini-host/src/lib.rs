@@ -138,6 +138,7 @@ pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
 pub mod vibe; // the vibe check of an app that is shared (docs/design/builder-styles.md)
+pub mod access; // access for a while or once, an app asking with its reason, and what it really used (CONTRACT § 3.20)
 pub mod webdata; // the capability `web.data`: rows from websites for any app, one yes for each source (CONTRACT § 3.19)
 pub mod widgetrt;
 pub mod widgets;
@@ -443,6 +444,7 @@ impl HostBuilder {
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
             webdata: Default::default(),
+            access: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
@@ -694,6 +696,8 @@ impl Host {
         channels::spawn(state.clone(), stop_rx.clone());
         // Housekeeping (housekeeping.rs): requests expire on time; portals refresh and expired tokens go every ~10 minutes.
         housekeeping::spawn(state.clone(), stop_rx.clone());
+        // An access that was for a while (access.rs): what it opened ends when it does.
+        access::spawn(state.clone(), stop_rx.clone());
         // The personal portal (local_portal.rs): started with the host when `personal_portal` is on, stopped with it.
         local_portal::spawn(state.clone(), stop_rx.clone());
         // Data protection: the daily retention job. The first sweep is `spawn_migration`'s (below); the hourly check starts an

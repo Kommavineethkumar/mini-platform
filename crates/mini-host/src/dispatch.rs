@@ -1008,6 +1008,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
             return Err(MiniError::invalid("Allow on this site only applies to an action in a task that reaches a site.").with_detail(json!({ "reason": "not_a_site_request" })));
         }
     }
+    crate::access::check_decision(&r, decision, by)?;
     let now = now_ms();
     let lasting = check_trust_limits(&r, decision, limits.as_ref(), by)?;
     let stored_answer = if decision == Decision::Answer { Some(validate_answer(&r, answer)?) } else { None };
@@ -1060,7 +1061,11 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
     }
     // An org admin's decision decides this one request and makes no lasting yes on the person's Mac (T7): `lasting` is
     // `None` for it, as for every decision that is not an Always yes.
-    if let (Decision::AllowAlways, false, Some(lasting)) = (decision, is_mcp_consent, &lasting) {
+    if crate::access::asked_here(&r) {
+        // An app's ask for its own access (access.rs) is kept as the person's answer on the app's page would be, with an end: never as
+        // a grant for every install.
+        crate::access::decided(state, &r, lasting.as_ref().and_then(|l| l.ms))?;
+    } else if let (Decision::AllowAlways, false, Some(lasting)) = (decision, is_mcp_consent, &lasting) {
         match r.kind {
             RequestKind::Action | RequestKind::Capability | RequestKind::Credential => {
                 let pattern = r.action.clone().or_else(|| {

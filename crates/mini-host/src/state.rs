@@ -561,6 +561,8 @@ pub struct HostState {
     pub net_asks: crate::net_ask::Queues,
     /// Rows from websites, held for every app that may read them (`webdata.rs`).
     pub webdata: crate::webdata::WebData,
+    /// Yeses for one call, what each app used, and who may not ask again yet (`access.rs`).
+    pub access: crate::access::Access,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
     /// MCP sessions of external agents (guests, TRUST-HOST.md Part 5): session id (the invocation `task`) → when the host first

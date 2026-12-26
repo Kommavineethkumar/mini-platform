@@ -173,6 +173,11 @@ async fn call_as(
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
         Err(e) if matches!(e.code, ErrorCode::CapabilityNotDeclared | ErrorCode::CapabilityNotGranted) && cap == "shell.views" => json!({}),
+        // "Allow once" (access.rs): one call from the app itself, gone as soon as it is taken. A lent call is a run's, not the app's.
+        Err(e) if e.code == ErrorCode::CapabilityNotGranted && !lent => match state.access.take_once(state, &actor, &app, cap, op) {
+            Some(limits) => limits,
+            None => return Err(e),
+        },
         Err(e) => return Err(e),
     };
     // `notify/toast`'s undo button runs an action as the person: the provider may only accept the calling app's
@@ -336,6 +341,10 @@ async fn call_as(
     }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
+    }
+    // What the app really used, for its page in the Library: a count and a time, nothing about the call.
+    if result.is_ok() {
+        state.access.used(&app.id, cap, actor.is_agentic());
     }
     if actor.is_agentic() {
         // SQLite's writer can block. Await the audit write to keep it and its event ahead of the reply.

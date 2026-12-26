@@ -23,6 +23,8 @@
 
 .ac-because { font-size: var(--fs-sm); color: var(--muted); }
 .ac-because.by-agent { font-style: italic; }
+/* The app's own words, set apart from what Mini says. */
+.ac-because.by-app { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--ink); overflow-wrap: anywhere; }
 
 .ac-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-3); margin: 0; }
 .ac-cells[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

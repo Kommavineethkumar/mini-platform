@@ -497,7 +497,9 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   // Round two hundred and twenty-one: a place from the call is shown with a card or routing number masked; the place the
   // decision binds to (`onConfirm`) is the place as asked.
   const said = card.guest ? { kind: "guest" as const, action: card.guest.pattern, whereLabel: "Anywhere" } : { kind: card.kind, action, whereLabel: numbersMasked(where) };
-  const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
+  // An app asking for its own access: the card's own title says it, and the way back is the app's page.
+  const ownAsk = card.because?.by === "app";
+  const sentence = `${ownAsk ? card.title : sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
   const parent = places.length && where !== places[0] ? where : undefined;
   return (
     <div class="ac-sheet" ref={ref} role="group" aria-label="Allow for a while">
@@ -514,7 +516,7 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
       {external && card.who.name && card.who.name !== "external agents" && (
         <div class="muted ac-who-note" style={{ fontSize: "var(--fs-sm)" }}>This covers every connected agent, not only {card.who.name}.</div>
       )}
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time in Settings › Agent › Access.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time {ownAsk ? "on the app’s page in the Library" : "in Settings › Agent › Access"}.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>
         <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>{`Allow for ${days} ${days === 1 ? "day" : "days"}`}</Button>

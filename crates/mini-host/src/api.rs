@@ -215,6 +215,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/agents/{id}", delete(revoke_agent))
         .route("/events", get(ws::events))
         .route("/ws/pty/{id}", get(ws::pty))
+        .merge(crate::access::routes())
         .fallback(api_not_found);
 
     let mut root = Router::new().nest("/api/v1", api);
@@ -2320,11 +2321,17 @@ async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Js
     ok(off_worker(move || Ok(to_value(&s.store.grant_list(app.as_deref())?))).await?)
 }
 
-/// The capability's name and nothing else: a body that brings limits, a scope or a decision is refused, not ignored.
+/// The capability's name, and how long at most: a body that brings limits, a scope or a decision is refused, not ignored.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AllowBody {
     capability: String,
+    /// Only for this long, a minute to 30 days.
+    #[serde(default)]
+    for_ms: Option<i64>,
+    /// Only for the app's next call (access.rs).
+    #[serde(default)]
+    once: bool,
 }
 
 /// The person allows an access they had declined or revoked (`apps::allow_capability`). S only: never the CLI, an app, an
@@ -2332,7 +2339,23 @@ struct AllowBody {
 async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<AllowBody>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(off_worker(move || {
-        let (g, changed) = apps::allow_capability(&s, &id, &b.capability)?;
+        if b.once {
+            if b.for_ms.is_some() {
+                return Err(err(ErrorCode::InvalidInput, "Choose once or for a while, not both."));
+            }
+            let until = crate::access::allow_once(&s, &id, &b.capability)?;
+            s.log(&Actor::User, Some(&id), "grant.allowed", None, format!("Allowed {} once for {id}", b.capability), "ok", json!({ "capability": b.capability, "once": true }), None, None);
+            return Ok(json!({ "once": { "capability": b.capability, "until": until } }));
+        }
+        let until = match b.for_ms {
+            Some(ms) if !(crate::access::SHORTEST_MS..=crate::access::LONGEST_MS).contains(&ms) => return Err(err(ErrorCode::InvalidInput, "Choose between a minute and 30 days.")),
+            ms => ms.map(|ms| now_ms() + ms),
+        };
+        let (g, changed) = apps::allow_capability_in(&s, &id, None, &b.capability, until)?;
+        // What went on under a longer yes is looked at again.
+        if until.is_some() {
+            s.watching.changed();
+        }
         if changed {
             s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
         }
@@ -2345,6 +2368,7 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     c.need_shell()?;
     let g = s.store.grant_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such grant."))?;
     s.store.grant_delete(&id)?;
+    s.access.forget_once(&g.app_id, &g.capability);
     // A folder the app may no longer read is no longer watched for it.
     s.watching.changed();
     // Nor may a terminal or a program it opened with this go on.
@@ -3636,7 +3660,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> mini_contract::MiniResu
 
 /// [`blocking`] for a handler body that builds its own [`ApiError`]s: SQLite reads and writes (and disk reads) run on
 /// the blocking pool, so a slow query or a busy writer never stalls a tokio worker that is serving other requests.
-async fn off_worker<T: Send + 'static>(f: impl FnOnce() -> Result<T, ApiError> + Send + 'static) -> ApiResult<T> {
+pub(crate) async fn off_worker<T: Send + 'static>(f: impl FnOnce() -> Result<T, ApiError> + Send + 'static) -> ApiResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?
 }
 
