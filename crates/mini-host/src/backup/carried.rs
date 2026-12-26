@@ -47,6 +47,7 @@ const CORE: &[&str] = &[
     "sidebar.widgetSets",
     "sidebar.widgetsOneAtATime",
     "topbar.widgets",
+    "topbar.now",
     crate::proactive::SETTING_ALERTS,
     "notifications.enabled",
     "notifications.details",

@@ -292,7 +292,7 @@ describe("shapes that are not mind map nodes", () => {
     await press(650, 490);
     const before = (await stored()).size;
     await key("Tab");
-    await key("x");
+    await key("n");
     await key("F2");
     expect(field()).toBeNull();
     await key("Enter");

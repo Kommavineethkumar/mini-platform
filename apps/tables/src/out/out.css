@@ -1,0 +1,26 @@
+/* The dialog for taking a table out: what, as which kind of file, and under which name; and the pages of paper before they are printed. */
+.out { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.out > .hint, .out-says { margin: 0; }
+.out-says { color: var(--ink2); overflow-wrap: anywhere; }
+.out-as { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.out-tile { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); }
+.out-tile:hover { background: var(--hover); }
+.out-tile[data-on] { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 var(--bw-strong) var(--accent); }
+.out-tile:focus-within { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+.out-tile-n { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); font-weight: var(--fw-semibold); }
+.out-tile-n > svg { flex: none; color: var(--accent-text, var(--accent)); }
+.out-tile-s { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.out-said { flex: 1 1 0; min-width: 0; color: var(--ink2); font-size: var(--fs-sm); text-align: start; }
+@media (forced-colors: active) { .out-tile { border: 1px solid ButtonBorder; } .out-tile[data-on] { outline: var(--bw-strong) solid Highlight; } }
+
+/* ---- paper ---- */
+.out-paper { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.out-how { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.out-pages { position: relative; height: min(420px, 48vh); min-height: 220px; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-md); background: color-mix(in srgb, var(--ink) 8%, var(--ground-solid, var(--ground))); box-shadow: inset 0 0 0 1px var(--hair); }
+.out-pages:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+.out-stack { position: relative; min-width: 100%; }
+.out-page { position: absolute; left: 50%; overflow: hidden; border-radius: var(--r-2xs); background: #fff; /* style-ok: paper is white in every theme */ box-shadow: var(--pop-shadow); }
+.out-page-in { position: absolute; transform-origin: 0 0; }
+.out-wait { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); height: 100%; color: var(--ink2); }
+.out-count, .out-note { margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
+.out-note { padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--wash); }

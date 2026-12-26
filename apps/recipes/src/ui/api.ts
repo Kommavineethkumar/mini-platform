@@ -142,6 +142,9 @@ export const api = {
   /** The person's answer to a run that stopped to ask, or their Stop (../waitingRuns.ts). The run as it went on. */
   answer: (run: RunRecord, answer: Answer | "stop"): Promise<RunOutput> =>
     recipes.call("recipes.run.answer.v1", { runId: run.id, step: run.waiting?.step ?? -1, ...(answer === "stop" ? { stop: true } : answer) }),
+  /** Go on with a run that did not finish, from the step it stopped at (../retryRun.ts). */
+  retry: (runId: string, given: { inputs?: Record<string, string>; confirmed?: number[]; sure?: boolean } = {}): Promise<RunOutput> =>
+    recipes.call("recipes.run.retry.v1", { runId, ...(given.inputs && Object.keys(given.inputs).length ? { inputs: given.inputs } : {}), ...(given.confirmed?.length ? { confirmed: given.confirmed } : {}), ...(given.sure ? { sure: true } : {}) }),
   /** A kept run, from its routine's history or the ones run by hand. */
   keptRun: async ({ runId, routineId }: { runId: string; routineId?: string }): Promise<RunRecord | null> => {
     const list = await mini.kv.get<RunRecord[]>(routineId ? KEY.history + routineId : KEY.recent);
