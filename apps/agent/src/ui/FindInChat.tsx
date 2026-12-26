@@ -11,6 +11,8 @@ import { REVEAL_ITEM } from "./scrollItem";
 export const FIND_OPEN_EVENT = "ag-find-in-chat";
 /** Ask the open chat to show its find bar. */
 export const openFindInChat = (at?: FindAt) => window.dispatchEvent(new CustomEvent(FIND_OPEN_EVENT, { detail: at }));
+/** How long the words of a result are looked for in a chat that is still being drawn. */
+const LANDING_TRIES = 20, LANDING_WAIT_MS = 120;
 /** Words to look for from the start, and the message to stand at: a result of the search over all chats. */
 export interface FindAt { query: string; item: string }
 
@@ -160,14 +162,14 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
   const [shown, setShown] = useState(0);
   /** Counts the results of another search that were opened here, so that one with the same words is gone to as well. */
   const [landed, setLanded] = useState(0);
-  const landing = useRef(false);
+  const landing = useRef(false), tries = useRef(0);
   useEffect(() => { if (shown) { input.current?.focus(); input.current?.select(); } }, [shown]);
 
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
   useEffect(() => {
     const show = (e?: Event) => {
       const at = (e as CustomEvent<FindAt | undefined> | undefined)?.detail;
-      if (at?.query) { asked.current = { id: at.item, n: 0 }; setQuery(at.query); setWho("all"); landing.current = true; setLanded((n) => n + 1); }
+      if (at?.query) { asked.current = { id: at.item, n: 0 }; setQuery(at.query); setWho("all"); landing.current = true; tries.current = 0; setLanded((n) => n + 1); }
       setOpen(true);
       setShown((n) => n + 1);
     };
@@ -201,6 +203,13 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
     // More of the chat was mounted for a match: the same match stays the one shown.
     const was = asked.current;
     asked.current = null;
+    // A chat that was just opened may still be drawing its answers: the words are looked for again for a moment before it says none.
+    if (landing.current && was && !found.some((h) => h.id === was.id) && tries.current++ < LANDING_TRIES) {
+      asked.current = was;
+      const wait = setTimeout(() => setLanded((n) => n + 1), LANDING_WAIT_MS);
+      return () => clearTimeout(wait);
+    }
+    tries.current = 0;
     const same = was ? Math.max(found.findIndex((h) => h.id === was.id && h.n === was.n), found.findIndex((h) => h.id === was.id)) : -1;
     setHits(found);
     // The first match on screen; with none there, the nearest earlier one.
@@ -253,7 +262,7 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
   const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };
   // The bar goes with the keyboard in it: typing goes on in the message box.
   const close = () => { if (bar.current?.contains(document.activeElement)) messageBox()?.focus({ preventScroll: true }); setOpen(false); setQuery(""); setWho("all"); };
-  const line = hitLine(query, at, hits.length);
+  const line = landing.current && !hits.length ? "" : hitLine(query, at, hits.length);
   return (
     <>
     {marks && marks.list.length > 0 && <div class="ag-find-marks" aria-hidden="true" style={{ top: marks.top, height: marks.height }}>{marks.list.map((m) => <i key={m.top} data-now={m.now ? "" : undefined} style={{ top: `${m.top * 100}%` }} />)}</div>}
