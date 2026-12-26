@@ -14,7 +14,7 @@
 // nothing was read, and the rest does not use it (`goesOn`). A no to anything that would change something stops the run.
 // A step no installed app provides is gone past too. In a ready-made recipe that is quiet: it was made to do without the app.
 //
-// A run is one call with a time limit, and one cut off by it leaves no record at all. So a try starts only while there is
+// A run is one call with a time limit, and one cut off by it is kept as one that did not finish (cutOff.ts). So a try starts only while there is
 // room for the wait and for a try as slow as the last one (`roomFor`).
 // Pure: the clock and the calls stay in worker.ts.
 import { type OnFail, type Recipe, type RecipeStep, type SideEffect, type StepResult, noResult } from "./core";

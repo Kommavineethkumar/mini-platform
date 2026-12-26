@@ -105,7 +105,7 @@ export function figureTitle(sheet: Sheet, m: Measure): string {
 }
 
 /** What the figures leave out, said plainly. "" when they leave out nothing. */
-export function leftWords(sheet: Sheet, a: Answer): string {
+export function leftWords(sheet: Sheet, a: Pick<Answer, "left"> & { question: Pick<Answer["question"], "measure"> }): string {
   const m = a.question.measure, { empty, other } = a.left;
   if (m.of === "rows" || !(empty + other)) return "";
   const c = sheet.columns[m.column], name = c?.name ?? "", kind = c?.kind === "date" ? "a date" : "a number", all = empty + other;

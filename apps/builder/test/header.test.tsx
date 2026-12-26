@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Working screen header and More menu (build plan §2, phase U4): seven controls with Publish the only filled one, a More menu
+// Working screen header and More menu (build plan §2, phase U4): eight controls with Publish the only filled one, a More menu
 // that leaves out rows that do not apply, every row opening its pane, and the developer rows under "For developers".
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -82,10 +82,10 @@ describe("Working screen header", () => {
     expect(appName()?.textContent?.trim()).toBe("Tally");
   });
 
-  it("has exactly seven controls: Apps, the app name, Undo, Redo, More, Vibe check and Publish, and says the version", async () => {
+  it("has exactly eight controls: Apps, the app name, its version, Undo, Redo, More, Vibe check and Publish, and says the version", async () => {
     await mount();
     const controls = [...(head()?.querySelectorAll("button, input") ?? [])];
-    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Undo", "Redo", "More", "Vibe check", "Publish"]);
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent?.trim())).toEqual(["Apps", "Tally", "Version 2", "Undo", "Redo", "More", "Vibe check", "Publish"]);
     expect(appName()?.textContent?.trim()).toBe("Tally");
     expect(head()?.querySelector(".bd-work-version")?.textContent).toBe("Version 2");
     await act(async () => { control("Undo")?.click(); });
@@ -185,7 +185,7 @@ describe("More menu", () => {
     expect(rows).not.toContain("Project reviews");
     expect(rows).not.toContain("Edit the page");
     expect(rows).not.toContain("Try the bot");
-    expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
+    expect(rows).toEqual(["About this app", "History", "Keyboard shortcuts", "Code", "Export the project"]);
   });
 
   it("puts the developer rows under a \"For developers\" separator", async () => {

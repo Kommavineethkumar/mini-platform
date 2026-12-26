@@ -1301,7 +1301,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, read your project's goals on Home and the Dashboard so that you can use one here, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, in your notes or, when you choose it, the one everyone in the meeting sees, or take it back, only when you press, look up the next shared meetings when you bring a blocker to one, see on your own schedule whether you are about to be away so that you can hand over first and who else there says they are away so that nobody waits for them, and show your own check-in reminder when you turned it on"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, read your project's goals on the Dashboard so that you can use one here, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, in your notes or, when you choose it, the one everyone in the meeting sees, or take it back, only when you press, look up the next shared meetings when you bring a blocker to one, see on your own schedule whether you are about to be away so that you can hand over first and who else there says they are away so that nobody waits for them, and show your own check-in reminder when you turned it on"
     },
     {
       "id": "shell.views",

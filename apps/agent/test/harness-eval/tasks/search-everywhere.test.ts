@@ -18,6 +18,8 @@ const MADE: Record<string, Step> = {
   Flashcards: ["flashcards.cards.add.v1", { deck: "Animals", cards: [{ front: "Zebra", back: "Stripes" }] }], Chores: ["chores.add.v1", { name: "Zebra brush", rhythm: "every week" }], Habits: ["habits.add.v1", { name: "Zebra stretch" }],
   Capital: ["capital.backlog.add.v1", { title: "Zebra post", category: "Learning", energy: "Low", minutes: 30 }],
   "Planned hours": ["capital.hour.plan.v1", { intention: "Zebra reading", category: "Learning", workMode: "human", date: "2026-03-13", startTime: "09:00" }],
+  "Capital projects": ["capital.project.add.v1", { name: "Zebra site" }], "Usual days": ["capital.usualday.save.v1", { name: "Zebra day", hours: [{ startTime: "09:00", intention: "Feed" }] }],
+  "Week reviews": ["capital.review.save.v1", { from: "2026-03-09", well: "Zebra stories" }],
   Invoices: ["invoices.create.v1", { client: "Zebra Design", lines: [{ what: "Logo", price: 50 }] }], Countdowns: ["countdowns.add.v1", { name: "Zebra launch", date: "2026-04-10" }], "Watch and read": ["watchread.add.v1", { name: "Zebra stories", kind: "book" }],
   Workouts: ["workouts.log.v1", { name: "Monday", text: "Zebra walk 3x5" }], "Workout plans": ["workouts.plan.save.v1", { name: "Zebra plan", exercises: [{ name: "Squat" }] }], "QR codes": ["qrcodes.save.v1", { name: "Zebra site", text: "https://example.com" }],
 };
@@ -37,7 +39,7 @@ it("a search across apps finds what is in every one of them", async () => {
       const r = await searchApps(asked, { offered: actions, installed: actions, now: Date.UTC(2026, 2, 12, 9), ask });
       place.set(app, r.unknown.length ? [`no such app: ${app}`] : r.things.map((t) => t.title));
     }
-    expect([...place].filter(([, found]) => !found.some((t) => /zebra/i.test(t) || t === "Monday"))).toEqual([]);
+    expect([...place].filter(([, found]) => !found.some((t) => /zebra|^Week review/i.test(t) || t === "Monday"))).toEqual([]);
     // An app that is searched by nobody and is not said to be left out: a new app has to be put in one of the lists in search-apps.ts.
     const all = askedApps({ question: "zebra" });
     if (!all) throw new Error("nothing asked");

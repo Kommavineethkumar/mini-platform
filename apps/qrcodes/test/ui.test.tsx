@@ -27,6 +27,7 @@ function button(name: string, at: ParentNode = document): HTMLElement {
   if (!hit) throw new Error(`No “${name}” among ${all.map(nameOf).join(" | ")}`);
   return hit;
 }
+const has = (name: string) => [...document.querySelectorAll("button")].some((b) => nameOf(b) === name);
 const press = async (name: string, at?: ParentNode) => { const b = button(name, at); await act(async () => { b.focus(); b.click(); }); await settle(20); };
 function field(label: string): HTMLInputElement {
   const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea,select")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent === label)).pop();
@@ -242,5 +243,34 @@ describe("what moves", () => {
     await press("Cancel"); seen.length = 0; typedLast();
     await host.run(worker, "qrcodes.save.v1", { name: "Door", text: "x" }); await act(async () => send("storage.changed", { appId: "dev.mini.qrcodes", workspace: "local:ws_1", key: "code:1" })); await settle(90);
     expect(text()).toContain("Door"); expect(seen).toEqual([]);
+  });
+});
+
+describe("the look of a code", () => {
+  const drawn = () => root.querySelector(".qr-out svg.drawn");
+  it("changes at once, goes with the code when it is saved, and is there for the next one", async () => {
+    await mount(); await type("Link or text", "https://example.com"); expect(drawn()).toBeNull();
+    await press("Colours and shape"); await press("Sea"); await press("Dots"); await press("Heart"); await type("Words under the code (optional)", "Scan me ");
+    expect(drawn()?.querySelector("text")?.textContent).toBe("Scan me"); expect(text()).toContain("Phones can read this.");
+    expect(button("Sea").getAttribute("aria-checked")).toBe("true"); expect(button("Heart").getAttribute("aria-checked")).toBe("true");
+    await press("Save"); await press("Save", top() ?? document); await settle(30);
+    expect([...host.kv.values()]).toMatchObject([{ design: { ink: "#1e3a8a", shape: "dots", sign: "heart", words: "Scan me" } }]);
+    await press("example.com"); expect(top()?.querySelector("svg.drawn text")?.textContent).toBe("Scan me");
+    await press("Change", top() ?? document); await settle(30);
+    await press("Back to plain black and white"); expect(drawn()).toBeNull(); expect(code()).toBeTruthy();
+    await press("Save"); await press("Save", top() ?? document); await settle(30);
+    expect([...host.kv.entries()].find(([k]) => k.startsWith("code:"))?.[1]).not.toHaveProperty("design");
+    // The form is back at what was being made, in the look of the last one.
+    await type("Link or text", "https://example.com/2"); expect(drawn()).toBeTruthy();
+  });
+  it("says when a phone may not read it, and mends it in one press", async () => {
+    await mount(); await type("Link or text", "https://example.com"); await press("Colours and shape"); await press("Your own");
+    await type("Squares", "#c7d2fe"); await settle();
+    expect(text()).toContain("The two colours are too close."); await press("Make it easy to read");
+    expect(text()).toContain("Phones can read this."); expect(has("Make it easy to read")).toBe(false);
+  });
+  it("says so when there is no room for a picture in the middle", async () => {
+    await mount(); await type("Link or text", "a".repeat(200)); await press("Colours and shape"); await press("Star");
+    expect(text()).toContain("There is too much in this code for a picture in the middle."); await press("Nothing"); expect(code()).toBeTruthy();
   });
 });
