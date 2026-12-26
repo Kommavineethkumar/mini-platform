@@ -20,6 +20,7 @@ import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } fr
 import { fileIcon } from "./fileIcon";
 import { FileName } from "./fileName";
 import { tickIn, usePreviewLinks } from "./usePreviewLinks";
+import { usePreviewPlace } from "./previewPlace";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, isTemporaryFolderRead, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
@@ -72,7 +73,7 @@ import { findAsked } from "./commandsout/findAsked";
 import type { RenderOptions } from "./markdown";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { TextMarkButtons } from "./TextMarkButtons";
-import { countSelection, linesLabel, selectionLabel, type SelectionCount } from "./counts";
+import { countSelection, countWords, linesLabel, selectionLabel, type SelectionCount, wordsLabel } from "./counts";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
 import { FORMAT_JSON_ONLY, canFormat, formatText } from "./format";
@@ -225,7 +226,7 @@ const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; 
     ...(used ? { lines: true, onFile: (href: string) => acts.current?.file(href), onTick: (line: number, checked: boolean, box: HTMLInputElement) => acts.current?.tick(line, checked, box), ...(block ? { block } : {}) } : {}),
   }), [text, stain, used, block])}</>;
 }));
-interface CursorPosition { line: number; col: number; sel?: SelectionCount | null; lines?: number }
+interface CursorPosition { line: number; col: number; sel?: SelectionCount | null; lines?: number; /** Only of a file that is prose. */ words?: number }
 interface CursorTracker {
   current: CursorPosition;
   set(line: number, col: number): boolean;
@@ -233,6 +234,8 @@ interface CursorTracker {
   select(sel: SelectionCount | null): void;
   /** How many lines the open file has, for the status bar. */
   total(lines: number): void;
+  /** How many words a file of prose has; undefined for code. */
+  words(words: number | undefined): void;
   subscribe(fn: (pos: CursorPosition) => void): () => void;
 }
 
@@ -258,6 +261,11 @@ function createCursorTracker(): CursorTracker {
       current = { ...current, lines };
       for (const fn of listeners) fn(current);
     },
+    words(words) {
+      if (current.words === words) return;
+      current = { ...current, words };
+      for (const fn of listeners) fn(current);
+    },
     subscribe(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
@@ -278,6 +286,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   return <>
     <span class="sb num">Ln {pos.line}, Col {pos.col}</span>
     {pos.lines !== undefined && <span class="sb num lines">{linesLabel(pos.lines)}</span>}
+    {pos.words !== undefined && <span class="sb num lines">{wordsLabel(pos.words)}</span>}
     {pos.sel && <span class="sb sel">{selectionLabel(pos.sel)}</span>}
   </>;
 }
@@ -611,6 +620,7 @@ export function App() {
       saver.schedule(ws, p, () => draftSource(ws, p));
       if (autosaveOn()) autosaver.touch(p);
       cursor.total(v.state.doc.lines);
+      countProse(v);
       gridLink.changed();
       beside.edited();
       two.edited();
@@ -621,6 +631,7 @@ export function App() {
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
       cursor.total(v.state.doc.lines);
+      countProse(v);
       moved();
       const changed = cursor.set(l.number, m.head - l.from + 1);
       // A very large selection is only measured, not read word by word, so the status bar never slows typing.
@@ -679,6 +690,19 @@ export function App() {
     patchTab(path, { lang });
     indents.now()?.again(path, stateOf(path)?.doc.toString() ?? "", lang);
     colour(core, lang, path);
+  };
+
+  /** The words of a file of prose, for the status bar: counted once typing rests, and at once for a file just shown. */
+  const prose = useRef<{ path: string | null; doc: unknown; timer?: ReturnType<typeof setTimeout> }>({ path: null, doc: null }).current;
+  const countProse = (v: EditorView) => {
+    const path = activeRef.current, { doc } = v.state;
+    if (prose.path === path && prose.doc === doc) return;
+    const other = prose.path !== path;
+    prose.path = path; prose.doc = doc;
+    clearTimeout(prose.timer);
+    if (!path || !wrapsLines(path)) { cursor.words(undefined); return; }
+    const count = () => cursor.words(countWords(doc));
+    if (other) count(); else prose.timer = setTimeout(count, 300);
   };
 
   /** Note where the file in front is: its cursor, and the first line on screen unless something else is in the text's place. */
@@ -2005,7 +2029,14 @@ export function App() {
   const conflicts = useConflicts({ view, active: activeRef, front: tabs.find((t) => t.path === active && t.kind === "text")?.path ?? null, inGit: clash.files, branch: clash.branch, docOf: (p) => stateOf(p)?.doc });
   conflictsRef.current = conflicts;
 
-  const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
+  /** The line found is lit for a moment: the cursor alone is easy to miss in a page of code. */
+  const pickResult = (t: ResultTarget) => {
+    const seq = contextSeq.current, line = t.line;
+    void openFile(t.path, { line, column: t.column }).then((path) => {
+      const v = view.current;
+      if (line && live(seq)) lightLines(v, line, line, () => activeRef.current === path && view.current === v && isTextOpen(path));
+    }).catch(() => {});
+  };
 
   // ------------------------------------------------------------------ pins as places (place.ts)
   // A pinned file is a sidebar row with the place actions; its spot stays in the Editor's own storage on this device and is
@@ -3126,8 +3157,11 @@ export function App() {
   useEffect(() => { if (askLook !== null && (askLook !== frontFile || shown !== "diff" || !looks)) setAskLook(null); }, [askLook, frontFile, shown, looks]);
   const modes: { value: Shown | "both"; label: string }[] = [{ value: "edit", label: "Edit" }, ...(grid.offers(gridTab) ? [{ value: "table" as Shown, label: "Table" }] : []), ...(outline.offers(tab) ? [{ value: "outline" as Shown, label: "Outline" }] : []), ...(isText && logs.offers(tab) ? [{ value: "log" as Shown, label: "Log" }] : []), ...(isMd && beside.offered ? [{ value: "both" as const, label: "Both" }] : []), ...(isMd ? [{ value: "preview" as Mode, label: "Preview" }] : [])];
   if (!tab?.unavailable) modes.push({ value: "diff", label: "Changes" });
+  const reading = usePreviewPlace({ path: tab && shown === "preview" ? tab.path : null, lines: tab ? stateOf(tab.path)?.doc.lines ?? 1 : 1, topOf: (p) => left.of(p)?.top, view: () => view.current });
   const pickMode = (next: Shown | "both") => {
     gridLink.commit();
+    if (tab && next === "preview" && showEditor) reading.leaveText(tab.path);
+    if (tab && shown === "preview" && (next === "edit" || next === "both")) reading.leavePage(tab.path);
     if (tab && grid.offers(gridTab) && (next === "edit" || next === "table")) {
       grid.pick(tab.path, next === "table");
       // Edit opens at the cell the grid was on.
@@ -3361,7 +3395,7 @@ export function App() {
           {tab && leftOff.about && !branchFiles.offer && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">
-              <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
+              <div ref={reading.page} class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
                 {bufferText.trim() ? <div class="md" data-preview=""><LazyMarkdown text={bufferText} page={{ file: followLink, tick: tickTask, block: pageCommands }} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
             </div>
