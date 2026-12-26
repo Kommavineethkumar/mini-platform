@@ -3,8 +3,10 @@
 import { homeWeek } from "@mini/types/region";
 import { folded, searchTerms } from "../accents";
 import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, type NoteKind, type NoteView } from "../core";
+import { saidOrWritten } from "../rich/said";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
+import { isPictureCover, lookOf, type NoteLook } from "../look/model";
 import { picturesOf } from "../pictures/model";
 
 // ---------------------------------------------------------------- the words of a card
@@ -43,6 +45,7 @@ export function pieces(raw: string): Piece[] {
       put(url.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""), "link");
       put(m[10].slice(url.length));
     } else if (m[12] !== undefined) { put(m[11] ?? ""); put(`#${m[12]}`, "tag"); }
+    else if (m[16] !== undefined) put(saidOrWritten(m[16]));
     // A footnote's mark says nothing without the line it belongs to, which a card has no room for.
   }
   put(line.slice(at));
@@ -161,7 +164,7 @@ export function blocksOf(text: string, looked: readonly string[] = []): Block[] 
 const put = (out: Block[], block: Extract<Block, { text: Piece[] }>) => { if (block.text.length) out.push(block); };
 
 /** Everything a card and its place need of a note, worked out once for as long as the note stays the same. */
-export interface Card { title: string; /** All it says is its title: a short note, drawn large. */ short: boolean; kind: NoteKind; tags: string[]; blocks: Block[]; open: number; picture: string | null }
+export interface Card { title: string; /** All it says is its title: a short note, drawn large. */ short: boolean; kind: NoteKind; tags: string[]; blocks: Block[]; open: number; picture: string | null; look: NoteLook }
 
 const cache = new WeakMap<NoteView, { looked: string; card: Card }>();
 export function cardOf(note: NoteView, query = ""): Card {
@@ -170,7 +173,7 @@ export function cardOf(note: NoteView, query = ""): Card {
   const blocks = blocksOf(note.text, query ? searchTerms(query) : []);
   const picture = note.text.includes("![") ? picturesOf(note.text)[0]?.path ?? null : null;
   const card: Card = {
-    title: note.title.replace(/^\[[ xX]\]\s+/, "") || "Untitled", short: !blocks.length && !picture, kind: kindOf(note), tags: extractTags(note.text), blocks, picture,
+    title: note.title.replace(/^\[[ xX]\]\s+/, "") || "Untitled", short: !blocks.length && !picture, kind: kindOf(note), tags: extractTags(note.text), blocks, picture, look: lookOf(note),
     open: note.text.includes("[ ]") ? note.text.split("\n").filter((l) => TASK_LINE.exec(l)?.[2] === " ").length : 0,
   };
   cache.set(note, { looked: query, card });
@@ -179,9 +182,16 @@ export function cardOf(note: NoteView, query = ""): Card {
 
 // ---------------------------------------------------------------- the groups
 
-export type GroupBy = "day" | "tag" | "kind";
-export const GROUP_LABEL: Record<GroupBy, string> = { day: "Day", tag: "Tag", kind: "Kind" };
-export const groupByOf = (v: unknown): GroupBy => (v === "tag" || v === "kind" ? v : "day");
+export type GroupBy = "day" | "month" | "tag" | "kind" | "none";
+export const GROUPS: readonly GroupBy[] = ["day", "month", "tag", "kind", "none"];
+export const GROUP_LABEL: Record<GroupBy, string> = { day: "Day", month: "Month", tag: "Tag", kind: "Kind", none: "No groups" };
+export const groupByOf = (v: unknown): GroupBy => GROUPS.find((g) => g === v) ?? "day";
+
+/** How large the cards are. */
+export type CardSize = "s" | "m" | "l";
+export const SIZES: readonly CardSize[] = ["s", "m", "l"];
+export const SIZE_LABEL: Record<CardSize, string> = { s: "Small", m: "Medium", l: "Large" };
+export const sizeOf = (v: unknown): CardSize => SIZES.find((s) => s === v) ?? "m";
 
 export interface Group { id: string; label: string; items: NoteView[]; /** The project whose notes these are: its colour. */ color?: string }
 
@@ -203,6 +213,18 @@ export function dayGroups(now: number, firstDay = weekStart()): (ms: number) => 
     const month = d.toLocaleDateString(undefined, d.getFullYear() === here.getFullYear() ? { month: "long" } : { month: "long", year: "numeric" });
     // The month that is still going on holds only what is not above already.
     const made = { id, label: d.getFullYear() === here.getFullYear() && d.getMonth() === here.getMonth() ? `Earlier in ${month}` : month };
+    said.set(id, made);
+    return made;
+  };
+}
+
+/** Which month a time falls in, by its name, with its year once that is another one. */
+export function monthGroups(now: number): (ms: number) => { id: string; label: string } {
+  const year = new Date(now).getFullYear(), said = new Map<string, { id: string; label: string }>();
+  return (ms) => {
+    const d = new Date(ms), id = `${d.getFullYear()}-${d.getMonth()}`, had = said.get(id);
+    if (had) return had;
+    const made = { id, label: d.toLocaleDateString(undefined, d.getFullYear() === year ? { month: "long" } : { month: "long", year: "numeric" }) };
     said.set(id, made);
     return made;
   };
@@ -239,8 +261,12 @@ export function groupCards(notes: readonly NoteView[], { by, now, rank = (n) => 
     groups.set(id, g);
   };
   let out: (Group & { last: number })[];
-  if (by === "day") {
-    const of = dayGroups(now, firstDay);
+  if (by === "none") {
+    // Under pinned ones the others need a name too, or they would read as pinned.
+    for (const n of rest) add("all", top.length ? "Other notes" : "", n);
+    out = [...groups.values()];
+  } else if (by === "day" || by === "month") {
+    const of = by === "day" ? dayGroups(now, firstDay) : monthGroups(now);
     for (const n of rest) { const g = of(rank(n)); add(g.id, g.label, n); }
     out = [...groups.values()].sort((a, b) => b.last - a.last);
   } else if (by === "kind") {
@@ -264,9 +290,23 @@ export const SIZE = {
   padX: 14, padY: 26, title: 19, titleLines: 2, short: 22, shortLines: 5, line: 18, block: 5, code: 4, bodyTop: 5, footRow: 26,
   /** The most lines of a note on a card, and on one with a picture. */
   lines: 9, linesUnder: 4, picture: 104,
+  /** How far the words go down for an icon that stands half on the cover. */
+  perch: 12,
 } as const;
+/** What a size changes: how wide a column is at least and at most, the most columns, the lines, and how tall a picture and a plain cover are. */
+export const BY_SIZE: Record<CardSize, { column: number; columns: number; widest: number; lines: number; linesUnder: number; picture: number; cover: number; clamp: number }> = {
+  s: { column: 164, columns: 8, widest: 260, lines: 4, linesUnder: 2, picture: 76, cover: 40, clamp: 1 },
+  m: { column: SIZE.column, columns: SIZE.columns, widest: SIZE.widest, lines: SIZE.lines, linesUnder: SIZE.linesUnder, picture: SIZE.picture, cover: 60, clamp: 1 },
+  l: { column: 290, columns: 4, widest: 520, lines: 15, linesUnder: 8, picture: 184, cover: 96, clamp: 2 },
+};
+/** What stands on top of a card, and how tall it is: its cover, else its first picture. */
+export function topOf(card: Card, m: { pictures: boolean; covers?: boolean | undefined; size?: CardSize | undefined }): { cover: string; height: number; at?: number | undefined; own: boolean } | null {
+  const by = BY_SIZE[m.size ?? "m"], { cover, at } = card.look;
+  if (cover && m.covers !== false) return { cover, at, own: true, height: isPictureCover(cover) ? by.picture : by.cover };
+  return card.picture && m.pictures ? { cover: card.picture, own: false, height: by.picture } : null;
+}
 
-export interface Metrics { width: number; /** The text size the person chose, 1 for the usual. */ scale: number; pictures: boolean }
+export interface Metrics { width: number; /** The text size the person chose, 1 for the usual. */ scale: number; pictures: boolean; /** Left out, covers are drawn. */ covers?: boolean; /** "m" when left out. */ size?: CardSize }
 
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
 const THIN = /[iljtfrI.,:;'|!()[\] ]/;
@@ -283,39 +323,41 @@ const linesFor = (em: number, room: number, most: number): number => Math.min(mo
 
 /** The most lines one block takes before it is cut. */
 export const CLAMP: Record<Block["k"], number> = { p: 4, h: 1, quote: 3, item: 2, task: 2, code: CODE_LINES, table: TABLE_ROWS };
-export function linesOf(b: Block, em: number): number {
+export function linesOf(b: Block, em: number, more = 1): number {
   if (b.k === "code") return Math.min(CODE_LINES, b.lines.length);
   if (b.k === "table") return Math.min(TABLE_ROWS, b.rows.length);
   if (b.k === "h") return 1;
   const inset = b.k === "item" || b.k === "task" ? 1.5 + b.depth * 1.2 : b.k === "quote" ? 1 : 0;
-  return linesFor(emOf(plain(b.text)), em - inset, CLAMP[b.k]);
+  return linesFor(emOf(plain(b.text)), em - inset, CLAMP[b.k] * more);
 }
 /** Whether a little room stands between two blocks: not inside a list, a quote or a paragraph's own lines. */
 export const apart = (a: Block | undefined, b: Block): boolean => !!a && a.k !== "h" && (a.k !== b.k ? !((a.k === "item" || a.k === "task") && (b.k === "item" || b.k === "task")) : b.k === "code" || b.k === "table");
 
 /** How tall a card wants to be at this width, within its limits. */
-export function heightOf(note: NoteView, m: { inner: number; scale: number; pictures: boolean }, query = ""): number {
-  const card = cardOf(note, query), s = m.scale, em = m.inner / (12 * s), picture = m.pictures && card.picture !== null;
-  if (card.short) return Math.ceil(SIZE.padY + linesFor(emOf(card.title), m.inner / (15 * s), SIZE.shortLines) * SIZE.short * s + SIZE.footRow * s);
-  const title = linesFor(emOf(card.title) * 1.06, m.inner / (13 * s), SIZE.titleLines);
+export function heightOf(note: NoteView, m: { inner: number; scale: number; pictures: boolean; covers?: boolean; size?: CardSize }, query = ""): number {
+  const card = cardOf(note, query), s = m.scale, em = m.inner / (12 * s), by = BY_SIZE[m.size ?? "m"], over = topOf(card, m);
+  // The icon stands half on what is over it, or in front of the title, which then has that much less room.
+  const top = (over?.height ?? 0) + (over && card.look.icon ? SIZE.perch * s : 0), beside = !over && card.look.icon ? 24 * s : 0;
+  if (card.short) return Math.ceil(top + SIZE.padY + linesFor(emOf(card.title), (m.inner - beside) / (15 * s), SIZE.shortLines) * SIZE.short * s + SIZE.footRow * s);
+  const title = linesFor(emOf(card.title) * 1.06, (m.inner - beside) / (13 * s), SIZE.titleLines);
   let lines = 0, gaps = 0;
-  const most = picture ? SIZE.linesUnder : SIZE.lines;
+  const most = over ? by.linesUnder : by.lines;
   for (let i = 0; i < card.blocks.length && lines < most; i++) {
     const b = card.blocks[i];
     if (!b) break;
-    lines += linesOf(b, em);
+    lines += linesOf(b, em, by.clamp);
     if (apart(card.blocks[i - 1], b)) gaps += SIZE.block;
     if (b.k === "code") gaps += SIZE.code;
   }
   lines = Math.min(lines, most);
-  return Math.ceil((picture ? SIZE.picture : 0) + SIZE.padY + title * SIZE.title * s + (lines ? SIZE.bodyTop + lines * SIZE.line * s + gaps : 0) + SIZE.footRow * s);
+  return Math.ceil(top + SIZE.padY + title * SIZE.title * s + (lines ? SIZE.bodyTop + lines * SIZE.line * s + gaps : 0) + SIZE.footRow * s);
 }
 
 export interface Row { section: number; top: number; height: number; keys: string[]; notes: NoteView[]; /** How much taller the row is than each card asked for. */ spare: number[]; /** The place of the first in its group. */ from: number }
-export interface Section { id: string; label: string; color?: string; count: number; top: number; height: number }
+export interface Section { id: string; label: string; color?: string; count: number; top: number; height: number; /** Only its name shows. */ closed?: true }
 export interface Layout { sections: Section[]; rows: Row[]; columns: number; columnWidth: number; left: number; height: number; at: Map<string, { row: number; col: number }> }
 
-export const columnsFor = (width: number, scale = 1): number => Math.max(1, Math.min(SIZE.columns, Math.floor((width + SIZE.gap) / (SIZE.column * Math.max(1, scale * .9) + SIZE.gap))));
+export const columnsFor = (width: number, scale = 1, size: CardSize = "m"): number => Math.max(1, Math.min(BY_SIZE[size].columns, Math.floor((width + SIZE.gap) / (BY_SIZE[size].column * Math.max(1, scale * .9) + SIZE.gap))));
 export const keyOf = (group: string, id: string): string => `${group}\n${id}`;
 export const idOf = (key: string): string => key.slice(key.lastIndexOf("\n") + 1);
 
@@ -323,28 +365,39 @@ export const idOf = (key: string): string => key.slice(key.lastIndexOf("\n") + 1
  * Where every card stands: rows from left to right, so the order that is read is the order that is seen. The cards of a row
  * are as tall as the one that needs the most, and what does not fit its limit fades out.
  */
-export function layoutCards(groups: readonly Group[], m: Metrics, query = ""): Layout {
-  const columns = columnsFor(m.width, m.scale), room = Math.min(m.width, columns * SIZE.widest * Math.max(1, m.scale) + (columns - 1) * SIZE.gap);
+export function layoutCards(groups: readonly Group[], m: Metrics, query = "", closed: ReadonlySet<string> = NONE_CLOSED): Layout {
+  const columns = columnsFor(m.width, m.scale, m.size), room = Math.min(m.width, columns * BY_SIZE[m.size ?? "m"].widest * Math.max(1, m.scale) + (columns - 1) * SIZE.gap);
   const columnWidth = Math.floor((room - (columns - 1) * SIZE.gap) / columns), used = columns * columnWidth + (columns - 1) * SIZE.gap;
-  const measure = { inner: columnWidth - 2 * SIZE.padX, scale: m.scale, pictures: m.pictures };
+  const measure = { inner: columnWidth - 2 * SIZE.padX, scale: m.scale, pictures: m.pictures, ...(m.covers === undefined ? {} : { covers: m.covers }), ...(m.size ? { size: m.size } : {}) };
   const out: Layout = { sections: [], rows: [], columns, columnWidth, left: Math.floor((m.width - used) / 2), height: 0, at: new Map() };
   let top = 0;
   for (const g of groups) {
     if (!g.items.length) continue;
-    const section = out.sections.length, start = top;
+    const section = out.sections.length, start = top, shut = !!g.label && closed.has(g.id);
     top += g.label ? Math.round(SIZE.head * m.scale) : SIZE.gap;
-    for (let i = 0; i < g.items.length; i += columns) {
+    for (let i = 0; i < g.items.length && !shut; i += columns) {
       const notes = g.items.slice(i, i + columns), keys = notes.map((n) => keyOf(g.id, n.id));
       const asked = notes.map((n) => heightOf(n, measure, query)), height = Math.max(...asked);
       keys.forEach((key, col) => { out.at.set(key, { row: out.rows.length, col }); });
       out.rows.push({ section, top, height, keys, notes, spare: asked.map((h) => height - h), from: i });
       top += height + SIZE.gap;
     }
-    out.sections.push({ id: g.id, label: g.label, count: g.items.length, top: start, height: top - start, ...(g.color ? { color: g.color } : {}) });
-    top += SIZE.group - SIZE.gap;
+    out.sections.push({ id: g.id, label: g.label, count: g.items.length, top: start, height: top - start, ...(g.color ? { color: g.color } : {}), ...(shut ? { closed: true as const } : {}) });
+    top += shut ? SIZE.gap - 4 : SIZE.group - SIZE.gap;
   }
   out.height = Math.max(0, top - (SIZE.group - SIZE.gap));
   return out;
+}
+const NONE_CLOSED: ReadonlySet<string> = new Set();
+
+/** The first card of the next group with cards that way, or null at the ends. Up goes to the start of this group first. */
+export function groupFrom(l: Layout, key: string, dir: 1 | -1): string | null {
+  const at = l.at.get(key), row = at && l.rows[at.row];
+  if (!at || !row) return null;
+  const firstOf = (section: number) => l.rows.find((r) => r.section === section)?.keys[0] ?? null;
+  if (dir < 0 && firstOf(row.section) !== key) return firstOf(row.section);
+  const next = dir > 0 ? l.rows.find((r) => r.section > row.section) : l.rows.filter((r) => r.section < row.section).at(-1);
+  return next ? firstOf(next.section) : null;
 }
 
 /** The rows that meet the part of the page from `from` to `to`: first and last, or null when none does. */
