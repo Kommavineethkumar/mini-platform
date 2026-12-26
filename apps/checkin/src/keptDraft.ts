@@ -52,7 +52,7 @@ const textOf = (d: Words, health: Health) => blank(d) ? null : JSON.stringify([d
  * and are kept instead. `from` is when the draft put back in the form was written, until it is posted, emptied or let go.
  * `unread` is there while a draft is stored that cannot be read: nothing is written over it until the person lets it go with this.
  */
-export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose draft it is: nothing is read or written before that. */ owner: string | null; kv: DraftKv | undefined; form: Words; health: Health; restore: (draft: KeptDraft) => boolean }): { from: number | null; unread: (() => Promise<void>) | null } {
+export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose draft it is: nothing is read or written before that. */ owner: string | null; kv: DraftKv | undefined; form: Words; health: Health; restore: (draft: KeptDraft) => boolean }): { from: number | null; unread: (() => Promise<void>) | null; /** What was kept here is back in the form, or there was none: only then may something else write in it. */ settled: boolean } {
   const { ctx, form, health } = o;
   const kv = o.owner === null ? undefined : o.kv, at = o.owner === null ? "" : draftKey(ctx, o.owner), workspace = ctx.workspace;
   const [from, setFrom] = useState<number | null>(null);
@@ -60,7 +60,7 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
   const restore = useRef(o.restore);
   restore.current = o.restore;
   /** The key whose stored draft has been read, and what it holds. Nothing is written over one that has not been read. */
-  const [read, setRead] = useState("");
+  const [read, setRead] = useState(""), [tried, setTried] = useState("");
   const stored = useRef<string | null>(null);
   const pending = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | null>(null);
   const drop = () => { if (pending.current) clearTimeout(pending.current.timer); pending.current = null; };
@@ -76,8 +76,8 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
       const draft = readDraft(value);
       stored.current = draft && textOf(draft, draft.health);
       if (draft && restore.current(draft)) setFrom(draft.at);
-      setRead(at);
-    }, () => { /* unreadable: the form works as before, and nothing is written over what could not be read */ });
+      setRead(at); setTried(at);
+    }, () => { if (live) setTried(at); /* unreadable: the form works as before, and nothing is written over what could not be read */ });
     // Another project, or the view going away: what was typed a moment ago is written first, under its own project.
     return () => { live = false; flush(); };
   }, [kv, at, workspace, flush]);
@@ -107,7 +107,7 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
     return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", flush); };
   }, [flush]);
   const letGo = async () => { if (!kv) return; await kv.delete(at, workspace); stored.current = null; setUnread(""); setRead(at); };
-  return { from, unread: unread && unread === at ? letGo : null };
+  return { from, unread: unread && unread === at ? letGo : null, settled: !o.kv || (!!at && tried === at) };
 }
 
 /** Said over the boxes while a kept draft cannot be read. */

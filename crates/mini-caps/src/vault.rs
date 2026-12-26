@@ -628,11 +628,21 @@ fn derive(passphrase: &str, kdf: &KdfParams) -> MiniResult<Key> {
     Ok(out)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test that measures the derivation asks for the real one on its thread, whatever speeds the others up.
+    pub(crate) static FULL_KDF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn new_kdf() -> KdfParams {
     let mut salt = [0u8; 16];
     rand::fill(&mut salt[..]);
     #[cfg(debug_assertions)]
-    let (m, t, p) = if std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some() {
+    let fast = std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some();
+    #[cfg(test)]
+    let fast = fast && !FULL_KDF.with(std::cell::Cell::get);
+    #[cfg(debug_assertions)]
+    let (m, t, p) = if fast {
         (64, 1, 1)
     } else {
         (ARGON_M_KIB, ARGON_T, ARGON_P)
