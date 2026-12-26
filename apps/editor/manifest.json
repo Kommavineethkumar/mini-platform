@@ -1276,6 +1276,13 @@
       "default": false
     },
     {
+      "key": "markdownBar",
+      "type": "boolean",
+      "title": "Formatting bar in Markdown files",
+      "description": "Headings, lists, tables, pictures and links above the text while you edit a Markdown file. Its keys work either way.",
+      "default": true
+    },
+    {
       "key": "codingOffer",
       "type": "boolean",
       "title": "Offer the coding extras",

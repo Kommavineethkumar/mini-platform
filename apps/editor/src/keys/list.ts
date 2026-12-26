@@ -39,3 +39,17 @@ export const EDIT_KEYS: Groups = [
     { does: "Redo", keys: "Mod+Y", mac: "Mod+Shift+Z" },
   ]],
 ];
+/** Only in a Markdown file (writing/field.ts takes them). */
+export const MARKDOWN_KEYS: readonly KeyRow[] = [
+  { does: "Heading 1 to 4, or plain text", keys: "Shift+Alt+1 Shift+Alt+2 Shift+Alt+3 Shift+Alt+4 Shift+Alt+0" },
+  { does: "List, numbered list or tasks", keys: "Shift+Alt+8 Shift+Alt+7 Shift+Alt+9" },
+  { does: "Tick a task, or untick it", keys: "Shift+Alt+X" },
+  { does: "Quote", keys: "Shift+Alt+Q" },
+  { does: "Code block", keys: "Shift+Alt+K" },
+  { does: "Bold or italic", keys: "Mod+B Mod+I" },
+  { does: "Link to a file by its name", keys: "Shift+Alt+L" },
+  { does: "Item in a list further in or out; next cell of a table, or the one before", keys: "Tab Shift+Tab" },
+  { does: "Next item, or the cell below", keys: "Enter" },
+  { does: "Move the item or the row up or down", keys: "Alt+Up Alt+Down" },
+  { does: "Go to the formatting bar", keys: "Alt+F10" },
+];

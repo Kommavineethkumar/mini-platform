@@ -142,6 +142,7 @@ import { useSetAside } from "./setaside/useSetAside";
 import { ConflictStatus } from "./conflicts/ConflictStatus";
 import { useClash, useConflicts } from "./conflicts/useConflicts";
 import { useGuides } from "./guides/useGuides";
+import { useWriting } from "./writing/useWriting";
 import { useIndent } from "./indent/useIndent";
 import { useSayEdit } from "./sayedit/useSayEdit";
 import { BranchCount } from "./commit/BranchCount";
@@ -2945,6 +2946,8 @@ export function App() {
     if (autosaveOn()) autosaver.touch(path);
     two.edited();
   };
+  /** Markdown writing tools (./writing): the formatting bar, and what Enter, Tab, pictures and links by name do in the text. */
+  const writing = useWriting({ view, active: activeRef, tab: isMd ? tab : undefined, shown: showEditor, index, loadIndex, state: stateOf, change: changeBuffer, made: refreshTree });
   const addLiveTab = async (path: string, name: string, text: string): Promise<boolean> => {
     const seq = contextSeq.current, core = loadedEditorCore() ?? await loadEditorCore(), lang = langOf(name, text);
     if (!live(seq)) return false;
@@ -3061,7 +3064,7 @@ export function App() {
   const stainHere = useMemo(() => ((showEditor || shown === "table") && tab && stainMarks.length ? stainLineOf(stateOf(tab.path)?.doc.toString() ?? "", stainMarks) : undefined), [showEditor || shown === "table", active, rev, stainMarks]);
   useEffect(() => { if (isMd) void LazyMarkdown.preload().catch(() => {}); }, [isMd]);
   /** The laid-out page is for using too: its links open files and headings, and a press on a task ticks it in the text. */
-  const followLink = usePreviewLinks({ path: tab?.path ?? "", text: bufferText, root: rootRef, openFile });
+  const followLink = usePreviewLinks({ path: tab?.path ?? "", text: bufferText, root: rootRef, openFile, view, redraw: () => setRev((r) => r + 1) });
   const tickTask = (line: number, checked: boolean, box: HTMLInputElement) => {
     if (tickIn(view.current, line, bufferText.split("\n")[line - 1], checked)) setRev((r) => r + 1);
     else box.checked = !checked;
@@ -3357,6 +3360,7 @@ export function App() {
           setReview(null);
         }} /></div>}
 
+        {writing.bar}
         <div ref={bodyRef} class={two.second ? "body beside two" : both ? "body beside" : "body"} style={two.second ? { "--beside-part": two.part } : both ? { "--beside-part": beside.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onFile={followLink} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} block={pageCommands} />}
@@ -3581,6 +3585,7 @@ export function App() {
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
           <Rare n={15}>{setup.offered && <MenuItem icon="columns" onClick={() => { setMoreMenu(null); setup.show(); }}>Compare how projects are set up</MenuItem>}</Rare>
+          <Rare n={4}>{writing.row(() => setMoreMenu(null))}</Rare>
           <Rare n={19}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE
