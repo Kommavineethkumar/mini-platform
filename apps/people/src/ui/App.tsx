@@ -13,12 +13,13 @@ import { coming, passed } from "../core/days";
 import { readContactsFile } from "../core/file";
 import { readWorkbook } from "@mini/bring/sheet";
 import { findPeople, whyFound } from "../core/find";
+import { byGroupName, inGroup } from "../core/groups";
 import { fits, type Lack, lacks, lacksOf, type Only } from "../core/lacks";
 import { byPerson, type Connection, connectionsOf } from "../core/links";
 import { companiesOf, companyKey, lastNameOf, type Order } from "../core/order";
 import { planImport, samePairs } from "../core/same";
 import { writeVcard } from "../core/vcard";
-import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine } from "../types";
+import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine, SavedGroup } from "../types";
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
 import { useAgentRow } from "./AgentRow";
@@ -43,6 +44,7 @@ import { SamePeople } from "./SamePeople";
 import { leftSaid, OnlyChip, OnlyEmpty, ToComplete } from "./ToComplete";
 import { useWhileShown } from "./useWhileShown";
 import { type CopyKind, copiedSaid, formWithTag, oneEach, taggedSaid } from "./several";
+import { GroupEmpty, type GroupForm, GroupLine, GroupPage, NEW_GROUP } from "./SavedGroups";
 import { SeveralPeople } from "./SeveralPeople";
 import { type ListRead, PASTED } from "../core/list";
 import { useArrivals } from "./useArrivals";
@@ -57,6 +59,8 @@ const SOON = 14;
 type Place =
   | { at: "none" } | { at: "coming" } | { at: "add" } | { at: "same" } | { at: "complete" }
   | { at: "person"; id: string }
+  /** A saved group being made or changed. */
+  | { at: "group"; form: GroupForm; key: number; unsaved?: true }
   /** `there`: they come from Keep in touch, which holds this many. `list`: from a pasted text, which `kept` lets go of. */
   | { at: "import"; fileName: string; read: FileRead; plan: ImportPlan; there?: number; list?: { count: number; kept: () => void } };
 
@@ -89,6 +93,9 @@ export function App() {
   /** The order the list stands in, and what else it is narrowed to: cards without a birthday, everyone from one company. */
   const [sorting, setSorting] = useState<Order>("first");
   const [only, setOnly] = useState<Only | null>(null);
+  /** The saved groups, and the one the list shows. */
+  const [saved, setSaved] = useState<SavedGroup[]>([]);
+  const [groupId, setGroupId] = useState<string | null>(null);
   const [adding, setAdding] = useState<Adding>(NOTHING_TYPED);
   const [ready, setReady] = useState(false);
   const [forms, setForms] = useState<Readonly<Record<string, Form>>>({});
@@ -118,8 +125,13 @@ export function App() {
     const mine = ++reading.current;
     try { const { links: all } = await call("people.links.v1", undefined); if (mine === reading.current) setLinks(all); } catch { /* The page says nothing about connections until they can be read. */ }
   }, []);
+  const readingGroups = useRef(0);
+  const loadGroups = useCallback(async () => {
+    const mine = ++readingGroups.current;
+    try { const { groups: all } = await call("people.groups.v1", undefined); if (mine === readingGroups.current) setSaved(byGroupName(all)); } catch { /* The list does without them until they can be read. */ }
+  }, []);
   const load = useCallback(async () => {
-    void loadLinks();
+    void loadLinks(); void loadGroups();
     try {
       const [all, no, own] = await Promise.all([call("people.list.v1", undefined), call("people.notsame.list.v1", undefined), call("people.me.v1", undefined)]);
       now.current.me = own.me;
@@ -191,12 +203,15 @@ export function App() {
   }, [links]);
   const companies = useMemo(() => companiesOf(all), [people]);
   const onlyNow = only && (only.kind === "lacks" || companies.has(only.key)) ? only : null;
+  const groupNow = groupId ? saved.find((g) => g.id === groupId) : undefined;
+  /** Everyone in it, worked out from the cards as they are now. */
+  const members = useMemo(() => (groupNow ? inGroup(all, groupNow, today) : []), [people, groupNow, today]);
   /** All of them, whatever is searched for or tagged: "3 left" stays true. */
   const onlyCount = useMemo(() => (onlyNow ? all.reduce((n, c) => n + Number(fits(c, onlyNow)), 0) : 0), [people, onlyNow]);
   const found = useMemo(() => {
-    const some = tagNow || onlyNow ? all.filter((c) => (!tagNow || c.tags.includes(tagNow)) && (!onlyNow || fits(c, onlyNow))) : all;
+    const some = groupNow ? members : tagNow || onlyNow ? all.filter((c) => (!tagNow || c.tags.includes(tagNow)) && (!onlyNow || fits(c, onlyNow))) : all;
     return wanted ? findPeople(some, wanted, onlyNames) : some;
-  }, [people, tagNow, onlyNow, wanted, onlyNames]);
+  }, [people, tagNow, onlyNow, groupNow, members, wanted, onlyNames]);
   const foundBy = (c: Contact) => { const why = whyFound(c, wanted, onlyNames.get(c.id)); return why ? whySaid(why) : ""; };
   const grouped = (some: Contact[]) => groupPeople(some, sorting, { today, companies });
   const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : grouped(found)), [found, wanted, sorting, today]);
@@ -253,7 +268,10 @@ export function App() {
     left.current = { ...at, top: 0, ...(next === "first" ? {} : { order: next }) };
     keepLeftAt(left.current);
   };
-  const showOnly = (next: Only) => { setQuery(""); setTag(null); setOnly(next); };
+  const showOnly = (next: Only) => { setQuery(""); setTag(null); setGroupId(null); setOnly(next); };
+  /** One thing at a time: a tag and a group take each other's place. */
+  const showTag = (next: string | null) => { setGroupId(null); setTag(next); };
+  const showGroup = (id: string | null) => { setTag(null); setOnly(null); setGroupId(id); };
   /** Beside the list the first of them opens, so that going through them starts at once. */
   const pickLack = (what: Lack) => {
     const first = grouped(all.filter((c) => lacks(c, what)))[0]?.people[0]?.id;
@@ -328,7 +346,7 @@ export function App() {
     const { contact: c, change } = await call("people.save.v1", { contact: { ...draft, tags: knownTags(draft.tags, tags.map((t) => t.tag)) }, ...(adding.photo ? { photo: adding.photo } : {}) });
     showPhoto(c.photo, adding.photo);
     setAdding(NOTHING_TYPED);
-    setQuery(""); setTag(null); setOnly(null);
+    setQuery(""); setTag(null); setOnly(null); setGroupId(null);
     put(c);
     left.current = { ...left.current, person: c.id };
     keepLeftAt(left.current);
@@ -412,10 +430,40 @@ export function App() {
       stopPicking(beside ?? null);
     } catch (e) { say(explain(e), { kind: "danger" }); await load(); }
   };
-  const copySeveral = async (kind: CopyKind) => {
-    const { values, none } = oneEach(picks.picked, kind);
+  const copySeveral = async (kind: CopyKind, some = picks.picked) => {
+    const { values, none } = oneEach(some, kind);
     if (await copyText(values.join(", "))) say(copiedSaid(kind, values.length, none));
     else say("Mini could not copy that from here.", { kind: "danger" });
+  };
+
+  // ---- saved groups
+  const pages = useRef(0);
+  const editGroup = (form: GroupForm) => { if (place.at !== "group" || place.form !== form) open({ at: "group", form, key: ++pages.current }); };
+  const groupChip = (id?: string) => requestAnimationFrame(() => { const chip = id ? root.current?.querySelector<HTMLElement>(`[data-groups] [id="pp-${id}"]`) : null; if (chip) chip.focus(); else list.current?.focus(); });
+  const keepGroup = async (form: GroupForm & { createdAt?: number }) => {
+    const { group } = await call("people.groups.save.v1", { group: form });
+    readingGroups.current++;
+    setSaved((was) => byGroupName([...was.filter((g) => g.id !== group.id), group]));
+    return group;
+  };
+  /** Back in the list, which shows who is in it. */
+  const saveGroup = async (form: GroupForm) => {
+    const was = saved.find((g) => g.id === form.id), group = await keepGroup(form);
+    setQuery(""); showGroup(group.id);
+    setPlace(!narrow && left.current.person && all.some((c) => c.id === left.current.person) ? { at: "person", id: left.current.person } : { at: "none" });
+    say(`Saved the group “${group.name}”`, was ? { actions: [{ label: "Undo", run: async () => { try { await keepGroup(was); } catch (e) { say(explain(e), { kind: "danger" }); } } }] } : {});
+    groupChip(group.id);
+  };
+  const deleteGroup = async (group: SavedGroup) => {
+    try {
+      await call("people.groups.remove.v1", { id: group.id });
+      readingGroups.current++;
+      setSaved((was) => was.filter((g) => g.id !== group.id));
+      setGroupId(null);
+      if (place.at === "group" && place.form.id === group.id) setPlace({ at: "none" });
+      say(`Deleted the group “${group.name}”`, { sub: "The people in it are still here.", actions: [{ label: "Undo", run: async () => { try { await keepGroup(group); showGroup(group.id); groupChip(group.id); } catch (e) { say(explain(e), { kind: "danger" }); } } }] });
+      groupChip();
+    } catch (e) { say(explain(e), { kind: "danger" }); }
   };
 
   // ---- the person's own card
@@ -544,18 +592,20 @@ export function App() {
   );
 
   const back = narrow && place.at !== "none" ? <span class="pp-back"><IconButton icon="left" label="Back to the list" onClick={() => close(true)} /></span>
-    : place.at === "add" || place.at === "import" || place.at === "same" || place.at === "complete" || (place.at === "coming" && all.length) ? <span class="pp-back"><IconButton icon="x" label="Close" onClick={() => close()} /></span> : undefined;
+    : place.at === "add" || place.at === "import" || place.at === "same" || place.at === "complete" || place.at === "group" || (place.at === "coming" && all.length) ? <span class="pp-back"><IconButton icon="x" label="Close" onClick={() => close()} /></span> : undefined;
   /** Nobody is here: the box for the first one is the page, unless a file is looked over or the person's own card was asked for. */
   const first = all.length === 0 && place.at !== "import" && !asking;
   const empty = all.length === 0 && place.at !== "add" && place.at !== "import" && !first;
   const showList = all.length > 0 && !single;
   const showPage = first || (!empty && !(narrow && place.at === "none"));
-  const inSight = tagsInSight(tags);
-  const shownTags = allTags ? tags : tags.slice(0, inSight);
+  // Groups come first: the person made them to press them. Both share the room of one line, and "More" shows the rest of both.
+  const inSight = tagsInSight([...saved.map((g) => ({ tag: `${g.name}   ` })), ...tags]);
+  const shownGroups = allTags ? saved : saved.slice(0, inSight), shownTags = allTags ? tags : tags.slice(0, Math.max(0, inSight - saved.length));
+  if (groupNow && !shownGroups.includes(groupNow)) shownGroups.push(groupNow);
   if (tagNow && !shownTags.some((t) => t.tag === tagNow)) shownTags.push(tags.find((t) => t.tag === tagNow) as (typeof tags)[number]);
 
   const atCompany = contact ? companies.get(companyKey(contact.company))?.count ?? 0 : 0;
-  const hiddenBy = [wanted && "your search", tagNow && "the tag you chose", onlyNow && "what you chose to see"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+  const hiddenBy = [wanted && "your search", tagNow && "the tag you chose", groupNow && "the group you chose", onlyNow && "what you chose to see"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
 
   let page: ComponentChildren = null;
   if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note ?? (hasTyped(adding) && <TypedBack kept={{ ...kept, startOver: () => setAdding(NOTHING_TYPED) }} />)} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
@@ -572,6 +622,8 @@ export function App() {
       say(`Kept as two people: ${names.join(" and ")}`, { actions: [{ label: "Undo", run: async () => { try { await call("people.notsame.v1", { ...pair, again: true }); await load(); } catch (e) { say(explain(e), { kind: "danger" }); } } }] });
     }} />;
   else if (place.at === "complete") page = <ToComplete people={all} onPick={pickLack} back={back} />;
+  else if (place.at === "group") page = <GroupPage key={place.key} start={place.form} unsaved={place.unsaved} people={all} today={today} companies={companies} groups={saved} back={back} onSave={saveGroup} onClose={() => close()}
+    onLeft={(form) => { const id = say("The group was not saved", { kind: "warn", actions: [{ label: "Go on with it", run: () => { setToasts((t) => t.filter((x) => x.id !== id)); open({ at: "group", form, key: ++pages.current, unsaved: true }); } }] }); }} />;
   else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
     onSave={saveContact} onReload={async () => { await load(); }} onRemove={() => void remove(contact)}
@@ -613,22 +665,27 @@ export function App() {
           {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load().then(onInList)}>Try again</Button></div>}
           {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={14} label="Not now" onClick={() => { setAsking(false); onInList(); }} /></div></div>}
           {onlyNow && <OnlyChip only={onlyNow} company={onlyNow.kind === "company" ? companies.get(onlyNow.key)?.name : undefined} count={onlyCount} onEnd={endOnly} />}
-          {!wanted && tags.length > 0 && (
-            <div class="pp-filter"><ChipGroup label="Show one tag">
-              {shownTags.map((t) => <Chip key={t.tag} size="sm" pressed={tagNow === t.tag} onClick={() => setTag(tagNow === t.tag ? null : t.tag)}><bdi>{t.tag}</bdi></Chip>)}
-              {tags.length > inSight && <Chip size="sm" expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? "Fewer" : "More"}</Chip>}
+          {!wanted && tags.length + saved.length > 0 && (
+            <div class="pp-filter" data-groups={saved.length ? "" : undefined}><ChipGroup label={saved.length ? "Show one group or tag" : "Show one tag"}>
+              {shownGroups.map((g) => <Chip key={g.id} id={`pp-${g.id}`} size="sm" icon={groupNow === g ? undefined : "users"} title={`Group: ${g.name}`} pressed={groupNow === g} onClick={() => showGroup(groupNow === g ? null : g.id)}><bdi>{g.name}</bdi></Chip>)}
+              {shownTags.map((t) => <Chip key={t.tag} size="sm" pressed={tagNow === t.tag} onClick={() => showTag(tagNow === t.tag ? null : t.tag)}><bdi>{t.tag}</bdi></Chip>)}
+              {tags.length + saved.length > inSight && <Chip size="sm" expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? "Fewer" : "More"}</Chip>}
             </ChipGroup></div>
           )}
-          {!wanted && !tagNow && !onlyNow && (near.length + past.length > 0 || pairs.length > 0) && (
+          {groupNow && <GroupLine key={groupNow.id} group={groupNow} people={members} onCopy={(kind) => void copySeveral(kind, members)} onSaveFile={() => void saveAs(members, `${groupNow.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "group"}.vcf`)}
+            onSelect={() => { if (!members.every((c) => picks.has(c.id))) picks.group(members.map((c) => c.id)); requestAnimationFrame(() => list.current?.focus()); }} onEdit={() => editGroup(groupNow)} onDelete={() => void deleteGroup(groupNow)} />}
+          {!wanted && !tagNow && !onlyNow && !groupNow && (near.length + past.length > 0 || pairs.length > 0) && (
             <div class="pp-lines">
               {near.length + past.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>{near.length ? "Coming up" : "Just passed"}</b><span class="pp-row-under"><SoonSaid list={near.length ? near : past} /></span></span></button>}
               {pairs.length > 0 && place.at !== "same" && <div class="pp-line pp-line-same"><Icon name="usercopy" size={14} /><span class="pp-line-text">{sameSaid(pairs)}</span><Button size="sm" label={`Look: ${sameSaid(pairs)}`} onClick={() => open({ at: "same" })}>Look</Button></div>}
             </div>
           )}
           {wanted && found.length > 0 && <p class="pp-found" aria-hidden="true">{peopleSaid(found.length)}</p>}
-          <span class="sr-only" role="status">{(wanted || tagNow) && found.length > 0 ? peopleSaid(found.length) : ""}</span>
+          <span class="sr-only" role="status">{(wanted || tagNow || groupNow) && found.length > 0 ? peopleSaid(found.length) : ""}</span>
           {found.length > 0
-            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} narrowed={!!(wanted || tagNow || onlyNow)} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} underFor={wanted ? foundBy : undefined} onAbove={() => search.current?.querySelector("input")?.focus()} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} narrowed={!!(wanted || tagNow || onlyNow || groupNow)} view={`${wanted}|${tagNow ?? ""}|${groupNow?.id ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} underFor={wanted ? foundBy : undefined} onAbove={() => search.current?.querySelector("input")?.focus()} onScroll={(top) => { if (wanted || tagNow || onlyNow || groupNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            : !wanted && groupNow
+            ? <GroupEmpty group={groupNow} onEdit={() => editGroup(groupNow)} onEnd={() => { showGroup(null); requestAnimationFrame(() => list.current?.focus()); }} />
             : !wanted && onlyNow
             ? <OnlyEmpty only={onlyNow} tag={onlyCount > 0 ? tagNow : null} others={lacksOf(all).length > 0} focus={narrow} onEnd={endOnly} onOthers={() => { setOnly(null); open({ at: "complete" }); }} onAllTags={() => setTag(null)} />
             : <EmptyPanel size="compact" icon="search" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }}
@@ -648,6 +705,7 @@ export function App() {
           {inTouch && <MenuItem icon="users" onClick={() => { setMenu(null); void bringIn(); }}>Import from Keep in touch…</MenuItem>}
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
+          {all.length > 1 && <MenuItem icon="plus" onClick={() => { setMenu(null); editGroup(NEW_GROUP); }}>New group…</MenuItem>}
           <MenuSep />
           {all.length > 1 && <MenuItem icon="sliders" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
           <MenuItem icon="edit" onClick={() => { setMenu(null); open({ at: "complete" }); }}>Find cards to complete…</MenuItem>

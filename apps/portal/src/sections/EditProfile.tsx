@@ -5,7 +5,8 @@ import { Button, Dialog, ErrorNote, Field, Icon, TextArea } from "@mini/kit";
 import { fieldOf, minuteOf } from "@mini/types/aboutPeople";
 import { toPortalError } from "../host";
 import { Async, toast, useNow, useResource } from "../kitx";
-import { ABOUT_MAX, HELP_MAX, LANGUAGES_MAX, findChoices, findZones, helpWords, languageNames, myZone, onTopOf, timeThere, withTag, zoneChoice, type Choice, type Profile, type ProfileFields } from "../profile";
+import { ABOUT_MAX, HELP_MAX, LANGUAGES_MAX, TITLE_MAX, findChoices, findZones, helpWords, languageNames, myZone, onTopOf, timeThere, withTag, zoneChoice, type Choice, type Profile, type ProfileFields } from "../profile";
+import { patchMember } from "../portal";
 import * as profileApi from "../profileApi";
 import { useSession } from "../session";
 import { bare } from "../util";
@@ -84,13 +85,16 @@ export function PickWords({ label, hint, placeholder, values, max, find, free, s
 
 const NINE = 540, SIX = 1080;
 
-function Form({ first, others, onClose, onSaved }: { first: Profile; others: ReadonlyMap<string, Profile> | null | undefined; onClose: () => void; onSaved: (p: Profile) => unknown }) {
+function Form({ first, title: savedTitle, others, onClose, onSaved }: { first: Profile; title: string | undefined; others: ReadonlyMap<string, Profile> | null | undefined; onClose: () => void; onSaved: (p: Profile) => unknown }) {
   const s = useSession();
   const now = useNow(15_000);
   const [base, setBase] = useState(first);
   const [d, setD] = useState<ProfileFields>(() => profileApi.fieldsOf(first));
   const [clock, setClock] = useState(() => ({ from: first.hours ? fieldOf(first.hours.from) : "", to: first.hours ? fieldOf(first.hours.to) : "" }));
   const [zoneTyped, setZoneTyped] = useState("");
+  /** Theirs once they wrote in it; until then it follows what is saved. */
+  const [title, setTitle] = useState<string | null>(null);
+  const titleKept = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saving = useRef(false);
@@ -110,10 +114,22 @@ function Form({ first, others, onClose, onSaved }: { first: Profile; others: Rea
   };
   const preview = d.zone ? timeThere({ zone: d.zone, notedZone: null, hours: d.hours }, now, true) : null;
 
+  const titleNow = (title ?? savedTitle ?? "").trim(), titleChanged = title !== null && titleNow !== (titleKept.current ?? savedTitle ?? "").trim();
+  const titleWrong = [...titleNow].length > TITLE_MAX ? `A title is at most ${TITLE_MAX} characters.` : undefined;
+
   const save = async () => {
-    if (saving.current || wrong || zoneTyped) return;
+    if (saving.current || wrong || zoneTyped || titleWrong) return;
     saving.current = true; setBusy(true); setError(null);
     const org = bare(s.org.id);
+    // A title is kept with the person's place in the organisation, so it is a request of its own, and goes first: when it is refused
+    // nothing else was saved, and when the rest is refused it is not sent again.
+    try {
+      if (titleChanged) { await patchMember(org, first.userId, { title: titleNow || null }); titleKept.current = titleNow; }
+    } catch (e) {
+      setError(toPortalError(e).message);
+      saving.current = false; setBusy(false);
+      return;
+    }
     try {
       const kept = await profileApi.saveProfile(s.account, org, { ...d, about: d.about.trim() }, base.updatedAt);
       toast("Saved your profile");
@@ -131,9 +147,10 @@ function Form({ first, others, onClose, onSaved }: { first: Profile; others: Rea
   };
 
   return (
-    <Dialog title="Your profile" sub="All of it is optional. People in your organisation see it, guests do not." width={600} onClose={busy ? undefined : onClose} typed={[d.about, d.help, d.languages, d.zone, d.hours]} class="pt-prof-edit"
-      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !!wrong || !!zoneTyped} onClick={() => void save()}>Save profile</Button></>}>
+    <Dialog title="Your profile" sub="All of it is optional. People in your organisation see it, guests do not." width={600} onClose={busy ? undefined : onClose} typed={[title, d.about, d.help, d.languages, d.zone, d.hours]} class="pt-prof-edit"
+      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !!wrong || !!zoneTyped || !!titleWrong} onClick={() => void save()}>Save profile</Button></>}>
       <div class="pt-prof-form">
+        {savedTitle !== undefined && <Field label="Your title" value={title ?? savedTitle} disabled={busy} error={titleWrong} placeholder="For example Staff engineer" onInput={(v) => { setTitle(v); setError(null); }} />}
         <TextArea label="About you" value={d.about} rows={3} maxLength={ABOUT_MAX} disabled={busy} placeholder="What you work on, and what people should know" onInput={(about) => put({ about })} />
         <PickWords label="What you can help with" hint="Press Enter after each one. People find you by these." placeholder="For example Pricing, onboarding or SQL" values={d.help} max={HELP_MAX} free disabled={busy}
           find={(t) => findChoices(known, t, 6)} onChange={(help) => put({ help })} />
@@ -165,13 +182,13 @@ function Form({ first, others, onClose, onSaved }: { first: Profile; others: Rea
 }
 
 /** Reads the reader's own profile and opens it to be changed. */
-export function EditProfile({ others, onClose, onSaved }: { /** The profiles already read, for the words others use. */ others?: ReadonlyMap<string, Profile> | null; onClose: () => void; onSaved: (p: Profile) => unknown }) {
+export function EditProfile({ title, others, onClose, onSaved }: { /** Their title as it is saved, empty for none; without it the form does not ask, since nobody told this page what it is. */ title?: string | undefined; /** The profiles already read, for the words others use. */ others?: ReadonlyMap<string, Profile> | null; onClose: () => void; onSaved: (p: Profile) => unknown }) {
   const s = useSession(), org = bare(s.org.id), me = s.me.user.id;
   const own = useResource(() => profileApi.profile(s.account, org, me), [s.account, org, me]);
   // Read once: a reload while it is being written would not reach the form anyway.
   const first = useRef<Profile | null>(null);
   if (!first.current && own.data) first.current = own.data;
-  if (first.current) return <Form first={first.current} others={others} onClose={onClose} onSaved={onSaved} />;
+  if (first.current) return <Form first={first.current} title={title} others={others} onClose={onClose} onSaved={onSaved} />;
   return (
     <Dialog title="Your profile" width={600} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <Async res={own} rows={4}>{() => <p class="muted">This portal does not have profiles yet. An admin can update it.</p>}</Async>

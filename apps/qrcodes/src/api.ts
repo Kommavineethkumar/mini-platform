@@ -83,20 +83,22 @@ function fitIn(pen: CanvasRenderingContext2D, i: HTMLImageElement, x: number, y:
   pen.drawImage(i, x + (side - wide * by) / 2, y + (side - high * by) / 2, wide * by, high * by);
 }
 
+/** A picture file the person chose, ready to draw. */
+export async function openPicture(file: File): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(file);
+  try { return await load(url); } finally { URL.revokeObjectURL(url); }
+}
 /** Small enough to keep with a code, and sharp enough for its middle. See-through parts stay so where the picture is small as a PNG. */
 export async function smallPicture(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const image = await load(url);
-    for (const [side, type] of [[160, "image/png"], [112, "image/png"], [160, "image/jpeg"], [96, "image/jpeg"]] as const) {
-      const canvas = document.createElement("canvas"), pen = canvas.getContext("2d");
-      canvas.width = canvas.height = side;
-      if (!pen) break;
-      if (type === "image/jpeg") { pen.fillStyle = "#fff"; pen.fillRect(0, 0, side, side); } // style-ok: what is see-through in a photo turns black otherwise
-      fitIn(pen, image, 0, 0, side);
-      const data = canvas.toDataURL(type, 0.85);
-      if (data.length <= PICTURE_MAX && data.startsWith("data:image/")) return data;
-    }
-  } finally { URL.revokeObjectURL(url); }
+  const image = await openPicture(file);
+  for (const [side, type] of [[160, "image/png"], [112, "image/png"], [160, "image/jpeg"], [96, "image/jpeg"]] as const) {
+    const canvas = document.createElement("canvas"), pen = canvas.getContext("2d");
+    canvas.width = canvas.height = side;
+    if (!pen) break;
+    if (type === "image/jpeg") { pen.fillStyle = "#fff"; pen.fillRect(0, 0, side, side); } // style-ok: what is see-through in a photo turns black otherwise
+    fitIn(pen, image, 0, 0, side);
+    const data = canvas.toDataURL(type, 0.85);
+    if (data.length <= PICTURE_MAX && data.startsWith("data:image/")) return data;
+  }
   throw new Error("That picture could not be made small enough. Try another one.");
 }

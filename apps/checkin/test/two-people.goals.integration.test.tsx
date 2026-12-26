@@ -106,5 +106,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a goal the project has on Home is used 
     // What Mini's Home reads (ui/shell/src/state/goalWords.ts).
     const listed = await until("the copy", async () => { const out = await a.call<{ goals: { linkedTo?: unknown; now: string; sure?: string }[] }>("checkin.goals.list.v1", {}); return out.goals[0]?.sure ? out : null; });
     expect(listed.goals).toMatchObject([{ linkedTo: { app: "home", goal: "abc" }, now: "30% of 100%", sure: "Likely" }]);
+    // The widget on the sidebar and the Dashboard, run by the real host in its short time.
+    expect(await a.call("checkin.widget.goals.v1", {})).toMatchObject({ kind: "list", items: [{ title: "Open the beta", subtitle: "30% of 100% · likely in time", open: { params: { place: "goals" } } }] });
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);

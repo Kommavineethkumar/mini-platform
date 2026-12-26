@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ role: "member", puts: [] as Record<string, unknown>[], conflict: false, asked: [] as string[], own: {} as Record<string, unknown>, members: [] as unknown[] }));
+const world = vi.hoisted(() => ({ role: "member", puts: [] as Record<string, unknown>[], conflict: false, asked: [] as string[], own: {} as Record<string, unknown>, members: [] as unknown[], away: [] as unknown[] }));
 const ben = { userId: "ben", help: ["Pricing", "Onboarding", "Tax"], languages: ["Czech"], zone: "Asia/Kolkata", hours: { from: 570, to: 1110 }, updatedAt: 3 };
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -21,8 +21,10 @@ vi.mock("./host", async (orig) => {
     throw { code: "not_found", status: 404, message: "none" };
   } } } };
 });
+const patched = vi.fn(async (_o: string, _u: string, _b: unknown) => ({}));
 const members = vi.fn(async (_o: string, _f: unknown) => world.members);
-vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), members, people: async () => [{ userId: "ben", name: "Ben", teams: [] }, { userId: "me", name: "Mia", teams: [] }], orgTasks: async () => [] }));
+vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), members, patchMember: patched, people: async () => [{ userId: "ben", name: "Ben", teams: [] }, { userId: "me", name: "Mia", teams: [] }], orgTasks: async () => [] }));
+vi.mock("./timeAwayApi", async (orig) => ({ ...(await orig<object>()), readAway: async () => (await import("./timeAway")).parseRead({ away: world.away }) }));
 vi.mock("./useStatuses", () => ({ useStatuses: () => ({ said: new Map(), now: Date.now() }) }));
 vi.mock("./session", () => ({ useLive: () => {}, useSession: () => ({
   account: "acct", people: [], isAdmin: false, role: world.role, nav: { section: "people", params: {} }, me: { user: { id: "me", name: "Mia", email: "mia@x.test" }, orgs: [] },
@@ -32,7 +34,7 @@ const { People } = await import("./sections/People");
 const { EditProfile } = await import("./sections/EditProfile");
 const root = document.body.appendChild(document.createElement("div"));
 const row = (userId: string, name: string, more = {}) => ({ userId, name, email: `${userId}@x.test`, role: "member", status: "active", ...more });
-beforeEach(() => { world.role = "member"; world.puts = []; world.asked = []; world.conflict = false; world.own = { userId: "me", about: "", help: ["Mail"], languages: [], zone: null, hours: null, updatedAt: 5, canSetHours: true }; world.members = [row("ben", "Ben"), row("me", "Mia")]; });
+beforeEach(() => { world.role = "member"; world.puts = []; world.asked = []; world.away = []; world.conflict = false; world.own = { userId: "me", about: "", help: ["Mail"], languages: [], zone: null, hours: null, updatedAt: 5, canSetHours: true }; world.members = [row("ben", "Ben"), row("me", "Mia")]; });
 afterEach(() => { render(null, root); vi.clearAllMocks(); });
 const box = (label: string) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === label); const el = document.getElementById(l?.getAttribute("for") ?? ""); if (!el) throw new Error(`no ${label}`); return el as HTMLInputElement; };
 const type = (el: HTMLInputElement, v: string) => act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -74,6 +76,47 @@ it("keeps what was written when it changed somewhere else, and saves over the ne
   expect(world.puts[1]).toMatchObject({ about: "Mine", languages: ["Czech"], from: 9 });
 });
 
+it("changes the title with the rest, and only when it was written in", async () => {
+  const closed = vi.fn();
+  await act(async () => { render(<EditProfile title="Clerk" onClose={closed} onSaved={() => {}} />, root); });
+  await vi.waitFor(() => box("Your title"));
+  expect(box("Your title").value).toBe("Clerk");
+  await type(box("About you"), "Mine");
+  await press("Save profile");
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  expect(patched).not.toHaveBeenCalled();
+  await type(box("Your title"), "x".repeat(81));
+  expect(document.body.textContent).toContain("A title is at most 80 characters.");
+  await press("Save profile");
+  expect(patched).not.toHaveBeenCalled();
+  await type(box("Your title"), " Head clerk ");
+  await press("Save profile");
+  await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(2));
+  expect(patched.mock.calls).toEqual([["org1", "me", { title: "Head clerk" }]]);
+});
+
+it("saves nothing when the title is refused, and does not send a kept title again when the rest is", async () => {
+  await act(async () => { render(<EditProfile title="" onClose={() => {}} onSaved={() => {}} />, root); });
+  await vi.waitFor(() => box("Your title"));
+  await type(box("Your title"), "Clerk");
+  patched.mockRejectedValueOnce({ code: "forbidden", status: 403, message: "You cannot change this now." });
+  await press("Save profile");
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("You cannot change this now."));
+  expect(world.puts).toEqual([]);
+  world.conflict = true;
+  await press("Save profile");
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("changed somewhere else"));
+  await press("Save profile");
+  await vi.waitFor(() => expect(world.puts).toHaveLength(2));
+  expect(patched).toHaveBeenCalledTimes(2);
+});
+
+it("does not ask for a title it was not told", async () => {
+  await act(async () => { render(<EditProfile onClose={() => {}} onSaved={() => {}} />, root); });
+  await vi.waitFor(() => box("About you"));
+  expect(() => box("Your title")).toThrow();
+});
+
 it("asks for hours that make sense, and leaves them out where there is no workspace to keep them in", async () => {
   world.own = { ...world.own, zone: "Europe/Prague" };
   await act(async () => { render(<EditProfile onClose={() => {}} onSaved={() => {}} />, root); });
@@ -104,6 +147,15 @@ it("searches names, titles and skills, shows what matched and opens the profile"
   await vi.waitFor(() => expect(document.body.textContent).toContain("Bring me a half-formed idea."));
   expect(document.body.textContent).toMatch(/working hours/);
   expect(document.body.textContent).toContain("Speaks");
+});
+
+it("goes by time away before usual hours", async () => {
+  const at = new Date(), day = (n: number) => { const d = new Date(at.getTime() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  world.away = [{ id: "a1", userId: "ben", name: "Ben", from: day(-1), until: day(2), note: "" }];
+  await act(async () => { render(<People />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".pt-prof-dot")?.textContent).toBe("Away"));
+  await act(async () => { root.querySelector<HTMLElement>("tbody tr")?.click(); });
+  await vi.waitFor(() => expect(document.querySelector(".pt-prof-state")?.textContent).toBe("Away now"));
 });
 
 it("gives a guest names only, and their own profile to fill in", async () => {

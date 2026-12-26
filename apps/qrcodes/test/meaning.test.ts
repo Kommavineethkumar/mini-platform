@@ -1,0 +1,63 @@
+import { encodeQr } from "@mini/kit/src/qr";
+import jsQR from "jsqr";
+import { describe, expect, it } from "vitest";
+import { contentOf, type Fields, fieldsFor, type Kind } from "../src/core";
+import { meaningOf } from "../src/meaning";
+import { codesIn, wordsIn } from "../src/reader";
+
+const shown = (text: string) => { const m = meaningOf(text); return { title: m.title, facts: Object.fromEntries(m.facts.map((f) => [f.label, f.value])), warnings: m.warnings.join(" ") }; };
+
+describe("what a code says", () => {
+  it("gives back what was filled in, for every kind this app makes", () => {
+    const all: [Kind, Fields][] = [
+      ["text", { text: "https://example.com/menu?a=1+2" }], ["text", { text: "Table 4\nby the window" }],
+      ["wifi", { network: "Home;1, \\\"x\"", password: "a:b;c,d\\e f", security: "wpa" }], ["wifi", { network: "Café", security: "none" }], ["wifi", { network: "Old", password: "12345", security: "wep" }],
+      ["contact", { person: "Asha Rao, PhD", phone: "+919876543210", email: "asha@example.com", company: "Rao; Sons", website: "https://example.com" }],
+      ["phone", { phone: "+442079460958" }], ["email", { email: "ana@example.com", subject: "Hi + bye & more", message: "Two\nlines" }], ["sms", { phone: "+15550100", message: "On my way: 5 min?" }],
+      ["upi", { upi: "asha@okbank", payee: "Asha & Co", amount: "250", note: "Tea" }], ["upi", { upi: "asha@okbank", payee: "Asha", amount: "99.50" }],
+    ];
+    for (const [kind, f] of all) { const m = meaningOf(contentOf(kind, f)); expect(m.kind).toBe(kind); expect(fieldsFor(kind, m.fields), kind).toEqual(fieldsFor(kind, f)); }
+  });
+  it("says where a link goes, whatever it looks like", () => {
+    expect(shown("https://www.example.com/menu")).toEqual({ title: "A link to example.com", facts: { Site: "www.example.com", Address: "https://www.example.com/menu" }, warnings: "" });
+    expect(meaningOf("example.com/menu").link).toBe("https://example.com/menu");
+    expect(shown("https://bank.example@evil.example/login")).toMatchObject({ title: "A link to evil.example", warnings: expect.stringContaining("This opens evil.example.") });
+    for (const [text, says] of [["http://example.com", "not encrypted"], ["https://192.0.2.7/pay", "a number, not a name"], ["https://xn--pypal-4ve.example/", "look like others"], ["https://bit.ly/3x", "short link"], ["https://example.com/app.apk", "installs something"]] as const) expect(shown(text).warnings, text).toContain(says);
+  });
+  it("never makes a link of what a window could run, or of a sentence", () => {
+    for (const text of ["javascript:alert(1)", "data:text/html,<b>x</b>", "file:///etc/hosts", "see https://example.com now", "https://"]) expect(meaningOf(text).link, text).toBeUndefined();
+  });
+  it("warns about money, a phone's settings and keys, and hides what is secret", () => {
+    expect(shown("upi://pay?pa=x@okbank&pn=Lottery&am=abc")).toMatchObject({ facts: { Amount: "The payer types it" }, warnings: expect.stringContaining("pays money out") });
+    expect(shown("tel:*21*5550100%23").warnings).toContain("phone's settings"); expect(shown("SMSTO:900:YES")).toMatchObject({ facts: { To: "900", Message: "YES" }, warnings: expect.stringContaining("may cost money") });
+    expect(meaningOf("otpauth://totp/Shop:ana?secret=ABC").facts.at(-1)).toMatchObject({ label: "Key", secret: true });
+    expect(meaningOf("WIFI:S:Home;T:WPA;P:hush hush;;").facts.at(-1)).toEqual({ label: "Password", value: "hush hush", secret: true });
+  });
+  it("reads what other makers write", () => {
+    expect(shown("MECARD:N:Rao,Asha;TEL:123456;EMAIL:a@example.com;;")).toMatchObject({ title: "Contact: Asha Rao", facts: { Phone: "123456" } });
+    expect(shown("BEGIN:VCARD\nVERSION:4.0\nN:Rao;Asha;;Dr;\nitem1.TEL;TYPE=cell:tel:+91 1\nTEL:+91 2\nADR:;;1 Lake Road;Pune;;411001;India\nEND:VCARD").facts).toEqual({ Name: "Dr Asha Rao", Phone: "+91 1", "Other phones": "+91 2", Address: "1 Lake Road, Pune, 411001, India" });
+    expect(shown("BEGIN:VEVENT\r\nSUMMARY:Garden party\r\nDTSTART:20270501T153000Z\r\nLOCATION:Lake Road\\, 1\r\nEND:VEVENT")).toMatchObject({ title: "An event: Garden party", facts: { Starts: "2027-05-01 15:30 UTC", Place: "Lake Road, 1" } });
+    expect(shown("MATMSG:TO:a@example.com;SUB:Hi;BODY:There;;")).toMatchObject({ facts: { To: "a@example.com", Subject: "Hi", Message: "There" } });
+    expect(shown("geo:18.52,73.85?q=Pune").facts).toEqual({ North: "18.52", East: "73.85", Name: "Pune" });
+    for (const odd of ["WIFI:", "upi://pay", "BEGIN:VCARD", "MECARD:", "mailto:", "%E0%A4%A", "tel:%"]) expect(() => meaningOf(odd)).not.toThrow();
+  });
+});
+
+/** A white picture with codes on it, as pixels. */
+function picture(w: number, h: number, ...codes: { text: string; x: number; y: number; scale: number; light?: [number, number, number] }[]): Uint8ClampedArray {
+  const px = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (const c of codes) encodeQr(c.text).modules.forEach((row, j) => { row.forEach((dark, i) => {
+    for (let y = 0; y < c.scale; y++) for (let x = 0; x < c.scale; x++) px.set(dark ? [30, 30, 60] : (c.light ?? [255, 255, 255]), 4 * ((c.y + j * c.scale + y) * w + c.x + i * c.scale + x));
+  }); });
+  return px;
+}
+describe("finding codes in a picture", () => {
+  const find = (d: Uint8ClampedArray, w: number, h: number) => jsQR(d, w, h);
+  it("finds one, several from the top left on, the same one once, and none in an empty picture", async () => {
+    expect(await codesIn(picture(300, 300, { text: "Grüße, नमस्ते 😀", x: 60, y: 60, scale: 5 }), 300, 300, find)).toEqual(["Grüße, नमस्ते 😀"]);
+    const two = picture(620, 560, { text: "right", x: 360, y: 44, scale: 6 }, { text: "left", x: 50, y: 40, scale: 6 }, { text: "left", x: 50, y: 330, scale: 6 }, { text: "low", x: 360, y: 330, scale: 6, light: [220, 235, 220] });
+    expect(await codesIn(two, 620, 560, find)).toEqual(["left", "right", "low"]);
+    expect(await codesIn(picture(200, 200), 200, 200, find)).toEqual([]);
+  });
+  it("reads the letters of an old maker", () => { expect(wordsIn({ data: "", binaryData: [0x43, 0x61, 0x66, 0xe9] })).toBe("Café"); });
+});

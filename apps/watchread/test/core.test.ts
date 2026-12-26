@@ -158,3 +158,12 @@ describe("the list", () => {
     ]);
   });
 });
+
+describe("the last day somebody has it", () => {
+  const row = (f: object, day = "2026-12-24") => rowOf(newTitle("t1", { name: "X", ...f }, "2026-12-01"), day);
+  it("is one to give back for a thing in the hand, and the day it goes for all else", () => {
+    expect(row({ kind: "book", where: "Library", until: "2027-01-03" })).toMatchObject({ hurry: true, line: expect.stringContaining("due back 3 Jan") }); expect(row({ kind: "book", where: "Kindle", until: "2026-12-25" }).line).toContain("until tomorrow"); expect(row({ kind: "film", where: "Netflix", until: "2026-12-24" }).line).toContain("last day today");
+    expect(row({ kind: "film", until: "2026-12-20" })).not.toHaveProperty("hurry"); expect(row({ kind: "film", until: "2026-12-20" }).line).toContain("was there until 20 Dec"); expect(row({ kind: "film", until: "2026-10-20" }).line).not.toContain("until"); expect(row({ kind: "book", until: "2026-12-20" })).toMatchObject({ hurry: true, line: expect.stringContaining("was due back 20 Dec") });
+    expect(row({ kind: "book", state: "finished", until: "2027-02-20" })).toMatchObject({ back: true }); expect(row({ kind: "film", state: "finished", until: "2027-02-20" })).not.toHaveProperty("back"); expect(() => newTitle("t1", { name: "X", until: "soon" }, "2026-12-01")).toThrow("as a date");
+  });
+});

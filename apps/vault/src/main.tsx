@@ -12,6 +12,7 @@ import { SORTS, passwordAt, changedAgo, changedAt, isOldLogin, byName, sortItems
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
 import { besideParams, loginFromParams } from "./beside";
+import { Codes } from "./Codes";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
@@ -50,7 +51,7 @@ const BY_KEY = { focusVisible: true } as FocusOptions;
 const blankForm = (): FormState => ({ name: "", site: "", username: "", password: "", totpSecret: "", notes: "", provider: "", key: "", text: "", fields: {} });
 const holdsTyped = ({ fields, ...rest }: FormState): boolean => [...Object.values(rest), ...Object.values(fields)].some(value => value !== "");
 /** What a new item starts with when a search found nothing: the site that was looked for, or else the name. */
-type Start = Partial<Pick<FormState, "site" | "name">>;
+type Start = Partial<Pick<FormState, "site" | "name" | "username" | "totpSecret">>;
 const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
   id: item.id,
   name: item.name ?? item.title ?? item.site ?? "Untitled",
@@ -374,7 +375,7 @@ export function App() {
   // A form that holds typed values asks before it drops them: once more for Escape, and in words for a press that would close it.
   const [asked, setAsked] = useState<{ by: "escape" } | { by: "press"; then: () => void } | null>(null);
   // The import, export and tidy up cards. One thing is open at a time: a card, or the new item form.
-  const [panel, setPanel] = useState<"import" | "export" | "tidy" | "bin" | "tags" | null>(null);
+  const [panel, setPanel] = useState<"import" | "export" | "tidy" | "bin" | "tags" | "codes" | null>(null);
   const [tidyPlace, setTidyPlace] = useState<TidyPlace>(tidyStart);
   /** The item a press in Tidy up led to: closing it leads back there. */
   const fromTidy = useRef<string>();
@@ -508,6 +509,7 @@ export function App() {
   // How good each password is, from Mini. Without that (an older Mini, or a no) only what was saved while Vault is open is compared.
   const logins = useMemo(() => own.filter(item => item.kind === "login"), [own]);
   const { health, reading, readAgain } = useHealth(vault.status === "unlocked", logins, () => waitingOn(mini.vault.health()));
+  const coded = useMemo(() => sortItems(logins.filter(item => item.hasTotp), sort), [logins, sort]);
   const reused = useMemo(() => health ? sharedAmong(logins, health.shared) : reuse.current?.groups(logins.map(item => item.id)) ?? new Map<string, string[]>(), [logins, health, reuseTick]);
   const stands = useMemo(() => health ? overall(logins, health) : null, [logins, health]);
   const healthState = stands ?? (reading ? "reading" as const : "failed" as const);
@@ -996,7 +998,7 @@ export function App() {
   /** The form starts as the kind the list is showing, with what was looked for and not found. */
   function startCreate(start: Start = {}) { if (changeStays()) return; fromTidy.current = undefined; begun.current = start; setForm({ ...blankForm(), ...start }); setFormError(""); setPasswordTyped(false); setDetailsOpen(!!start.name); setNewKind(filter === "note" || filter === "api_key" ? filter : "login"); setNoteStart("blank"); setPanel(null); stopPicking(); setDetail(null); setSiteError(false); setFormOpen(true); }
   /** False when a password change in progress asks to be finished first. */
-  function openPanel(next: "import" | "export" | "tidy" | "bin" | "tags"): boolean { if (changeStays() || formStays(() => { closeForm(); openPanel(next); })) return false; fromTidy.current = undefined; closeForm(); stopPicking(); setDetail(null); setPanel(next); return true; }
+  function openPanel(next: "import" | "export" | "tidy" | "bin" | "tags" | "codes"): boolean { if (changeStays() || formStays(() => { closeForm(); openPanel(next); })) return false; fromTidy.current = undefined; closeForm(); stopPicking(); setDetail(null); setPanel(next); return true; }
   function closePanel() { setPanel(null); setBrought(null); }
   /** Something is typed in the new item form, or an import runs: neither is thrown away for a file or a link. */
   const atWork = () => importing.current || savePending.current || typedIn(currentForm.current);
@@ -1183,7 +1185,7 @@ export function App() {
   }
 
   const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed in Mini" : vault.status === "lost" ? "Vault not open" : "Running outside Mini";
-  const activeTitle = detail ? detail.name : formOpen ? "New item" : panel === "tidy" ? "Password health" : panel === "bin" ? "Recently deleted" : panel === "tags" ? "Tags" : tag && filter === "all" ? tag : filters.find(([value]) => value === filter)?.[1] ?? "All";
+  const activeTitle = detail ? detail.name : formOpen ? "New item" : panel === "tidy" ? "Password health" : panel === "bin" ? "Recently deleted" : panel === "tags" ? "Tags" : panel === "codes" ? "2FA codes" : tag && filter === "all" ? tag : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
   const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Settings › Privacy and security › Vault, then choose Refresh.${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
@@ -1260,7 +1262,7 @@ export function App() {
   useShown(detailBox, detail?.id);
   useShown(deleteBox, asking ? "ask" : "button");
 
-  return <main class={`shell${embedded ? " embedded" : ""}${isChanging ? " changing" : ""}${tidying || healthShut ? " tidying" : ""}${binning ? " binning" : ""}${panel === "tags" && vault.status === "unlocked" ? " binning" : ""}${picking ? " picking" : ""}`}>
+  return <main class={`shell${embedded ? " embedded" : ""}${isChanging ? " changing" : ""}${tidying || healthShut ? " tidying" : ""}${binning ? " binning" : ""}${(panel === "tags" || panel === "codes") && vault.status === "unlocked" ? " binning" : ""}${picking ? " picking" : ""}`}>
     <h1 class="sr-only">Vault</h1>
     <p class="sr-only" role="status">{said}</p>
     {!embedded && <header class="top">
@@ -1297,6 +1299,8 @@ export function App() {
             {hasItems && !panel && !formOpen && !picking && <MenuItem icon="check" onClick={() => { setMenuAt(null); if (startPicking()) { setPickMode(true); setSaid("Choose the items to change together."); } }}>Select items</MenuItem>}
             {/* With logins there, the line over the list is the way in. */}
             {hasItems && !showStrip && !picking && panel !== "tidy" && <MenuItem icon="shield" onClick={() => { setMenuAt(null); openPanel("tidy"); }}>Password health</MenuItem>}
+            {/* Without a login there is nothing to put a code on. */}
+            {logins.length > 0 && panel !== "codes" && <MenuItem icon="clock" onClick={() => { setMenuAt(null); openPanel("codes"); }}>2FA codes</MenuItem>}
             <MenuItem icon="upload" onClick={() => { setMenuAt(null); openPanel("import"); }}>Import…</MenuItem>
             <MenuItem icon="trash" onClick={() => { setMenuAt(null); openPanel("bin"); }}>Recently deleted</MenuItem>
             {hasItems && <MenuItem icon="download" onClick={() => { setMenuAt(null); openPanel("export"); }}>Save a list without passwords…</MenuItem>}
@@ -1330,6 +1334,7 @@ export function App() {
             {tags.length > 0 && <span class="tag-filter"><Chip icon="tag" haspopup="menu" expanded={!!tagsAt} pressed={tag ? true : undefined} label={tag ? `Tag: ${tag}. Choose another` : "Tags"} onClick={e => { const rect = (e.currentTarget as HTMLElement).getBoundingClientRect(); setTagsAt(tagsAt ? null : { x: rect.left, y: rect.bottom + 4 }); }}>{tag || "Tags"}</Chip>
             {tag && <IconButton icon="x" size={12} label={`Show items without ${tag} too`} onClick={() => { setWantedTag(""); focusOn(".tag-filter .chip"); }} />}</span>}
           </ChipGroup>}
+          {filter === "totp" && coded.length > 0 && !picking && <Button size="sm" kind="ghost" icon="clock" onClick={() => openPanel("codes")}>Show all codes</Button>}
           {tagsAt && <Popover x={tagsAt.x} y={tagsAt.y} width={MENU_WIDTH} label="Tags" onClose={() => setTagsAt(null)}>
             {menuTags.map(({ name, count }) => <MenuItem key={name} check={name === tag} sub={String(count)} onClick={() => { setTagsAt(null); setWantedTag(name === tag ? "" : name); }}><TagDot name={name} />{name}</MenuItem>)}
             <MenuSep />
@@ -1348,6 +1353,8 @@ export function App() {
           foot={<FineList logins={fine} ratings={health?.ratings ?? new Map()} open={tidyPlace.fine} shown={tidyPlace.more.get("fine") ?? PAGE} onToggle={open => setTidyPlace(place => ({ ...place, fine: open }))}
             onMore={() => setTidyPlace(place => ({ ...place, more: new Map([...place.more, ["fine", (place.more.get("fine") ?? PAGE) + PAGE]]) }))} onShow={item => { setPanel(null); setDetail(item); fromTidy.current = item.id; }} />} />}
         {binning && <Bin waitingOn={waitingOn} onSaid={setSaid} onRestored={() => refresh()} onClose={() => setPanel(null)} />}
+        {panel === "codes" && vault.status === "unlocked" && <Codes items={coded} logins={logins} waitingOn={waitingOn} onCopy={copyAndReport} onSaid={setSaid} onOpen={item => { setPanel(null); setDetail(item); }}
+          onCreate={start => { startCreate(start); setNewKind("login"); }} onSaved={() => refresh()} onClose={() => setPanel(null)} />}
         {panel === "tags" && vault.status === "unlocked" && <Tags tags={tags} onShow={showTag} onRename={renameTag} onClose={() => setPanel(null)} />}
         {healthShut && <section class="create-card transfer-card tidy-card" tabIndex={-1} aria-labelledby="health-shut-title">
           <div class="card-head"><h2 id="health-shut-title">Password health</h2><IconButton icon="x" label="Close password health" onClick={() => setPanel(null)} /></div>

@@ -5,11 +5,12 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut } from "./answers";
+import { keptAt } from "./client";
 import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
-import { LINES_MAX, NAME_MAX, WHAT_MAX } from "./invoice";
+import { LINES_MAX, NAME_MAX, type Party, WHAT_MAX } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
 import { isSeveral, type PastedLine, readPasted } from "./pasted";
 import { api, messageOf, w } from "./shared";
@@ -50,10 +51,10 @@ export interface OtherForm {
   now: () => Promise<Pick<Written, "client" | "sentOn">>;
 }
 
-export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: Written; other?: OtherForm; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; /** Without it, `other` says what comes after. */ onSaved?: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
+export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: Written; other?: OtherForm; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; /** Whom a new one is for, when it was begun from their page. */ whom?: Party; /** Without it, `other` says what comes after. */ onSaved?: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
   const word = other?.word ?? "invoice", nextNumber = other?.number ?? setup.nextNumber, usualDays = other?.days ?? setup.dueDays;
-  const today = dayOf(new Date()), startTaxes = of?.taxes ?? setup.taxes, startCode = of?.currency ?? setup.currency.code;
-  const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
+  const today = dayOf(new Date()), theirs = whom && setup.clients.find((c) => c.name === whom.name), startTaxes = of?.taxes ?? theirs?.taxes ?? setup.taxes, startCode = of?.currency ?? (theirs?.currency || setup.currency.code);
+  const [client, setClient] = useState(of?.client ?? whom?.name ?? ""), [address, setAddress] = useState(of?.clientAddress ?? whom?.address ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? whom?.taxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "" });
   const [lines, setLines] = useState<LineText[]>(() => (of?.lines.length ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode) })) : sent.length ? sent.map((l) => ({ ...blank(), ...l })) : [blank()]));
   /** The lines as they were before several were put in at once. */
@@ -62,7 +63,7 @@ export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetail
   const [latest, setLatest] = useState<RowOut | null>(null);
   const [removed, setRemoved] = useState<{ line: LineText; at: number } | null>(null);
   const [code, setCode] = useState(startCode), [taxes, setTaxes] = useState<Taxes>(startTaxes.length > 1 ? "two" : startTaxes.length ? "one" : "none");
-  const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax);
+  const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? theirs?.pricesIncludeTax ?? setup.pricesIncludeTax);
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
   const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, usualDays)), [number, setNumber] = useState(of?.number ?? nextNumber), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
   const me = setup.details, [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
@@ -82,7 +83,7 @@ export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetail
   const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, number, note, mine, extra]);
   const [opened] = useState(typed);
   useUnsaved(typed !== opened);
-  useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client || whom ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
 
   /** Setting one field clears what was said about any. */
   const put = <T,>(set: (v: T) => void) => (v: T): void => { setWrong(null); setError(""); set(v); };
@@ -97,7 +98,7 @@ export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetail
   }, [typed]);
 
   // ---------------------------------------------------------------- the client
-  const words = client.trim().toLowerCase(), known = setup.clients.find((c) => c.name.toLowerCase() === words);
+  const words = client.trim().toLowerCase(), known = setup.clients[keptAt(setup.clients, client)];
   const offered = known ? [] : setup.clients.filter((c) => c.name.toLowerCase().includes(words)).slice(0, OFFERED);
   function fill(c: ClientOut): void {
     put(setClient)(c.name);
@@ -122,8 +123,8 @@ export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetail
     if (!whose) { setLatest(null); return; }
     let on = true;
     // Only a help: when it cannot be read, the form works as it does without.
-    api.call("invoices.list.v1", { query: whose, limit: LOOK_MOST }).then((r) => {
-      if (on) setLatest(r.invoices.filter((x) => x.client === whose && x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
+    api.call("invoices.client.get.v1", { client: whose, limit: LOOK_MOST }).then((r) => {
+      if (on) setLatest(r.invoices.filter((x) => x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
     }, () => { if (on) setLatest(null); });
     return () => { on = false; };
   }, [whose]);

@@ -87,7 +87,7 @@ export function App() {
   const close = () => setDialog(null);
 
   const rows = list?.titles ?? [], today = list?.today ?? localDay(Date.now());
-  const finished = tab === "finished", looking = tab === "year", goals = list?.goals ?? {}, here = useMemo(() => rows.filter((r) => (r.state === "finished") === finished), [rows, finished]);
+  const finished = tab === "finished", looking = tab === "year", goals = list?.goals ?? {}, here = useMemo(() => rows.filter((r) => (r.state === "finished") === finished || (!finished && r.back)), [rows, finished]);
   const usual = useMemo(() => ({ people: usedOf(rows, "from"), places: usedOf(rows, "where"), lists: list?.lists.map((l) => l.name) ?? [] }), [rows]);
   // A list stays chosen where none of its titles stands: they may all be finished.
   const own = list?.lists ?? [], chosen = own.find((l) => fold(l.name) === fold(listSaid));
@@ -179,6 +179,9 @@ export function App() {
     to === "finished" && openId !== row.id ? { label: "How was it?", run: () => openTitle(row.id, true) } : undefined);
   const next = (row: Row, season = false) => void moved(row, () => watchread.call("watchread.next.v1", { id: row.id, season }), (r) => atText(r) ?? "Under way");
   const keep = (row: Row, fields: Details & Dates) => attempt(async () => { await watchread.call("watchread.update.v1", { id: row.id, ...fields }); await reload(); });
+  const putNext = (row: Row, to: "first" | "last" | "off") => void moved(row, () => watchread.call("watchread.upnext.v1", { id: row.id, to }), () => (to === "off" ? "Not up next any more" : to === "first" ? "First in “Up next”" : "Up next"));
+  /** A thing in the hand has no last day once it is back where it came from. */
+  const givenBack = (row: Row) => void moved(row, () => watchread.call("watchread.update.v1", { id: row.id, until: "" }) as Promise<Changed>, () => "Given back");
   const remove = (row: Row) => void attempt(async () => {
     const at = shown.findIndex((r) => r.id === row.id), beside = (shown[at + 1] ?? shown[at - 1])?.id;
     const { undo } = await watchread.call("watchread.delete.v1", { id: row.id });
@@ -239,7 +242,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, list: chosen?.name, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onLinked={() => mini.shared.showLinked()} onKeep={keep} say={say} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onUpNext={putNext} onBack={givenBack} onLinked={() => mini.shared.showLinked()} onKeep={keep} say={say} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed || own.length > 0;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
@@ -286,7 +289,7 @@ export function App() {
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "title" : "titles"} found` : ""}</p>
             {shown.length > 0 ? (
-              <TitleList view={key} searched={narrowed} quoteOf={query.trim() ? (r) => foundInNotes(r, query) : undefined} onAbove={outOfList} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")}
+              <TitleList view={key} searched={narrowed} quoteOf={query.trim() ? (r) => foundInNotes(r, query) : undefined} onAbove={outOfList} openId={wide ? openId : null} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onStart={(r) => move(r, "underway")} onNext={next} onFinish={(r) => move(r, "finished")} onBack={givenBack}
                 groups={finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows), today)}
                 beside={waiting.length > 1 && !pick && <Button size="sm" icon="wand" onClick={() => void pickOne([])}>Pick one for me</Button>}>
                 {pick && <Picked row={pick} of={picked.of} onStart={() => { setPicked(null); move(pick, "underway"); }} onAnother={() => void pickOne(picked.seen)} onOpen={() => openTitle(pick.id, true)} onClose={() => setPicked(null)} />}

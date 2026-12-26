@@ -1,5 +1,5 @@
 // "Show your work": a web page, something in Mini or a picture, put with a line of one's own check-in. Pure: useShownWork.ts keeps
-// them and ShownWork.tsx draws them.
+// them and ShownWorkParts.tsx draws them.
 //
 // The check-in itself stays as it was written, so an older Mini shows its words. In a project the things live in its shared room
 // "shown" (this app's own), which only whoever can read the project can open. An entry counts only when the Portal recorded it from the
@@ -83,6 +83,8 @@ export function linesOf(u: Pick<Update, "body" | "title">): LineOf[] {
 export interface Shown { id: string; thing: Thing; line: string; words: string; at: number; waiting: boolean }
 const orderOf = (a: ShownEntry, b: ShownEntry): number => a.at - b.at || a.seq - b.seq;
 const asShown = (e: ShownEntry, line: string): Shown => ({ id: e.id, thing: e.value, line, words: line ? e.value.words : "", at: e.at, waiting: !!e.pending });
+/** The same for something that is with no check-in yet. */
+export const cardOf = (id: string, thing: Thing, line: string): Shown => ({ id, thing, line, words: line ? wordsIn(line) : "", at: 0, waiting: false });
 /** What its writer shows with a check-in: in the order of its lines, then what is for all of it. */
 export function shownWith(entries: readonly ShownEntry[], u: Update): Shown[] {
   const by = writerOf(u).id, lines = linesOf(u), place = (e: ShownEntry) => { const i = lines.findIndex(l => l.words === e.value.words); return i < 0 ? lines.length : i; };

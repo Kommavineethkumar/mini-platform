@@ -104,7 +104,7 @@ it("closes a menu or a dialog with Escape before the article under it", async ()
 it("keeps Open page within reach on a very narrow screen", async () => {
   await start({ width: 300 });
   await press(row(LIMPET));
-  expect(all(".pane .top button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Back", "Save", "More for this article"]);
+  expect(all(".pane .top button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Back", "Save", "Look", "More for this article"]);
   await press("More for this article");
   await press(must(all('[role="menuitem"]')[0]));
   expect(host.now.opened).toEqual(["https://tidepoolnotes.example/limpet"]);
@@ -242,7 +242,7 @@ it("offers nothing to look for or to mark while only pages are saved, and all of
   await stop();
   await start();
   await press("More");
-  expect(rows()).toEqual(["Look for new posts", "Mark all as read", "Words to watch or leave out", "Bring sites from another reader", "Take your sites with you", "Keyboard shortcuts"]);
+  expect(rows()).toEqual(["Look for new posts", "Mark all as read", "Words to watch or leave out", "Topics", "Bring sites from another reader", "Take your sites with you", "Keyboard shortcuts"]);
 });
 
 it("Look again keeps the keyboard while Mini looks, and asks once for two presses", async () => {

@@ -318,6 +318,10 @@
             "type": "string",
             "description": "The day it comes out, or came out, YYYY-MM-DD"
           },
+          "until": {
+            "type": "string",
+            "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -429,6 +433,14 @@
                   "type": "boolean",
                   "description": "It is not out yet"
                 },
+                "hurry": {
+                  "type": "boolean",
+                  "description": "Its last day is near, or was due"
+                },
+                "back": {
+                  "type": "boolean",
+                  "description": "It is finished and still to be given back"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -448,6 +460,14 @@
                 "out": {
                   "type": "string",
                   "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+                },
+                "next": {
+                  "type": "integer",
+                  "description": "It is up next: the lowest number comes first"
                 },
                 "length": {
                   "type": "string",
@@ -702,6 +722,14 @@
                   "type": "boolean",
                   "description": "It is not out yet"
                 },
+                "hurry": {
+                  "type": "boolean",
+                  "description": "Its last day is near, or was due"
+                },
+                "back": {
+                  "type": "boolean",
+                  "description": "It is finished and still to be given back"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -721,6 +749,14 @@
                 "out": {
                   "type": "string",
                   "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+                },
+                "next": {
+                  "type": "integer",
+                  "description": "It is up next: the lowest number comes first"
                 },
                 "length": {
                   "type": "string",
@@ -988,6 +1024,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1007,6 +1051,14 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
               },
               "length": {
                 "type": "string",
@@ -1204,6 +1256,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1223,6 +1283,14 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
               },
               "length": {
                 "type": "string",
@@ -1415,6 +1483,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1434,6 +1510,14 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
               },
               "length": {
                 "type": "string",
@@ -1553,6 +1637,237 @@
       }
     },
     {
+      "id": "watchread.upnext.v1",
+      "title": "Put a title up next",
+      "description": "Puts a title that waits first or last in “Up next”, which stands on top of the list in the order they want, or takes it out again. Use this when they say what they want to watch or read next, not to start it now.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "first",
+              "last",
+              "off"
+            ],
+            "description": "Where it goes: first, last, or off to take it out"
+          }
+        },
+        "required": [
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "film",
+                  "series",
+                  "book",
+                  "podcast",
+                  "game"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "description": "waiting is “To watch or read”, underway is “Under way”",
+                "enum": [
+                  "waiting",
+                  "underway",
+                  "finished"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "What is worth knowing beside the title now, like “Season 2, episode 4 · Disney+”"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where the person is, in words"
+              },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
+              "by": {
+                "type": "string",
+                "description": "Who made it"
+              },
+              "from": {
+                "type": "string",
+                "description": "Who told them about it"
+              },
+              "where": {
+                "type": "string",
+                "description": "Where it can be found"
+              },
+              "year": {
+                "type": "integer",
+                "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
+              },
+              "length": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "evening",
+                  "long"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
+              "season": {
+                "type": "integer"
+              },
+              "episode": {
+                "type": "integer"
+              },
+              "episodes": {
+                "type": "integer"
+              },
+              "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "added": {
+                "type": "string",
+                "description": "The day it was added, YYYY-MM-DD"
+              },
+              "began": {
+                "type": "string",
+                "description": "The day they started, YYYY-MM-DD"
+              },
+              "ended": {
+                "type": "string",
+                "description": "The day they finished or stopped, YYYY-MM-DD"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "They stopped halfway"
+              },
+              "verdict": {
+                "type": "string",
+                "description": "How it was, in their words: loved it, fine, or not for me",
+                "enum": [
+                  "loved",
+                  "fine",
+                  "notForMe"
+                ]
+              },
+              "before": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days it was finished before this time, YYYY-MM-DD"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "state",
+              "line",
+              "added"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts “{name}” {to} in “Up next”"
+      }
+    },
+    {
       "id": "watchread.update.v1",
       "title": "Change a title",
       "description": "Changes what is written down about a title: its kind, who told them, where it is, the episode, chapter or page they are at, the days, or how it was. What you leave out stays as it is; an empty text or 0 takes a detail away. To start or finish a title use “Move a title to another list”.",
@@ -1602,6 +1917,10 @@
           "out": {
             "type": "string",
             "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
           },
           "length": {
             "type": "string",
@@ -1707,6 +2026,11 @@
           "expected": {
             "type": "object",
             "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Its place in “Up next”, as Undo gives it back. To put a title there use watchread.upnext.v1."
           }
         },
         "required": [
@@ -1761,6 +2085,14 @@
                 "type": "boolean",
                 "description": "It is not out yet"
               },
+              "hurry": {
+                "type": "boolean",
+                "description": "Its last day is near, or was due"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "It is finished and still to be given back"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1780,6 +2112,14 @@
               "out": {
                 "type": "string",
                 "description": "The day it comes out, or came out, YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
+              },
+              "next": {
+                "type": "integer",
+                "description": "It is up next: the lowest number comes first"
               },
               "length": {
                 "type": "string",
@@ -2107,6 +2447,10 @@
                 "out": {
                   "type": "string",
                   "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day they have it, YYYY-MM-DD: when a library book is due back, or a film leaves the service"
                 },
                 "length": {
                   "type": "string",
