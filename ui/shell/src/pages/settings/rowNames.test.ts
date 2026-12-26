@@ -42,7 +42,9 @@ describe("a setting is found by the name on its row", () => {
       const name = ROW_NAMES[row];
       if (!name || SHARED.has(name) || row === "backup-kept") return []; // that row is there only while something is kept
       const same = (h: { row?: string }) => !!h.row && ROW_NAMES[h.row] === name;
-      return all.some((e) => e.value === section) && !listSettings(all, name).slice(0, 3).some(same) ? [`${section} › ${name}`] : [];
+      // Its own page alone: a search through all of them for each of some three hundred names takes seconds.
+      const page = all.filter((e) => e.value === section);
+      return page.length && !listSettings(page, name).some(same) ? [`${section} › ${name}`] : [];
     })));
     expect(lost).toEqual([]);
   });

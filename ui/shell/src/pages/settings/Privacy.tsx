@@ -57,7 +57,7 @@ export function Privacy(props: PageProps) {
         : !s ? <Loading rows={4} />
         : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => { setJustSet(true); void st.reload(); }} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
-        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} keyNext={justSet} />}
+        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} keyNext={justSet} keyShown={() => setJustSet(false)} />}
       {/* Said once, under whatever has to be done first; once Mini is open it is among the rest (Ready). */}
       {s?.state !== "ready" && <DataLocationLink navigate={props.navigate} />}
     </>
@@ -75,8 +75,8 @@ export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"
   );
 }
 
-function Ready({ s, reload, navigate, keyNext }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"]; /** Show the recovery key at once. */ keyNext?: boolean }) {
-  const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} showNow={keyNext} />];
+function Ready({ s, reload, navigate, keyNext, keyShown }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"]; /** Show the recovery key at once, and only once. */ keyNext?: boolean; keyShown?: () => void }) {
+  const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} showNow={keyNext} onShown={keyShown} />];
   const usual = [
     <LockSection key="lock" s={s} reload={reload} />,
     <BackupSection key="backup" />,
@@ -137,7 +137,7 @@ function Status({ s }: { s: DataProtectionStatus }) {
   );
 }
 
-function RecoverySection({ s, reload, showNow }: { s: DataProtectionStatus; reload: () => void; showNow?: boolean }) {
+function RecoverySection({ s, reload, showNow, onShown }: { s: DataProtectionStatus; reload: () => void; showNow?: boolean; onShown?: () => void }) {
   // The first key was made and nobody has said that it is saved: until Mini closes it can still be shown, so saving that one is the
   // step, not making another. The first-run setup shows it too; this is for whoever skipped that, or chose the passphrase here.
   const waiting = !!s.recoveryPending && !s.recovery?.acknowledged;
@@ -151,7 +151,7 @@ function RecoverySection({ s, reload, showNow }: { s: DataProtectionStatus; relo
     if (r?.recovery) { setDoc(r.recovery); setFirst(true); setSaved(false); }
     else if (r) reload(); // it was saved or replaced in another window
   };
-  useEffect(() => { if (showNow && waiting) void show(); }, []);
+  useEffect(() => { if (showNow && waiting) { onShown?.(); void show(); } }, []);
   const regen = async () => { const r = await act.run(() => api.dpRegenerate(true)); if (r) { setDoc(r.recovery); setFirst(false); setConfirm(false); setSaved(false); } };
   const done = async () => { await act.run(() => api.dpAcknowledge()); setDoc(undefined); reload(); };
   return (
