@@ -62,6 +62,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "workout": {
             "type": "object",
             "properties": {
@@ -103,7 +104,7 @@
           },
           "message": {"type": "string"},
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {}, "additionalProperties": true}, "title": {"type": "string"}},
             "required": ["action", "input", "title"],
             "description": "The action that takes this back"
@@ -274,7 +275,8 @@
               },
               "required": ["sets"]
             }
-          }
+          },
+          "expected": {"type": "object", "description": "For Undo only: what the change left. If it was changed again since, nothing happens."}
         },
         "required": ["id"]
       },
@@ -525,7 +527,8 @@
         "properties": {
           "id": {"type": "string", "description": "Of the one to rename"},
           "name": {"type": "string"},
-          "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+          "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+          "expected": {"type": "object", "description": "For Undo only: what the change left. If it was changed again since, nothing happens."}
         },
         "required": ["name"]
       },
@@ -662,7 +665,8 @@
                 }
               }
             }
-          }
+          },
+          "expected": {"type": "object", "description": "For Undo only: what the change left. If it was changed again since, nothing happens."}
         }
       },
       "output": {
@@ -1400,6 +1404,15 @@
       "handler": "worker"
     },
     {
+      "id": "workouts.launcher.find.v1",
+      "title": "Find an exercise or a workout in the command bar",
+      "description": "The exercises, the plans and the last workouts, as rows of Mini's command bar. To read them, use workouts.recent.v1 or workouts.exercise.list.v1.",
+      "input": {"type": "object", "properties": {"query": {"type": "string", "description": "What the person typed."}}},
+      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "workouts.widget.week.v1",
       "title": "Show this week's workouts in a widget",
       "description": "This week's workouts, or the last one.",
@@ -1480,6 +1493,7 @@
     }
   ],
   "launcher": {
+    "search": { "action": "workouts.launcher.find.v1" },
     "commands": [
       {
         "id": "log",

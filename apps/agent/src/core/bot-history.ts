@@ -251,9 +251,13 @@ export async function readBotHistory(kv: KvStore, convId: string): Promise<BotVe
  */
 export async function recordBotVersion(kv: KvStore, convId: string, before: Conversation, after: Conversation, now: number, restoredFrom?: number): Promise<BotVersion[]> {
   const stored = await updateKv<unknown>(kv, K.botHistory(convId), (cur) => {
+    // Older versions that cannot be read are left as they are. The bot itself is saved all the same.
+    if (cur !== undefined && cur !== null && !Array.isArray(cur)) return undefined;
     const was = botVersionOf(before, Math.min(before.updatedAt || now, now));
     const saved: BotVersion = { ...botVersionOf(after, now), ...(restoredFrom === undefined ? {} : { restoredFrom }) };
-    return appendBotVersion(appendBotVersion(versionsIn(cur), was), saved);
+    const next: unknown[] = [...appendBotVersion(appendBotVersion(versionsIn(cur), was), saved), ...(Array.isArray(cur) ? cur : []).filter((v) => v !== null && !isVersion(v))].slice(0, BOT_HISTORY_MAX);
+    while (next.length && bytes(next) > BOT_HISTORY_MAX_BYTES) next.pop();
+    return next;
   });
   return versionsIn(stored);
 }

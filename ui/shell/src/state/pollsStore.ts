@@ -189,8 +189,12 @@ export async function unnoteMade(scope: CollabScope, poll: string, task: string)
   const mine = (it?.made ?? []).filter((m) => m.task === task && m.by === scope.self?.id);
   if (mine.length) await writeAsked(scope, mine.map((m) => ({ op: "del", id: m.key })));
 }
-/** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. */
+/** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. One poll gets one, whoever presses. */
 export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
+  const entries = await entriesNow(scope), is = entries && isOf(entries.values(), c.poll.key, Date.now()), first = is?.made?.[0];
+  if (entries && !is) return GONE;
+  if (is?.tally.open) return "This poll is open again, so nothing has come out of it yet.";
+  if (first) return `${first.by === scope.self?.id ? "You have" : "A teammate has"} made a task of this poll already: “${first.title}”.`;
   const made = await makeTask(scope, { title, to, notes: pollSource(c) });
   if ("why" in made) return made.why;
   if (await noteMade(scope, c.poll, { id: made.id, title })) return null;

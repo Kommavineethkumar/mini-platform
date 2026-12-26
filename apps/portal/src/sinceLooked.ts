@@ -106,14 +106,14 @@ export const newsWords = (n: ProjectNews, checkins = n.checkin ? 1 : 0, moved: {
   some(moved.shared.length, "new shared item", "new shared items"),
 ].filter(Boolean).join(", ");
 
-/** "Since today at 14:10", "Since yesterday", "Since Tuesday", "Since Mar 5". */
+/** "Since today at 14:10", "Since yesterday", "Since Tuesday", "Since Mar 5" or "Since 5 Mar". */
 export function sinceWords(at: number, now: number): string {
   const a = new Date(at), b = new Date(now);
   const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
   const days = day(b) - day(a);
   if (days <= 0) return `Since today at ${a.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
   if (days === 1) return "Since yesterday";
-  return `Since ${a.toLocaleDateString("en-US", days < 7 ? { weekday: "long" } : { month: "short", day: "numeric" })}`;
+  return `Since ${a.toLocaleDateString(undefined, days < 7 ? { weekday: "long" } : { month: "short", day: "numeric" })}`;
 }
 
 // ---------------------------------------------------------------- where it is kept

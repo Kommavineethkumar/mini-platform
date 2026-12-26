@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, UPDATES_ALL_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -24,7 +24,8 @@ import { audible, sharing, evalIn, tabMuteStatus, retryTabMute, setTabMuted, ins
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
-import { siteIcons } from "./icons";
+import { movingIcons, siteIcons } from "./icons";
+import { tabIcons } from "./tabIcons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, mutateBookmarks, refreshTabs, settings, tabs, uid } from "./state";
@@ -125,13 +126,13 @@ const pinAccents = computed((): Readonly<Record<string, string>> => {
  */
 function entryOwners(now: number) {
   const me = viewInstance();
-  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, sharing: false, asking: undefined };
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string; icon?: string }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, sharing: false, asking: undefined, icon: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
     if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
-    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), sharing: sharing.value.has(id), asking: askingLines.value[id] };
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), sharing: sharing.value.has(id), asking: askingLines.value[id], icon: tabIcons.value[id]?.icon };
   }
   return out;
 }
@@ -191,6 +192,13 @@ export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
 };
 
+/** The moving icon of the tab in front: its site's, or, while its page shows another icon, that one's if it moves. */
+const frontMoving = (owner: { icon?: string } | undefined): Readonly<Record<string, string>> => {
+  if (!owner?.icon) return movingIcons.value;
+  const now = tabIcons.value[activeTab.value?.id ?? ""];
+  return now?.motion ? { [now.host]: now.motion } : {};
+};
+
 const liveEntries = (now: number): SidebarEntry[] => {
   const pageMap = pages.value;
   let loading: Set<string> | undefined;
@@ -200,15 +208,17 @@ const liveEntries = (now: number): SidebarEntry[] => {
       loading.add(id);
     }
   }
+  const held = entryOwners(now);
   return buildEntries(tabs.value, {
     now,
     activeId: activeTab.value?.id ?? null,
-    owners: entryOwners(now),
+    owners: held,
     loading,
     audible: audible.value,
     media: mediaStates(pageMap, tabs.value.tabs, audible.value, mediaPaused.value),
     sharing: sharing.value,
     icons: siteIcons.value,
+    moving: frontMoving(held[activeTab.value?.id ?? ""]),
     thumbs: thumbs.value,
     accents: pinAccents.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
@@ -282,7 +292,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, movingIcons.value, tabIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -693,6 +703,7 @@ async function updateCommand(name: string, a: Record<string, unknown>, update: s
     await handleViewParams(update === null ? { updates: true } : { update }, { say: (text) => mini.ui.toast(text) });
     mini.ui.focus();
   } else if (name === "sidebar.action" && a.action === UPDATE_SEEN_ACTION) await markUpdatesSeen(update);
+  else if (name === "sidebar.action" && a.action === UPDATES_ALL_SEEN_ACTION) await markUpdatesSeen(null);
   else throw new MiniApiError("conflict", "This page is not open in a tab.");
   schedulePublish(0);
   return { ok: true };

@@ -47,8 +47,8 @@ export function useTeamMeeting({ team, personal, status, flush, open, announce, 
   /** Changes when the room opens and when it is heard from. */
   status: string;
   flush: () => Promise<boolean>;
-  /** Shows a note of the team's, out of the person's own notes or their copy when those are up. */
-  open: (id: string) => Promise<void>;
+  /** Shows a note of the team's, ready to type in when it was `made` just now, out of the person's own notes or their copy when those are up. */
+  open: (id: string, made: boolean) => Promise<void>;
   announce: Announce; setError: (e: string | null) => void;
 }): { hear: (params: unknown) => boolean } {
   const [ask, setAsk] = useState<{ ask: TeamMeetingAsk; until: number; switched?: true } | null>(null);
@@ -81,7 +81,7 @@ export function useTeamMeeting({ team, personal, status, flush, open, announce, 
         if (room !== live.current.team()) return end();
         if (typeof found === "string") return end(SAID[found]);
         end();
-        await live.current.open(found.id);
+        await live.current.open(found.id, found.made);
         announce(found.made ? "Shared notes started. Everyone here can write in them." : "Shared notes opened.");
       } catch (e) { end(explain(e)); }
       finally { working.current = false; }

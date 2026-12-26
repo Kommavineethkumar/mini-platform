@@ -50,7 +50,7 @@ export function namesTable(words: string, path: string): boolean {
   const file = plain(path.slice(path.lastIndexOf("/") + 1)), stem = file.replace(/\.[a-z]+$/, ""), text = plain(words);
   const said = (name: string): boolean => {
     for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
-      if (!/[\p{L}\p{N}]$/u.test(text.slice(0, at)) && !/^[\p{L}\p{N}]/u.test(text.slice(at + name.length))) return true;
+      if (!/[\p{L}\p{M}\p{N}]$/u.test(text.slice(0, at)) && !/^[\p{L}\p{M}\p{N}]/u.test(text.slice(at + name.length))) return true;
     }
     return false;
   };

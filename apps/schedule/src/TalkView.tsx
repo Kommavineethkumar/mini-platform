@@ -31,9 +31,10 @@ import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
   removeOps, staleTalk, talkProblem, tickId, type LastTime, type Link, type Meeting, type Place, type Point, type TalkEntry, type TalkOp, type TalkPoint, type TalkValue,
 } from "./talk";
+import { begunProblem, isBegunId, staleBegun, type Begun } from "./begun";
 import { countedLinks, isTurnsId, readTurns, staleTurns, turnsProblem, type TurnsValue } from "./turns";
 
-type Kept = TalkValue | LeftValue | TurnsValue;
+type Kept = TalkValue | LeftValue | TurnsValue | Begun;
 export type TalkRoom = CollabRoom<Kept, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
 const NO_WRITE = "Your role can see the points here, but not change them.";
@@ -41,7 +42,7 @@ const CHANGED = "This schedule changed. Open the event again.";
 const GONE = "That point was removed a moment ago.";
 const NONE: readonly TalkEntry[] = [];
 /** One room holds all of it; each kind of entry is checked by the module that knows it. */
-const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : talkProblem(id, value));
+const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : isBegunId(id) ? begunProblem(id, value) : talkProblem(id, value));
 /** A task is given up before its place is free for someone else, so an approval that comes late makes no second one. */
 const CREATE_MS = 150_000;
 /** Somebody else wrote an outcome first: whose words are there now, so the person can choose. */
@@ -177,7 +178,7 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
     pruned.current.add(mine);
     const all = mine.entries() as TalkEntry[], exists = (id: string) => room.get(id) !== undefined;
     const turns = readTurns(all, events, { now: Date.now() }), counted = countedLinks(all, turns);
-    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists)].slice(0, BATCH_MAX);
+    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists), ...staleBegun(all, self.id, Date.now(), exists)].slice(0, BATCH_MAX);
     if (ids.length > 0) mine.batch(ids.map((id) => ({ op: "del" as const, id }))).catch(() => { /* they go another time */ });
   }, [mine, room, self?.id, rs.status, rs.readOnly, settled]);
 
@@ -198,11 +199,13 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
   current.current = here;
   const opening = () => (isReady.current ? Promise.resolve() : new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); }));
   const write = (r: TalkRoom, ops: (TalkOp | LeftOp)[]): Promise<void> => (ops.length > 0 ? r.batch(ops) : Promise.resolve());
-  /** Back only into the room it was taken from, and never over what somebody wrote there since. */
+  /** Where somebody wrote first, theirs stays and the rest is written. */
+  const writeWhereFree = (r: TalkRoom, ops: (TalkOp | LeftOp)[]) => write(r, ops).catch((e) => { if (!(e instanceof CollabConflictError)) throw e; });
+  /** Back only into the room it was taken from, and never over what somebody wrote there since, also when that is still on its way here. */
   const putBack = (from: TalkRoom, was: { op: "set"; id: string; value: Kept }[]) => async () => {
     const back = current.current();
     if (back.mine !== from) throw new Error(CHANGED);
-    await write(back.mine, was.filter((o) => !back.mine.get(o.id)) as (TalkOp | LeftOp)[]);
+    await writeWhereFree(back.mine, was.filter((o) => !back.mine.get(o.id)).map((o) => ({ ...o, ifSeq: 0 })) as (TalkOp | LeftOp)[]);
   };
   const still = (r: TalkRoom, p: TalkPoint) => { const e = r.get(p.id); if (!e || e.by !== p.by) throw new Error(GONE); return e; };
   const placeOf = (m: Pick<Meeting, "event" | "start">): Place => {
@@ -254,23 +257,22 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       const was = ops.map((o) => ({ op: "set" as const, id: o.id, value: at.mine.get(o.id)?.value as Kept }));
       await write(at.mine, ops);
       // Only its author's own word makes a point, so what the host took away the host cannot write again.
-      return p.by !== at.self.id ? null : async () => {
-        const back = current.current();
-        if (back.mine !== at.mine) throw new Error(CHANGED);
-        if (!back.mine.get(p.id)) await write(back.mine, was as (TalkOp | LeftOp)[]);
-      };
+      return p.by !== at.self.id ? null : async () => { if (!at.mine.get(p.id)) await putBack(at.mine, was)(); };
     },
     bring: async (m, from) => {
       const at = here(), place = placeOf(m), room = AGENDA_MAX - at.now.of(m.event, m.day).length;
       // Another window may have been first: what is ticked, gone or here already stays as it is.
       const left = from.points.filter((p) => at.now.all.some((q) => q.id === p.id && !q.done && q.home.event === p.home.event && q.home.day === p.home.day)).slice(0, Math.max(0, Math.min(room, BATCH_MAX)));
       const undo = left.map((p): TalkOp => { const id = placeId(p.id), was = at.mine.get(id)?.value as Place | undefined; return was ? { op: "set", id, value: was } : { op: "del", id }; });
-      await write(at.mine, left.map((p) => ({ op: "set" as const, id: placeId(p.id), value: place })));
-      return { count: left.length, undo: async () => {
+      const seen = (id: string) => { const e = at.mine.get(id); return e?.pending ? {} : { ifSeq: e?.seq ?? 0 }; };
+      // Somebody else can bring them at the same moment, here or to another meeting: then theirs stands, and an Undo leaves it.
+      await writeWhereFree(at.mine, left.map((p) => ({ op: "set" as const, id: placeId(p.id), value: place, ...seen(placeId(p.id)) })));
+      const isHere = (r: TalkRoom, id: string) => { const v = r.get(id)?.value as Place | undefined; return v?.event === place.event && v.start === place.start; };
+      return { count: left.filter((p) => isHere(at.mine, placeId(p.id))).length, undo: async () => {
         const back = current.current();
         if (back.mine !== at.mine) throw new Error(CHANGED);
         // One that somebody brought further since, or removed, is left.
-        await write(back.mine, undo.filter((o) => { const v = back.mine.get(o.id)?.value as Place | undefined; return v?.event === place.event && v.start === place.start; }));
+        await writeWhereFree(back.mine, undo.filter((o) => isHere(back.mine, o.id) && back.mine.get(o.id)?.by === at.self.id).map((o) => ({ ...o, ...seen(o.id) })));
       } };
     },
     left: (m) => left(m.event, m.day),
@@ -467,8 +469,8 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const freshSteps = (has: readonly string[], room: number) => (self ? stepsFrom(todos, { people: doers, me: { id: self.id, name: cut(self.name, NAME_MAX) }, has: [...has, ...carried.map((c) => c.step.text)], room }) : []);
   const offered = freshSteps(left.steps.map((s) => s.text), STEPS_MAX - left.steps.length);
   useEffect(() => { if (canWrite && [...left.steps, ...carried.map((c) => c.step)].some((s) => !s.task)) talk.lookForBoard(); });
-  // Lines that did not fit stay in sight, full or not.
-  const field = adding && (canAdd || (canWrite && full && !!draft));
+  // Lines that did not fit stay in sight, full or not, and so do those of someone who may only read from now on, to be copied.
+  const field = adding && (canAdd || (!closed && !!draft));
   // A point goes to its place in the list; the box to write one in, and what is said about the last press, come in where they stand.
   const read = talk.state === "ready";
   useListMotion(root, [...shownPoints, ...loose, ...carriedNow.map((c) => c.step), ...left.steps].map((p) => p.id), { ready: read, layout: editing?.id ?? "" });
@@ -702,7 +704,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
 
   if (talk.state === "off") return null;
   if (talk.state === "failed") return <div class="who who-failed"><p class="who-say" role="status">What to talk about could not be loaded.</p><Button size="sm" onClick={talk.retry}>Try again</Button></div>;
-  if (points.length + carried.length === 0 && isEmpty(left) && !canAdd && !canKeep) return null;
+  if (points.length + carried.length === 0 && isEmpty(left) && !canAdd && !canKeep && !field && !stepping && !deciding) return null;
   const lines = linesOf(draft);
   const offer = last && <Button size="sm" kind="ghost" icon="history" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
   const headed = points.length > 0 || adding || !isEmpty(left) || !!stepping || !!deciding;
@@ -777,7 +779,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
           <TextArea ariaLabel="A point to talk about" value={draft} onInput={(text) => { setProblem(null); setDraft(text); }} rows={Math.min(6, draft.split("\n").length)} placeholder="One line for each point" />
           <div class="talk-foot">
             <Button size="sm" disabled={!canAdd || lines.length === 0} onClick={() => { wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); add(); }}>{lines.length > 1 ? `Add ${pointsSaid(lines.length)}` : "Add"}</Button>
-            <span class="who-say">Everyone here sees it, with your name.</span>
+            <span class="who-say">{canWrite ? "Everyone here sees it, with your name." : `${NO_WRITE} Copy your words if you still need them.`}</span>
           </div>
         </fieldset>
       )}

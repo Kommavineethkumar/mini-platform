@@ -6,6 +6,7 @@ import type { Task } from "../src/core";
 import { parseRules, rulesOver } from "../src/comesRound";
 import { type KvStore, makeTask, personalApi, personalKey } from "../src/personal";
 import { changePrivate, readPrivate } from "../src/privateWork";
+import { addPicks, dropPicks, type Kept, writeKept } from "../src/todayPicks";
 
 const WS = "local:ws_1", KEY = personalKey(WS), NOW = 1_700_000_000_000;
 const unread = { code: "conflict", message: expect.stringContaining("could not be read. Nothing was changed") };
@@ -71,4 +72,25 @@ it("what comes round: the same", () => {
   expect(rulesOver({ v: 1, rules: [odd] }, none)).toEqual({ v: 1, rules: [odd] });
   expect(rulesOver(undefined, none)).toEqual(none);
   expect(() => rulesOver({ v: 2, rounds: [odd] }, none)).toThrow("could not be read. Nothing was changed");
+});
+
+describe("what was picked for today", () => {
+  const TODAY = "2026-12-24", odd = { task: "tsk_9", slot: ["09:00", "10:30"] }, a = { id: "tsk_1", minutes: 30 };
+  const over = async (raw: unknown, edit: (k: Kept) => Kept = (k) => addPicks(k, TODAY, [{ id: "tsk_2", minutes: 45 }])) => {
+    const held = new Map<string, unknown>([["k", raw]]);
+    await writeKept({ get: async (k: string) => held.get(k), set: async (k: string, v: unknown) => { held.set(k, v); }, delete: async () => {} } as never, "k", TODAY, edit);
+    return held.get("k");
+  };
+  it("one pick, or one day, that cannot be read stays with the others until its day is long over", async () => {
+    const tomorrow = { plan: "Only the budget" };
+    expect(await over({ v: 1, days: { [TODAY]: { picks: [odd, a] }, "2026-12-25": tomorrow, "2026-12-01": { plan: "old" } } })).toEqual({ v: 1, days: { [TODAY]: { picks: [a, { id: "tsk_2", minutes: 45 }, odd] }, "2026-12-25": tomorrow } });
+    expect(await over({ v: 1, days: { [TODAY]: { picks: [odd, a] } } }, (k) => dropPicks(k, TODAY, ["tsk_1"]))).toEqual({ v: 1, days: { [TODAY]: { picks: [odd] } } });
+  });
+  it("picks that cannot be read are not written over while they matter, and are in nobody's way after", async () => {
+    const newer = (day: string) => ({ v: 2, plans: [{ day, tasks: ["tsk_1"] }] });
+    await expect(over(newer(TODAY))).rejects.toThrow("could not be read. Nothing was changed");
+    await expect(over({ v: 1, days: { [TODAY]: { picks: { tsk_1: 30 } } } })).rejects.toThrow("could not be read. Nothing was changed");
+    expect(await over(newer("2026-11-02"))).toEqual({ v: 1, days: { [TODAY]: { picks: [{ id: "tsk_2", minutes: 45 }] } } });
+    expect(await over(undefined)).toEqual({ v: 1, days: { [TODAY]: { picks: [{ id: "tsk_2", minutes: 45 }] } } });
+  });
 });

@@ -78,7 +78,7 @@ export function ComparePicker({ path, onPick, onClose }: { path: string; onPick:
   const place = folder ? leaf(folder) : "Workspace";
   return <Dialog title={`Compare ${name} with…`} sub="Nothing is changed in either file." width={480} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
     <div class="cmp-pick">
-      <label class="search-row"><Icon name="search" size={14} /><input ref={field} onKeyDown={step} value={query} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Search every folder…" aria-label="Search for the other file" /></label>
+      <label class="search-row"><Icon name="search" size={14} /><input ref={field} onKeyDown={step} value={query} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Search every folder" aria-label="Search for the other file" /></label>
       <section ref={list} {...keys} class="picker-list" aria-label="Files to compare with">
         {near.length > 0 && <h3 class="cmp-group">In {place}</h3>}
         {near.slice(0, SHOWN).map((item) => row(item, false))}

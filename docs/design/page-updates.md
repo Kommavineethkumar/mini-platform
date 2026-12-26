@@ -67,7 +67,7 @@ still new, so it goes down as the person looks.
 **Looked at**, besides a row or a check mark on Page updates:
 
 * the page was shown in front of the person from a load that began after the change was found (`updatesView.ts`), however they got there;
-* "Mark as seen" on a sidebar row or the widget (`browser.watch.seen.v1`). They send `upTo`, the newest change that was in front of the
+* "Mark as seen" or "Mark all as seen" on a sidebar row or the widget, each with Undo (`browser.watch.seen.v1`). They send `upTo`, the newest change that was in front of the
   person, so one found since stays new.
 
 **The way to a change** is the view parameter `{update: <watch id>}`: the tab that shows the page, else a new one, at the words that are

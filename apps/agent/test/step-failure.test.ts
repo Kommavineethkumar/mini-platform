@@ -63,6 +63,13 @@ describe("where to look something up", () => {
     expect(ids("teamboard.task.update.v1")).toEqual(["teamboard.tasks.list.v1"]);
     expect(ids("bills.paid.v1")).toEqual([]);
   });
+  it("leaves out copies, rows for another app and lists of something else", () => {
+    const has = (id: string, ...reads: string[]) => lookupsFor(action(id, "local"), reads.map((r) => action(r))).map((a) => a.id);
+    expect(has("workouts.delete.v1", "workouts.copy.list.v1", "workouts.exercise.list.v1", "workouts.recent.v1")).toEqual(["workouts.recent.v1"]);
+    expect(has("workouts.copy.delete.v1", "workouts.copy.list.v1", "workouts.recent.v1")).toEqual(["workouts.copy.list.v1"]);
+    expect(has("cookbook.dish.update.v1", "cookbook.kept.list.v1", "cookbook.dishes.search.v1", "cookbook.plan.list.v1")).toEqual(["cookbook.dishes.search.v1"]);
+    expect(has("agent.memory.forget.v1", "agent.bots.list.v1", "agent.memory.recall.v1")).toEqual(["agent.memory.recall.v1"]);
+  });
 });
 
 describe("the words", () => {
@@ -73,6 +80,13 @@ describe("the words", () => {
       expect(words(code).length).toBeLessThan(330);
     }
     expect(words("not_found", "local", "There is no such note.")).toBe("Error (not_found): There is no such note. Do not guess another id or name: look it up with notes__list__v1. If it is not there, say so.");
+  });
+  it("say that a name is no id, so that nobody hears that their bill is gone", () => {
+    const schema = { type: "object", properties: { id: { type: "string" }, dish: { type: "string" }, listId: { type: "string", description: "Its id, or its name." } } };
+    const bill = (code: string, input: Record<string, unknown>) => failureForModel({ action: { ...action("bills.paid.v1", "local"), input: schema }, input, message: "That bill is not there any more.", failure: readFailure({ code }), offered: [action("bills.list.v1")] });
+    expect(bill("not_found", { id: "Electricity" })).toBe('Error (not_found): That bill is not there any more. id takes an id and "Electricity" reads like a name, so this does not mean that it is gone: look it up with bills__list__v1. If nothing there fits, say so.');
+    expect(bill("invalid_input", { id: "Electricity" })).toContain("look it up with bills__list__v1.");
+    for (const input of [{ id: "mmn8n4yo-007ca" }, { id: "n_shop" }, { dish: "Soup" }, { listId: "Food" }]) expect(bill("not_found", input)).toContain("Do not guess another id or name");
   });
 });
 

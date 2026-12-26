@@ -11,12 +11,12 @@ import { type Part, partId, PARTS_ROOM } from "../src/core/team/parts";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import { WANTS_ROOM } from "../src/core/team/wants";
-import { WATCH_ROOM } from "../src/core/team/watch";
+import { WATCH_ROOM, watchId } from "../src/core/team/watch";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
-import { closeHeaderMore, headerMoreButton, headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
+import { closeHeaderMore, headerMoreButton, headerMoreNames, openHeaderMore, pickMore, placeRow } from "./headerMore";
 import { teamMessages } from "./teamMessages";
 import { type Person, type Team, teamRooms } from "./teamRooms";
 
@@ -81,6 +81,16 @@ beforeAll(async () => { await preloadLazyModules(); });
 beforeEach(() => { members = undefined; team = teamRooms(); net = teamMessages(); net.state.clock = AT; Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 }); });
 afterEach(async () => { for (const { root, c } of open.splice(0)) { await act(() => render(null, root)); root.remove(); c.dispose(); } });
 
+/** What a person does to a shared room in another window, or with the Agent of their own that isn't drawn here. */
+async function elsewhere(who: Person, name: string, work: (room: { entries(): { id: string; value: unknown }[]; batch(ops: object[]): Promise<void> }) => Promise<void>) {
+  const room = await who.collab.room(name, { validate: () => null });
+  try { await work(room as never); } finally { room.close(); }
+  await settle(2);
+}
+const goes = (who: Person, name: string) => elsewhere(who, name, (room) => room.batch(room.entries().map((e) => ({ op: "del", id: e.id }))));
+const writes = (text: string, scope: ParentNode | null = dialog()) => type(scope?.querySelector("textarea") as never, text);
+const written = (scope: ParentNode | null = dialog()) => scope?.querySelector("textarea")?.value;
+
 /** Amy shares her chat, as she would from the More menu. */
 async function amyShares(amy: Awaited<ReturnType<typeof agent>>) {
   await pickMore("Share with Design…");
@@ -95,7 +105,8 @@ describe("sharing a chat", () => {
     const amy = team.person("usr_amy", "Amy");
     const page = await agent(amy, PLAN, RUNS);
     await openHeaderMore();
-    expect(headerMoreNames()).toEqual(expect.arrayContaining(["Share with Design…", "Shared chats"]));
+    expect(headerMoreNames()).toEqual(expect.arrayContaining(["Share with Design…"]));
+    expect(placeRow("Shared chats")).toBeDefined();
     // What a team sets once waits behind More…, so the menu a person opens has ten rows at most.
     expect(headerMoreNames()).toEqual(expect.arrayContaining(["Team prompts", "Team guidelines", "Side question"]));
     await closeHeaderMore();
@@ -105,6 +116,7 @@ describe("sharing a chat", () => {
     expect(amy.opened).toEqual([]);
     await act(() => { amy.move({ kind: "personal", key: "personal:ws_1" }); });
     expect(headerMoreNames().filter((n) => /share/i.test(n))).toEqual([]);
+    expect(placeRow("Shared chats")).toBeUndefined();
     await page.hide();
     (page.c.mini as { collab?: unknown }).collab = undefined;
     (page.c.mini as { shared?: unknown }).shared = undefined;
@@ -350,6 +362,28 @@ describe("going on with a teammate's chat", () => {
     expect(team.held(PARTS_ROOM) as { value: unknown }[]).toEqual([] satisfies { value: Part }[]);
   });
 
+  it("keeps what Ben writes about a line he did when Amy clears it or stops sharing meanwhile", async () => {
+    const amy = await shareWith();
+    await amy.hide();
+    await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => button("I'll do this: Book the hall", pane())?.disabled === false);
+    await press("I'll do this: Book the hall", pane());
+    await until(() => button("It's done…", pane())?.disabled === false);
+    await press("It's done…", pane());
+    await writes("The small hall, for Tuesday.");
+    const her = team.person("usr_amy", "Amy");
+    await goes(her, PARTS_ROOM);
+    await until(() => button("I'll do this: Book the hall", pane()));
+    expect(written()).toBe("The small hall, for Tuesday.");
+    await press("Tell Amy", dialog());
+    await until(() => dialog()?.textContent?.includes("You no longer have this part."));
+    await goes(her, CHATS_ROOM);
+    await until(() => names().length === 0);
+    expect(written()).toBe("The small hall, for Tuesday.");
+    expect(button("Tell Amy", dialog())?.disabled).toBe(true);
+  });
+
   it("lets Ben say what isn't right about an answer, shows everyone, tells Amy, and goes along when Vi reads it", async () => {
     const amy = await shareWith();
     await opens();
@@ -516,16 +550,41 @@ describe("going on with a teammate's chat", () => {
       await until(() => team.held(WANTS_ROOM).length === 0);
     });
 
-    const doneNow = async (amy: Awaited<ReturnType<typeof shareWith>>) => {
+    it("does not come back with the question whom to ask once a teammate took the line on and gave it back", async () => {
+      await shareWith();
+      await opens();
+      await until(() => button(ask, pane())?.disabled === false);
+      await press(ask, pane());
+      await until(() => dialog()?.querySelector("select"));
+      const id = partId(list()[0]?.id ?? "", "Book the hall");
+      await act(() => team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: Date.now(), is: "on" }, "usr_ben"));
+      await until(() => !dialog() && line().includes("Ben is on this"));
+      await press("Clear", pane());
+      await until(() => button(ask, pane()));
+      await settle(4);
+      expect(dialog()).toBeNull();
+    });
+
+    const doneNow = async (amy: Awaited<ReturnType<typeof shareWith>>, meanwhile?: () => void) => {
       const conv = amy.c.state.conv;
       if (!conv?.todo) throw new Error("no checklist");
       await amy.c.store.saveConversation({ ...structuredClone(conv), todo: conv.todo.map((t) => t.text === "Book the hall" ? { ...t, status: "done" } : t).concat({ ...structuredClone(conv.todo[0]), text: "Send the invites", status: "pending" } as never) } as never);
       await until(() => button("Update…", pane()));
       await press("Update…", pane());
       await until(() => dialog()?.textContent?.includes("Send the invites") && !button("Update shared chat", dialog())?.disabled);
-      await press("Update shared chat", dialog());
+      await act(async () => { button("Update shared chat", dialog())?.click(); meanwhile?.(); });
       await until(() => !dialog());
     };
+    it("keeps who did a line when they say so while the update that has it done goes out", async () => {
+      const amy = await shareWith();
+      await opens();
+      const id = partId(list()[0]?.id ?? "", "Book the hall"), says = (is: Part["is"]) => team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: Date.now(), is }, "usr_ben");
+      await act(() => says("on"));
+      await until(() => line().includes("Ben is on this"));
+      await doneNow(amy, () => says("done"));
+      await settle(10);
+      expect(team.held(PARTS_ROOM)).toMatchObject([{ value: { is: "done" } }]);
+    });
     it("asks nobody any more once an update has the line done", async () => {
       const amy = await shareWith();
       await opens();
@@ -885,6 +944,37 @@ describe("suggesting a message", () => {
     await until(() => team.names().length === 0);
   });
 
+  it("keeps what Ben is writing when Amy stops sharing, and says that it can't be sent", async () => {
+    const her = team.person("usr_amy", "Amy"), amy = await amyShares(await agent(her, PLAN, RUNS));
+    await amy.hide();
+    await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => button("Suggest a message…", pane())?.disabled === false);
+    await press("Suggest a message…", pane());
+    await writes("Is Wednesday cheaper?");
+    await goes(her, CHATS_ROOM);
+    await until(() => names().length === 0);
+    expect(written()).toBe("Is Wednesday cheaper?");
+    expect(dialog()?.textContent).toContain("This chat is no longer shared, so this can't be sent. Copy it if you want to keep it.");
+    expect(button("Suggest", dialog())?.disabled).toBe(true);
+    await press("Cancel", dialog());
+    await until(() => !dialog() && pane()?.textContent?.includes("This chat is no longer shared"));
+  });
+
+  it("keeps what Ben says isn't right about an answer when Amy stops sharing", async () => {
+    const her = team.person("usr_amy", "Amy"), amy = await amyShares(await agent(her, PLAN, RUNS));
+    await amy.hide();
+    await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => button("Not right…", pane())?.disabled === false);
+    await press("Not right…", pane());
+    await writes("Wednesday is.");
+    await goes(her, CHATS_ROOM);
+    await until(() => names().length === 0);
+    expect(written()).toBe("Wednesday is.");
+    expect(button("Add", dialog())?.disabled).toBe(true);
+  });
+
   it("offers it to no one who may only look, and opens no room for a chat that isn't shared", async () => {
     const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
     await amy.hide();
@@ -1027,6 +1117,28 @@ describe("following a teammate's chat", () => {
     expect(inbox("usr_ben")).toEqual([]);
   // It opens the Agent five times.
   }, 20_000);
+
+  it("tells the first 20 who asked, and says so to Amy and to whoever came later", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS)), id = list()[0]?.id ?? "";
+    await amy.hide();
+    for (let i = 0; i < 20; i++) { const by = { id: `usr_f${i}`, name: `F${i}` }, at = watchId(id, by.id); team.put(WATCH_ROOM, at, { v: 1, id: at, by, at: AT }, by.id); }
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => follow()?.disabled === false);
+    const late = "20 people who asked before you are told, and no more than that.";
+    expect(pane()?.textContent).toContain(late);
+    await act(async () => { follow()?.click(); });
+    await until(() => team.held(WATCH_ROOM).length === 21);
+    expect(pane()?.textContent).toContain(late);
+    await ben.hide();
+    await updates(amy, "one", "Friday, then.");
+    await until(() => dialog()?.textContent?.includes("18 others follow this. The first 20 who asked are told in Mini's inbox when you change what is in it."));
+    await press("Update shared chat", dialog());
+    await until(() => !dialog());
+    await until(() => inbox("usr_f19").length === 1);
+    await settle(20);
+    expect(inbox("usr_ben")).toEqual([]);
+  });
 
   it("isn't offered on one's own chat, nor to someone who may only look, and goes when sharing stops", async () => {
     const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
@@ -1775,6 +1887,28 @@ describe("asking the team what the agent asked", () => {
     await press("Don't say how it ended", line());
     await until(() => !line());
     expect(asks()).toHaveLength(2);
+  });
+
+  it("keeps the answer Ben is writing when Amy closes the question or takes it down", async () => {
+    const amy = await amyAsks();
+    await press("Ask", dialog());
+    await until(() => asks().length === 1);
+    await amy.hide();
+    await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row"));
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.querySelector("form textarea"));
+    await writes("Mornings are quieter.", pane());
+    const her = team.person("usr_amy", "Amy"), kept = "This wasn't sent. Copy it if you want to keep it.";
+    await elsewhere(her, ASKS_ROOM, (room) => room.batch(room.entries().map((e) => ({ op: "set", id: e.id, value: { ...(e.value as object), closed: Date.now() } }))));
+    await until(() => !pane()?.querySelector("form"));
+    expect(pane()?.textContent).toContain(kept);
+    expect(pane()?.textContent).toContain("Mornings are quieter.");
+    await goes(her, ASKS_ROOM);
+    await until(() => pane()?.textContent?.includes("This question is no longer there"));
+    expect(pane()?.textContent).toContain(kept);
+    expect(pane()?.textContent).toContain("Mornings are quieter.");
   });
 
   it("tells those who answered how it ended, only when Amy says so and in the words she picks", async () => {

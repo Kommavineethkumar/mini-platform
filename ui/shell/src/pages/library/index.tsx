@@ -12,11 +12,11 @@ import { installScopes } from "../common/scopes";
 import { AppIcon, Body, Chips, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
-import { status as hostStatus } from "../../state/store";
+import { appById, status as hostStatus } from "../../state/store";
 import { appTags, missingFor, missingLine } from "./appTags";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
-import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
+import { agentInstalled, builderInstalled, makeInBuilder, openAgentToBuild } from "../../state/builderHook";
 import { launcher, openApp } from "../../state/launcher";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { updateIsIn } from "../../state/updates";
@@ -37,6 +37,7 @@ import { OfflineNote, useOnline } from "./OfflineNote";
 import { ProbationNotes } from "./ProbationNotes";
 import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
 import { LibraryMenu } from "./LibraryMenu";
+import { leaveOff, pickUp } from "./leftOff";
 import { forgetViewed, readRecentViewed, rememberViewed } from "./recentViewed";
 import { INSTALLED_SORT_OPTIONS, SORT_OPTIONS, countLine, readInstalledSort, readSort, saveInstalledSort, sortInstalled, type InstalledSort, readView, saveSort, saveView, sortCatalog, type CatalogSort, type CatalogView } from "./catalogSort";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
@@ -55,7 +56,7 @@ import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledRowActs } from "./InstalledRowActs";
 import { InstalledUseLine } from "./InstalledUseLine";
-import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
 import { insteadWords } from "../../state/calmRows";
 import { bestFirst, findIn, hitsIn, meantSearch, whyFound } from "./findApps";
@@ -64,6 +65,9 @@ import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
 
 const BROWSER_ID = "dev.mini.browser";
+
+/** What a visit to the Library leaves for the next one (leftOff.ts). */
+interface LibraryView { tab: LibTab; scope: string; kind: KindFilter; purpose: PurposeFilter; query: string; added: string[]; top: number }
 
 type GrowView = "garden" | "list";
 const GROW_VIEW_KEY = "mini.grow.view";
@@ -198,7 +202,9 @@ export function LibraryPage(props: PageProps) {
 
   const p = props.params ?? {};
   const sub = typeof p.sub === "string" ? p.sub : "";
-  const [tab, setTab] = useState<LibTab>(((p.tab as string) || (["apps", "installed", "updates"].includes(sub) ? sub : "apps")) as LibTab);
+  // Back from the app that was just added, or from another page: the same chip, search and place in the list (leftOff.ts).
+  const back = useMemo(() => pickUp<LibraryView>(ctxKey, props.params), []);
+  const [tab, setTab] = useState<LibTab>(back?.tab ?? ((p.tab as string) || (["apps", "installed", "updates"].includes(sub) ? sub : "apps")) as LibTab);
   const inventoryRead = tab === "installed" ? appInventoryRefresh.value : undefined;
   const inventory = inventoryRead && contextKey(inventoryRead.context) === ctxKey ? inventoryRead : undefined;
   const retryingInventory = useRef<typeof inventory>();
@@ -210,14 +216,15 @@ export function LibraryPage(props: PageProps) {
       if (retryingInventory.current === inventory) retryingInventory.current = undefined;
     });
   };
-  const [scope, setScope] = useState("all");
-  const [kind, setKind] = useState<KindFilter>("all");
+  const [scope, setScope] = useState(back?.scope ?? "all");
+  const [kind, setKind] = useState<KindFilter>(back?.kind ?? "all");
   // One choice between what an app is for and what kind of thing it is: picking one lets go of the other.
-  const [purpose, setPurposeState] = useState<PurposeFilter>("all");
+  const [purpose, setPurposeState] = useState<PurposeFilter>(back?.purpose ?? "all");
   const pickPurpose = (v: PurposeFilter) => { setPurposeState(v); setKind("all"); };
   const pickKind = (v: KindFilter) => { setKind(v); setPurposeState("all"); };
   const [moreKinds, setMoreKinds] = useState(false);
-  const [query, setQuery] = useState("");
+  // `q`: opened to look for something ("Find Builder in Library").
+  const [query, setQuery] = useState(back?.query ?? (typeof p.q === "string" ? p.q : ""));
   const [sort, setSortState] = useState<CatalogSort>(readSort);
   const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
   const [installedSort, setInstalledSortState] = useState<InstalledSort>(readInstalledSort);
@@ -241,6 +248,12 @@ export function LibraryPage(props: PageProps) {
   const [streetMode, setStreetModeState] = useState<StreetMode>(readStreetView);
   const setStreetMode = (v: StreetMode) => { setStreetModeState(v); saveStreetView(v); };
   const panel = useRef<HTMLDivElement>(null);
+  // What was added on this visit stays where it stood, its button now Open, until the list itself is another one: moved at once to
+  // "Apps you have", far below, the app a person had just added was gone from in front of them, and the keyboard with it.
+  const [added, setAdded] = useState<ReadonlySet<string>>(() => new Set(back?.added));
+  /** The app whose windows are open to add it. */
+  const getting = useRef<string>();
+  const [lit, setLit] = useState<string>();
   const searchBox = useRef<HTMLDivElement>(null);
   // "/" moves to the search box, unless the person is already typing somewhere or a dialog is open.
   useEffect(() => {
@@ -258,7 +271,15 @@ export function LibraryPage(props: PageProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // A chip, a scope, another order, or cards that become a list put other things in the same places, so the panel settles for those too; a search never moves it.
-  useSettleSm(panel, (tab === "installed" ? [tab, growView] : [tab, streetMode, kind, purpose, scope, sort, view]).join("|"));
+  const listKey = (tab === "installed" ? [tab, growView] : [tab, streetMode, kind, purpose, scope, sort, view]).join("|");
+  useSettleSm(panel, listKey);
+  const addedTo = useRef(listKey);
+  useEffect(() => {
+    if (addedTo.current === listKey) return;
+    addedTo.current = listKey;
+    setAdded(new Set());
+    setLit(undefined);
+  }, [listKey]);
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -274,6 +295,15 @@ export function LibraryPage(props: PageProps) {
     if (at && focusIsLost()) (at.closest<HTMLElement>("tr") ?? at).focus();
   }, [appId, !apps.data]);
   const refresh = () => { void catalog.reload(); void apps.reload(); };
+  const note = useRef<() => void>(() => {});
+  note.current = () => {
+    const page = panel.current?.closest<HTMLElement>("[data-page-scroll]");
+    if (!page) return;
+    // "Open Habits" on the last window takes this page away before the window has said that it is done.
+    const justIn = getting.current && appById.peek().has(getting.current) ? [getting.current] : [];
+    leaveOff<LibraryView>(ctxKey, { tab, scope, kind, purpose, query, added: [...new Set([...added, ...justIn])], top: page.scrollTop });
+  };
+  useLayoutEffect(() => () => note.current(), []);
 
   // LIB-27: the last good list of each source is saved on this device; an offline source shows it, marked with its date.
   const online = useOnline();
@@ -307,12 +337,22 @@ export function LibraryPage(props: PageProps) {
       ? saved.map((e) => (e.savedAt && !offline.has(e.source) ? { ...e, savedAt: undefined } : e))
       : saved;
     return ready.map(e => {
+      // Added a moment ago: its card says Open at once, and not Install until the catalogue has been read again.
+      if (!e.installed && added.has(e.packageId) && installedIds.has(e.packageId)) return { ...e, installed: true, installedVersion: e.version };
       if (isIn(e)) return { ...e, updateAvailable: false, installedVersion: e.version, permissionsAdded: [] };
       if (e.packageId === BROWSER_ID && browserUpdate && catalogKey(e) === catalogKey(browserUpdate)
           && e.version === browserUpdate.version && e.sha256 === browserUpdate.sha256) return browserUpdate;
       return (e.packageId === BROWSER_ID || catalog.error) && e.updateAvailable ? { ...e, updateAvailable: false } : e;
     });
-  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate, doneUpdates]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [catalog.data, catalog.loading, catalog.error, localPreview, savedCat, offlineKey, apps.data, browserUpdate, doneUpdates, added]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once, when the list is there to be scrolled.
+  const goTo = useRef(back?.top ?? 0);
+  useLayoutEffect(() => {
+    if (!goTo.current || !entries.length) return;
+    const page = panel.current?.closest<HTMLElement>("[data-page-scroll]");
+    if (page) page.scrollTop = goTo.current;
+    goTo.current = 0;
+  }, [entries.length]);
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const scopeOptions = scopeFilterOptions(tree.data);
   const scopeUnavailable = !!tree.data && scope.startsWith("org:") && !scopeOptions.some(o => o.value === scope);
@@ -379,16 +419,18 @@ export function LibraryPage(props: PageProps) {
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, sought) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query, sought]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
-  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data]);
+  const toAdd = (e: RichEntry) => !e.installed || added.has(e.packageId);
+  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && toAdd(e) && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data, added]);
   // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
   const newHere = useMemo(() => (catalog.data ? noteSeen(catalog.data.entries.map((e) => e.packageId)) : new Set<string>()), [catalog.data]);
   const isNew = (e: RichEntry) => !e.installed && newHere.has(e.packageId);
   const rest = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
   // In the suggested order, what a person does not have yet comes first (the newest of it on top) and what they have follows. Another
   // order, or a search, is one list. "Shared with you" has its own place above.
-  const split = tab === "apps" && sort === "suggested" && !query.trim() && rest.some((e) => e.installed) && rest.some((e) => !e.installed);
-  const toGet = split ? [...rest.filter(isNew), ...rest.filter((e) => !e.installed && !isNew(e))] : [];
-  const have = split ? rest.filter((e) => e.installed) : [];
+  const split = tab === "apps" && sort === "suggested" && !query.trim() && rest.some((e) => !toAdd(e)) && rest.some(toAdd);
+  const cameLately = (e: RichEntry) => toAdd(e) && newHere.has(e.packageId);
+  const toGet = split ? [...rest.filter(cameLately), ...rest.filter((e) => toAdd(e) && !cameLately(e))] : [];
+  const have = split ? rest.filter((e) => !toAdd(e)) : [];
   const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
   // Recently viewed: an app whose details open goes to the front of the row (kept on this device).
   useEffect(() => { if (selected && tab === "apps" && entries.some((e) => catalogKey(e) === selected)) setRecentViewed(rememberViewed(selected)); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -424,10 +466,10 @@ export function LibraryPage(props: PageProps) {
     if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
     getNow(e);
   };
-  const getNow = (e: RichEntry, just = false) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
+  const getNow = (e: RichEntry, just = false) => { getting.current = e.installed ? undefined : e.packageId; setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e), missing: missingLine(missingFor(e, hostStatus.value?.capabilityAvailability)),
     ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }), about: e.summary || e.description }),
     // Someone here shared it: added for the person alone, without asking who it is for. Whoever may add it for a whole workspace still chooses.
-    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" } } : {}) });
+    ...(!e.installed && isShared(e) && (just || installScopes(tree.data).filter((o) => !o.disabled).length < 2) ? { shared: { by: e.publisher || "someone here" } } : {}) }); };
   const update = (e: RichEntry) => {
     if (catalog.error || !mayStartUpdate(e)) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
@@ -447,6 +489,17 @@ export function LibraryPage(props: PageProps) {
     return s.text === "On" || s.text === "Off" ? undefined : s;
   };
   const installedAll = dedupedApps(tree.data);
+  // From the search box: Down goes into what was found, and Enter opens the first of it.
+  const onSearchKey = (ev: KeyboardEvent) => {
+    if (ev.isComposing || !(ev.target instanceof HTMLInputElement)) return;
+    if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); return; }
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const first = ev.key === "ArrowDown" || (ev.key === "Enter" && query.trim()) ? panel.current?.querySelector<HTMLElement>("[data-grid-focus], tr[tabindex]") : null;
+    if (!first) return;
+    ev.preventDefault();
+    first.focus();
+    if (ev.key === "Enter" && !ev.repeat) first.click();
+  };
   const removeApp = (id: string) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() });
   const installedApps = sortInstalled(installedAll.filter(({ app: a }) => findIn({ name: a.manifest.name, description: a.manifest.description, id: a.id, manifest: a.manifest }, query)), installedSort, launcher.recent.value, opens);
   const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
@@ -528,9 +581,11 @@ export function LibraryPage(props: PageProps) {
       // One clear next step: with only a search typed, clearing the search; with a scope or kind picked too, clearing them all.
       const q = query.trim();
       const onlySearch = !!q && scope === "all" && kind === "all" && purpose === "all";
+      // Nothing here does it, and the Builder makes small apps from a sentence: what was typed goes along, to be read and added to there.
+      const make = !!q && builderInstalled() && !entries.some((e) => findIn(e, q)) && <Button icon="wand" onClick={() => { makeInBuilder(q); }}>Make an app for this</Button>;
       return <Empty icon="search" title={filtersActive ? (q ? `No apps match “${q.length > 40 ? `${q.slice(0, 39)}…` : q}”` : "Nothing matches") : "The catalogue is empty"}
-            sub={filtersActive ? (onlySearch ? "Check the spelling, or try a shorter word." : "Try another search, scope or kind.") : "No apps are available in this context yet."}
-            action={filtersActive ? <Button onClick={() => { setQuery(""); setScope("all"); pickKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button> : undefined} />;
+            sub={filtersActive ? (make ? "Try a shorter word, or describe the app you need and make it yourself." : onlySearch ? "Check the spelling, or try a shorter word." : "Try another search, scope or kind.") : "No apps are available in this context yet."}
+            action={filtersActive ? <><Button onClick={() => { setQuery(""); setScope("all"); pickKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button>{make}</> : undefined} />;
     }
     if (tab === "updates") {
       const batchContext = !checkingContext && !catalog.loading && !catalog.error ? ctxKey : undefined;
@@ -542,7 +597,7 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={sought} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={sought} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} lit={lit} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
     const part = (id: string, title: string, list: RichEntry[]) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}><h3 id={id}>{title}</h3>{grid(list, title)}</section>;
     if (!sharedHere.length && !split) return grid(listed);
     return <>
@@ -568,7 +623,7 @@ export function LibraryPage(props: PageProps) {
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organisation unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
-          <div ref={searchBox} role="search" class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
+          <div ref={searchBox} role="search" class="lib-search" onKeyDown={onSearchKey}>
             <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : tab === "installed" ? "Search installed apps" : tab === "updates" ? "Search updates" : "Search library"} ariaLabel="Search library"
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
                 : <span aria-hidden="true" title="Press / to search"><kbd class="lib-search-key">/</kbd></span>} />
@@ -670,7 +725,7 @@ export function LibraryPage(props: PageProps) {
       {entry && <AppDetail entry={entry} engine={enginePackView(entry, engineRows.data)} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)}
         openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => { setFlow(undefined); setBackToEngine(false); }} onCheckUpdates={() => { setFlow(undefined); refresh(); }}
-        onDone={() => { setFlow(undefined); refresh(); if (backToEngine) { setBackToEngine(false); openEngineSettings(); } }} />}
+        onDone={(app) => { setFlow(undefined); if (!flow.updating && app?.id) { setAdded((was) => new Set(was).add(app.id)); setLit(app.id); } refresh(); if (backToEngine) { setBackToEngine(false); openEngineSettings(); } }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(source, name) => { setFileDlg(false); setFlow({ source, name }); }} />}
       {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
         goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
@@ -688,12 +743,14 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Install or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, isNew, view = "cards" }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, isNew, lit, view = "cards" }: {
   label?: string;
   /** Cards, or one app to a line. The keys and what a row says and does are the same. */
   view?: CatalogView;
   /** The search typed in the Library: the part of each name it matches is marked. */
   query?: string;
+  /** The app that was just added here: its card is marked for a moment. */
+  lit?: string;
   /** Came to the catalogue in the last week (newApps.ts). */
   isNew?: (e: RichEntry) => boolean;
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
@@ -713,7 +770,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
       <div {...grid.props} class={view === "list" ? "lib-grid is-list" : "lib-grid"} role="list" aria-label={label ?? "Apps"}>
         {visible.map((e, i) => (
           <CatalogCard key={catalogKey(e)} list={view === "list"} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
-            query={query} fresh={isNew?.(e)} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
+            query={query} fresh={isNew?.(e)} lit={lit === e.packageId} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
@@ -722,11 +779,12 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Install and Update sit above. */
-function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query, fresh }: {
+function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query, fresh, lit }: {
   /** One line of the list: a smaller icon. */
   list?: boolean;
   query?: string;
   fresh?: boolean;
+  lit?: boolean;
   entry: WithSaved<RichEntry>; engine?: EnginePackView; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
   mayStartUpdate?: () => boolean;
 }) {
@@ -748,8 +806,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
   const updateButton = block ? !!block.update : !dev && !!e.updateAvailable;
   return (
-    <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
-      <span class="lib-aw" aria-hidden="true" />
+    <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} data-lit={lit ? "" : undefined}>
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">

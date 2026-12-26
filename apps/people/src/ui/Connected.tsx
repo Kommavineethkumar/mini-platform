@@ -8,7 +8,7 @@ import { nameKey } from "../core/keys";
 import { type Connection, whoIsNamed, WORDS } from "../core/links";
 import { type Contact, LIMITS } from "../types";
 import { Face } from "./Photo";
-import { shownName, underName } from "./words";
+import { peopleSaid, shownName, underName } from "./words";
 import "./connected.css";
 
 export interface At { x: number; y: number }
@@ -129,6 +129,8 @@ function ConnectForm({ contact, mine, people, list, kept, onConnect, onDone }: C
     // biome-ignore lint/a11y/noStaticElementInteractions: arrows between the box and the rows under it
     <div class="pp-linked-form" ref={root} onKeyDown={arrows}>
       <Field type="search" icon="search" ariaLabel="Search people, or type a name" placeholder="Search people, or type a name" value={query} onInput={setQuery} onEnter={first} autoFocus />
+      {/* Enter takes the first one found, and nothing said that there was one. */}
+      <span class="sr-only" role="status">{!typed ? "" : found.length ? `${peopleSaid(found.length)} here. Enter chooses ${shownName(found[0] as Contact)}.` : "No one of that name here. You can connect only the name."}</span>
       {(found.length > 0 || typed) && (
         <ul class="pp-linked-rows">
           {found.map((c) => (

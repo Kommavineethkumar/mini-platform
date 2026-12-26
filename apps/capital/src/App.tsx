@@ -1,6 +1,6 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ToastStack, useSettle, SETTLE_SM } from "@mini/kit";
+import { ToastStack, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
@@ -17,6 +17,7 @@ import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { useMinute } from "./TodayGlance";
+import { noDrafts } from "./CloseOut";
 import { type TodaySpan, TodayView } from "./TodayView";
 import { useShownRow } from "./showRow";
 import { useStored } from "./useStored";
@@ -40,7 +41,7 @@ function setTitle(title: string): void {
 
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
-  "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
+  "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.", "backlog.restore": "Open again.", "hour.done": "Hour closed.",
   "backlog.update": "Changes saved.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
 
@@ -74,6 +75,7 @@ export function App() {
   const [span, setSpan] = useState<TodaySpan>("day");
   // And which week: this one, or so many before or after it.
   const [ahead, setAhead] = useState(0);
+  const drafts = useRef(noDrafts());
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   // The backlog item or task Mini's launcher opened Capital at (showRow.ts).
   const [shownRow, setShownRow] = useState<ShownRow | null>(null);
@@ -277,16 +279,18 @@ export function App() {
   const [allTabs, setAllTabs] = useState(false);
   const fewTabs = loaded && !allTabs && !hours.length && !backlog.length && !tasks.length;
   const tabs = fewTabs ? TABS.filter(t => t === "Today" || t === "Backlog" || t === tab) : TABS;
+  // More brings the other sections in where they stand, and Backlog makes room for them.
+  useListMotion(sections, tabs, { ready: loaded });
 
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
+    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" data-flip-key={t} aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} drafts={drafts.current} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && loaded && kept.value && <WantedHours key={place} targets={kept.value} hours={hours} today={today()} now={new Date(minute)} onEditing={setSettingHours} onSave={next => kept.change(() => next)} />}
     {tab === "7-day patterns" && weekly && <PatternsView quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}

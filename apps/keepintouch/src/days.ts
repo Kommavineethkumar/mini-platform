@@ -2,7 +2,7 @@
 // `MM-DD`. A day is counted by its calendar place, never by hours, so a clock change neither skips nor repeats one. The words are
 // written here, not by Intl: the worker's runtime has none.
 
-import { addDays, addMonths, dayParts as parts, daySerial as serial, daysBetween, isHistoricalDay as isDay, localDay, MONTHS, padDay as pad, SHORT_MONTHS as SHORT } from "@mini/sdk/days";
+import { addDays, addMonths, dayParts as parts, daySerial as serial, daysBetween, isHistoricalDay as isDay, localDay, MONTHS, padDay as pad, sayDate, SHORT_MONTHS as SHORT } from "@mini/sdk/days";
 export { addDays, addMonths, daysBetween, isDay, localDay, MONTHS };
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** A day of the year, 29 February among them. */
@@ -46,19 +46,19 @@ export const afterRhythm = (day: string, every: Every): string => { const r = rh
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** "2 Nov", with the year once it is far enough away that the day alone could be mistaken for another year's. */
-export function dateText(day: string, today: string): string {
+/** "2 Nov" or "Nov 2", as dates are written where the person is, with the year once it is far enough away that the day alone could be mistaken for another year's. */
+export function dateText(day: string, today: string, weekday?: string): string {
   const [y, m, d] = parts(day);
-  return Math.abs(daysBetween(day, today)) > 300 ? `${d} ${SHORT[m - 1]} ${y}` : `${d} ${SHORT[m - 1]}`;
+  return sayDate(d, SHORT[m - 1] ?? "", Math.abs(daysBetween(day, today)) > 300 ? y : undefined, weekday);
 }
 /** "2 November 1986", or "2 November" for one without its year. */
 export function fullDate(date: string): string {
   const year = yearOf(date), md = monthDayOf(date);
-  return `${Number(md.slice(3))} ${MONTHS[Number(md.slice(0, 2)) - 1]}${year === undefined ? "" : ` ${year}`}`;
+  return sayDate(Number(md.slice(3)), MONTHS[Number(md.slice(0, 2)) - 1] ?? "", year);
 }
 export const weekday = (day: string): string => WEEKDAYS[(((serial(day) + 4) % 7) + 7) % 7] ?? "";
 /** "Saturday 2 Jan". */
-export const weekdayText = (day: string, today: string): string => `${weekday(day)} ${dateText(day, today)}`;
+export const weekdayText = (day: string, today: string): string => dateText(day, today, weekday(day));
 
 /** "today", "tomorrow", "in 9 days". */
 export const inDays = (day: string, today: string): string => { const n = daysBetween(today, day); return n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`; };

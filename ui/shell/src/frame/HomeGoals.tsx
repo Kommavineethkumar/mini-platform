@@ -6,17 +6,18 @@ import { dueWords, farWords, isLate } from "../state/goals";
 import { goalsChanged, lookGoals, openGoals, shownGoals } from "../state/goalsStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { now } from "../state/sidebar";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { GoalBar } from "./GoalBar";
 import { HomeSection } from "./HomeSection";
+import { useHomeTaps } from "./useHomeTaps";
 
 const SHOWN = 3;
 
 /** `quiet`: titles are held back, because Mini is locked or the person is presenting. */
 export function HomeGoals({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = shownGoals.value;
+  useHomeTaps(place, goalsChanged);
   useEffect(() => { void lookGoals(); }, [place, online]);
-  useEffect(() => { eventTaps.add(goalsChanged); return () => { eventTaps.delete(goalsChanged); }; }, []);
   if (!it || quiet) return null;
   const { scope, goals } = it, t = now.value;
   return (

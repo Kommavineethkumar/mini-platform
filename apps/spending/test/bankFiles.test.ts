@@ -49,6 +49,14 @@ describe("a bank's file", () => {
     expect(amounts({ code: "JPY", scale: 0 }, "¥1,200", "￥1,200", "9999999999")).toEqual([1200, 1200, 9_999_999_999]);
     expect(amounts({ code: "KWD", scale: 3 }, "1.234", "1,234", "0.001", "12.5")).toEqual([1234, 1_234_000, 1, 12_500]);
   });
+  it("loses no row to a quotation mark that never closes, or that only seems to further down", () => {
+    const text = (fifth: string) => `Date,Description,Amount\n2026-01-01,Rent,900\n2026-01-02,"THE GRILL,12.50\n2026-01-03,Shoes,80\r\n2026-01-04,Books,20\n${fifth}\n`;
+    const four = [["2026-01-01", 90_000, "Rent"], ["2026-01-02", 1250, '"THE GRILL'], ["2026-01-03", 8000, "Shoes"], ["2026-01-04", 2000, "Books"]];
+    expect(read(text('2026-01-05,"Food, wine",30'), USD)).toEqual({ rows: [...four, ["2026-01-05", 3000, "Food, wine"]], left: [] });
+    expect(read(text("2026-01-05,Food,30"), USD)).toEqual({ rows: [...four, ["2026-01-05", 3000, "Food"]], left: [] });
+    // A cell that really holds more than one line, or doubled marks, is one cell as before.
+    expect(read('Date,Description,Amount\n2026-01-01,"Rent\nfor ""May"" , June" ,900\n2026-01-02,"5"" pipe","1,250.00"', USD).rows.map((r) => r[1])).toEqual([90_000, 125_000]);
+  });
   it("reads tabs, bars, Windows line ends and a mark at the front", () => {
     for (const d of ["\t", "|", ";"]) expect(read(`\ufeffDate${d}Description${d}Amount\r\n13/01/2026${d}A, B${d}5.50\r\n`, USD).rows).toEqual([["2026-01-13", 550, "A, B"]]);
   });

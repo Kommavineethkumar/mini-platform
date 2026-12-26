@@ -95,6 +95,11 @@ describe("a large card", () => {
     for (const size of ["m", "xl"] as const) { at({ kind: "list", items: items(2) }, size); expect(root.querySelector(".wg")?.getAttribute("data-wlay")).toBe("side"); }
   });
 
+  it("keeps its tools off the rows beside the summary: they lay on the first row's words and its More", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "widgets.css"), "utf8");
+    expect(css).toMatch(/\[data-wlay="side"\] > \.wg-tools \{[^}]*inset-inline-end: calc\(100% - var\(--wg-glass-w, 42%\)/);
+  });
+
   it("gives few rows two lines and many rows one, up to seven", () => {
     at({ kind: "list", items: items(3) });
     expect([titles().length, form()]).toEqual([3, "two"]);

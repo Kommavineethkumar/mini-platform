@@ -3,7 +3,7 @@
 // measured on a sample of the real UI. Apply keeps it; Put back, Escape, leaving the page or a minute without Apply puts the
 // kept settings back. After Apply, "Put back how it was" undoes it in one step for 10 minutes.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, onTextSize, Pill, Segmented, TEXT_SIZES, type TextSize } from "@mini/kit";
+import { Button, onTextSize, Pill, Segmented, TEXT_SIZES, useMakesRoom, type TextSize } from "@mini/kit";
 import { colorFilterPref, contrastPref, targetsPref, transparencyPref, type ColorFilter, type Contrast, type Targets, type Transparency } from "../../state/appearance";
 import { motionPref } from "../../state/store";
 import {
@@ -71,11 +71,15 @@ export function AccessibilityGroup() {
   const rows = diffMeasures(p?.before ?? {}, p?.after ?? {});
   const putBackOpen = !!applied && now <= applied.until && !p;
 
+  // The bar comes in at the foot with the first choice, and what is under the card goes down for it.
+  const form = useRef<HTMLFormElement>(null);
+  useMakesRoom(form, p ? "previewing" : putBackOpen ? "kept" : "", ":scope > .a11y-bar");
+
   // Simple first: the rarer ones wait under More options, which opens by itself once one is set or being tried.
   const rareSet = shown.transparency !== "system" || shown.targets !== "default" || shown.filter !== "none" || shown.vision !== "none";
   return (
     <SettingGroup id="accessibility" title="Accessibility" sub="You see each change first. Press Apply to keep it.">
-      <form class="a11y" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Escape" && a11yPreview.peek()) { e.stopPropagation(); putBackPreview("asked"); } }}>
+      <form ref={form} class="a11y" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Escape" && a11yPreview.peek()) { e.stopPropagation(); putBackPreview("asked"); } }}>
         <Setting id="text-size" title="Text size" sub={sub("textSize", "Makes Mini's text smaller or larger.")} help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> kind="choice" label="Text size" value={shown.textSize} onChange={(v) => previewA11y({ textSize: v })} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         <Setting id="motion" title="Motion" sub={sub("motion", "Reduced keeps fades, drops movement.")} help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting. App frames follow the preview too."

@@ -73,6 +73,11 @@ describe("the list", () => {
     const r = planTogether(find(changes));
     expect("error" in r && r.error).toMatch(why);
   });
+  it("lets a change take a value from an app that says nothing of its answers", () => {
+    const quiet = { tool: "capital__backlog__add__v1", input: {}, action: { ...ACTIONS.find((a) => a.id === "trips.add.v1")!, id: "capital.backlog.add.v1", output: { type: "object", properties: {} } } };
+    const r = planTogether([quiet, ...find([["bills__add__v1", { name: "{{1.item.title}}" }]])]);
+    expect(r).not.toHaveProperty("error");
+  });
   it("takes two to twelve different changes", () => {
     expect(parseTogether({ title: "x", changes: [{ tool: "a" }] })).toHaveProperty("error");
     expect(parseTogether({ title: "x", changes: [{ tool: "a" }, { tool: "a" }] })).toHaveProperty("error", expect.stringContaining("same as change 1"));

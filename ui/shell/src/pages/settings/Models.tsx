@@ -20,7 +20,7 @@ import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
-import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
+import { Choice, ChoiceGroup, MoreOptions, Room, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { GetKey, ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
@@ -288,7 +288,7 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic", ha
     onSaved(connectedText(f.kind, parseModels(full.models), !anyway));
   };
   return (
-    <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }}
+    <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }} typed={!!f.apiKey.trim()}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button>
         {unsure && <Button onClick={() => void save(true)} disabled={busy}>Connect anyway</Button>}
         <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy && !joining ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
@@ -303,10 +303,12 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic", ha
         <ChoiceGroup label="AI service" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
           {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { set(init(p.value)); act.setError(undefined); } }} />)}
         </ChoiceGroup>
-        {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => set({ baseUrl: v })} onEnter={() => void save()} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
-        {m.keyed && <div><Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => set({ apiKey: v })} onEnter={() => void save()} mono placeholder="Paste your key" error={errs.apiKey}
+        <Room shows={f.kind}>
+        {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field key={`${f.kind}-address`} label="Address" value={f.baseUrl} onInput={(v) => set({ baseUrl: v })} onEnter={() => void save()} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
+        {m.keyed && <div key={f.kind}><Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => set({ apiKey: v })} onEnter={() => void save()} mono placeholder="Paste your key" error={errs.apiKey}
           hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />
           <GetKey kind={f.kind} onOpened={onClose} disabled={busy} /></div>}
+        </Room>
         <MoreOptions name="provider-more" summary={hasSpeech(f.kind) ? "More details · models, speech" : "More details · models"} open={!!(errs.models || errs.transcribe || errs.speak || errs.voice)}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", paddingBottom: "var(--sp-2)" }}>
             <Field label="Models" value={f.models} onInput={(v) => set({ models: v })} mono placeholder={m.sample} error={errs.models} hint="Leave this empty to use what the service offers. Or name models, separated by commas, the default first." />
@@ -591,7 +593,7 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
     }} />}
     {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Turn on"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
-    {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
+    {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} typed={[name, command, args, profilePath]} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>{action.busy ? "Adding…" : "Add"}</Button>
     </>}>

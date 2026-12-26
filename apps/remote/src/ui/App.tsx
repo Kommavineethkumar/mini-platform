@@ -2,13 +2,14 @@
 // (Touch Bar strip, Control Deck, or the phone remote) from the slot and the room it has.
 import { render, type ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { useFocusScope } from "@mini/kit";
+import { useExit, useFocusScope } from "@mini/kit";
 import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
 import { isObj, layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
+import { NoticePill } from "./NoticePill";
 import { watchPointParts } from "../pointParts";
 import { linkStore, miniStore, useRemote, type PrefStore, type RemoteCtl, type SheetRequest } from "./state";
 import { SentStrip, SentToPhone, useSentToPhone } from "./SentToPhone";
@@ -80,11 +81,12 @@ const readStrip = () => { try { return globalThis.localStorage?.getItem(STRIP_KE
 /** The sheet an action opens for its details or its confirmation: a modal dialog, so focus goes in and stays in, Escape cancels it,
  *  and focus goes back to the action after. */
 function SheetModal({ ctl, sheet, bottom }: { ctl: RemoteCtl; sheet: SheetRequest; bottom: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null);
   const close = () => ctl.setSheet(null);
   useFocusScope(ref, { onEscape: close, trap: true });
+  useExit(wrap);
   return (
-    <div class={`modal-wrap${bottom ? " bottom" : ""}`}>
+    <div ref={wrap} class={`modal-wrap sheet-wrap${bottom ? " bottom" : ""}`}>
       <div class="scrim" aria-hidden="true" onClick={close} />
       <div ref={ref} class="modal sheet-modal" role="dialog" aria-modal="true" aria-label={sheet.title}>
         <ActionSheet ctl={ctl} req={sheet} />
@@ -199,7 +201,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
       <p class="sr-only" role="status">{done ? "Done." : ""}</p>
-      <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
+      <NoticePill notice={ctl.notice} />
     </Root>
   );
 }

@@ -23,12 +23,12 @@
 /* What else stands at the foot of the pane moves up, and a panel that covers a narrow pane ends above the bar. */
 .reader:has(.aloud-bar) { --aloud-h: calc(var(--aloud-bar-h, 40px) + 20px + var(--pad-b, 0px) + env(safe-area-inset-bottom)); } /* style-ok: --aloud-bar-h is the bar's own height, set by ReadAloud.tsx */
 .reader:has(.aloud-bar) :is(.notices, .follow-strip, .jump-back, .readleft, .extract) { bottom: calc(var(--aloud-h) + var(--sp-1)); }
-.reader:has(.aloud-bar):has(.notices) .follow-strip { bottom: calc(var(--aloud-h) + 80px); }
-@media (min-width: 761px) { .reader:has(.side) .aloud-bar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
+.reader:has(.aloud-bar):has(.notices:not(:where([data-exit]))) .follow-strip { bottom: calc(var(--aloud-h) + 80px); }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) .aloud-bar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
 @media (max-width: 760px) {
   .reader:has(.aloud-bar) .side:not(.beside) { bottom: var(--aloud-h); }
-  .reader:has(.side.labs.beside) .aloud-bar { bottom: calc(var(--sp-3) + var(--pad-b)); }
-  .reader:has(.aloud-bar):has(.side.labs.beside) .readleft { bottom: calc(var(--aloud-h) + var(--sp-1)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) .aloud-bar { bottom: calc(var(--sp-3) + var(--pad-b)); }
+  .reader:has(.aloud-bar):has(.side.labs.beside:not(:where([data-exit]))) .readleft { bottom: calc(var(--aloud-h) + var(--sp-1)); }
 }
 
 /* The passage being spoken: a wash of the accent with a line under it, so the colour is not the only sign. */

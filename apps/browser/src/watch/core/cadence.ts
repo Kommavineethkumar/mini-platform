@@ -76,20 +76,30 @@ export function mended(w: Watch, now: number): Watch {
   return next === w.nextAt ? w : { ...w, nextAt: Math.max(now, next) };
 }
 
+/** Between two tries of a site that has been down for hours: this share of the time it has been down, and never longer than this. */
+const DOWN_SHARE = 6, DOWN_APART = 3 * HOUR;
 /**
- * After a failed one: sooner than usual at first, since most failures pass, then further and further apart, up to a day (or the
- * watch's own pace when that is slower). `retryAfter` (ms) is what the site asked for. One that will not pass by itself is looked at
- * once more, to be sure (`n`: times in a row for this same reason), and then once a day. A site that gives no answer at all is asked at
- * the watch's own pace for a day first: with one watched page nobody can tell a dead site from a lost connection, and a long evening
- * without one must not cost the next day's checks.
+ * After a failed one: sooner than usual at first, since most failures pass, then further apart the longer it goes on (`since`: when it
+ * began), so that news is late by a sixth of the time the site was down, three hours at most, while a site that stays down is asked
+ * less than a quarter as often as one that answers every quarter of an hour. A watch that
+ * looks once a day or less is tried through the first day like the others, and then once a day.
+ * On the battery the tries are an hour apart at least, as the checks are. `retryAfter` (ms) is what the site asked for. One that says it is asked too often is
+ * left alone for longer each time. One that will not pass by itself is looked at once more, to be sure (`n`: times in a row for this
+ * same reason), and then once a day. A site that gives no answer at all is asked at the watch's own pace for a day first: with one
+ * watched page nobody can tell a dead site from a lost connection, and a long evening without one must not cost the next day's checks.
  */
-export function nextAfterFail(w: Pick<Watch, "every" | "at">, fails: number, p: ProblemCode, now: number, retryAfter = 0, n = fails): number {
-  const usual = w.every * MINUTE;
-  if (p === "no_connection") return now + 15 * MINUTE;
+export function nextAfterFail(w: Pick<Watch, "every" | "at">, fails: number, p: ProblemCode, now: number, { retryAfter = 0, n = fails, since = now, power }: { retryAfter?: number; n?: number; since?: number; power?: Power } = {}): number {
+  const usual = w.every * MINUTE, often = power === "battery" ? HOUR : Math.min(usual, HOUR), down = Math.max(0, now - since), long = down >= DAY;
+  // Two dead sites and nothing else to ask look like a lost connection for as long as they are watched.
+  if (p === "no_connection") return now + (long ? HOUR : 15 * MINUTE);
   if (p === "blocked") return now + HOUR; // asks the policy, not the site
-  const wait = lasting(p) ? (n < 2 ? (p === "human_check" ? HOUR : 20 * MINUTE) : Math.max(usual, DAY)) : p === "slow_down" ? Math.max(usual, HOUR) * 2 ** Math.min(fails - 1, 4)
-    : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE) : usual * 2 ** Math.min(Math.max(0, fails - 2 - (p === "offline" || p === "no_site" ? Math.ceil(DAY / usual) : 0)), 6);
-  return now + Math.max(Math.min(wait, Math.max(DAY, usual)), Math.min(retryAfter, 7 * DAY));
+  const wait = lasting(p) ? (n < 2 ? (p === "human_check" ? HOUR : 20 * MINUTE) : Math.max(usual, DAY))
+    : p === "slow_down" ? Math.min(Math.max(usual, HOUR) * 2 ** Math.min(fails - 1, 4), Math.max(DAY, usual))
+    : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE)
+    : long ? Math.max(Math.min(usual, DAY), DOWN_APART)
+    : p === "offline" || p === "no_site" ? often
+    : Math.min(Math.max(often, down / DOWN_SHARE), DOWN_APART);
+  return now + Math.max(wait, Math.min(retryAfter, 7 * DAY));
 }
 
 /** Seconds or a date in a `Retry-After`, as ms from now. 0 when there is none. */

@@ -93,8 +93,8 @@ export async function startMeeting(input: MeetingStartInput, ctx: WorkerCtx, sto
     const now = Date.now(), id = newId(now), key = KEY_PREFIX + id;
     const made: Note = { id, text: begun.text, pinned: false, createdAt: now, updatedAt: now };
     const checks: Record<string, unknown> = { [MEETING_KEY]: asRead(raw), [BRING_KEY]: asRead(rawBring), [key]: { present: false } };
-    const entries: Record<string, unknown> = { [MEETING_KEY]: stored(remember(meetings, { ...m, noteId: id, at: now })), [key]: made };
-    if (waiting.length) entries[BRING_KEY] = storedBring(keptLines(inNote(bring, waiting, id, !asked.agenda.length), now));
+    const entries: Record<string, unknown> = { [MEETING_KEY]: stored(remember(meetings, { ...m, noteId: id, at: now }), raw), [key]: made };
+    if (waiting.length) entries[BRING_KEY] = storedBring(keptLines(inNote(bring, waiting, id, !asked.agenda.length), now), rawBring, now);
     if (from && begun.last !== undefined) {
       checks[KEY_PREFIX + from.id] = { present: true, value: from };
       entries[KEY_PREFIX + from.id] = stampWriter(from, { ...from, text: begun.last, updatedAt: now }, byAgent(ctx.actor));
@@ -136,7 +136,7 @@ export async function addToMeeting(input: MeetingAddInput, ctx: WorkerCtx, store
       checks[KEY_PREFIX + note.id] = { present: true, value: note };
       entries[KEY_PREFIX + note.id] = stampWriter(note, { ...note, text: next.text, updatedAt: now }, byAgent(actor));
     }
-    entries[BRING_KEY] = storedBring(keptLines(lines, now));
+    entries[BRING_KEY] = storedBring(keptLines(lines, now), rawBring, now);
     if (!await writeAsRead(ctx, checks, entries, "Update Mini to bring something up in a meeting.")) continue;
     ctx.log("to bring up", mine.id, note ? "in the note" : "waiting");
     if (note) await store.publish();
@@ -168,7 +168,7 @@ export async function undoAdd(input: MeetingUndoInput, ctx: WorkerCtx, store: Me
       checks[KEY_PREFIX + found.id] = { present: true, value: found };
       entries[KEY_PREFIX + found.id] = stampWriter(found, { ...found, text, updatedAt: now }, byAgent(ctx.actor));
     }
-    entries[BRING_KEY] = storedBring(left);
+    entries[BRING_KEY] = storedBring(left, rawBring, now);
     if (!await writeAsRead(ctx, checks, entries, "Update Mini to undo this.")) continue;
     if (was.noteId) await store.publish();
     return { removed: true };

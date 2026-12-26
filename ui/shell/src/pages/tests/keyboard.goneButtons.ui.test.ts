@@ -45,3 +45,22 @@ it("Connect in setup goes on to the next Connect, stays where it was when it fai
   await press(button("Connect lmstudio"));
   expect(label(document.activeElement)).toBe("Continue");
 });
+
+it("a model set up by hand takes the keyboard into its form, back to its button on Cancel, and on to Continue once it is connected", async () => {
+  vi.spyOn(api, "providers").mockResolvedValue([] as never);
+  vi.spyOn(api, "detected").mockResolvedValue({ locked: false, agents: [], envProviders: [] } as never);
+  vi.spyOn(api, "coreSettings").mockResolvedValue({} as never);
+  vi.spyOn(api, "discoverProviders").mockResolvedValue({ runtimes: [] } as never);
+  vi.spyOn(api, "addProvider").mockResolvedValue({ id: "p" } as never);
+  const ctx = { info: { index: 5, total: 7 }, step: "model", start: "me", back: () => {}, next: () => {}, toast: () => {} };
+  act(() => render(h("div", { "data-onb-page": "" }, h(ModelStep, ctx as never)), root));
+  await settle();
+  const add = must([...root.querySelectorAll("button")].map(label).find((l) => l?.startsWith("Add local for")), "Add local");
+  await press(button(add));
+  expect((document.activeElement as HTMLElement).tagName).toBe("INPUT");
+  await press(button("Cancel"));
+  expect(label(document.activeElement)).toBe(add);
+  await press(button(add));
+  await press(button("Connect"));
+  expect(label(document.activeElement)).toBe("Continue");
+});

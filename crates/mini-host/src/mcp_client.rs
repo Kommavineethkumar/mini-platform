@@ -12,10 +12,13 @@
 //!   who can also turn any tool off (`disabledTools`).
 //! * A stdio server with `"sandbox": true` runs behind the walls agent commands run behind (`mini_caps::hold`).
 //! * Both ways of the protocol are spoken (`mcp_wire.rs`).
+//! * A web address may ask the person to sign in on its own page (`mcp_sign_in.rs`).
 //! * Results are wrapped as untrusted third-party content.
 
 use crate::dispatch;
+use crate::mcp_oauth;
 use crate::mcp_setup::{self, is_reference, looks_secret};
+use crate::mcp_sign_in::{self, SignIns};
 use crate::mcp_tools::{self, Listing};
 use crate::mcp_wire::{self, Era};
 use crate::state::{HostState, S};
@@ -103,6 +106,13 @@ impl ServerCfg {
         match self.kind {
             Kind::Stdio { .. } => "stdio",
             Kind::Http { .. } => "http",
+        }
+    }
+    /// The address, when the person signs in to it on its own page: it has no key and no other way to sign in.
+    fn sign_in_url(&self) -> Option<&str> {
+        match &self.kind {
+            Kind::Http { url } if self.oauth.is_none() && self.wag.is_none() && !self.headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) => Some(url),
+            _ => None,
         }
     }
     /// What consent covers: everything that decides what runs, as written (vault references, not secrets).
@@ -407,6 +417,8 @@ pub struct Conn {
     timeout: Duration,
     started_at: i64,
     token_expires: Option<std::time::Instant>,
+    /// The sign-in (`mcp_sign_in.rs`) whose key it sends.
+    signed: Option<String>,
     /// `None` while the server is being asked; then the older version it answered with, or modern.
     speaks: Mutex<Speaks>,
     /// Keeps the program's own temp folder for as long as it runs.
@@ -881,6 +893,8 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
         let mut resp = rb.send(&bytes[..]).map_err(|e| upstream(&name_s, redact(&format!("could not be reached: {e}"), &secrets_v)))?;
         let status = resp.status().as_u16();
         let sid = resp.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()).map(String::from);
+        // How to sign in, when that is why it said no.
+        let how = (status == 401 || status == 403).then(|| resp.headers().get_all("www-authenticate").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(", ")).map(|h| h.chars().take(4000).collect::<String>());
         let ct = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
         if status == 202 || status == 204 {
             return Ok((None, sid));
@@ -894,7 +908,7 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
         if !(200..300).contains(&status) {
             // A modern server says what is wrong in the body too, which tells it from an older one.
             let said = serde_json::from_str::<Value>(&text).ok().filter(|v| v["error"].is_object()).map(|v| rpc_error(&name_s, &v["error"], &secrets_v)).and_then(|e| e.detail);
-            return Err(upstream(&name_s, format!("answered HTTP {status}.")).with_detail(json!({ "status": status, "rpc": said.as_ref().map(|d| d["rpc"].clone()), "data": said.as_ref().map(|d| d["data"].clone()) })));
+            return Err(upstream(&name_s, format!("answered HTTP {status}.")).with_detail(json!({ "status": status, "authenticate": how, "rpc": said.as_ref().map(|d| d["rpc"].clone()), "data": said.as_ref().map(|d| d["data"].clone()) })));
         }
         let msgs: Vec<Value> = if ct.contains("text/event-stream") {
             let mut out = Vec::new();
@@ -1051,6 +1065,7 @@ pub struct McpHub {
     inner: Mutex<Inner>,
     /// Held while a server's kept tool list is read, changed and written back.
     keeping: Mutex<()>,
+    pub(crate) sign_ins: SignIns,
 }
 
 #[allow(clippy::large_enum_variant)] // short-lived result value; boxing would touch every caller for no gain
@@ -1061,7 +1076,7 @@ pub enum Prepared {
 
 impl McpHub {
     pub fn new(profile: &Path) -> Arc<Self> {
-        Arc::new(Self { profile: profile.to_path_buf(), inner: Mutex::new(Inner::default()), keeping: Mutex::new(()) })
+        Arc::new(Self { profile: profile.to_path_buf(), inner: Mutex::new(Inner::default()), keeping: Mutex::new(()), sign_ins: SignIns::default() })
     }
 
     pub fn path(&self) -> PathBuf {
@@ -1073,11 +1088,14 @@ impl McpHub {
     pub fn load_arc(&self, state: &HostState) -> Arc<BTreeMap<String, ServerCfg>> {
         let stamp = std::fs::metadata(self.path()).ok().and_then(|m| m.modified().ok().map(|t| (t, m.len())));
         let mut killed: Vec<(String, Arc<Conn>)> = Vec::new();
+        let mut read = false;
         let servers = {
             let mut g = self.inner.lock().unwrap();
             if g.cfg.stamp != stamp || (stamp.is_none() && !g.cfg.servers.is_empty()) {
                 let (servers, problem) = read_file(&self.path());
                 let servers = Arc::new(servers);
+                // Not when part of it could not be read: a slip of the hand is no sign-out.
+                read = problem.is_none();
                 g.cfg = CfgCache { stamp, servers: servers.clone(), problem };
                 let stale: Vec<String> = g
                     .conns
@@ -1096,6 +1114,9 @@ impl McpHub {
         for (n, c) in killed {
             c.kill_now();
             state.emit(Event::new("mcp.changed", json!({ "server": n })));
+        }
+        if read {
+            self.sign_ins.keep_only(state, |n| servers.get(n).and_then(ServerCfg::sign_in_url).map(String::from));
         }
         servers
     }
@@ -1310,7 +1331,15 @@ impl McpHub {
         let mut out = Vec::new();
         for cfg in self.load_arc(state).values() {
             let waiting = self.listing(state, cfg).map(|l| l.waiting().filter(|t| Self::offered(cfg, t)).count());
-            if cfg.disabled || waiting == Some(0) {
+            let signs_in = self.waits_for_sign_in(state, cfg);
+            if cfg.disabled || (waiting == Some(0) && !signs_in) {
+                continue;
+            }
+            if signs_in {
+                let mut def = Self::connect_def(cfg, 0);
+                def.title = format!("Look whether {} is signed in", cfg.name);
+                def.description = format!("{} is set up, and the person has to sign in to it in Mini's settings before its tools can be used. Call this when the task needs it: it connects if they have signed in by now, and says where to sign in if not. It takes no input.", cfg.name);
+                out.push(ActionInfo { app_id: APP_ID.into(), app_name: format!("MCP · {}", cfg.name), def });
                 continue;
             }
             out.push(ActionInfo { app_id: APP_ID.into(), app_name: format!("MCP · {}", cfg.name), def: Self::connect_def(cfg, waiting.unwrap_or(0)) });
@@ -1327,7 +1356,7 @@ impl McpHub {
     pub fn actions(&self, state: &HostState) -> Vec<ActionInfo> {
         let mut out = Vec::new();
         for cfg in self.load_arc(state).values() {
-            if cfg.disabled {
+            if cfg.disabled || self.waits_for_sign_in(state, cfg) {
                 continue;
             }
             let Some(l) = self.listing(state, cfg) else { continue };
@@ -1475,6 +1504,10 @@ impl McpHub {
                 Self::watch_tool_list(state, cfg, &conn);
                 Ok(conn)
             }
+            Err(e) if e.detail.as_ref().is_some_and(|d| d["reason"] == "needs_sign_in") => {
+                self.inner.lock().unwrap().errors.remove(&cfg.name);
+                Err(e)
+            }
             Err(e) => {
                 self.inner.lock().unwrap().errors.insert(cfg.name.clone(), e.message.clone());
                 state.log(&Actor::System, Some(APP_ID), "mcp.error", None, format!("MCP server {} did not start", cfg.name), "error", json!({ "server": cfg.name, "reason": e.message }), None, None);
@@ -1530,10 +1563,119 @@ impl McpHub {
         if matches!((&r, &cfg.kind), (Err(e), Kind::Stdio { .. }) if e.detail.as_ref().is_some_and(|d| d["ended"] == true)) {
             r = self.connect_once(state, cfg, actor, ctx, Some(false)).await;
         }
+        if let Some(url) = cfg.sign_in_url() {
+            let refused = |r: &MiniResult<Listed>| r.as_ref().err().filter(|e| answered_status(e, 401)).cloned();
+            let sent = |e: &MiniError| e.detail.as_ref().map(|d| (d["signed"]["item"].as_str().map(String::from), d["signed"]["fresh"] == true)).unwrap_or_default();
+            for _ in 0..2 {
+                let Some(e) = refused(&r) else { break };
+                match sent(&e) {
+                    // A key that was kept may have been taken back early: one try with a new one.
+                    (Some(item), false) => self.sign_ins.spent(state, &cfg.name, url, &item),
+                    // Signed in while this was on its way.
+                    (None, _) if self.sign_ins.has(state, &cfg.name, url) => {}
+                    _ => break,
+                }
+                r = self.connect_once(state, cfg, actor, ctx, known).await;
+            }
+            match (refused(&r), &r) {
+                (Some(e), _) => {
+                    let said = said_no(&e);
+                    if (said.bearer || cfg.headers.is_empty()) && (self.sign_ins.turned_away(state, &cfg.name, url, sent(&e).0.as_deref(), false, &said) || self.sign_ins.waits(state, &cfg.name, url)) {
+                        return Err(Self::sign_in_error(&cfg.name));
+                    }
+                }
+                (None, Ok((conn, _, _))) if !self.sign_ins.works(state, &cfg.name, url, conn.signed.as_deref()) => {
+                    conn.kill_now();
+                    return Err(Self::sign_in_error(&cfg.name));
+                }
+                _ => {}
+            }
+        }
+        let r = r.map_err(quiet);
         if let Ok((conn, _, _)) = &r {
             self.keep_era(state, cfg, Some(conn.modern()));
         }
         r
+    }
+
+    fn sign_in_error(name: &str) -> MiniError {
+        MiniError::new(ErrorCode::Conflict, format!("Sign in to {name} first, in Settings › Agent › Tools for the agent.")).with_detail(json!({ "reason": "needs_sign_in", "server": name }))
+    }
+
+    /// Whether the server does nothing for Mini until the person signs in to it.
+    fn waits_for_sign_in(&self, state: &HostState, cfg: &ServerCfg) -> bool {
+        cfg.sign_in_url().is_some_and(|u| self.sign_ins.waits(state, &cfg.name, u))
+    }
+
+    // ---- the person signs in and out (`mcp_sign_in.rs`)
+
+    /// Start a sign-in through the server's own page, and say what the person is about to agree to.
+    pub async fn sign_in(&self, state: &S, name: &str, body: &Value) -> MiniResult<Value> {
+        let cfg = self.load(state).get(name).cloned().ok_or_else(|| MiniError::not_found(format!("No MCP server named {name}.")))?;
+        if cfg.disabled || !self.consented(state, &cfg) {
+            return Err(MiniError::new(ErrorCode::Conflict, format!("Allow {name} first, then sign in.")).with_detail(json!({ "reason": "needs_consent" })));
+        }
+        let Some(url) = cfg.sign_in_url() else {
+            return Err(MiniError::new(ErrorCode::Conflict, format!("{name} does not sign in on a page: it runs on this computer or uses a key.")).with_detail(json!({ "reason": "no_sign_in" })));
+        };
+        let mut secrets = Vec::new();
+        let address = resolve_value(state, url, &mut secrets)?;
+        let asked = self.ask_how(state, &cfg, &address).await;
+        self.sign_ins.begin(state, name, url, &address, asked, body).await
+    }
+
+    /// Whether this is still the address the person signs in to this server at.
+    pub(crate) fn signs_in_at(&self, state: &HostState, name: &str, url: &str) -> bool {
+        self.load_arc(state).get(name).and_then(ServerCfg::sign_in_url) == Some(url)
+    }
+
+    /// What the server says to a request without a sign-in.
+    async fn ask_how(&self, state: &S, cfg: &ServerCfg, address: &str) -> mcp_oauth::Challenge {
+        let mut secrets = Vec::new();
+        let headers = cfg.headers.iter().filter_map(|(k, v)| Some((k.clone(), resolve_value(state, v, &mut secrets).ok()?))).collect();
+        let h = HttpConn { url: address.to_string(), headers, session: Mutex::new(None), next: AtomicU64::new(1) };
+        let params = mcp_wire::with_meta(json!({}));
+        let own = mcp_wire::headers("tools/list", &params, None);
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": params });
+        match http_post(&h, &cfg.name, body, Some(1), Duration::from_millis(cfg.timeout_ms), &secrets, own).await {
+            Err(e) => said_no(&e),
+            Ok(_) => Default::default(),
+        }
+    }
+
+    /// The keys are in the Vault: the next request uses them.
+    pub(crate) fn signed_in(&self, state: &HostState, name: &str) {
+        for c in self.drop_conns(name) {
+            c.kill_now();
+        }
+        self.inner.lock().unwrap().errors.remove(name);
+        state.emit(Event::new("mcp.changed", json!({ "server": name })));
+    }
+
+    /// Take the sign-in away: the running connection, the keys in the Vault, and, where the service can be told, the keys there.
+    pub async fn sign_out(&self, state: &S, name: &str) -> MiniResult<Value> {
+        let cfg = self.load(state).get(name).cloned().ok_or_else(|| MiniError::not_found(format!("No MCP server named {name}.")))?;
+        let taken = self.sign_ins.take(state, name)?;
+        for c in self.drop_conns(name) {
+            c.kill_now();
+        }
+        state.log(&Actor::User, Some(APP_ID), "mcp.signed_out", None, format!("Signed out of {name}"), "ok", json!({ "server": name }), None, None);
+        state.emit(Event::new("mcp.changed", json!({ "server": name })));
+        let told = mcp_sign_in::tell(taken).await;
+        // One that was being opened with the old key is closed as soon as it is there.
+        let (st, name) = (state.clone(), name.to_string());
+        tokio::spawn(async move {
+            let lock = st.mcp.start_lock(&name);
+            let _g = lock.lock().await;
+            if st.mcp.load_arc(&st).get(&name).is_some_and(|c| st.mcp.waits_for_sign_in(&st, c)) {
+                for c in st.mcp.drop_conns(&name) {
+                    c.kill_now();
+                }
+            }
+        });
+        let mut v = self.server_json(state, &cfg);
+        v["told"] = json!(told);
+        Ok(v)
     }
 
     async fn connect_once(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>, known: Option<bool>) -> MiniResult<Listed> {
@@ -1571,6 +1713,16 @@ impl McpHub {
             headers.push(("Authorization".into(), format!("Bearer {token}")));
             secrets.push(token);
             token_expires = Some(expires);
+        }
+        // Which sign-in the key is of, and whether it was given just now. Null: no key.
+        let mut signed = Value::Null;
+        if let Some(url) = cfg.sign_in_url() {
+            if let Some(t) = self.sign_ins.token(state, &cfg.name, url).await? {
+                headers.push(("Authorization".into(), format!("Bearer {}", t.value)));
+                secrets.push(t.value);
+                token_expires = t.until;
+                signed = json!({ "item": t.item, "fresh": t.fresh });
+            }
         }
         let mut held = None;
         let t = match &cfg.kind {
@@ -1683,7 +1835,7 @@ impl McpHub {
             }
             Kind::Http { url } => Transport::Http(HttpConn { url: resolve_value(state, url, &mut secrets)?, headers, session: Mutex::new(None), next: AtomicU64::new(1) }),
         };
-        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms(), token_expires, speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held };
+        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms(), token_expires, signed: signed["item"].as_str().map(String::from), speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held };
         let boot = async {
             conn.open(known).await?;
             conn.list_tools().await
@@ -1700,7 +1852,8 @@ impl McpHub {
                 conn.kill_now();
                 let reason = if tail.is_empty() { e.message.clone() } else { format!("{} ({tail})", e.message) };
                 let status = e.detail.as_ref().map(|d| d["status"].clone());
-                Err(MiniError::new(e.code, reason.clone()).with_detail(json!({ "reason": reason, "status": status, "ended": known.is_none() && stopped(&e) })))
+                let how = e.detail.as_ref().map(|d| d["authenticate"].clone());
+                Err(MiniError::new(e.code, reason.clone()).with_detail(json!({ "reason": reason, "status": status, "authenticate": how, "signed": signed, "ended": known.is_none() && stopped(&e) })))
             }
             Err(_) => {
                 let tail = conn.stderr_tail();
@@ -1769,6 +1922,8 @@ impl McpHub {
         drop(g);
         if !self.consented(state, cfg) {
             "needs_consent"
+        } else if self.waits_for_sign_in(state, cfg) {
+            "needs_sign_in"
         } else if errored {
             "error"
         } else {
@@ -1826,6 +1981,9 @@ impl McpHub {
                 }
             }
             Kind::Http { url } => v["url"] = json!(url),
+        }
+        if let Some(u) = cfg.sign_in_url() {
+            v["signIn"] = self.sign_ins.view(state, &cfg.name, u);
         }
         if let Some(o) = &cfg.oauth {
             v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": null, "scope": o.scope});
@@ -1951,6 +2109,10 @@ impl McpHub {
         parse_server(name, &Value::Object(entry.clone()))?;
         mcp_setup::keep_keys(state, name, &mut entry, Some(&before))?;
         let cfg = parse_server(name, &Value::Object(entry.clone()))?;
+        // Another address, or another way to sign in: the keys were made out to the one before.
+        if old_cfg.and_then(ServerCfg::sign_in_url).is_some_and(|u| cfg.sign_in_url() != Some(u)) {
+            self.sign_ins.forget(state, name)?;
+        }
         servers.insert(name.to_string(), Value::Object(entry));
         self.write_raw(&raw)?;
         let now = self.load(state);
@@ -1968,6 +2130,7 @@ impl McpHub {
         if !removed {
             return Err(MiniError::not_found(format!("No MCP server named {name}.")));
         }
+        self.sign_ins.forget(state, name)?;
         self.write_raw(&raw)?;
         for c in self.drop_conns(name) {
             c.kill_now();
@@ -2173,9 +2336,27 @@ impl McpHub {
             || self.renew_sign_in(state, &cfg, actor, ctx, &conn),
         )
         .await;
+        if let (Err(e), Some(url)) = (&r, cfg.sign_in_url()) {
+            let said = said_no(e);
+            if answered_status(e, 401) && (said.bearer || cfg.headers.is_empty()) {
+                if e.detail.as_ref().is_some_and(|d| d["renewed"] == true) {
+                    return Err(MiniError::new(ErrorCode::Conflict, format!("{} wanted a newer sign-in key, and Mini has it now. Nothing was done there. Try again.", cfg.name)).with_detail(json!({ "reason": "renewed", "server": cfg.name })));
+                }
+                // With a sign-in that holds, one refusal does not end it: renewing found out whether it still does.
+                self.sign_ins.turned_away(state, &cfg.name, url, None, true, &said);
+                if self.sign_ins.waits(state, &cfg.name, url) {
+                    self.drop_conns(&cfg.name);
+                    return Err(Self::sign_in_error(&cfg.name));
+                }
+            }
+            if answered_status(e, 403) && said.error.as_deref() == Some("insufficient_scope") && self.sign_ins.has(state, &cfg.name, url) {
+                self.sign_ins.wants_more(state, &cfg.name, url, &said);
+                return Err(MiniError::new(ErrorCode::Conflict, format!("{} needs more access for this than it was given. The person can give it in Settings › Agent › Tools for the agent.", cfg.name)).with_detail(json!({ "reason": "needs_access", "server": cfg.name })));
+            }
+        }
         match r {
             Ok(v) => Ok(wrap_result(&cfg.name, &name, &v, &conn.secrets)),
-            Err(e) => Err(MiniError::new(e.code, redact(&e.message, &conn.secrets)).with_detail(e.detail.clone().unwrap_or(Value::Null))),
+            Err(e) => Err(quiet(MiniError::new(e.code, redact(&e.message, &conn.secrets)).with_detail(e.detail.clone().unwrap_or(Value::Null)))),
         }
     }
 
@@ -2183,7 +2364,10 @@ impl McpHub {
     /// Drop the connection and connect again, which asks the token endpoint for a new token through the same
     /// credentials. None when this server has no such sign-in, or the new token or connection did not work.
     async fn renew_sign_in(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>, stale: &Arc<Conn>) -> Option<Arc<Conn>> {
-        cfg.oauth.as_ref()?;
+        let page = cfg.sign_in_url().filter(|u| self.sign_ins.has(state, &cfg.name, u));
+        if cfg.oauth.is_none() && page.is_none() {
+            return None;
+        }
         let key = conn_key(cfg, actor, ctx);
         {
             let mut g = self.inner.lock().unwrap();
@@ -2195,6 +2379,10 @@ impl McpHub {
                 }
                 if let Some(old) = g.conns.remove(&key) {
                     old.kill_now();
+                }
+                drop(g);
+                if let (Some(u), Some(item)) = (page, &stale.signed) {
+                    self.sign_ins.spent(state, &cfg.name, u, item);
                 }
             }
         }
@@ -2272,6 +2460,20 @@ where
         // Not renewed (no sign-in to renew, cooling down, or it failed): the person does need to sign in again.
         None => (first, r),
     }
+}
+
+/// What a refusal said about signing in.
+fn said_no(e: &MiniError) -> mcp_oauth::Challenge {
+    mcp_oauth::challenge(e.detail.as_ref().and_then(|d| d["authenticate"].as_str()).unwrap_or_default())
+}
+
+/// Without what only this file reads: a server's own words about signing in can hold anything it was sent.
+fn quiet(mut e: MiniError) -> MiniError {
+    if let Some(Value::Object(d)) = e.detail.as_mut() {
+        d.remove("authenticate");
+        d.remove("signed");
+    }
+    e
 }
 
 fn answered_status(e: &MiniError, status: u64) -> bool {
@@ -2569,7 +2771,7 @@ mod tests {
 
     fn http_conn(url: String) -> Conn {
         let t = Transport::Http(HttpConn { url, headers: Vec::new(), session: Mutex::new(None), next: AtomicU64::new(1) });
-        Conn { name: "s".into(), hash: String::new(), secrets: Vec::new(), t, timeout: Duration::from_secs(5), started_at: 0, token_expires: None, speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held: None }
+        Conn { name: "s".into(), hash: String::new(), secrets: Vec::new(), t, timeout: Duration::from_secs(5), started_at: 0, token_expires: None, signed: None, speaks: Mutex::new(Speaks::Older(mcp_wire::OLDER[0].into())), held: None }
     }
 
     #[tokio::test]

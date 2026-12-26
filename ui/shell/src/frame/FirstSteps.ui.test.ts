@@ -242,6 +242,17 @@ describe("what was missing in them", () => {
     await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush();
     expect(missing()).toEqual([]);
   });
+  it("is not said to be taken back once it was looked at, or changed", async () => {
+    put(LIST_ID, listValue(STEPS, "Asha"));
+    await show();
+    const tell = async () => { await click(button("Something missing?", card())); await type(must(must(dialog()).querySelector("input")), "Where the logo files are"); await click(button("Tell Asha")); return Object.keys(portal.rooms.starters).filter((id) => id.startsWith("missing-") && id !== SEEN_ID).at(-1) as string; };
+    const undo = async () => { await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(); return toasts.value.at(-1)?.text; };
+    put(SEEN_ID, { v: 1, ids: [await tell()] }, "u_asha");
+    expect(await undo()).toBe("It was looked at already, so it was not taken back");
+    expect(missing()).toEqual(["Where the logo files are"]);
+    put(await tell(), missingValue("Where the font files are", "Ben"));
+    expect(await undo()).toBe("It was changed since, so it was not taken back");
+  });
   it("keeps what was typed when it did not go through", async () => {
     put(LIST_ID, listValue(STEPS, "Asha"));
     await show(); await click(button("Something missing?", card()));

@@ -66,6 +66,8 @@ export interface Tab {
   snoozeChange?: SnoozeChange;
   /** Why a tab that waited for a change is back, and what changed. Gone once the person has put the line away or snoozes the tab again. */
   snoozeBack?: SnoozeBack;
+  /** When the tab last came back from Snooze by the clock. News on the new tab page until the tab is looked at (startUpdates.ts). */
+  backAt?: number;
   /** Where the person was on the page when it was snoozed, to be there again when it is back (snoozeSpot.ts). */
   snoozeSpot?: Spot;
   /**
@@ -113,7 +115,7 @@ export interface SetPage { id: string; url: string; title: string; profile?: str
  * tabs were made for already, snoozed until the time. `opened`: when it last opened, and how many times in a row before that nobody
  * looked at it.
  */
-export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number } }
+export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number }; /** When its last time was found to be missed for good. */ missed?: number }
 
 export interface TabsState {
   tabs: Tab[];
@@ -205,7 +207,7 @@ export interface Settings {
   labsGuide: boolean;
   /** Labs, Save what's on this page (collect/): pick the files and pictures a page holds and keep them in one folder. Off by default. */
   labsCollect: boolean;
-  /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
+  /** Say when a site can't be shown (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be shown inside another page gets a note and a way to open it instead of a blank frame. On since it came out of Labs. */
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
   labsPageChecks: boolean;
@@ -277,7 +279,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsMarkup: true,
   labsGuide: false,
   labsCollect: true,
-  labsFrameRefused: false,
+  labsFrameRefused: true,
   labsPageChecks: false,
   labsPageCalls: false,
   labsPlayer: false,

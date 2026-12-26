@@ -68,6 +68,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* An empty column says so quietly, centred under its heading (not where a task title would start). */
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
+.col.over .col-empty { visibility: hidden; }
 /* Add task: a quiet ghost pill at the foot of each column that firms up on hover or focus. */
 .col-add { flex: none; margin: 0 var(--sp-2) var(--sp-15); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: var(--icon-hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
 .col-add:hover { color: var(--ink); background: var(--raised); box-shadow: var(--hover-shadow); }
@@ -92,6 +93,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .t-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
 .t-labels { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* A person's own label: a soft tint of its colour, with the words deep enough to read at this size. */
+.t-tag { display: inline-block; flex: none; box-sizing: border-box; max-width: 100%; padding: var(--sp-1) var(--sp-2); overflow: hidden; border-radius: var(--r-pill); background: color-mix(in oklab, var(--home-tone) 13%, var(--raised)); color: color-mix(in oklab, var(--home-tone) 60%, var(--ink)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); text-overflow: ellipsis; white-space: nowrap; }
 .t-labels:has(> .btn) { gap: var(--sp-2); }
 .t-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .t-chips > .t-labels, .t-chips > .t-cf { display: contents; }
@@ -470,7 +473,9 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 :root[data-motion="reduced"] .tb-undo-bar { animation: none; display: none; }
 
 /* ---------------------------------------------------------------- table view */
-.tv-wrap { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-4) var(--sp-5); }
+.tv-wrap { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-4) var(--sp-5); }
+/* The room above scrolls away with the rows: as padding, it left a strip over the headings where rows went on showing. */
+.tv-wrap::before { content: ""; display: block; height: var(--sp-2); }
 .tv-add { max-width: 420px; margin: var(--sp-2) 0 var(--sp-3); }
 .tv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); }
 .tv th { position: sticky; top: 0; z-index: 1; background: var(--ground); text-align: left; height: 32px; padding: 0 var(--sp-25); border-bottom: 1px solid var(--hair); white-space: nowrap; }
@@ -506,7 +511,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* In the line of words under a title the date is a word among them, so it keeps only its colour. */
 .tv-sub .due:is(.overdue, .today) { background: none; }
 @media (max-width: 640px) {
-  .tv-wrap { padding: var(--sp-1) var(--sp-3) var(--sp-4); }
+  .tv-wrap { padding: 0 var(--sp-3) var(--sp-4); }
   .tv-c-assignee, .tv-c-field, .tv-c-ms { display: none; }
   .tv-c-title { width: auto; }
   .tv-sub { display: block; }
@@ -710,6 +715,11 @@ section.dr-work, div.dr-work { padding: 0; }
 .tl-chip { display: inline-flex; align-items: center; max-width: 260px; height: var(--icon-hit); padding: 0 9px; border: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); box-shadow: var(--c-chip-sh, var(--pill-shadow)); }
 .tl-chip:hover { box-shadow: var(--c-chip-sh, var(--hover-shadow)); }
 .tl-chip.sel { box-shadow: inset 0 0 0 var(--bw-md) var(--ink); }
+.tl-chip.can-move { cursor: grab; }
+.tl-chip.dragging { cursor: grabbing; opacity: .45; }
+.tl-ghost { position: fixed; z-index: 5; display: flex; align-items: center; gap: var(--sp-2); max-width: 260px; height: var(--icon-hit); padding: 0 9px; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); pointer-events: none; transform: translate(10px, 10px); }
+.tl-ghost .num { flex: none; color: var(--muted); }
+.tl-landing { position: absolute; top: 30px; bottom: 0; width: var(--day); box-sizing: border-box; border: 1px dashed var(--a-drop-edge); border-radius: var(--r-xs); background: var(--a-drop); pointer-events: none; }
 .tl-chip.done { color: var(--muted); text-decoration: line-through; }
 .tl-agenda { display: flex; flex-direction: column; gap: var(--sp-35); }
 .tl-day-h { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }

@@ -17,7 +17,7 @@ interface Asked {
   page: unknown; today: string; trips: readonly TripRow[];
   /** The bookings of a trip, to see what is there already, and whether pages can be watched. */
   read: (trip: string) => Promise<readonly BookingOut[]>; canWatch: () => Promise<boolean>;
-  onSave: (k: Keep) => Promise<void>; onOpen: (trip: string) => void; onClose: () => void;
+  onSave: (k: Keep) => Promise<void>; onOpen: (trip: string, booking: string) => void; onClose: () => void;
 }
 const NEW = "new";
 /** Trips whose bookings are looked at: more than anyone has under way. */
@@ -81,7 +81,7 @@ function Check({ page, trip: likely, known, can, trips, today, onSave, onOpen, o
     const was = find(only, known, target), off = only.off ? "The page says that this booking is cancelled." : "";
     if (was?.there.how === "same" && !again) return (
       <Dialog title="It is in a trip already" sub={nameOf(was.trip)} width={420} onClose={onClose}
-        footer={<><Button kind="ghost" class="tr-foot-start" onClick={() => setAgain(true)}>Add it again</Button><Button onClick={onClose}>Close</Button><Button kind="primary" onClick={() => onOpen(was.trip)}>Open the trip</Button></>}>
+        footer={<><Button kind="ghost" class="tr-foot-start" onClick={() => setAgain(true)}>Add it again</Button><Button onClick={onClose}>Close</Button><Button kind="primary" onClick={() => onOpen(was.trip, was.there.booking.id)}>Open the booking</Button></>}>
         <div class="tr-form">
           <p class="tr-there"><TypeIcon type={was.there.booking.type} /><span><strong>{was.there.booking.title}</strong><span class="muted">{whenText(was.there.booking)}</span></span></p>
           {off && <p>{`${off} Check it, and delete it from the trip if that is right.`}</p>}
@@ -94,13 +94,13 @@ function Check({ page, trip: likely, known, can, trips, today, onSave, onOpen, o
     return <BookingForm trip={trip ?? NOWHERE} page found={{ ...only, notes: [off, ...only.notes].filter(Boolean) }} head={pick} foot={look}
       onSave={(v) => { if (!trip && !name.trim()) throw new Error("Give the new trip a name."); return onSave({ trip: to([v]), items: [{ key: 0, values: v }], ...watched }); }} onClose={onClose} />;
   }
-  return <Several {...{ finds, known, trip, target, nameOf, pick, look, onClose }} onSave={(items) => { if (!trip && !name.trim()) throw new Error("Give the new trip a name."); return onSave({ trip: to(items.map((i) => i.values)), items, ...watched }); }} />;
+  return <Several {...{ finds, known, trip, target, nameOf, pick, look, onOpen, onClose }} onSave={(items) => { if (!trip && !name.trim()) throw new Error("Give the new trip a name."); return onSave({ trip: to(items.map((i) => i.values)), items, ...watched }); }} />;
 }
 /** Stands for a trip that is only made with the press. */
 const NOWHERE: TripRow = { id: "", name: "", status: "open", when: "" };
 
 interface Row { key: number; find: Find; values: BookingValues; /** Undefined: as it is found out below. */ on?: boolean }
-function Several({ finds, known, trip, target, nameOf, pick, look, onSave, onClose }: { finds: readonly Find[]; known: ReadonlyMap<string, readonly BookingOut[]>; trip?: TripRow; target: string; nameOf: (trip: string) => string; pick: ComponentChildren; look: ComponentChildren; onSave: (items: Keep["items"]) => Promise<void>; onClose: () => void }) {
+function Several({ finds, known, trip, target, nameOf, pick, look, onSave, onOpen, onClose }: { finds: readonly Find[]; known: ReadonlyMap<string, readonly BookingOut[]>; trip?: TripRow; target: string; nameOf: (trip: string) => string; pick: ComponentChildren; look: ComponentChildren; onSave: (items: Keep["items"]) => Promise<void>; onOpen: Asked["onOpen"]; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>(() => finds.map((f, key) => ({ key, find: f, values: { ...typed(f), title: f.title ?? TYPE_NAMES[f.type ?? "other"] } }))), [edits, setEdits] = useState<number | null>(null);
   const list = useRef<HTMLUListElement>(null), back = useRef<number | null>(null);
   const edit = (key: number, change: Partial<Row>) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...change } : r)));
@@ -112,11 +112,13 @@ function Several({ finds, known, trip, target, nameOf, pick, look, onSave, onClo
     return { ...r, was, moved, on };
   });
   const chosen = seen.filter((r) => r.on), { busy, error, errorId, save } = useSaving(() => onSave(chosen.map((r) => ({ key: r.key, values: r.moved ? timesOf(r.values) : r.values, ...(r.moved ? { item: r.moved.id } : {}) }))));
+  // All of them are in Trips: there is nothing to add, and the first one can be opened.
+  const all = seen.every((r) => r.was?.there.how === "same") && !chosen.length ? seen[0]?.was : null;
   const open = rows.find((r) => r.key === edits);
   if (open) return <BookingForm trip={trip ?? NOWHERE} page found={{ ...Object.fromEntries(Object.entries(open.values).filter(([, v]) => v !== "")), notes: open.find.notes }} saveLabel="Done" onSave={async (values) => { edit(open.key, { values }); back.current = open.key; setEdits(null); }} onClose={() => { back.current = open.key; setEdits(null); }} />;
   return (
-    <Dialog title={`${finds.length} bookings on this page`} sub="Tick what goes into the trip." width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" disabled={!chosen.length} onClick={save}>{chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? "booking" : "bookings"}` : "Add"}</BusyButton></>}>
+    <Dialog title={`${finds.length} bookings on this page`} sub={all ? "They are in Trips already. Tick one to add it again." : "Tick what goes into the trip."} width={520} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button>{all ? <Button kind="primary" onClick={() => onOpen(all.trip, all.there.booking.id)}>Open the first one</Button> : <BusyButton kind="primary" busy={busy} busyLabel="Saving…" disabled={!chosen.length} onClick={save}>{chosen.length ? `Add ${chosen.length} ${chosen.length === 1 ? "booking" : "bookings"}` : "Add"}</BusyButton>}</>}>
       <div class="tr-form">
         {pick}
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}

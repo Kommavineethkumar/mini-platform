@@ -60,6 +60,23 @@ it("opens the editor on Add shortcut and keeps Save enabled for the starting sho
   expect(last().actions.length).toBe(lassoPrefs.value.actions.length + 1);
 });
 
+it("starts on the whole stand-in name, and asks before what was typed goes with Escape", async () => {
+  click("Add shortcut");
+  const name = document.querySelector<HTMLInputElement>('[role="dialog"] input') as HTMLInputElement;
+  expect([name.value, name.selectionStart, name.selectionEnd]).toEqual(["New shortcut", 0, "New shortcut".length]);
+  const leave = () => act(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  act(() => { name.value = "Shorten"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  leave();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  click("Keep editing");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Shorten");
+  click("Cancel"); // meant, so it asks nothing
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  click("Add shortcut");
+  leave(); // nothing typed, nothing asked
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
 it("lists Add to People like the other built-ins: what it does in plain words, and a switch of its own", () => {
   const row = btn("More for Add to People")?.closest(".set-row");
   expect(row?.textContent).toContain("Built-in");

@@ -27,6 +27,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
   { id: "network", name: "Out there", tiles: [
     { id: "net.fetch", name: "Network", icon: "globe" },
     { id: "host.webview", name: "Web pages", icon: "window" },
+    { id: "web.data", name: "Website data", icon: "table" },
     { id: "web.pdf", name: "PDFs from the web", icon: "doc" },
     { id: "model", name: "AI models", icon: "wand" },
     { id: "condense", name: "Shorten or translate text", icon: "wand" },
@@ -44,6 +45,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "skills.write", name: "Saved skills", icon: "puzzle" },
     { id: "shell.views", name: "Open other apps", icon: "layers" },
     { id: "shell.launcher", name: "Command bar", icon: "search" },
+    { id: "shell.settings", name: "Everyday settings", icon: "gear" },
     { id: "schedule", name: "Schedule", icon: "clock" },
   ] },
 ];

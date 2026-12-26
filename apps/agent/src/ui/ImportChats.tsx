@@ -138,19 +138,22 @@ export function ImportChatsDialog({ c, brought, onClose }: { c: Controller; /** 
     : size > IMPORT_BYTES_MAX ? "That is more than one import can hold. Untick some and bring those in afterwards." : "";
   const known = (found?.chats.length ?? 0) - fresh.length;
   const busy = !!work;
+  const inFile = !found ? "" : fresh.length ? `${chatsWord(fresh.length)} you can add from ${fromWords([...new Set(fresh.map((x) => x.from))])}` : found.chats.length ? "Every chat in this file is here already." : "Nothing was said in the chats in this file.";
   return (
     <Dialog title="Import or export chats" width={520} onClose={busy && work.of ? undefined : onClose} footer={<>
       <Button disabled={busy && work.of > 0} onClick={onClose}>{found && !fresh.length ? "Close" : "Cancel"}</Button>
       {found && fresh.length > 0 && <BusyButton kind="primary" busy={work?.what === "Adding"} busyLabel="Adding…" disabled={!picked.size || !!over || busy} onClick={() => void add()}>{picked.size ? `Add ${chatsWord(picked.size)}` : "Add chats"}</BusyButton>}
     </>}>
       <div class="ag-imp">
+        {/* Always here: a line that comes with its words in it is not read out. */}
+        <span class="sr-only" role="status">{work ? "" : inFile}</span>
         <BringFiles label="ChatGPT or Claude export" accept=".zip,.json,application/zip,application/json" multiple disabled={busy} fileNames={files.map((f) => f.name)} buttonLabel={files.length ? "Choose another file" : "Choose file"}
           hint={files.length ? undefined : "The ZIP that ChatGPT or Claude made when you asked to export your data, or one from Mini. It is read on this device and sent nowhere."}
           onFiles={(f) => void choose(f.map((x) => x.file))} />
         <ErrorNote error={error} />
         {work && <div class="ag-imp-work" role="status"><span>{work.of ? `${work.what}, ${num(work.done)} of ${num(work.of)}` : work.what}</span><ProgressLine label={work.what} {...(work.of ? { value: work.done / work.of } : {})} /></div>}
         {found && !work && <>
-          <p role="status"><b>{fresh.length ? `${chatsWord(fresh.length)} you can add from ${fromWords([...new Set(fresh.map((x) => x.from))])}` : found.chats.length ? "Every chat in this file is here already." : "Nothing was said in the chats in this file."}</b></p>
+          <p><b>{inFile}</b></p>
           {fresh.length > 0 && <Pick chats={fresh} picked={picked} onPick={setPicked} />}
           {over && <p class="ag-imp-over" role="alert">{over}</p>}
           <ul class="ag-imp-notes">
@@ -194,14 +197,16 @@ function Pick({ chats, picked, onPick }: { chats: readonly FoundChat[]; picked: 
   const row = (x: FoundChat) => (
     <li key={x.key} class="ag-imp-chat"><Checkbox checked={picked.has(x.key)} onChange={(on) => set([x], on)} label={<span dir="auto">{x.title}</span>} sub={`${dayOf(x.lastAt)}, ${x.count === 1 ? "1 message" : `${num(x.count)} messages`}`} /></li>
   );
+  const none = `No chat is named “${q.trim()}”.`;
   const ticked = count(hits), allOn = ticked === hits.length && hits.length > 0;
   return (
     <div class="ag-imp-pick">
       <input class="inp" type="search" aria-label="Search the chats in this file" placeholder="Search the names" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+      <span class="sr-only" role="status">{!query ? "" : hits.length ? `${chatsWord(hits.length)} found` : none}</span>
       {hits.length > 0 && <div class="ag-imp-all"><Checkbox checked={allOn} onChange={(on) => set(hits, on)} label={query ? `Select these ${chatsWord(hits.length)}` : "Select all"} /><span class="muted" role="status">{`${num(ticked)} of ${num(hits.length)} selected`}</span></div>}
       <div class="ag-imp-list">
         {query ? (
-          hits.length ? <ul>{hits.slice(0, SHOWN).map(row)}</ul> : <p class="muted">{`No chat is named “${q.trim()}”.`}</p>
+          hits.length ? <ul>{hits.slice(0, SHOWN).map(row)}</ul> : <p class="muted">{none}</p>
         ) : months.map(([month, of]) => {
           const n = count(of), isOpen = open.has(month);
           return (

@@ -111,7 +111,7 @@ it("does not claim the project task and review lists are empty after a read fail
     if (!dialog) throw new Error("Missing Project details");
     return dialog;
   };
-  expect(sheet().textContent).not.toContain("Nothing is waiting for review");
+  expect(sheet().textContent).toContain("Review list unavailable.");
   expect(sheet().textContent).not.toContain("No open tasks outside review");
   expect(sheet().textContent).toContain("Task list unavailable");
   await act(() => control(sheet(), "Overview").click());

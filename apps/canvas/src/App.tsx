@@ -47,7 +47,7 @@ import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { orderOps, type OrderSide } from "./stacking";
 import { useBoardRoom } from "./useBoardRoom";
-import { movedOnly } from "./glideSignal";
+import { movedBy, movedOnly } from "./glideSignal";
 import { useDrawLoop } from "./useDrawLoop";
 import { BoardView } from "./BoardView";
 import { useBoardPour } from "./BoardPour";
@@ -56,6 +56,7 @@ import { usePins } from "./usePins";
 import { useBoardViews } from "./useBoardViews";
 import { useBoards } from "./useBoards";
 import { tellBoardMade, useProjectBoard } from "./useProjectBoard";
+import { useWorkBoard, workMemoKey } from "./useWorkBoard";
 import { memoKey } from "./projectBoard";
 import { BoardName } from "./BoardName";
 import { NewBoardDialog } from "./NewBoardDialog";
@@ -66,6 +67,7 @@ import { useLayoutParts } from "./KeptLayouts";
 import { placeLayout } from "./teamLayouts";
 import { useTeamLayouts } from "./useTeamLayouts";
 import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
+import { nameSpot, useTypeView } from "./typeView";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { intoView, usePointerInput } from "./usePointerInput";
@@ -186,13 +188,17 @@ import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
 import { viewForFocus } from "./pinReveal";
-import { pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
+import { missedWords, pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
 import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPicture } from "@mini/sdk/picture";
 import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
 import { useFrameStates } from "./FrameState";
 import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
+import { pageCards, PAGES_MAX, pagesWords } from "./pages/page";
+import type { PagesNow } from "./pages/pageDraw";
+import { useBoardPages, type PagesHost } from "./pages/useBoardPages";
+import { useLayPages } from "./pages/useLayPages";
 import { useThings, type Things } from "./useThings";
 import type { ThingsNow } from "./thingDraw";
 import { useMeetingBoard } from "./MeetingBoard";
@@ -600,6 +606,7 @@ export function App() {
   const sources = useRef<ShapeSources | null>(null);
   /** Things of other apps (useThings.tsx): how each card's thing is now, for the draw loop. */
   const thingsNow = useRef<ThingsNow | null>(null);
+  const pagesNow = useRef<(() => PagesNow) | null>(null), pagesPainted = useRef<() => void>(() => {});
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLUListElement>(null);
@@ -607,7 +614,7 @@ export function App() {
   const frameReq = useRef(0);
   const dirty = useRef(true);
   // Declared before `invalidate` and `local`, which it only calls later, from handlers.
-  const { vp, vpRef, shownRef, setViewport, zoomBy, easeTo, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  const { vp, vpRef, shownRef, setViewport, zoomBy, zoomAt, easeTo, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
   // The overview in the stage's corner (Overview.tsx): painted after the board, only when what it shows changed.
   const overview = useOverview({
     layout: () => store.current, shown: () => shownRef.current, viewport: () => vpRef.current, stage: () => stageRef.current,
@@ -776,10 +783,10 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, palette, canvasRect, frameReq, dirty,
+  const { invalidate, arrive, leave, rejoin, sight, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, pagesRef: pagesNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
-    mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
+    mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => { overview.paint(); pagesPainted.current(); }, plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
@@ -1169,12 +1176,21 @@ export function App() {
   /** The copy made last, while it stays selected: Duplicate goes on from it by the same step (copyStep.ts). */
   const lastCopy = useRef<LastCopy | null>(null);
   useEffect(() => { if (lastCopy.current && !sameShapes(lastCopy.current.ids, selection)) lastCopy.current = null; }, [selection]);
+  /** Copies come out of what they were made from: each is drawn from the place of its original to its own. */
+  const fromSource = (of: readonly ShapeId[], copies: readonly ShapeId[]) => {
+    const { doc, tree } = store.current, from = new Map<ShapeId, { x: number; y: number }>();
+    topLevel(tree, of.filter((id) => doc.has(id))).forEach((id, i) => {
+      const at = store.current.bounds(id), copy = copies[i];
+      if (at && copy && isBox(doc.get(copy))) from.set(copy, { x: at.x, y: at.y });
+    });
+    glide([...from.keys()], [], from);
+  };
   const duplicateSelection = () => {
     const board = roomRef.current, edit = edits.current, epoch = boardEpoch.current, selected = selRef.current;
     if (!board || !edit || !selected.length) return;
     if (board.scope.kind === "personal") {
       const { ops, ids } = nextCopyOps(store.current, selected, lastCopy.current, nextId), last = lastCopyOf(store.current, selected, ids);
-      if (ops.length && fits(ops.length) && commit(ops)) { lastCopy.current = last; setSelection(ids); }
+      if (ops.length && fits(ops.length) && commit(ops)) { lastCopy.current = last; fromSource(selected, ids); setSelection(ids); }
       return;
     }
     const key = JSON.stringify([epoch, [...selected].sort()]);
@@ -1193,7 +1209,9 @@ export function App() {
       ticket.settled = true;
       if (!ticket.ids.some(id => board.get(id)?.pending)) flights.delete(key);
     };
-    void edit.commitConfirmed(ops).then(receipt => {
+    const saving = edit.commitConfirmed(ops);
+    fromSource(selected, ids);
+    void saving.then(receipt => {
       settle();
       if (receipt === "confirmed" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
           selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
@@ -1333,7 +1351,7 @@ export function App() {
   const flagLayer = (ids: readonly ShapeId[], flag: LayerFlag, on: boolean) => {
     if (readOnly || mode.current.kind !== "idle") return;
     const ops = flagOps(store.current.doc, ids, flag, on), names = namesNow(ops.map((op) => op.id));
-    if (!ops.length || !commit(ops)) return;
+    if (!ops.length || !sight(() => commit(ops))) return;
     if (flag === "hidden" && on) {
       const left = selRef.current.filter((id) => !store.current.off.has(id));
       if (left.length !== selRef.current.length) setSelection(left);
@@ -1463,7 +1481,15 @@ export function App() {
       const epoch = mindPasteNoticeEpoch.current, target = pasteTarget();
       return () => mindPasteNoticeEpoch.current === epoch && target?.() === true;
     },
-    commit: (ops, extend, onSettled) => edits.current?.commit(ops, extend, onSettled) ?? false,
+    // The branches that make room glide there, a new line grows from its node, and a branch folded away fades.
+    makeRoom: (ops) => glide(movedBy(ops)),
+    commit: (ops, extend, onSettled) => {
+      glide(movedBy(ops));
+      if (!sight(() => edits.current?.commit(ops, extend, onSettled) ?? false)) return false;
+      const drawn = ops.filter((op) => op.op === "create" && isConnector(op.shape));
+      if (drawn.length === 1) grow(drawn[0].id);
+      return true;
+    },
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
@@ -1489,9 +1515,9 @@ export function App() {
       gesture.current = false;
       setToast("The shapes or their frames changed while dragging. Drag again from where they are now.");
     },
-    openThing: (id) => things.open(id),
+    openThing: (id) => pages.open(id) || things.open(id),
     editCard: (id) => {
-      if (things.open(id)) return true;
+      if (pages.open(id) || things.open(id)) return true;
       const card = cardOf(store.current.doc.get(id)), on = roomRef.current;
       if (!card) return false;
       if (on && !on.readOnly) setCardEdit({ id, card, room: on });
@@ -1907,8 +1933,8 @@ export function App() {
   // A locked node stays when Delete is pressed, like any other locked shape.
   const mindKey = (e: KeyboardEvent): boolean => ((e.key === "Delete" || e.key === "Backspace") && !freeOf(store.current, selRef.current).free.length ? false : mind.key(e));
   const flagKey = (flag: LayerFlag) => flagAct.current([...selRef.current], flag, flagNext(store.current.doc, selRef.current, flag));
-  const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey, stays: freeNow, flag: flagKey });
-  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => things.open(id), mindKey, stays: freeNow, flag: flagKey };
+  const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id), mindKey, stays: freeNow, flag: flagKey });
+  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id), mindKey, stays: freeNow, flag: flagKey };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1986,7 +2012,7 @@ export function App() {
   const boards = useBoards({
     room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, notes: () => hasNotes(store.current.doc), openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, toastDone, explain,
-    made: tellBoardMade, forget: async (board) => { await kvApi()?.delete(memoKey(board)); await kvApi()?.delete(broughtKey(board)); },
+    made: tellBoardMade, forget: async (board) => { await kvApi()?.delete(memoKey(board)); await kvApi()?.delete(workMemoKey(board)); await kvApi()?.delete(broughtKey(board)); },
   });
   boardFound.current = (params) => { const p = params as { board?: unknown; listed?: unknown } | null | undefined; if (p?.listed === true && typeof p.board === "string") boards.open(p.board); };
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
@@ -2024,8 +2050,16 @@ export function App() {
   const count = rs.entries.length, cap = capacity(count);
   const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.textRect(editing) : undefined;
+  useTypeView({
+    editing, vpRef, stageRef, easeTo, setViewport,
+    at: () => {
+      const s = editing ? store.current.doc.get(editing) : undefined, box = editing ? store.current.textRect(editing) : undefined;
+      if (!s || !box) return null;
+      return s.kind === "frame" ? nameSpot(box, vpRef.current.zoom) : { box, px: textPx(isKnown(s) ? s : undefined) };
+    },
+  });
   // The editor belongs to the board it was opened on. There it stays until it is closed, also when its card is taken away meanwhile.
-  const cardOpen = cardEdit?.room === room && !readOnly ? cardEdit : null;
+  const cardOpen = cardEdit?.room === room ? cardEdit : null;
   const lastPlace = useRef<{ x: number; y: number; w: number }>({ x: 0, y: 0, w: 0 });
   const cardEditorPlace = () => {
     const stage = stageRef.current;
@@ -2388,12 +2422,21 @@ export function App() {
     near: (r) => store.current.seen(r).map((id) => ({ shape: store.current.doc.get(id), box: store.current.bounds(id) })),
     reveal: (r) => showBox(r), zoom: vp.zoom, palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), commit: (ops) => commit(ops), focus: () => canvasRef.current?.focus({ preventScroll: true }),
     put: (made, at, words) => { const n = store.current.doc.size; putDown(made, at, words); return store.current.doc.size > n; },
+    kv, wordsOf: (id) => { const { doc, tree } = store.current, text = (x: ShapeId): string => { const s = doc.get(x); return isBox(s) ? s.text?.trim() ?? "" : ""; }; return [id, ...(doc.get(id)?.kind === "frame" ? tree.children.get(id) ?? [] : [])].map(text).filter(Boolean).join("\n"); },
     boardName: (board) => (board === CANVAS_ROOM ? room && `${room.scope.label.project ?? room.scope.label.workspace} board` : teamBoards.find(board)?.title) || undefined,
   });
   thingsHere.current = things;
+  // Web pages on the board (pages/useBoardPages.tsx): a picture from afar, the working page once the person is at it.
+  const pages = useBoardPages({
+    kv: kv as PagesHost["kv"], board: room && roomBoard === copyBoard && rs.status !== "loading" ? boardKey(room) : null, shared: team, readOnly, hidden: nav.presenting || past.open || !!editing,
+    layout: () => store.current, doc: store.current.doc, vpRef, shownRef, stageRef, canvasRef, now: pagesNow, idle: () => mode.current.kind === "idle", invalidate, easeTo, setViewport, zoomAt,
+    setSelection, commit: (ops) => commit(ops), nextId, arrive, say: sayDone,
+    openBrowser: (url, title) => { try { const { params, ...view } = sourceView({ kind: "page", url, ...(title ? { title } : {}) }, mini.context); mini.ui.openView({ ...view, params }); } catch (e) { setToast(`That could not be opened: ${explain(e)}`); } },
+  });
+  pagesPainted.current = pages.painted;
   // Where a shape came from (shapeSource.ts, useShapeSources.tsx): one quiet button under the one selected shape opens it again.
   sources.current = useShapeSources({
-    kv, board: boardKey(room), shared: team, doc: store.current.doc, selection, taken: new Set([...studyHere.map((w) => w.shape), ...selection.filter(things.has)]), hidden: nav.presenting || past.open || !!editing,
+    kv, board: boardKey(room), shared: team, doc: store.current.doc, selection, taken: new Set([...studyHere.map((w) => w.shape), ...selection.filter(things.has), ...(pages.at ? [pages.at] : [])]), hidden: nav.presenting || past.open || !!editing,
     layer: sourcePinsRef, place: () => placePins(moved()), under: (id) => planTime.current?.under(id) ?? 0, commit: (ops) => commit(ops), say: sayDone,
     open: (from) => {
       const { params, ...view } = sourceView(from, mini.context);
@@ -2424,37 +2467,49 @@ export function App() {
   const putPictures = useRef<(files: readonly File[], at: { x: number; y: number }) => Promise<void>>(async () => {});
   putPictures.current = async (files, at) => {
     if (files.length > PICTURES_MAX) { setToast(`Canvas takes ${PICTURES_MAX} pictures at a time. Add them in parts.`); return; }
-    const target = pasteTarget(), made: { picture: SmallPicture; caption: string }[] = [];
+    const target = pasteTarget(), made: { picture: SmallPicture; caption: string }[] = [], missed: string[] = [];
     // One after another: a photo opened whole takes a lot of memory.
-    for (const f of files) { const picture = await smallPicture(f); if (picture) made.push({ picture, caption: pastedCaption(f.name) }); }
+    for (const f of files) { const picture = await smallPicture(f); if (picture) made.push({ picture, caption: pastedCaption(f.name) }); else missed.push(f.name); }
     if (!target?.()) return;
-    if (!made.length) { setToast(files.length === 1 ? "This picture could not be opened." : "These pictures could not be opened."); return; }
+    if (!made.length) { setToast(missedWords(missed, files.length)); return; }
     putDown(pictureCards(made), at, picturesWords(made.length));
-    if (made.length < files.length) setToast(`${files.length - made.length} of ${files.length} pictures could not be opened.`);
+    if (missed.length) setToast(missedWords(missed, files.length));
   };
   /** Links pasted or dropped. One address pasted with one shape of words picked that came from nowhere becomes where that shape came from. */
   const putLinks = (links: readonly Link[], at: { x: number; y: number }, onto: boolean): boolean => {
-    if (links.length > LINKS_MAX) { setToast(`Canvas takes ${LINKS_MAX} links at a time. Paste them in parts.`); return true; }
+    const most = pages.on ? PAGES_MAX : LINKS_MAX;
+    if (links.length > most) { setToast(`Canvas takes ${most} links at a time. Paste them in parts.`); return true; }
     const [link] = links, [id, more] = selRef.current, s = id && store.current.doc.get(id);
     if (onto && links.length === 1 && link && id && !more && s && isBox(s) && s.kind !== "frame" && s.text?.trim() && !thingOf(s, false) && !sources.current?.of(id) && !studyHere.some((w) => w.shape === id)) {
       const source = linkSource(link);
       if (source && commit([{ op: "update", id, patch: { source } }])) sayDone(`This now opens ${siteOf(link.url)}. Undo takes the link off.`, true);
       return true;
     }
-    return putDown(linkCards(links), at, linksWords(links.length));
+    if (!pages.on) return putDown(linkCards(links), at, linksWords(links.length));
+    pages.mine(links.flatMap((l) => { const from = linkSource(l); return from?.kind === "page" ? [from.url] : []; }));
+    const done = putDown(pageCards(links), at, pagesWords(links.length)), b = boundsOfAll(store.current, selRef.current), stage = stageRef.current, v = vpRef.current;
+    // All of them in sight, so the person sees what came.
+    if (b && stage?.clientWidth && !(b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + stage.clientWidth / v.zoom && b.y + b.h <= v.y + stage.clientHeight / v.zoom)) easeTo(viewToShow(b, stage.clientWidth, stage.clientHeight, v, ZOOM_MIN, 1));
+    return done;
   };
   // A project laid out on a board of the person's own, and what is new in it since (Labs: Projects; projectBoard.ts).
-  const projectOffer = useProjectBoard({
-    kv, board: copyBoard && room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting ? copyBoard : null,
-    layout: () => store.current, nextId, fits, commit: (ops) => commit(ops), say: sayEdit, lay: boards.lay, focus: () => canvasRef.current?.focus({ preventScroll: true }),
-    show: (ids) => {
+  const workBoardOpen = copyBoard && room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting ? copyBoard : null;
+  /** What was just added: selected, and in sight. */
+  const showAdded = (ids: ShapeId[]) => {
       for (const id of ids) arrive(id);
       setTool("select");
       setSelection(ids);
       const b = boundsOfAll(store.current, ids), s = stageRef.current, v = vpRef.current, w = s?.clientWidth ?? 0, hh = s?.clientHeight ?? 0;
       if (b && w && hh && !(b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + w / v.zoom && b.y + b.h <= v.y + hh / v.zoom)) easeTo(viewToShow(b, w, hh, v, ZOOM_MIN, ZOOM_MAX));
       canvasRef.current?.focus({ preventScroll: true });
-    },
+    };
+  const projectOffer = useProjectBoard({
+    mine: pages.mine, kv, board: workBoardOpen,
+    layout: () => store.current, nextId, fits, commit: (ops) => commit(ops), say: sayEdit, lay: boards.lay, focus: () => canvasRef.current?.focus({ preventScroll: true }), show: showAdded,
+  });
+  // The Agent's setups and work laid out as live cards, and what is new since (useWorkBoard.tsx).
+  const workOffer = useWorkBoard({
+    kv, board: workBoardOpen, doc: () => store.current.doc, nextId, fits, commit: (ops) => commit(ops), say: sayDone, lay: boards.lay, open: boards.open, focus: () => canvasRef.current?.focus({ preventScroll: true }), show: showAdded,
   });
   // Study from Reader: the map lands as a two-sided mind map to the right of what is on the board, one step of Undo, selected and
   // in view. Which node goes back to which page is kept on this device (studyArrival.ts), never on the board.
@@ -3333,13 +3388,18 @@ export function App() {
     on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, several: boards.several, asked: layAsked, shared: team && !ownBoard, readOnly,
     hidden: past.open || nav.presenting, layout: () => store.current, viewMiddle, nextId, commit: (ops) => commit(ops), land: showArrival, say: sayDone,
   });
+  // Open tabs, a site or a project laid out as pages in named rows (pages/useLayPages.tsx, Labs).
+  const layPages = useLayPages({
+    on: pages.on, kv, board: room && roomBoard === copyBoard && rs.status !== "loading" ? boardKey(room) : null, shared: team && !ownBoard, readOnly, hidden: past.open || nav.presenting, layout: () => store.current, viewMiddle, nextId, fits,
+    commit: (ops) => commit(ops), mine: pages.mine, land: showArrival, glide, lay: boards.lay, say: sayDone, focus: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
   // A frame or the board as a picture or slides in the workspace's files, and brought up to date later (useSaveToFiles.tsx, Labs).
   const saveFiles = useSaveToFiles({
     on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, layout: () => store.current, selection, frameName, target: readableCopyTarget, say: sayDone,
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
   });
   return (<>
-    <BoardView boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -3405,7 +3465,7 @@ export function App() {
       {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
-      cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
+      cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard} viewOnly={readOnly}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}
@@ -3420,7 +3480,7 @@ export function App() {
         : hint.quiet ? { arrival: `quiet:${hint.quiet}`, text: ALREADY_SHOWN } : null}
       asks={asks} boardSince={boardSince}
       sketchSince={sketchSince.shown && { frame: sketchSince.shown.frame, text: sketchSince.shown.text, onShow: showSince, onDismiss: () => { if (sketchSince.seen()) canvasRef.current?.focus({ preventScroll: true }); } }}
-      projectOffer={projectOffer}
+      projectOffer={projectOffer ?? workOffer}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void askAgent()} saveToNotes={writeUpNote}
       addToTask={mayWriteHere(mini) ? (what) => void addToTask(what) : undefined}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel, copyLook: () => void borrowKey("copy"), pasteLook: () => copiedLook.current ? () => void borrowKey("paste") : undefined }}

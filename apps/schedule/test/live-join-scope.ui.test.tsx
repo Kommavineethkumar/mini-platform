@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import type { ScheduleEvent } from "../src/model";
 
@@ -39,6 +39,10 @@ function joinButton(root: Element): HTMLButtonElement {
   if (!found) throw new Error("expected the Join in Mini button");
   return found;
 }
+
+// The meetings here run for ten minutes from now: close to midnight one would stand on two days of the Agenda, with a Join on each.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2024, 1, 5, 9, 30)); });
+afterEach(() => { vi.useRealTimers(); });
 
 it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence when the workspace will %s", async move => {
   fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();

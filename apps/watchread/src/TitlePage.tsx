@@ -1,10 +1,10 @@
 // One title: where the person is with it, the next step, how it was, and what is written down about it. Beside the list where there is
 // room (App.tsx), else in a sheet over it. A number and a note are kept as they are typed.
-import { Button, Chip, ChipGroup, IconButton, MenuItem, MenuSep, NumberField, Popover, Segmented, TextArea, useKeepFocus } from "@mini/kit";
+import { Button, Chip, ChipGroup, Icon, IconButton, MenuItem, MenuSep, NumberField, Popover, RollingFigures, Segmented, TextArea, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dateText, fullDate } from "./days";
 import { stepWord } from "./glances";
-import { KIND_WORD, LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
+import { KIND_WORD, LENGTH_WORD, linksIn, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
 import { type State, VERDICTS } from "./title";
 import { Tile } from "./Tile";
 import type { Dates, Details } from "./worker";
@@ -15,7 +15,7 @@ const SAVE_MS = 600;
 
 export interface TitlePageProps {
   row: Row; today: string;
-  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void;
+  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void;
   /** Kept without a word: what was typed is its own sign. */
   onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
 }
@@ -75,10 +75,14 @@ function stateText(r: Row, today: string): string {
   return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
 }
 
-export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onKeep }: TitlePageProps) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null);
+export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onKeep }: TitlePageProps) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
+  // Started, finished or put back: what is asked then drops in, what stands under it makes room, and the buttons trade places.
+  useMakesRoom(page, row.state === "finished" ? "verdict" : row.state === "underway" && row.kind !== "film" && row.kind !== "game" ? "place" : "", ":scope > :is(.wr-place, section)");
+  useListMotion(acts, [...(step ? ["step"] : []), ...(row.state === "waiting" ? ["start"] : []), row.state === "finished" ? "again" : "finished", "more"], { selector: ":scope > *" });
+  const links = linksIn(row.notes);
   const facts = [
     ["Told by", row.from], ["Where", row.where], ["By", row.by], ["Length", row.length && LENGTH_WORD[row.length]],
     ["Added", row.state !== "waiting" && dateText(row.added, today)], ["Started", row.state !== "waiting" && row.began && (row.at || row.state === "finished") && dateText(row.began, today)],
@@ -86,8 +90,8 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onKeep
   ].filter((f): f is [string, string] => !!f[1]);
   return (
     <div ref={page} class="wr-page">
-      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state">{stateText(row, today)}</p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p></div></div>
-      <div class="wr-acts">
+      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state"><RollingFigures text={stateText(row, today)} /></p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p></div></div>
+      <div ref={acts} class="wr-acts">
         {step && <Button kind="primary" onClick={() => onNext(row)}>{step}</Button>}
         {row.state === "waiting" && <Button kind="primary" onClick={() => onMove(row, "underway")}>Start</Button>}
         {row.state !== "finished" ? <Button kind={row.state === "underway" && !step ? "primary" : ""} icon="check" onClick={() => onMove(row, "finished")}>Finished</Button>
@@ -101,9 +105,11 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onKeep
         </section>
       )}
       <NotesBox key={`notes ${row.id}`} notes={row.notes ?? ""} onKeep={(notes) => onKeep(row, { notes })} />
+      {links.length > 0 && <ul class="wr-links">{links.map((l, i) => <li key={l.url}><a class="btn sm" href={l.url} target="_blank" rel="noopener noreferrer" title={l.url}><Icon name="popout" size={14} />{`Open ${l.site}${links.findIndex((x) => x.site === l.site) === i ? "" : ` (${i + 1})`}`}</a></li>)}</ul>}
       {facts.length > 0 && <dl class="wr-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => onEdit(row))}>Edit</MenuItem>
+        <MenuItem icon="copy" onClick={pick(() => onCopy(row))}>Copy to send to someone</MenuItem>
         {row.state === "underway" && row.kind === "series" && <MenuItem icon="right" onClick={pick(() => onNext(row, true))}>Next season</MenuItem>}
         {row.state === "underway" && <MenuItem icon="stop" onClick={pick(() => onMove(row, "finished", true))}>Stop halfway</MenuItem>}
         {row.state !== "waiting" && <><MenuItem icon="undo" onClick={pick(() => onMove(row, "waiting"))}>{`Back to “${STATE_WORD.waiting}”`}</MenuItem><MenuSep /></>}

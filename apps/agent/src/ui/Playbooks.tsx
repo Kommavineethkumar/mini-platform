@@ -8,6 +8,7 @@
 import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import "./playbooks.css";
+import { useKeepFocusNear } from "./keyFocus";
 import { useActedSettle, useRoom } from "./motion";
 import { useSlashFind } from "./slashFind";
 import type { Mini } from "@mini/sdk";
@@ -131,6 +132,8 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   // A playbook picked, and back to the list.
   const pageRef = useRef<HTMLDivElement>(null);
   useActedSettle(pageRef, picked?.id);
+  // Use and Back swap the whole page, and a shared revision's buttons take turns: the one that was pressed is gone after it.
+  useKeepFocusNear(pageRef);
   useEffect(() => {
     let live = true;
     setList(undefined);
@@ -1308,13 +1311,22 @@ function PinnedPortalRevisionStatus({ c, target, entry }: {
   </section>;
 }
 
+/** A finished run that can be saved as a playbook: the button, then the form in its place. */
+function CaptureSide({ c, run }: { c: PlaybookUi; run: Run }) {
+  const [capturing, setCapturing] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  // The button goes as the form comes, and so do the form's own (Remove input, Pin this action): the keyboard stays in here.
+  useKeepFocusNear(box);
+  return <section ref={box} class="run-side pb-side" aria-label="Playbook">{capturing ? <CapturePlaybook c={c} run={run} />
+    : <Button size="sm" icon="book" onClick={() => setCapturing(true)}>Save as playbook</Button>}</section>;
+}
+
 export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }) {
   const capturable = !run.playbook && run.status === "done" && !!run.plan && (run.plan.status === "approved" || run.plan.status === "executing" || run.plan.status === "completed");
   // Only a playbook run, or a run that could be saved as one, asks for the playbook actions: any other run loads nothing.
   const { ui: c, loadError, retry } = usePlaybookUi(host, !!run.playbook || capturable);
   const [review, setReview] = useState<PlaybookReview | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const [capturing, setCapturing] = useState(false);
   useEffect(() => {
     if (!run.playbook || !c) return;
     let live = true;
@@ -1326,9 +1338,7 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
     if (!capturable) return null;
     if (!c) return loadError ? <section class="run-side pb-side" aria-label="Playbook"><LoadFailed error={loadError} retry={retry} /></section> : null;
     if (!c.playbooks.canPublish()) return null;
-    return capturing
-      ? <section class="run-side pb-side" aria-label="Playbook"><CapturePlaybook c={c} run={run} /></section>
-      : <section class="run-side pb-side" aria-label="Playbook"><Button size="sm" icon="book" onClick={() => setCapturing(true)}>Save as playbook</Button></section>;
+    return <CaptureSide c={c} run={run} />;
   }
   const ref = run.playbook;
   return (

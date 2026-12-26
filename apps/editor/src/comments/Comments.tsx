@@ -49,7 +49,7 @@ function Writing({ desk, snap, kind, of, had, label, value, onInput, verb, busy,
       else if (e.key === "Escape" && onCancel && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onCancel(); }
     }}>
       <Mentioning desk={desk} snap={snap} value={value} onInput={onInput} onPick={(p) => desk.pick(kind, of, p)} to={desk.named(kind, of, value, had)}>
-        <TextArea ariaLabel={label} value={value} rows={rows} maxLength={MAX_TEXT} onInput={onInput} {...(placeholder ? { placeholder } : {})} {...(left < 200 ? { hint: `${count(Math.max(0, left), "letter")} left` } : {})} />
+        <TextArea ariaLabel={label} value={value} rows={rows} maxLength={MAX_TEXT} onInput={onInput} {...(placeholder ? { placeholder } : {})} />
       </Mentioning>
       {children}
       <div class="ed-cm-acts">
@@ -267,6 +267,23 @@ function NotSent({ list, desk, busy, after }: { list: Unsent[]; desk: Desk; busy
   );
 }
 
+/** Replies that were being written when their comment was deleted: to copy, or to put away. */
+function LeftReplies({ list, desk }: { list: Snap["left"]; desk: Desk }) {
+  if (!list.length) return null;
+  return (
+    <section class="ed-cm-left">
+      <h3>Not sent</h3>
+      <ul class="ed-cm-list">
+        {list.map((x) => <li key={x.of} class="ed-cm-kept ed-cm-unsent">
+          <p class="ed-cm-note">Your reply to a comment that was deleted.</p>
+          <p class="ed-cm-words">{x.text}</p>
+          <div class="ed-cm-acts"><Button size="sm" kind="ghost" onClick={() => desk.putAway(x.of)}>Put away</Button><Button size="sm" icon="copy" onClick={() => void copyText(x.text).then((ok) => desk.copied(ok))}>Copy</Button></div>
+        </li>)}
+      </ul>
+    </section>
+  );
+}
+
 export function CommentsPanel({ desk, compact, looks }: { desk: Desk; compact: boolean; /** Changes teammates should look at, at its top. */ looks: Looks | null }) {
   const snap = useSnap(desk), root = useRef<HTMLElement>(null), title = useRef<HTMLHeadingElement>(null), page = useRef<HTMLDivElement>(null);
   useOpened(root);
@@ -312,6 +329,7 @@ export function CommentsPanel({ desk, compact, looks }: { desk: Desk; compact: b
     </Banner>}
     <Composer desk={desk} snap={snap} />
     <NotSent list={snap.unsent} desk={desk} busy={snap.busy} after={stay} />
+    <LeftReplies list={snap.left} desk={desk} />
     {looks && !away && !snap.compose && <ChangesList looks={looks} onOpen={(c) => looks.open(c.id)} />}
     {away ? <section>
       <h3>{drawn(basename(away.path))}</h3>

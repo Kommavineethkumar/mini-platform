@@ -14,7 +14,7 @@ import { deepCopy } from "../copy";
 import type { KvStore } from "../types";
 import { KEY } from "./keys";
 import { memoryEnabled } from "./switch";
-import { dropParts, rollDigests, shadowed } from "./digest";
+import { dayLabel, dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { PASTE_HOLD, splitPaste } from "./importText";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
@@ -23,7 +23,7 @@ import { IMPORT_MAX_CHARS } from "./limits";
 import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
 import { foodNotes } from "./foods";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
-import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
+import { commitTree, diffHead, mergeLogs, isHistory, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
@@ -143,7 +143,8 @@ export class MemoryEngine {
   private odd = new WeakMap<Shard, unknown[]>();
   private migration: Promise<void> | undefined;
 
-  private tz: number;
+  /** Minutes east of UTC where the person is: the days a note shows are theirs. */
+  readonly tz: number;
 
   constructor(d: EngineDeps) {
     this.kv = d.kv;
@@ -240,13 +241,14 @@ export class MemoryEngine {
     await this.scrub(l, shard, flags, hist);
   }
 
-  /** A scope's commit history, or nothing when it has none or cannot be read just now (it is then left as it is). */
+  /** A scope's commit history, or nothing when it has none or cannot be read, now or at all (it is then left as it is). */
   private async loadHist(l: Loc): Promise<History | undefined> {
     const key = histKey(l);
     const store = this.storeOf(l);
     if (!key || !store) return undefined;
     try {
-      return readHistory(await store.get(key));
+      const raw = await store.get(key);
+      return raw === undefined || raw === null || isHistory(raw) ? readHistory(raw) : undefined;
     } catch {
       return undefined;
     }
@@ -1967,7 +1969,7 @@ export class MemoryEngine {
     for (const [label, list] of by) {
       lines.push(`## ${label}`, "");
       for (const i of list) {
-        const when = new Date(i.createdAt).toISOString().slice(0, 10);
+        const when = dayLabel(i.createdAt, this.tz);
         const flags = [i.type, i.status !== "active" ? i.status : "", i.pinned ? "pinned" : "", `${i.author === "person" ? "you added" : i.author === "import" ? "imported" : "learned by the agent"} ${when}`].filter(Boolean).join(", ");
         lines.push(`- ${i.type === "episode" ? `${i.text}${i.detail ? ` → ${i.detail}` : ""}` : i.text} _(${flags})_`);
       }

@@ -8,7 +8,7 @@
 // while it is in sight. Nothing is read while nobody can see it, or while there is no card.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { mini, type Kv } from "@mini/sdk";
 import type { CollabScope, Context } from "@mini/types";
 import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
 import type { PagesAnswer, RowsInto, TakenRow } from "@mini/types/pageDrop";
@@ -35,6 +35,8 @@ import type { Pt } from "./transform";
 import { canShowMore, useInsides } from "./useInsides";
 import { movedTo } from "./taskMove";
 import { useTaskMoves, type TaskMovesNow } from "./useTaskMoves";
+import { anyGoing } from "./workCards";
+import { useWorkCards } from "./useWorkCards";
 
 /** The Canvas app's own Labs switch (manifest setting `labsThings`): only an explicit `true` turns it on. */
 export const thingsLab = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsThings === true;
@@ -46,6 +48,8 @@ const CANVAS = "dev.mini.canvas";
 const ASK_MS = 5000;
 const NOT_ADDED = "That could not be added to this board.";
 const EACH_MS = 60_000;
+/** The Agent's own cards, while any of its work is going. */
+const WORK_MS = 4000;
 
 export interface ThingsHost {
   /** Whose board is open; none while there is none. */
@@ -80,6 +84,9 @@ export interface ThingsHost {
   /** What one of the team's boards is called, by the key a link to it has; undefined when that is not known here. */
   boardName?: (key: string) => string | undefined;
   say: (text: string, ok: boolean) => void;
+  /** The words of a shape, and of what a frame holds, for a card an arrow leads to. */
+  wordsOf: (id: ShapeId) => string;
+  kv: Kv | undefined;
 }
 
 export interface Things {
@@ -149,7 +156,7 @@ export function useThings(host: ThingsHost): Things {
       if (alive && now.current.at === at && found.get(thingKey(t))?.is === "known") take(at, found, actions, since);
     };
     const keep = (k: string, s: ThingState) => { changed.set(k, Date.now()); setKnown((was) => ({ ...was, states: new Map(was.states).set(k, s) })); };
-    const load = async (why: "new" | "back" | "minute"): Promise<void> => {
+    const load = async (why: "new" | "back" | "minute" | "work"): Promise<void> => {
       const { on, at, here, board, want } = now.current;
       if (!alive || !on || !here || !want.size || !onScreen()) return;
       const asked = last?.at === at ? last.asked : new Set<string>(), fresh = [...want.keys()].filter((k) => !asked.has(k));
@@ -157,8 +164,8 @@ export function useThings(host: ThingsHost): Things {
       if (busy) { if (why === "new") again = true; return; }
       busy = true;
       // A card just put down is asked about by itself; everything else waits for its minute.
-      const keys = why === "new" ? fresh : [...want.keys()];
-      if (why !== "new" || !asked.size) read = Date.now();
+      const keys = why === "new" ? fresh : why === "work" ? [...want].flatMap(([k, t]) => (t.kind === "work" || t.kind === "setup" ? [k] : [])) : [...want.keys()];
+      if (why === "back" || why === "minute" || !asked.size) read = Date.now();
       last = { at, asked: new Set([...asked, ...keys]) };
       const since = Date.now(), actions = await offered();
       const found = await readThings(keys.flatMap((k) => want.get(k) ?? []), { here, board, offered: actions, now: Date.now() });
@@ -187,6 +194,12 @@ export function useThings(host: ThingsHost): Things {
     return () => { off(); stop(); window.removeEventListener("focus", back); };
   }, [self, on]);
 
+  const working = useMemo(() => anyGoing(read.values()), [read]);
+  useEffect(() => {
+    if (!on || !working) return;
+    try { return (mini as Partial<typeof mini>).activeInterval?.(() => { void self.load("work"); }, WORK_MS, { resume: "always" }); } catch { return; /* not hosted yet */ }
+  }, [self, on, working]);
+
   const moves = useTaskMoves({
     at, board, state: (k) => read.get(k), keep: self.keep, again: self.one, open: (t) => show(t), say: (text, ok) => live.current.say(text, ok), focus: () => live.current.focus(),
   });
@@ -214,10 +227,13 @@ export function useThings(host: ThingsHost): Things {
     try { mini.shared.openItem({ app: t.app, key: t.id, ...(away && at && t.place ? { context: { account: at.account, ...(at.org ? { org: at.org } : {}), workspace: at.workspace, ...(t.place.project ? { project: t.place.project } : {}) } as Context } : {}) }); }
     catch { live.current.say(`${thingWords(t).appName} could not be opened.`, false); }
   };
+  const startBy = useRef<(t: Extract<Thing, { kind: "setup" }>) => void>(() => {});
   const show = (t: Thing) => {
     const { say } = live.current, state = stateOf(t), { word, app, appName } = thingWords(t);
     if (elsewhere(t)) { say(`This ${word.toLowerCase()} is from another ${here && whereFrom(t, here) === "project" ? "project" : "workspace"}. Open that one in Mini, then open it there.`, false); return; }
     if (off(t)) { say(`${appName} is off or not installed, so this ${word.toLowerCase()} can't be opened.`, false); return; }
+    // A setup has no page of its own: opening it is starting work by it.
+    if (t.kind === "setup" && state?.is === "known") { startBy.current(t); return; }
     if (t.kind === "item" && t.shared) { openShared(t, !!here && whereFrom(t, here) === "project"); return; }
     // What is gone cannot be opened: its app is, where it may be in a bin or under another name.
     if (state?.is === "gone") { try { mini.ui.openView({ app, view: "main", params: {} }); } catch { say(`${appName} could not be opened.`, false); } return; }
@@ -230,9 +246,26 @@ export function useThings(host: ThingsHost): Things {
   const open = (id: ShapeId): boolean => { const t = thingOf(live.current.doc.get(id), isShared); if (t) show(t); return !!t; };
 
   const only = host.selection.length === 1 ? host.selection[0] : undefined, picked = only === undefined ? undefined : cards.get(only);
+  /** Cards beside this one, clear of what is there: to its right, in two columns. */
+  const beside = (id: ShapeId, things: readonly Thing[], words: string): boolean => {
+    const { near, put, reveal } = live.current, r = [...near({ x: -1e7, y: -1e7, w: 2e7, h: 2e7 })].find((s) => s.shape === live.current.doc.get(id))?.box, made = thingCards(things, 2), columns = Math.min(2, things.length);
+    if (!r || !things.length) return false;
+    const gap = THING_CARD.apart, w = columns * (THING_CARD.w + gap) - gap, h = Math.max(...[...made.doc.values()].map((s) => (isBox(s) ? s.y + s.h : 0)));
+    const free = (x: number, y: number) => !placeTaken({ x, y, w, h }, near({ x: x - gap, y: y - gap, w: w + gap * 2, h: h + gap * 2 }));
+    let x = r.x + r.w + gap;
+    for (let i = 0; i < 200 && !free(x, r.y); i++) x += THING_CARD.w / 2;
+    if (!put(made, { x: x + w / 2, y: r.y + h / 2 }, words)) return false;
+    reveal({ x, y: r.y, w, h: h + gap });
+    return true;
+  };
+  const agent = useWorkCards({
+    doc: host.doc, picked: on && only !== undefined && picked && (picked.kind === "work" || picked.kind === "setup") && !elsewhere(picked) ? { id: only, thing: picked } : null, state: stateOf, again: () => { void self.load("work"); },
+    readOnly: host.readOnly, open: (t) => show(t), beside, wordsOf: host.wordsOf, kv: host.kv, say: (text, ok) => live.current.say(text, ok), focus: () => live.current.focus(),
+  });
+  startBy.current = (t) => agent.start(t, only ?? null);
   const into = picked ? opensIn(picked, acts) : null;
   // Which app reads a table or a PDF here is not known until Mini was asked, and then the button does not name one.
-  const label = !picked || off(picked) ? null : stateOf(picked)?.is === "gone" ? `Open ${thingWords(picked).appName}` : into ? `Open in ${into}` : "Open";
+  const label = !picked || off(picked) || (picked.kind === "setup" && stateOf(picked)?.is === "known") ? null : stateOf(picked)?.is === "gone" ? `Open ${thingWords(picked).appName}` : into ? `Open in ${into}` : "Open";
   const icon = picked ? thingIcon(picked) : "";
 
   // How much of it the card shows: a good size for what it holds, or the usual one again, each one step of Undo.
@@ -340,17 +373,18 @@ export function useThings(host: ThingsHost): Things {
     return commands.register({ id: "thing.add", label: "Add from your apps…", keywords: ["task", "note", "event", "file", "board", "notes", "schedule", "files", "card", "insert"], enabled: (c: CommandContext) => !c.presenting && needsEditable(c), run: () => act.current.start() });
   }, [on]);
 
-  const ways: Way[] = only === undefined || !picked || !label ? [] : [
+  const ways: Way[] = only === undefined || !picked || (!label && !agent.ways.length) ? [] : [
+    ...agent.ways,
     ...(column && picked ? [{ key: "state", label: column, name: `${column}: move ${picked.title} to another column`, menu: "Move to another column", rank: 1, choices: columns }] : []),
-    { key: "open", label, name: `${label}: ${picked.title}`, icon, rank: 0, press: () => { open(only); } },
-    ...(sizeLabel ? [{ key: "size", label: sizeLabel, name: `${sizeLabel} of ${picked.title}`, rank: 2, press: () => { void resize(only); } }] : []),
+    ...(label ? [{ key: "open", label, name: `${label}: ${picked.title}`, icon, rank: agent.ways.length ? 4 : 0, press: () => { open(only); } }] : []),
+    ...(sizeLabel ? [{ key: "size", label: sizeLabel, name: `${sizeLabel} of ${picked.title}`, rank: agent.ways.length ? 6 : 2, press: () => { void resize(only); } }] : []),
   ];
   return {
     has: (id) => cards.has(id),
     name: (id) => { const t = cards.get(id); return t ? thingName(t, stateOf(t), 120) : null; },
     open,
     row: only !== undefined && label ? { label, icon, run: () => { open(only); } } : null,
-    rows: [...(columns.length ? [{ label: "Move to…", icon: "columns", run: () => {}, choices: columns }] : []), ...(only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [])],
+    rows: [...agent.rows, ...(columns.length ? [{ label: "Move to…", icon: "columns", run: () => {}, choices: columns }] : []), ...(only !== undefined && sizeLabel ? [{ label: sizeLabel, icon: sizeLabel === "Show more" ? "plus" : "minus", run: () => { void resize(only); } }] : [])],
     notice: moves.notice,
     add: canAdd ? start : null,
     rowsInto: on && here ? rowsWanted(isShared) : null,
@@ -358,7 +392,7 @@ export function useThings(host: ThingsHost): Things {
     sent: (t) => (on && here && !isShared ? { ...t, place: here } : null),
     node: only !== undefined && picked && ways.length && !host.hidden && !elsewhere(picked)
       ? <ThingWays shape={only} ways={ways} room={isBox(shape) ? shape.w * host.zoom : 0} layer={host.layer} place={host.place} /> : null,
-    picker: adding && canAdd && here ? <ThingPicker key={at} at={{ here, board }} shared={isShared} why={SHARED_WHY} add={put} onClose={() => setAdding(false)} /> : null,
+    picker: agent.node ?? (adding && canAdd && here ? <ThingPicker key={at} at={{ here, board }} shared={isShared} why={SHARED_WHY} add={put} onClose={() => setAdding(false)} /> : null),
   };
 }
 

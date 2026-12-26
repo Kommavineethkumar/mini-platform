@@ -13,6 +13,13 @@ export function readCities(kept: unknown): City[] {
   return kept.flatMap((c: Partial<City> | null) => (c && typeof c.zone === "string" && c.zone && typeof c.label === "string" && c.label ? [{ zone: c.zone, label: c.label }] : [])).slice(0, MAX_CITIES);
 }
 
+/** What to store in place of `kept`. A city in it that cannot be read stays; a list that cannot be is never written over. */
+export function citiesOver(kept: unknown, cities: readonly City[]): unknown[] {
+  if (kept === undefined || kept === null) return [...cities];
+  if (!Array.isArray(kept)) throw coded("conflict", "The cities of your World clock could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back.");
+  return [...cities, ...kept.filter((c) => c !== null && !readCities([c]).length)];
+}
+
 /** What was typed, as a city. "Time in Tokyo" and "Tokyo, Japan" are Tokyo too. */
 export function cityOf(typed: string): City {
   const line = typed.replace(/\s+/g, " ").trim().replace(/^(?:the )?time in /i, "");

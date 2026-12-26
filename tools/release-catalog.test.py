@@ -44,12 +44,28 @@ class ReleaseTest(unittest.TestCase):
                "size": archive.stat().st_size, "sha256": sha256(archive.read_bytes()).hexdigest()}
         path.write_text(json.dumps([row]))
 
-    def cli(self, *args):
-        return subprocess.run([sys.executable, str(TOOL), "--published", str(self.old), "--candidate", str(self.new), *args],
-                              capture_output=True, text=True, check=False)
+    def cli(self, *args, subprocess_cli=False):
+        argv = ["--published", str(self.old), "--candidate", str(self.new), *args]
+        if subprocess_cli:
+            return subprocess.run([sys.executable, str(TOOL), *argv], capture_output=True, text=True, check=False)
+        out, err = io.StringIO(), io.StringIO()
+        code = 0
+        with patch.object(sys, "argv", [str(TOOL), *argv]), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                GATE["main"]()
+            except SystemExit as exc:
+                if isinstance(exc.code, int):
+                    code = exc.code
+                elif exc.code is not None:
+                    code = 1
+                    err.write(f"{exc.code}\n")
+            except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
+                code = 1
+                err.write(f"Release check failed. {error}\n")
+        return subprocess.CompletedProcess([str(TOOL), *argv], code, out.getvalue(), err.getvalue())
 
     def test_real_archive_and_catalog(self):
-        result = self.cli("--browser-only")
+        result = self.cli("--browser-only", subprocess_cli=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1.6.0 -> 1.6.1", result.stdout)
 

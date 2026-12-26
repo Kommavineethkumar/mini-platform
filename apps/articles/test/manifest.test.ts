@@ -4,7 +4,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
 import { launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import manifest from "../manifest.json";
 import { NEW_DAYS } from "../src/core/cadence";
 import { KEYS, LIMITS } from "../src/core/types";
@@ -129,6 +129,9 @@ describe("in Mini's launcher", () => {
     expect(JSON.stringify([manifest.launcher.commands.map((c) => [c.title, c.subtitle]), manifest.widgets, manifest.description, manifest.capabilities, manifest.intents])).not.toMatch(/\b(?:RSS|feeds?|atom|OPML|unread|cache)\b/i);
   });
   it("shows new posts by site, each of which opens", async () => {
+    // At noon: how often a site posts is counted by calendar day, and soon after midnight its last day has hardly begun.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 24, 12) });
+    onTestFinished(() => { vi.useRealTimers(); });
     const f = await setUp();
     const s = checked(await f.worker["articles.launcher.new.v1"]({}, f.ctx));
     expect(s.sections?.map((x) => x.title)).toEqual(["slow · About twice a month", "middle · About twice a week", "busy · About 20 a day"]);

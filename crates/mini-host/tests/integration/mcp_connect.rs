@@ -93,14 +93,14 @@ fn pkg(dir: &Path, id: &str, manifest: &Value) -> PathBuf {
     out
 }
 
-struct T {
-    dir: tempfile::TempDir,
-    host: RunningHost,
-    shell: String,
+pub(super) struct T {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) host: RunningHost,
+    pub(super) shell: String,
 }
 
 impl T {
-    async fn start() -> T {
+    pub(super) async fn start() -> T {
         let dir = tempfile::tempdir().unwrap();
         let host = HostBuilder::new(dir.path().join("profile"))
             .memory_keystore()
@@ -119,13 +119,13 @@ impl T {
             dir,
         }
     }
-    async fn go(&self, m: &str, p: &str, tok: &str, body: Option<Value>) -> (u16, Value) {
+    pub(super) async fn go(&self, m: &str, p: &str, tok: &str, body: Option<Value>) -> (u16, Value) {
         call(m, format!("{}{p}", self.host.url()), tok, body).await
     }
-    async fn sh(&self, m: &str, p: &str, body: Option<Value>) -> (u16, Value) {
+    pub(super) async fn sh(&self, m: &str, p: &str, body: Option<Value>) -> (u16, Value) {
         self.go(m, p, &self.shell, body).await
     }
-    async fn cap(&self, tok: &str, op: &str, body: Value) -> (u16, Value) {
+    pub(super) async fn cap(&self, tok: &str, op: &str, body: Value) -> (u16, Value) {
         self.go(
             "POST",
             &format!("/api/v1/cap/actions.invoke/{op}"),
@@ -134,7 +134,7 @@ impl T {
         )
         .await
     }
-    async fn agent(&self) -> String {
+    pub(super) async fn agent(&self) -> String {
         let manifest = json!({
             "schema": "mini.app/v1", "id": "dev.test.agent", "name": "Agent", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
             "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
@@ -169,7 +169,7 @@ impl T {
         tok["token"].as_str().unwrap().to_string()
     }
     /// The action ids a `list` call returns.
-    async fn listed(&self, agent: &str, args: Value) -> Vec<String> {
+    pub(super) async fn listed(&self, agent: &str, args: Value) -> Vec<String> {
         let (st, r) = self.cap(agent, "list", args).await;
         assert_eq!(st, 200, "{r}");
         let actions = r["actions"]
@@ -392,12 +392,12 @@ async fn refusing_starts_nothing_and_a_turned_off_server_has_no_connect_action()
 // ---------------------------------------------------------------- what a source says, and what the person agreed to
 
 impl T {
-    async fn add(&self, body: Value) -> Value {
+    pub(super) async fn add(&self, body: Value) -> Value {
         let (st, s) = self.sh("PUT", "/api/v1/mcp/servers/fake", Some(body)).await;
         assert_eq!(st, 200, "{s}");
         s
     }
-    async fn press_start(&self) -> Value {
+    pub(super) async fn press_start(&self) -> Value {
         let (st, s) = self.sh("POST", "/api/v1/mcp/servers/fake/start", None).await;
         assert_eq!(st, 200, "{s}");
         s
@@ -407,10 +407,10 @@ impl T {
         assert_eq!(st, 200, "{s}");
         self.press_start().await
     }
-    async fn agent_calls(&self, agent: &str, action: &str, input: Value) -> Value {
+    pub(super) async fn agent_calls(&self, agent: &str, action: &str, input: Value) -> Value {
         self.cap(agent, "invoke", json!({ "action": action, "input": input, "task": "run_1" })).await.1
     }
-    async fn person_calls(&self, action: &str, input: Value) -> (u16, Value) {
+    pub(super) async fn person_calls(&self, action: &str, input: Value) -> (u16, Value) {
         self.sh("POST", "/api/v1/actions/invoke", Some(json!({ "action": action, "input": input }))).await
     }
 }
@@ -419,7 +419,7 @@ fn tool<'a>(server: &'a Value, name: &str) -> &'a Value {
     server["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("no {name} in {server}"))
 }
 
-fn said(r: &Value) -> &str {
+pub(super) fn said(r: &Value) -> &str {
     r["output"]["text"].as_str().unwrap_or_default()
 }
 
@@ -549,14 +549,14 @@ async fn programs_of_every_protocol_version_are_understood() {
     t.host.stop().await.unwrap();
 }
 
-struct Web(std::process::Child, String);
+pub(super) struct Web(std::process::Child, pub(super) String);
 impl Drop for Web {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
-fn web(args: &[&str]) -> Web {
+pub(super) fn web(args: &[&str]) -> Web {
     use std::io::BufRead;
     let mut c = std::process::Command::new("python3").arg(fixture()).args(["--http", "0"]).args(args).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
@@ -584,11 +584,14 @@ async fn web_addresses_of_both_protocols_answer_and_a_key_goes_to_the_vault() {
         }
         t.sh("DELETE", "/api/v1/mcp/servers/fake", None).await;
     }
-    // A refused key is a refusal, not an older server.
+    // A refusal is not taken for an older server: with a key it is the key's, without one the person has to sign in.
     let w = web(&["--era", "modern", "--key", "other-key-1"]);
-    t.add(json!({ "url": w.1 })).await;
+    t.add(json!({ "url": w.1, "headers": { "Authorization": "Bearer nope" } })).await;
     let (st, r) = t.sh("POST", "/api/v1/mcp/servers/fake/start", None).await;
     assert!(st >= 400 && r["error"]["message"].as_str().unwrap().contains("HTTP 401"), "{r}");
+    t.add(json!({ "url": w.1 })).await;
+    let (st, r) = t.sh("POST", "/api/v1/mcp/servers/fake/start", None).await;
+    assert!(st >= 400 && r["error"]["detail"]["reason"] == "needs_sign_in", "{r}");
     let (_, items) = t.sh("GET", "/api/v1/vault/items", None).await;
     assert_eq!(items.as_array().map(Vec::len), Some(2), "one for each key, named after what it is for: {items}");
     assert!(items.to_string().contains("fake: Authorization") && !items.to_string().contains("k-12345678"));

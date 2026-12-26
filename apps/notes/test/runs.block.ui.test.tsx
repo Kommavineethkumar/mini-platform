@@ -458,6 +458,41 @@ describe("a recipe note's schedule", () => {
     expect(button("Schedule…")).toBeTruthy();
   });
 
+  it("the keyboard goes on to what a press led to, never to the page, as its own button leaves", async () => {
+    let answer: (v: ScheduleOutcome) => void = () => {};
+    const client = fake({ schedule: () => new Promise<ScheduleOutcome>((r) => { answer = r; }) });
+    const push = async (name: string) => { button(name)?.focus(); await click(button(name)); };
+    const at = () => document.activeElement as HTMLElement;
+    await mount({ client, text: TEXT });
+    // Run asks first: the question gets the keyboard, not its "Run it too" (a held Enter would press that).
+    await push("Run");
+    expect(at().className).toBe("run-ask");
+    await push("Cancel");
+    expect(at()).toBe(button("Run"));
+
+    await push("Schedule…");
+    expect(at().closest(".run-sched-form")).toBeTruthy();
+    expect(at().tagName).toBe("SELECT");
+    // The engine says no: back on the button that was pressed.
+    await push("Schedule");
+    at().blur(); // a browser takes the keyboard from a button that turns off
+    await act(async () => { answer({ ok: false, reason: "invalid", message: "Recipes said no" } as ScheduleOutcome); });
+    await tick();
+    expect(at()).toBe(button("Schedule"));
+    await push("Schedule");
+    await act(async () => { answer({ ok: true, schedule: view() }); });
+    await tick();
+    expect(at()).toBe(button("Change"));
+    await push("Change");
+    expect(at().tagName).toBe("SELECT");
+    await push("Cancel");
+    expect(at()).toBe(button("Change"));
+    await push("Stop schedule");
+    await act(async () => { answer({ ok: true, schedule: null }); });
+    await tick();
+    expect(at()).toBe(button("Schedule…"));
+  });
+
   it("an edited note says the schedule still runs the copy, and offers Update schedule", async () => {
     const client = fake({ history: async () => ({ runs: [], schedule: view({ digest: definitionDigest("an older text") }) }) });
     await mount({ client, text: TEXT });

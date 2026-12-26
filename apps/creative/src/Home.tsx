@@ -51,6 +51,7 @@ export function startFailedWhy(e: unknown): string | null {
   if (!(e instanceof MiniApiError)) return offline ? "You seem to be offline." : null;
   if (e.code === "network_error" || offline) return "You seem to be offline.";
   if (e.code === "forbidden" || e.code === "unauthenticated" || e.status === 401 || e.status === 403) return "You do not have access to start a session here.";
+  if ((e.detail as { lock?: unknown } | undefined)?.lock !== undefined) return "Mini is locked. Unlock it first.";
   if (e.status === 410 || e.status === 413) return "This list cannot take new sessions any more.";
   return null;
 }
@@ -231,8 +232,10 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
-  row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
+function SessionRow({ row, flip, own, on, now, arrive, readOnly, marks, remembered, unfinished, waiting, remix, gone, onOpen, onForget, onRename, onDuplicate, onTakeShape }: {
+  row: Listed; flip: string; on: boolean;
+  /** This person started it, on this device or another. */
+  own: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** Changes when that has been read again. */
@@ -322,8 +325,8 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         {mark}
         <span class="session-title">
           <span class="t">{shortLinks(row.title)}</span>
-          {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
-          {isFresh(row, now) && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
+          {/* A session somebody started in the last few minutes says so, so a newcomer to the list stands out. One's own is no news. */}
+          {isFresh(row, now) && !own && <span class="new-mark fresh-mark" title={`Started by ${row.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
@@ -854,7 +857,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
-            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
+            <SessionRow key={row.session} row={row} flip={flipFor(row.session)} own={row.by.id === (room?.scope.self ?? ME).id} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
               marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} onTakeShape={carryOn ? takeShape : undefined} />
           ))}
         </ul>

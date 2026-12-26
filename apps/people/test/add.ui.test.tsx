@@ -111,3 +111,21 @@ it("keeps the words in the box when the card cannot be saved", async () => {
   expect(field(BOX).value).toBe("Asha Rao");
   expect(button("Save").disabled).toBe(false);
 });
+
+it("puts the keyboard in the box of an address that was just added", async () => {
+  const a = person("Asha Rao");
+  await mount(App, [a], { left: { person: a.id, top: 0 } });
+  await press("Edit");
+  await press("Add an address");
+  expect(document.activeElement).toBe(root.querySelector('[data-group="addresses"] textarea'));
+});
+
+it("says that someone is here already in a line that was there before", async () => {
+  await mount(App, [person("Asha Rao", { emails: [{ value: "asha@example.com" }] })]);
+  await press("Add someone");
+  const said = root.querySelector('.pp-add-foot [role="status"]');
+  expect(said?.textContent).toBe("");
+  await type(BOX, "Asha Rao, asha@example.com, +91 98400 12345");
+  await flush(200);
+  expect(said?.textContent).toBe("Asha Rao is here already. This has something new.");
+});

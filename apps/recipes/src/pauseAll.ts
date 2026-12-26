@@ -3,6 +3,7 @@
 // a routine is touched. So turning back on brings back exactly the ones that were on, an off one stays off, and what a routine
 // may do, or asks before doing, is what it was. A pause until a day ends when the clock says so, whether Mini was open then or
 // not. A time that came during the pause is not run afterwards, however late the host gets to it. Pure: no DOM, no storage.
+import { sayDate } from "@mini/sdk/days";
 import { saidAt } from "./saidClock";
 import { DAY_NAMES, MONTH_NAMES, dayWords } from "./calendar";
 import { type Creator, type PausedNow, type Routine, type RoutinesWidget, type RunRecord, effectiveZone, localParts, prevRun, validZone, zonedParts } from "./core";
@@ -79,7 +80,7 @@ export function pauseChoices(c: Clock, now: number): PauseChoice[] {
 export function untilWords(until: number, c: Clock, now: number): string {
   const p = partsOf(c, until), today = partsOf(c, now);
   const days = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000);
-  const day = days === 0 ? "today" : days === 1 ? "tomorrow" : `${DAY_NAMES[p.wd]} ${p.d} ${MONTH_NAMES[p.m - 1]}${p.y !== today.y && days > 180 ? ` ${p.y}` : ""}`;
+  const day = days === 0 ? "today" : days === 1 ? "tomorrow" : sayDate(p.d, MONTH_NAMES[p.m - 1] ?? "", p.y !== today.y && days > 180 ? p.y : undefined, DAY_NAMES[p.wd]);
   // The clocks may have no midnight on that day, so its first moment is what counts, not 00:00.
   const startOfDay = dayStart(c, until, 0) === until;
   return startOfDay && days > 0 ? day : `${day} at ${saidAt(`${String(p.h).padStart(2, "0")}:${String(p.min).padStart(2, "0")}`)}`;

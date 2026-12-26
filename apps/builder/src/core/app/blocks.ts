@@ -230,6 +230,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   })));
   if (!first) return;
   let d = null, skip = false;
+  const hush = (e) => e.preventDefault();
   const stop = (drop) => {
     const was = d;
     d = null;
@@ -247,6 +248,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     if (!li || !s.can || e.button || e.pointerType === "touch" || e.target.closest("select")) return;
     const b = li.getBoundingClientRect();
     d = { li, id: li.getAttribute("data-id"), x: e.clientX, y: e.clientY, left: b.left, top: b.top, width: b.width };
+    document.addEventListener("selectstart", hush, true);
+    document.addEventListener("pointerup", () => document.removeEventListener("selectstart", hush, true), { once: true, capture: true });
   });
   el.addEventListener("pointermove", (e) => {
     if (!d) return;

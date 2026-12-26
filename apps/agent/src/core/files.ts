@@ -33,6 +33,11 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
     const bytes = typeof out.bytes === "number" && Number.isSafeInteger(out.bytes) && out.bytes >= 0 ? out.bytes : undefined;
     return { action: action.id, app: action.appId, path, title: pathName(path) || path, ...(bytes !== undefined ? { bytes } : {}), existed: existed !== false, at };
   }
+  // Always a new file: a taken name got a number.
+  if (action.id === "tables.make.v1") {
+    const path = str(out.path);
+    return path ? { action: action.id, app: action.appId, path, title: pathName(path) || path, existed: false, at } : undefined;
+  }
   const m = /^(.+)\.create\.v1$/.exec(action.id);
   if (!m) return undefined;
   const nested = isRecord(out.note) ? out.note : isRecord(out.item) ? out.item : undefined;

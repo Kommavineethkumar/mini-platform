@@ -197,6 +197,16 @@ it("knows a database by its first bytes, leaves other files alone, and says when
   expect(root.querySelector(".db-view")).toBeNull();
 });
 
+it("with many tables, a search that finds none is read out", async () => {
+  const many = Array.from({ length: 13 }, (_, i) => ({ ...must(TABLES[0]), name: `table_${i}` }));
+  mocks.db.tables.mockImplementation(async () => ({ stamp: String(mtime), size: 4096, wal: false, more: false, tables: many }));
+  await start(); await open("shop.db");
+  await until(() => expect(root.querySelector('input[aria-label="Find a table"]')).not.toBeNull());
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find a table"]')), said = field.closest(".db-t-find")?.parentElement?.querySelector('.sr-only[role="status"]');
+  await act(async () => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(said?.textContent).toBe("No table is called that.");
+});
+
 it("styles nothing that the kit's dialogs are made of", async () => {
   const { readFileSync } = await import("node:fs"), { resolve } = await import("node:path");
   expect(readFileSync(resolve(__dirname, "../../src/database/database.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/\.(?:db|dh|df|mini-[\w-]+)(?![-\w])/);

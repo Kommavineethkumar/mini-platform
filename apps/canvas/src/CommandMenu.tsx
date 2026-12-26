@@ -10,6 +10,8 @@ export interface CommandMenuProps<C> {
   commands: readonly Command<C>[];
   /** Ids of the commands used last, newest first. */
   recents: readonly string[];
+  /** Ids of those that are about what is selected: they come before the rest. */
+  about?: ReadonlySet<string>;
   /** The person chose this one. The owner closes the menu and runs it. */
   onRun: (command: Command<C>) => void;
   onClose: () => void;
@@ -20,7 +22,7 @@ export function hintText(shortcut: string): string {
   try { return formatShortcut(shortcut) || shortcut; } catch { return shortcut; }
 }
 
-export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMenuProps<C>) {
+export function CommandMenu<C>({ commands, recents, about, onRun, onClose }: CommandMenuProps<C>) {
   const [search, setSearch] = useState({ text: "" });
   const latestSearch = useRef(search);
   const query = search.text;
@@ -31,7 +33,7 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
     setSearch(next);
     setActiveId(null);
   };
-  const rows: MenuRow<C>[] = useMemo(() => menuRows(commands, query, recents), [commands, query, recents]);
+  const rows: MenuRow<C>[] = useMemo(() => menuRows(commands, query, recents, about), [commands, query, recents, about]);
   const list = useRef<HTMLDivElement>(null);
   // A live board update can remove a highlighted command. Leave nothing active rather than running another command.
   const current = activeId === null ? (rows.length ? 0 : -1) : rows.findIndex(({ command }) => command.id === activeId);
@@ -60,8 +62,6 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
     else if (e.key === "End" && n) { e.preventDefault(); select(n - 1); }
     else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(current); }
   };
-  const firstOther = rows.findIndex((r) => !r.recent);
-  const grouped = !query.trim() && rows.some((r) => r.recent);
 
   return (
     <Dialog label="Command menu" width={520} onClose={onClose} class="canvas-cmd">
@@ -77,7 +77,7 @@ export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMen
         {rows.map((row, i) => (
           <div
             key={row.command.id} id={rowId(i)} role="option" tabIndex={-1} aria-selected={i === current ? "true" : "false"}
-            class="canvas-cmd-row" data-first-other={grouped && i === firstOther ? "" : undefined}
+            class="canvas-cmd-row" data-first-other={row.starts ? "" : undefined}
             // The field keeps focus: a press on a row must not take it. Should a row be focused all the same, Enter and Space run it.
             onMouseDown={(e) => e.preventDefault()} onMouseMove={() => { if (i !== current) select(i); }} onClick={() => run(i)}
             onKeyDown={(e) => {

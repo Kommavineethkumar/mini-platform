@@ -100,6 +100,8 @@ export class WholeMini extends World {
 
   /** An action as the agent, outside a run and a minute later than the last. */
   asAgent(action: string, input: Obj = {}): Promise<unknown> { this.clock += 60_000; return this.app(action, input); }
+  /** An action as the person, a minute later than the last. */
+  asPerson(action: string, input: Obj = {}): Promise<unknown> { this.clock += 60_000; return this.see(action, input); }
 
   /** The apps, besides the Agent, that the run called. */
   get apps(): string[] {

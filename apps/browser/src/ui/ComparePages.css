@@ -53,5 +53,5 @@
 .cmp-kept { list-style: none; margin: 0; padding: 0; }
 .cmp-kept li { display: flex; align-items: center; gap: var(--sp-1); }
 .cmp-kept .cmp-press { flex: 1; min-width: 0; }
-@container page (max-width: 420px) { .cmp-head { padding-inline: var(--sp-3); } .cmp-hint { padding-inline: var(--sp-3); } .cmp-c { min-width: 176px; } }
+@container page (max-width: 32.31em) { .cmp-head { padding-inline: var(--sp-3); } .cmp-hint { padding-inline: var(--sp-3); } .cmp-c { min-width: 176px; } }
 @media (forced-colors: active) { .cmp-was::before { background: Highlight; } }

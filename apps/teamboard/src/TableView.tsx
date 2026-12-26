@@ -1,12 +1,13 @@
 import { useMemo, useRef } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { assigneeName, dueInfo, labelKind } from "./core";
+import { assigneeName, dueInfo } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
 import { useDrawn, useSameProps } from "./drawn";
+import { useViewPlace } from "@mini/kit/src/viewPlace";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
-import { AssigneeMark, BlockedPill, NoMatches, RiskPills } from "./parts";
+import { AssigneeMark, BlockedPill, LabelPill, NoMatches, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
 import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
@@ -48,6 +49,7 @@ export function TableView(p: {
   const body = useRef<HTMLTableSectionElement>(null);
   useListMotion(body, rows.map((t) => t.id), { view: p.view });
   const wrap = useRef<HTMLDivElement>(null);
+  useViewPlace(wrap, p.view ?? "", p.filtered);
   // A long table draws a part of itself.
   const drawn = useDrawn(rows, { scroller: wrap, guessPx: 38, keep: p.selected, itemOf: (el) => el.closest<HTMLElement>("tr[data-flip-key]")?.dataset.flipKey });
   const same = useSameProps(p);
@@ -109,7 +111,7 @@ export function TableView(p: {
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
                     <StepsBadge task={t} />
-                    {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
+                    {labels.map((l) => <LabelPill key={l} label={l} />)}
                     <NewMark taskId={t.id} alone />
                     <FollowMark taskId={t.id} /><WaitingMark taskId={t.id} />
                     {showMs && milestone && <span class="t-ms tv-ms-in" title={`Milestone: ${milestone}`}><Icon name="flag" size={12} /><span class="ell">{milestone}</span></span>}
@@ -143,7 +145,7 @@ export function TableView(p: {
           {drawn.gap > 0 && !drawn.foot && gap}
         </tbody>
       </table>
-      {rows.length === 0 && (p.filtered && p.total > 0 ? p.noMatches ?? <NoMatches /> : <EmptyPanel size="compact" icon={null} title="No tasks yet." />)}
+      {rows.length === 0 && (p.filtered && p.total > 0 ? p.noMatches ?? <NoMatches /> : <EmptyPanel size="compact" icon={null} title="No tasks yet" />)}
     </div>
   );
 }

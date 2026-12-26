@@ -19,8 +19,8 @@ const show = (convs: Partial<UiState["convs"][number]>[]) => {
   return act(() => render(<ConvList c={c} s={s} />, root));
 };
 /** Each heading with the titles under it, as read down the list. */
-const read = () => [...root.querySelectorAll(".list-head, .conv-open .t")].map((n) => (n.classList.contains("list-head") ? `# ${n.textContent}` : n.textContent));
-const status = (title: string) => root.querySelector(`.conv-open:has([title="${title}"]) .status`);
+const read = () => [...root.querySelectorAll(".list-head, .conv-open .t")].map((n) => (n.classList.contains("list-head") ? `# ${n.querySelector(".mini-sh-t")?.textContent}` : n.textContent));
+const status = (title: string) => [...root.querySelectorAll(".conv-open")].find((b) => b.querySelector(".t")?.textContent === title)?.querySelector(".status");
 
 it("puts chats under days in words, counted by the calendar", () => {
   const now = noon();
@@ -48,9 +48,9 @@ it("lists a chat that waits on the person first, however old, and once", async (
   expect(status("Trip")?.className).not.toContain("visually-hidden");
 });
 
-it("keeps a project's chats under its name", async () => {
+it("keeps a project's chats under its name, after the day it was last used", async () => {
   await show([{ id: "a", title: "Plan", updatedAt: noon(), project: "Garden" }, { id: "b", title: "Trip", updatedAt: noon() }]);
-  expect(read()).toEqual(["# Garden", "Plan", "# Today", "Trip"]);
+  expect(read()).toEqual(["# Today", "Trip", "# Garden", "Plan"]);
 });
 
 it("says in a word that a chat failed, with one mark and not two", async () => {
@@ -66,4 +66,12 @@ it("names the weekday for the night before last, not Yesterday", async () => {
   await show([{ id: "a", title: "Trip", updatedAt: new Date(2026, 11, 22, 23).getTime() }]);
   expect(read()).toEqual(["# Last 7 days", "Trip"]);
   expect(status("Trip")?.textContent).toBe(new Date(2026, 11, 22).toLocaleDateString(undefined, { weekday: "long" }));
+});
+
+it("gives a chat of an earlier year its year, so it is not taken for last month's", async () => {
+  const last = new Date(new Date().getFullYear() - 1, 0, 19, 12).getTime();
+  await show([{ id: "a", title: "Trip", updatedAt: last }]);
+  const said = status("Trip")?.querySelector("span");
+  expect(said?.textContent).toBe(new Date(last).toLocaleDateString(undefined, { month: "short", year: "numeric" }));
+  expect(said?.title).toBe(new Date(last).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
 });

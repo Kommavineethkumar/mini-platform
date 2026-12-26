@@ -10,6 +10,7 @@
     "src/pageFocus.ts",
     "src/fieldFocus.ts",
     "src/focusInView.ts",
+    "src/dropTaken.ts",
     "src/windowsPointer.ts",
     "src/shiftTab.ts",
     "src/typingUndo.ts",

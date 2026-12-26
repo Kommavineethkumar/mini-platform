@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, ago, formatShortcut, reducedMotion, useFlip } from "@mini/kit";
 import { relatedTo } from "../related/model";
+import { onToNew } from "../keepFocus";
 import type { PageProps } from "./ConnectionsPage";
 import { aroundOf, type Library, type Link, type Neighbour } from "./model";
 import type { Stop } from "./useConnections";
@@ -142,7 +143,7 @@ export function AroundNote({ lib, about, trail, setTrail, go, back, openAt, setV
       <section class={`links-side ${which}`} aria-labelledby={`links-${which}`}>
         <h3 id={`links-${which}`}>{heading}{all.length > 0 && <span class="links-n">{all.length}</span>}</h3>
         {all.length > 0 ? <ul>{shown.map((n) => card(n, which))}</ul> : <p class="links-none">{none}</p>}
-        {rest > 0 && <Button size="sm" kind="ghost" class="links-rest" onClick={() => setMost((m) => ({ ...m, [which]: m[which] + STEP }))}>Show {Math.min(rest, STEP)} more</Button>}
+        {rest > 0 && <Button size="sm" kind="ghost" class="links-rest" onClick={(e) => { onToNew(e, ".links-side", ".links-go"); setMost((m) => ({ ...m, [which]: m[which] + STEP })); }}>Show {Math.min(rest, STEP)} more</Button>}
         {which === "out" && around.nowhere > 0 && <Button size="sm" kind="ghost" class="links-rest" onClick={() => setView("tidy")}>{around.nowhere === 1 ? "1 link leads nowhere" : `${around.nowhere} links lead nowhere`}</Button>}
       </section>
     );

@@ -1,9 +1,10 @@
 // Before there is anyone: the box to type in is the first page itself, with what the app is for above it. Someone who opens
 // People for the first time types one line and has a card, without a screen in between.
+import { sayDate } from "@mini/sdk/days";
 import "./first.css";
 
 /** What a line can be: a name, a day and a thing to remember. The box reads each of them. */
-export const FIRST_LINE = "Maya, birthday 12 May, met at the climbing gym";
+export const FIRST_LINE = `Maya, birthday ${sayDate(12, "May")}, met at the climbing gym`;
 
 export function FirstWords() {
   return (

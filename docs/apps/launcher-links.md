@@ -7,6 +7,7 @@ Paste a link in the command bar, anywhere in Mini, and choose what to do with th
 | In the field | First rows |
 | --- | --- |
 | `https://example.com/plans` | Open example.com/plans, then Watch this page for changes |
+| `Hi Sam, see https://example.com/plans. Thanks!` | The same two, under "Link in this text" and with the address |
 | `snooze https://example.com/plans` | Tomorrow, tonight, the weekend, next week, a time of your own |
 | `snooze https://example.com/plans friday 9am` | Snooze until Friday at 9:00 AM |
 | `snooze https://example.com/plans every monday 9am` | Bring it back every Monday at 9:00 AM |
@@ -15,6 +16,8 @@ Paste a link in the command bar, anywhere in Mini, and choose what to do with th
 | `get https://example.com/plans price of a day pass` | Get from this page: price of a day pass |
 
 A pasted link shows two rows, never every command. The second is what this person does most with a link: watching it, snoozing it until tomorrow, or getting one thing from it. The rest is one key away: Actions (⌘K or Ctrl+K) on either row, or Tab for a day, a time and whether it repeats, for what to look for and how often, or for what is wanted from the page. The notice afterwards has Undo.
+
+A link is also found in a message that was pasted, when it is the only one there. Words that ask to make something, such as "remind me to read …", keep their place before it.
 
 A time is read as in "remind me …" (`ui/shell/src/state/quickAdd.ts`). Every day, days of the week and a day of the month can repeat. What a snooze cannot keep, such as every hour, and words that are not a time open the form, and are never guessed at.
 

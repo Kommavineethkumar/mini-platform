@@ -1,6 +1,6 @@
 // Widgets of the Browser (CONTRACT § 3.7): pure shaping of what the Browser keeps in storage.kv into `WidgetData`.
 // No DOM, no ctx: the worker reads the real keys and calls these. Private tabs live in another key and never get here.
-import { WHEN_CHANGED } from "./core/snoozeChange";
+import { WHEN_CHANGED } from "./core/snooze";
 import type { BookmarksState, HistoryEntry, Tab, TabsState } from "./core/types";
 import { identityOf, profileField } from "./core/identity";
 import { newUpdates, updateTitle, updateWhat, updatesWord, type PageUpdate } from "./core/pageUpdates";

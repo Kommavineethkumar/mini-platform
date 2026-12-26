@@ -145,7 +145,7 @@ export function ImportDialog({ files = null, host, existing, held, onlyMe, other
           {chosen.skipped.length > 0 && <>
             <p>{skippedSaid(chosen.skipped)}</p>
             <Disclosure title="What was skipped" open={listOpen} onToggle={setListOpen}>
-              <ul class="import-skipped">
+              <ul class="import-skipped" aria-label="What was skipped" tabIndex={chosen.skipped.length > 4 ? 0 : undefined /* long enough to scroll: the keyboard has to reach it */}>
                 {chosen.skipped.slice(0, LISTED).map((s, i) => <li key={i}><strong>{s.title}</strong>: {s.reason}</li>)}
                 {chosen.skipped.length > LISTED && <li>And {(chosen.skipped.length - LISTED).toLocaleString()} more.</li>}
               </ul>

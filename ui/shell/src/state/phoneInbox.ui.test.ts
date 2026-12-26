@@ -10,6 +10,7 @@ import { discussionTitle } from "@mini/types/itemDiscussion";
 import { answerAt, resetAnswersForTests, typeAnswer } from "./inboxAnswer";
 import { toItems } from "./inboxLogic";
 import { answerInbox, inboxWaiting, saidEntry } from "./phoneInbox";
+import { __resetPhoneTeamForTests, phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { contexts } from "./store";
 
 vi.mock("./inbox", async (orig) => ({ ...(await orig<typeof import("./inbox")>()), wireInbox: vi.fn(), refreshInbox: vi.fn(async () => {}), markInboxRead: vi.fn(async () => {}) }));
@@ -40,7 +41,7 @@ beforeEach(() => {
   }) as typeof api.portal);
   contexts.value = { local: [], accounts: [{ id: "acct_1", portalUrl: "https://p.example", user: { id: "u", email: "", name: "U" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "acct_1/ws_1", name: "Design", role: "member", projects: [] }] }] }], active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } } as never;
 });
-afterEach(() => { contexts.value = null; inboxItems.value = []; resetAnswersForTests(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { contexts.value = null; inboxItems.value = []; resetAnswersForTests(); __resetPhoneTeamForTests(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it("is what is unread and can be answered, what waits on the person first, with no id in it", () => {
   show({ ...said("n5", "@{user:u} it is on the third floor", 30), conversationId: "cv_5", title: "rooms" } as OrgNotification, said("n1", "@{user:u} is 3 PM fine?", 20), given("n2", 10), { ...said("n3", "old", 5, 6), conversationId: "cv_2" } as OrgNotification);
@@ -65,6 +66,22 @@ it("says who would read a reply once asked, and sends one that names who wrote, 
   expect(posted()).toHaveLength(1);
   expect(posted()[0].body).toMatchObject({ body: "@{user:ana} Yes\nRoom 2", replyTo: "ms_1" });
   expect(inboxWaiting.value).toEqual([]);
+});
+it("sends a reply to the words it was begun under, also when a teammate wrote more there meanwhile, and keeps what is new", async () => {
+  show(said("n1", "@{user:u} the room is booked.", 20));
+  const item = must(phoneTeamDigest.value).items[0].id;
+  // Cy writes in the same conversation while the reply is typed.
+  show(said("n1", "@{user:u} the room is booked.", 20), { ...said("n2", "@{user:u} the lift is out.", 30), sender: "Cy", messageId: "ms_7" } as OrgNotification);
+  expect(must(phoneTeamDigest.value).items).toMatchObject([{ who: "Cy", words: "The lift is out." }]);
+  await takeTeamFromPhone({ team: 1, item, press: "answer", text: "Thank you", cmd: "a1" });
+  expect(phoneTeamDigest.value?.last).toEqual({ cmd: "a1", ok: true, say: "Ana has your reply." });
+  expect(posted()).toMatchObject([{ body: { body: "@{user:ana} Thank you", replyTo: "ms_1" } }]);
+  // Only up to the words that were answered: nobody has seen Cy's yet.
+  expect(vi.mocked(markInboxRead).mock.calls).toEqual([[expect.stringMatching(/n1$/), 20]]);
+  // Any other press is for what stands there now, so one for the row as it was does nothing.
+  await takeTeamFromPhone({ team: 1, item, press: "later", cmd: "a2" });
+  expect(phoneTeamDigest.value?.last).toMatchObject({ cmd: "a2", ok: false });
+  expect(must(phoneTeamDigest.value).items).toMatchObject([{ who: "Cy" }]);
 });
 it("tells whoever gave a task that the person has it, and does not mark it read instead", async () => {
   show(given("n2", 10));

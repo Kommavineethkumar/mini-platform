@@ -94,6 +94,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "id": {
             "type": "string"
           },
@@ -106,7 +107,7 @@
             "description": "What is written down now, in words"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input",
             "properties": {
               "action": {
@@ -197,6 +198,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "id": {
             "type": "string"
           },
@@ -209,7 +211,7 @@
             "description": "What is written down now, in words"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input",
             "properties": {
               "action": {
@@ -289,6 +291,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "id": {
             "type": "string"
           },
@@ -301,7 +304,7 @@
             "description": "What is written down now, in words"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input",
             "properties": {
               "action": {
@@ -874,6 +877,15 @@
     {"id": "vehicles.import.undo.v1", "title": "Take back imported fill-ups", "description": "Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay. Use this when an import was a mistake.", "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The import's id, from vehicles.import.v1 or vehicles.import.last.v1."}}, "required": ["id"]}, "output": {"type": "object", "properties": {"removed": {"type": "integer"}, "message": {"type": "string"}}, "required": ["removed", "message"]}, "sideEffect": "local", "handler": "worker", "preview": {"kind": "text", "template": "Removes the entries that import added, except the ones changed since"}},
     {"id": "vehicles.import.last.v1", "title": "See the last import of fill-ups", "description": "The last file that was imported and can still be taken back, when there is one. Use this when the person asks to undo an import, for its id.", "input": {"type": "object", "properties": {}}, "output": {"type": "object", "properties": {"last": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "count": {"type": "integer"}, "at": {"type": "integer"}}, "required": ["id", "name", "count", "at"]}}}, "sideEffect": "none", "handler": "worker"},
     {
+      "id": "vehicles.launcher.find.v1",
+      "title": "Find a vehicle in the command bar",
+      "description": "The vehicles and what runs out, as rows of Mini's command bar. To read them, use vehicles.list.v1.",
+      "input": {"type": "object", "properties": {"query": {"type": "string", "description": "What the person typed."}}},
+      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "vehicles.widget.next.v1",
       "title": "Runs out next widget",
       "description": "What the “Runs out next” widget shows.",
@@ -967,6 +979,7 @@
     }
   ],
   "launcher": {
+    "search": { "action": "vehicles.launcher.find.v1" },
     "commands": [
       {
         "id": "fill",

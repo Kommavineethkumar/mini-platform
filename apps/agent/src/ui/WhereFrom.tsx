@@ -17,6 +17,7 @@ import { checkAnswer, indexReads, isFound, whereFrom, type CheckedSentence, type
 import { SourceIcon } from "./AnswerLink";
 import { toastError } from "./common";
 import type { Controller } from "./controller";
+import { onToNew } from "./keyFocus";
 import { openClaimToNotes } from "./notesFromChat";
 import { shownMasked } from "./numbersShown";
 import { openFileAt } from "./openPlace";
@@ -180,7 +181,7 @@ function LookedAt({ c, r }: { c: Controller; r: Result }) {
           </li>
         ))}
       </ul>
-      {shown.length < places.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${places.length - shown.length} more`}</Button>}
+      {shown.length < places.length && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, "div", ".wf-places button"); setAll(true); }}>{`Show ${places.length - shown.length} more`}</Button>}
     </>
   );
 }
@@ -253,7 +254,7 @@ function Answer({ c, r, sentences, chat, item }: { c: Controller; r: Result; sen
         <>
           <h4 class="wf-head">Not found in what it read</h4>
           <ul class="wf-sentences">{shown.map(row)}</ul>
-          {shown.length < not.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${not.length - shown.length} more`}</Button>}
+          {shown.length < not.length && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, "div", ".wf-sentences .wf-sentence > button"); setAll(true); }}>{`Show ${not.length - shown.length} more`}</Button>}
         </>
       )}
       {found.length > 0 && (

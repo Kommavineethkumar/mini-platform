@@ -1,39 +1,73 @@
+import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, Skeleton, ToastStack, useKeepFocus, type StackToast } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { summary, TONES, type Fields, type Row } from "./core";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, RollingFigures, RollingTally, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { farText, summary, TONES, type Fields, type Row } from "./core";
 import { CountdownForm } from "./CountdownForm";
+import { localDay, plural } from "./days";
+import { PastedForm } from "./PastedForm";
+import type { Line } from "./pasted";
+import { sentLine } from "./sent";
+import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
 import type { Undo } from "./worker";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
-const STARTERS = ["New Year 1 January every year", "Exam 14 March", "Stopped smoking 1 January"];
-const starterName = (s: string): string => s.replace(/ \d.*/, "");
-type Open = { row?: Row; line?: string };
+const STARTERS = [
+  { name: "New Year", line: `New Year ${sayDate(1, "January")} every year` }, { name: "Exam", line: `Exam ${sayDate(14, "March")}` }, { name: "Stopped smoking", line: `Stopped smoking ${sayDate(1, "January")}` },
+];
+const BUSY = "Finish or close what is open in Countdowns first.";
+/** `turn`: goes up with every line another app hands over, so that the form starts again with it. */
+type Open = { row?: Row; line?: string; turn?: number; pasted?: Line[] };
 
 const asked = (params: unknown): string => { const id = (params as { countdown?: unknown } | null | undefined)?.countdown; return typeof id === "string" ? id : ""; };
 
-function CountRow({ row, onOpen }: { row: Row; onOpen: (row: Row) => void }) {
+/** `folded`: the row is under Passed and not on screen, so nothing travels to it. */
+function CountRow({ row, folded, onOpen, onDelete }: { row: Row; folded?: boolean; onOpen: (row: Row) => void; onDelete: (row: Row) => void }) {
+  const far = farText(row, localDay(Date.now()));
+  // The key in a Mac's corner says "delete" and is Backspace.
+  const key = (e: KeyboardEvent) => { if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); onDelete(row); } };
   return (
-    <li data-id={row.id} data-group={row.group}>
-      <button type="button" class="cd-row" aria-haspopup="dialog" onClick={() => onOpen(row)}>
-        <span class="cd-num" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue} data-small={row.count.length > 4 ? "" : undefined}><b>{row.count}</b>{row.unit && <span> {row.unit}</span>}</span>
+    <li data-id={row.id} data-group={row.group} data-flip-key={folded ? undefined : row.id}>
+      <button type="button" class="cd-row" data-col="row" aria-haspopup="dialog" aria-keyshortcuts="Delete" onClick={() => onOpen(row)} onKeyDown={key}>
+        <span class="cd-num" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue} data-small={row.count.length > 4 ? "" : undefined}><b><RollingTally value={row.count} /></b>{row.unit && <span> {row.unit}</span>}</span>
         <span class="sr-only">, </span>
-        <span class="cd-what"><span class="cd-name">{row.name}</span><span class="sr-only">, </span><span class="cd-when">{row.when}</span>{row.note && <><span class="sr-only">, </span><span class="cd-note">{row.note}</span></>}</span>
+        <span class="cd-what"><span class="cd-name">{row.name}</span><span class="sr-only">, </span><span class="cd-when">{far && `${far} · `}{row.when}</span>{row.note && <><span class="sr-only">, </span><span class="cd-note">{row.note}</span></>}</span>
       </button>
     </li>
   );
 }
 
+/** Whether a fold was opened or closed in this render: the fold moves its own rows (the kit's unfold.ts). */
+function useFolding(open: boolean): boolean {
+  const last = useRef(open), now = last.current !== open;
+  useLayoutEffect(() => { last.current = open; });
+  return now;
+}
+
 export function App() {
   const { rows, error, reload } = useCountdowns();
-  const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState(() => asked(mini.view?.params));
-  const main = useRef<HTMLElement>(null), toastId = useRef(0);
+  const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
+  /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
+  const [sent, setSent] = useState<string | null>(null);
+  const main = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), toastId = useRef(0), [old, setOld] = useState(false);
   /** The key of one that is linked to something in another app, until the list is here. */
   const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
   useKeepFocus(main);
-  useEffect(() => mini.on("params", (p) => setWant(asked(p))), []);
+  useRowStops(column);
+  useEffect(() => mini.onViewParams((params, handoff) => {
+    const line = sentLine(params, localDay(Date.now()));
+    if (line === null) setWant(asked(params));
+    // A view that was drawn again is told what it was opened with once more: those words have been here already.
+    else if (!handoff?.resume) setSent(line);
+  }), []);
+  useEffect(() => {
+    if (sent === null || !rows) return;
+    setSent(null);
+    if (typed.current) failed(new Error(BUSY)); else setOpen({ line: sent, turn: ++toastId.current });
+  }, [sent, rows]);
   useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) setOpen({ row }); }, [want, rows]);
   useEffect(() => mini.shared?.onOpen(setLinked), []);
   useEffect(() => {
@@ -41,7 +75,7 @@ export function App() {
     const row = rows.find((r) => mineKey(r.id) === linked);
     setLinked(null);
     if (!row) failed(new Error("That countdown is not there any more."));
-    else if (typed.current) failed(new Error("Finish or close what is open in Countdowns first."));
+    else if (typed.current) failed(new Error(BUSY));
     else setOpen({ row });
   }, [linked, rows]);
   useEffect(() => { mini.shared?.linkable?.(open?.row ? { key: mineKey(open.row.id), title: open.row.name } : null); }, [open?.row?.id, open?.row?.name]);
@@ -50,41 +84,61 @@ export function App() {
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  function say(text: string, undo?: Undo) {
+  function say(text: string, undo: readonly Undo[] = []) {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
-      try { await mini.call(undo?.action ?? "", undo?.input ?? {}); await reload(); } catch (e) { failed(e); }
+      try { for (const u of undo) await mini.call(u.action, u.input); } catch (e) { failed(e); }
+      await reload();
     };
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo.length ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
   }
-  async function done(text: string, undo: Undo) { setOpen(null); await reload(); say(text, undo); }
+  async function done(text: string, undo: Undo | null) { setOpen(null); await reload(); say(text, undo ? [undo] : []); }
+  /** One after another, with one line and one Undo for all of them. What was done before one of them failed stays done, and is said. */
+  async function each<T>(all: readonly T[], work: (x: T) => Promise<{ undo: Undo | null }>, told: (n: number) => string) {
+    const undo: Undo[] = [];
+    let n = 0, wrong: unknown;
+    try { for (const x of all) { const r = await work(x); n++; if (r.undo) undo.push(r.undo); } } catch (e) { if (!n) throw e; wrong = e; }
+    setOpen(null); await reload(); say(told(n), undo);
+    if (wrong) failed(wrong);
+  }
+  const addAll = (all: readonly Fields[]) => each(all, (f) => counts.call("countdowns.add.v1", f), (n) => (n < all.length ? `Added ${n} of ${all.length} countdowns` : `Added ${plural(n, "countdown")}`));
   async function save(f: Fields, row?: Row) {
     const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
   }
   async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
+  /** With the key, from the list: the row that takes its place gets the keyboard, so that several can go one after another. */
+  async function removeHere(row: Row) {
+    const at = (id?: string) => (id ? column.current?.querySelector<HTMLElement>(`li[data-id="${id}"] .cd-row`) : null);
+    const here = at(row.id)?.closest("li"), next = [here?.nextElementSibling, here?.previousElementSibling].map((li) => (li as HTMLElement | null | undefined)?.dataset.id).find(Boolean);
+    try { await remove(row); at(next)?.focus(BY_KEY); } catch (e) { failed(e); }
+  }
 
   const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
-  const list = (all: Row[]) => <ul class="cd-card">{all.map((r) => <CountRow key={r.id} row={r} onOpen={(row) => setOpen({ row })} />)}</ul>;
+  // A countdown that is added, deleted or given another day: it comes, goes or travels to where it stands now, between the groups too.
+  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
+  const list = (all: Row[], folded = false) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} folded={folded} onOpen={(row) => setOpen({ row })} onDelete={(row) => void removeHere(row)} />)}</ul>;
   return (
     <main ref={main} class="mini-root countdowns" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
-      <div class="cd-main">
+      <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
-              <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s })}>{starterName(s)}</Chip>)}</ChipGroup>
+              <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
             </EmptyPanel>
           ) : <>
-            <header class="cd-head"><p class="cd-sum">{summary(rows)}</p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
+            <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
             <ErrorNote error={error} />
-            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group">Coming up</h2>}{list(coming)}</section>}
-            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group">Counting up</h2>{list(since)}</section>}
-            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`}>{list(passed)}</Disclosure>}
+            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group mini-home-label">Coming up</h2>}{list(coming)}</section>}
+            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group mini-home-label">Counting up</h2>{list(since)}</section>}
+            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`} open={old} onToggle={setOld}>{list(passed, !old)}
+              {passed.length > 1 && <div class="cd-clear"><Button size="sm" onClick={() => void each(passed, (r) => counts.call("countdowns.delete.v1", { id: r.id }), (n) => `Deleted ${plural(n, "countdown")} that passed`).catch(failed)}>{`Delete all ${passed.length}`}</Button></div>}
+            </Disclosure>}
           </>}
       </div>
-      {open && <CountdownForm key={open.row?.id} {...open} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row) } : {})} onClose={() => setOpen(null)} />}
+      {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>
   );

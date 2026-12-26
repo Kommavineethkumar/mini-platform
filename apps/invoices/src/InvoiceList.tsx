@@ -1,9 +1,10 @@
 // The list: what is overdue, what waits, drafts, and what is paid. Up and Down move between rows, Tab goes on.
-import { Button, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, type KindPicture, KindTile, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { fileCheckGlyph, filePenGlyph, receiptGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useRef } from "preact/hooks";
 import { rowIn, type RowOut } from "./answers";
 import { dayOf } from "./days";
-import { isOpen } from "./invoice";
+import { isOpen, type State } from "./invoice";
 import { w } from "./shared";
 import { standsText, whenText } from "./words";
 
@@ -31,12 +32,18 @@ function moveRows(e: KeyboardEvent): void {
   same?.focus();
 }
 
+/** What an invoice looks like by how it stands. One that is over is grey. */
+const STATE_LOOK: Record<State, Partial<KindPicture> & { glyph: string }> = {
+  draft: { glyph: filePenGlyph, tone: "violet" }, waiting: { glyph: receiptGlyph, tone: "blue" }, partly: { glyph: receiptGlyph, tone: "blue" }, overdue: { glyph: receiptGlyph, tone: "red" },
+  paid: { glyph: fileCheckGlyph, tone: "green" }, cancelled: { glyph: receiptGlyph }, replaced: { glyph: receiptGlyph },
+};
+
 function Row({ row, onOpen, onPaid }: { row: RowOut; onOpen: (id: string) => void; onPaid: (r: RowOut) => void }) {
   const it = rowIn(row), open = isOpen(row.state), money = w.say(open ? it.total - (it.payments[0]?.amount ?? 0) : it.total, row.currency);
   const today = dayOf(new Date()), partly = open && row.paid > 0, name = row.client || "No client yet", over = row.state === "cancelled" || row.state === "replaced";
   return (
     <li data-id={row.id} data-flip-key={row.id}>
-      <ListRow size="lg" wrap title={name} data-col="open" onClick={() => onOpen(row.id)} aria-label={`${name}, ${row.number}, ${money}${open ? " to pay" : ""}, ${standsText(it, today, w)}`}
+      <ListRow size="lg" wrap lead={<KindTile {...STATE_LOOK[row.state]} />} title={name} data-col="open" onClick={() => onOpen(row.id)} aria-label={`${name}, ${row.number}, ${money}${open ? " to pay" : ""}, ${standsText(it, today, w)}`}
         sub={<><span class="fact">{row.number} ·</span> <span class="fact" data-late={row.state === "overdue" ? "" : undefined}>{whenText(it, today)}{partly && ","}</span>{partly && <> <span class="fact">partly paid</span></>}</>}
         actions={<>
           {open && <span data-col="paid"><Button size="sm" haspopup="dialog" label={`Mark ${row.number} as paid`} onClick={() => onPaid(row)}>Paid</Button></span>}
@@ -55,9 +62,9 @@ export function InvoiceList({ rows, more, onOpen, onPaid, onMore }: { rows: read
     <div ref={box} class="groups" onKeyDown={moveRows}>
       {groups.map((g) => (
         <section key={g.id} aria-labelledby={`g-${g.id}`}>
-          <h2 id={`g-${g.id}`} class="group" data-flip-key={g.id} data-now={g.id === "overdue" ? "" : undefined}>{g.title}</h2>
+          <h2 id={`g-${g.id}`} class="group mini-home-label" data-flip-key={g.id} data-now={g.id === "overdue" ? "" : undefined}>{g.title}</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="card" role="list">{g.rows.map((r) => <Row key={r.id} row={r} onOpen={onOpen} onPaid={onPaid} />)}</ul>
+          <ul class="card mini-home-list" role="list">{g.rows.map((r) => <Row key={r.id} row={r} onOpen={onOpen} onPaid={onPaid} />)}</ul>
         </section>
       ))}
       {more > 0 && <Button kind="ghost" onClick={onMore}>{`Show more (${more})`}</Button>}

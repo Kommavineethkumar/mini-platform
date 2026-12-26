@@ -1,9 +1,9 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column; a chore opened in a wide pane takes a second one beside it. Each scrolls by itself. */
-.chores { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.chores { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 .chores p, .chores h2, .chores h3 { margin: 0; }
 .chores ul { margin: 0; padding: 0; list-style: none; }
 .ch-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
@@ -15,7 +15,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .ch-head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
 .ch-head-acts:empty { display: none; }
-.ch-sum { flex: 1 1 5em; min-width: 0; padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); overflow-wrap: anywhere; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.ch-sum { flex: 1 1 5em; min-width: 0; padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); overflow-wrap: anywhere; }
 .chores .ch-next { margin-top: calc(-1 * var(--sp-3)); color: var(--muted); overflow-wrap: anywhere; }
 .ch-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .ch-filters > :first-child:not(:last-child, .mini-chip) { flex: 1 1 120px; }
@@ -37,17 +37,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- list */
 .ch-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.ch-group { display: flex; align-items: center; padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.ch-group { display: flex; align-items: center; }
 .ch-group[data-group="due"] { color: var(--ink); }
 .ch-paused .mini-disc-head { color: var(--muted); }
 .ch-paused .mini-disc-body { padding: var(--sp-1) 0 0; }
-.ch-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* The corners are cut on the rows and not on the card, so a chore that is done can leave its card and travel to the next one. */
-.ch-card > li:first-child, .ch-card > li:first-child :is(.mini-lr, .mini-lr-main) { border-top-left-radius: inherit; border-top-right-radius: inherit; }
-.ch-card > li:last-child, .ch-card > li:last-child :is(.mini-lr, .mini-lr-main) { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-.ch-card > li + li { border-top: 1px solid var(--hair-0); }
-.ch-card .mini-lr, .ch-card .mini-lr-main { border-radius: 0; }
-.ch-card .mini-lr-main { padding-block: var(--sp-2); }
 /* Done is what people come for, so it never waits for a hover. */
 .ch-card .mini-lr-actions, .ch-deleted .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 /* A narrow pane breaks the line between two facts, and inside one only when it is wider than the row. */
@@ -91,7 +85,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- one chore */
 .ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
-.ch-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.ch-beside-card { padding: var(--sp-4); }
 .ch-beside:focus { outline: none; }
 .ch-beside:focus-visible > .ch-beside-card { outline: 2px solid var(--focus-ring); }
 .ch-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }

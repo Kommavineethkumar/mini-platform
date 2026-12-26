@@ -11,7 +11,7 @@ import { foldsInOrder, rowOf, type ActId, type FoldId, type Room } from "./dialo
 import { bringSaid, comesAlong, lastSaid } from "./meetingNotes";
 import { OpenWith, type OpenWithProps } from "./OpenWithLine";
 import { useItsBoard } from "./useItsBoard";
-import { useSharedNotes } from "./useSharedNotes";
+import { useSharedNotes, type BegunMarks } from "./useSharedNotes";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
 import { WHY_NOT_BUILDER, useMakeAppThis } from "./useMakeAppThis";
 import { WHY_NOT, useRecipeThis } from "./useRecipeThis";
@@ -43,6 +43,8 @@ export interface EventMeeting {
   me?: Person | undefined;
   /** The points under What to talk about, for a board of its own; null for an event that must not go on one. */
   topics: (() => string[]) | null;
+  /** Which shared notes a teammate began; left out where the event can have none. */
+  begun?: BegunMarks | undefined;
   recipe: { title: string; onlyMe: boolean };
   /** For the Agent: when it is, in words, and when this time of it ends. Null where there is nobody to meet. */
   agent: { when: string; end: number } | null;
@@ -56,7 +58,7 @@ export interface EventMeeting {
 export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, expects: boolean) {
   const id = useId(), notes = useMeetingNotes(meeting?.use ?? null);
   const board = useItsBoard(meeting && !meeting.own && meeting.topics ? meeting.use : null, meeting?.topics ?? (() => []));
-  const shared = useSharedNotes(meeting?.shared && meeting.me && meeting.topics && !meeting.own ? meeting.use : null, meeting?.me, meeting?.topics ?? (() => []));
+  const shared = useSharedNotes(meeting?.shared && meeting.me && meeting.topics && !meeting.own ? meeting.use : null, meeting?.me, meeting?.topics ?? (() => []), meeting?.begun);
   const recipe = useRecipeThis(meeting && { id: meeting.use.meeting.key, ...meeting.recipe });
   const agent = useAgentOn(meeting?.agent ? { id: meeting.use.meeting.key, title: meeting.recipe.title, isPrivate: meeting.recipe.onlyMe, ...meeting.agent } : null);
   const makeApp = useMakeAppThis(meeting && { onlyMe: meeting.recipe.onlyMe, seed: meeting.seed });

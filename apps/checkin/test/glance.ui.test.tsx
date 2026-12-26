@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { body, button, cap, click, local, mount, must, post, reset, root, saveLocal, send, settle } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
+import { plainCheckin } from "../src/spoken";
 
 const ON = { labsAtAGlance: true };
 const long = body("- One\n- Two\n- Three\n- Four\n- Five zebra", "", "- Keys\n- Phone\n- Lamp\n- Desk\n- Chair");
@@ -11,8 +12,8 @@ const list = [
   post("4", local(2026, 12, 10), long), post("3", local(2026, 12, 9), "Free <b>text</b>\n## as is"),
   post("2", local(2026, 12, 8), body("- <img src=x onerror=boom()>", "- Next one", "")), post("1", local(2026, 12, 7), body("", "", "")),
 ];
-/** As it was written, with the form's own headings drawn as headings. */
-const written = long.split("\n\n## ").map(p => { const [head = "", ...lines] = p.replace(/^## /, "").split("\n"); return `<h3>${head}</h3><p>${lines.join("\n")}</p>`; }).join("");
+/** As it was written, with the form's own headings drawn as headings, and without the box that was left empty. */
+const written = long.split("\n\n## ").filter(p => !p.endsWith("\nNone")).map(p => { const [head = "", ...lines] = p.replace(/^## /, "").split("\n"); return `<h3>${head}</h3><p>${lines.join("\n")}</p>`; }).join("");
 const entry = (i: number) => must(root.querySelectorAll(".entry")[i], `entry ${i}`);
 const items = (i: number) => [...entry(i).querySelectorAll("li")].map(l => l.textContent);
 const search = async (text: string) => { await act(() => { const el = must(root.querySelector<HTMLInputElement>('input[placeholder="Search check-ins"]'), "search"); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
@@ -22,7 +23,8 @@ afterEach(async () => { await reset(); vi.useRealTimers(); });
 it("off: the text shows as it was written, and on it reads nothing more", async () => {
   await mount(App);
   expect(root.querySelector(".glance")).toBeNull();
-  expect(root.querySelectorAll(".entry .body")).toHaveLength(4);
+  expect(root.querySelectorAll(".entry .body")).toHaveLength(3);
+  expect(entry(3).textContent).toContain("Nothing listed.");
   expect(entry(0).querySelector(".body")?.innerHTML).toBe(written);
   expect(entry(1).querySelector(".body")?.textContent).toBe("Free <b>text</b>\n## as is");
   const calls = cap.mock.calls.length;
@@ -76,13 +78,13 @@ it("shows all of a check-in another list leads to", async () => {
   expect(items(0)).toHaveLength(10);
 });
 
-it("copies the original text, and goes back to it at once when turned off", async () => {
+it("copies the text, and goes back to it at once when turned off", async () => {
   const write = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
   await mount(App, ON);
   await click("More for this check-in");
   await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Copy as text"), "copy").click(); });
-  expect(write).toHaveBeenCalledWith(long);
+  expect(write).toHaveBeenCalledWith(plainCheckin({ body: long, health: "on_track" }));
   await send("settings", {});
   expect(root.querySelector(".glance")).toBeNull();
   expect(entry(0).querySelector(".body")?.innerHTML).toBe(written);

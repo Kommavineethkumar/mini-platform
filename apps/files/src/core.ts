@@ -255,24 +255,40 @@ export function nextFreeName(name: string, taken: Iterable<string>, kind = "file
 export type SortBy = "name" | "date" | "size";
 export const SORT_CHOICES: readonly SortBy[] = ["name", "date", "size"];
 export const isSortBy = (value: unknown): value is SortBy => SORT_CHOICES.includes(value as SortBy);
+/** What the list is ordered by, and whether the other way round: Z to A, the oldest or the smallest first. */
+export interface Order { by: SortBy; back: boolean }
+const BACK = ":back";
+/** An order as it is kept, "date" or "date:back"; anything else is by name. */
+export const readOrder = (saved: unknown): Order => {
+  const by = typeof saved === "string" && saved.endsWith(BACK) ? saved.slice(0, -BACK.length) : saved;
+  return isSortBy(by) ? { by, back: by !== saved } : { by: "name", back: false };
+};
+export const keptOrder = ({ by, back }: Order): string => (back ? `${by}${BACK}` : by);
+const ORDER_WORDS: Record<SortBy, readonly [string, string]> = { name: ["A to Z", "Z to A"], date: ["Newest first", "Oldest first"], size: ["Largest first", "Smallest first"] };
+export const orderWords = ({ by, back }: Order): string => ORDER_WORDS[by][back ? 1 : 0];
 
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-/** Folders first, always. Then A to Z, newest first, or largest first (folders have no size, so they go by name); ties go by name. Returns a new list. */
-export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(entries: readonly T[], by: SortBy): T[] {
+/** Folders first, always. Then A to Z, newest first, or largest first (folders have no size, so they go by name); ties go by name. `back` turns it round, the folders still first. Returns a new list. */
+export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(entries: readonly T[], by: SortBy, back = false): T[] {
+  const way = back ? -1 : 1;
   const name = (a: T, b: T) => byName.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   return [...entries].sort((a, b) => {
     const folders = Number(b.kind === "dir") - Number(a.kind === "dir");
     if (folders) return folders;
-    if (by === "date") return (b.mtime ?? -Infinity) - (a.mtime ?? -Infinity) || name(a, b);
-    if (by === "size" && a.kind !== "dir") return b.size - a.size || name(a, b);
-    return name(a, b);
+    if (by === "date") { const [x, y] = [a.mtime ?? -Infinity, b.mtime ?? -Infinity]; return x === y ? name(a, b) : y > x ? way : -way; }
+    if (by === "size" && a.kind !== "dir") return (b.size - a.size) * way || name(a, b);
+    return name(a, b) * (by === "name" ? way : 1);
   });
 }
 
+/** A folder as the host lists it: folders first and by name already, but letter by letter, which puts "photo 10" before "photo 2". */
+export const sortListing = <T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(rows: T[], by: SortBy, back = false): T[] =>
+  by === "name" && !back && !rows.some((row) => /\d/.test(row.name)) ? rows : sortEntries(rows, by, back);
+
 /** What a search found, in the order of the list: names before words, or the newest or largest first. */
-export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy): T[] {
+export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy, back = false): T[] {
   if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
-  return sortEntries(rows.map((row) => ({ row, name: row.path.split("/").at(-1) ?? row.path, kind: row.kind, size: row.size, mtime: row.mtime ?? null })), by).map(({ row }) => row);
+  return sortEntries(rows.map((row) => ({ row, name: row.path.split("/").at(-1) ?? row.path, kind: row.kind, size: row.size, mtime: row.mtime ?? null })), by, back).map(({ row }) => row);
 }
 /** The line under a search that looked at some files by name only. Nothing when it looked inside all of them. */
 export const nameOnlyWords = (files: number | undefined): string => !files ? "" : files === 1 ? "1 PDF, Office or large file was searched by name only." : `${files} PDF, Office or large files were searched by name only.`;
@@ -295,6 +311,7 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
     ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
 
+const many = (n: number): string => n.toLocaleString("en-US");
 /** A quiet line under the list: how many folders and files it shows and how much the files hold, like "2 folders · 5 files · 1.2 MB". */
 export function folderSummary(rows: readonly { kind: string; size: number }[]): string {
   let folders = 0, files = 0, bytes = 0;
@@ -303,14 +320,14 @@ export function folderSummary(rows: readonly { kind: string; size: number }[]): 
     else { files++; bytes += Number.isFinite(row.size) && row.size > 0 ? row.size : 0; }
   }
   const parts: string[] = [];
-  if (folders) parts.push(`${folders} ${folders === 1 ? "folder" : "folders"}`);
-  if (files) parts.push(`${files} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
+  if (folders) parts.push(`${many(folders)} ${folders === 1 ? "folder" : "folders"}`);
+  if (files) parts.push(`${many(files)} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
   return parts.join(" · ");
 }
 
 /** The same quiet line during a search: how many matches the list shows, like "3 matches". */
 export function matchSummary(count: number): string {
-  return count > 0 ? `${count} ${count === 1 ? "match" : "matches"}` : "";
+  return count > 0 ? `${many(count)} ${count === 1 ? "match" : "matches"}` : "";
 }
 
 /** `relativeTime` where a row has little room: "2 min ago" and "3 h ago", the words the kit's own lists use, so the name keeps more of its letters. */

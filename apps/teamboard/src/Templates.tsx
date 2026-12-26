@@ -61,7 +61,7 @@ function Tile({ t, selected, onPick, busy, disabled }: { t: Template; selected: 
       <div class="tpl-fields" aria-label="Fields">
         {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}
       </div>
-      <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={disabled}>{busy ? "Applying…" : "Use this template"}</Button>
+      <Button size="sm" kind={selected ? "primary" : ""} label={`${busy ? "Applying…" : "Use this template"} ${t.name}${selected ? ", in use now" : ""}`} onClick={onPick} disabled={disabled}>{busy ? "Applying…" : "Use this template"}</Button>
     </div>
   );
 }
@@ -290,7 +290,7 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
           onCompositionStart={() => beginComposition("description")} onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
       </div>
       <ErrorNote error={error} />
-      {dismissHint && <p class="muted" role="status">Save the template or choose Cancel to discard this draft.</p>}
+      {dismissHint && <p class="muted" role="alert">Save the template or choose Cancel to discard this draft.</p>}
     </Dialog>
   );
 }

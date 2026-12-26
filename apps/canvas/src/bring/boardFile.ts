@@ -25,7 +25,7 @@ const SHAPE_CHARS = 32 * 1024;
 // `true`: goes as it is. `false`: stays here. A field added to a shape has to be given its answer before this builds.
 const BOX_FIELDS: Record<keyof BoxShape, boolean> = {
   kind: true, parent: true, x: true, y: true, w: true, h: true, rot: true, fill: true, stroke: true, text: true, textSize: true, mind: true, skip: true, clip: true,
-  notes: true, card: true, source: true, code: true, timeline: true, picture: true, locked: true, hidden: true,
+  notes: true, card: true, source: true, page: true, code: true, timeline: true, picture: true, locked: true, hidden: true,
   // About an app, a talk or a thing on this computer.
   notInApp: false, madeIn: false, sketched: false, talk: false, review: false, thing: false,
 };

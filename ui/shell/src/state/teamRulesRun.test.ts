@@ -448,6 +448,15 @@ describe("a day for a task", () => {
     for (const r of runs()) await undoRun(activeTeamScope.value as never, r);
     expect([portal.tasks.t1?.due, portal.tasks.t3?.due]).toEqual([null, "2027-03-09"]);
   });
+  it("is said to be taken back already when this person's other window was first, not to be somebody's change", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "due", days: 2 }] });
+    task("t1"); await move("t1", "review");
+    const [run] = runs();
+    if (!run) throw new Error("no run");
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(await undoRun(activeTeamScope.value as never, run)).toBe("It is taken back already");
+    expect(runs()[0]?.state).toBe("undone");
+  });
 });
 
 describe("a task nothing happens to", () => {
@@ -1017,6 +1026,17 @@ describe("what is so already when a rule is written", () => {
     (portal.tasks.t as Task).assignee = "user:u_ben";
     await lookForLate(); await wait(1200);
     expect(runs()).toHaveLength(1);
+  });
+  it("leaves a task that somebody wrote on while the form was open: something happened to it", async () => {
+    const at = Date.now();
+    for (const id of ["quiet", "said"]) task(id, { column: "review", updatedAt: at - 5 * DAY, assignee: "user:u_priya" });
+    const words: RuleWords = { when: { on: "still", column: REVIEW, days: 3 }, does: [...SAY] }, id = idFor(words, null), found = await find(words);
+    expect(found.map((f) => f.id).sort()).toEqual(["quiet", "said"]);
+    rule(id, words);
+    // A comment does not change when the task was changed.
+    portal.words.said = [{ createdAt: at }]; (portal.tasks.said as Task).commentCount = 1;
+    await doForThese(must(activeTeamScope.value), id, found); await wait(1200);
+    expect(runs().map((r) => r.item?.key)).toEqual(["quiet"]);
   });
   it("leaves the rest when the rule is taken back, and does ten at most", async () => {
     for (let i = 0; i < 12; i++) task(`t${i}`, { column: "review", updatedAt: i + 1 });

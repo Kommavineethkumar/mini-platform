@@ -13,6 +13,7 @@ the person looked. The watching itself is [page-watch.md](page-watch.md).
   line numbers, no plus and minus, no counts of paragraphs. What was and what is stand in the same line, struck through and marked.
 * **Compare two versions**: two lists of dates, and what is different between them in the same words. It starts with the first and the
   newest. The earlier one always stands first.
+* **Copy this change**, beside each one: the page's name, its address, the time and every line of the change, as plain text.
 * **The price line** of a watched price stands above its timeline.
 * **Delete history** at the foot, beside the sentence that says what is kept. It can be undone. The watch goes on, from how the page is now.
 

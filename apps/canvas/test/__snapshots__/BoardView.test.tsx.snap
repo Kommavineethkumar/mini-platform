@@ -224,7 +224,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </circle>
 </svg>
 </span>
-<input id="*" type="text" spellcheck="true" placeholder="Find a layer" aria-label="Find a layer" style="padding-inline-start: 30px; opacity: 1;" class="inp">
+<input id="*" type="search" data-empties="" placeholder="Find a layer" aria-label="Find a layer" style="padding-inline-start: 30px; opacity: 1;" class="inp">
 </div>
 </div>
 </div>

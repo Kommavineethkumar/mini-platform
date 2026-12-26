@@ -456,6 +456,9 @@ impl HostEnv for NarrowedEnv {
     fn app_settings(&self, app_id: &str, context: &Context) -> MiniResult<Value> {
         self.inner.app_settings(app_id, context)
     }
+    fn person_country(&self) -> Option<String> {
+        self.inner.person_country()
+    }
     fn org_policy(&self, context: &Context) -> Value {
         self.inner.org_policy(context)
     }

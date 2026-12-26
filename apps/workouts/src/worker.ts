@@ -2,8 +2,9 @@
 // follow the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
 import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
-import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
+import { findScreen, FOUND_WORKOUTS, type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
 import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
@@ -18,6 +19,8 @@ import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, nameIn, newestFi
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Saved { workout: WorkoutOut; message: string; undo?: Undo }
+/** `already`: it was there, asked for again by an assistant, and nothing was added. */
+export type Added = Omit<Saved, "undo"> & { undo: Undo | null; already?: true };
 export interface Done { message: string; undo?: Undo }
 
 export interface ItemInput { id?: string; name?: string; kind?: Kind; sets: SetVals[] }
@@ -29,18 +32,18 @@ export interface LastOut extends Last { exercise: string }
 export interface CurrentOut { current: UnderWay | null; exercises: Exercise[]; last: LastOut[] }
 
 export type Actions = {
-  "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Saved };
+  "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Added };
   "workouts.recent.v1": { input: { limit?: number; before?: string }; output: { workouts: WorkoutOut[]; thisWeek: number; next?: string; text: string } };
   "workouts.get.v1": { input: { id: string }; output: { workout: WorkoutOut } };
-  "workouts.update.v1": { input: { id: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Saved };
+  "workouts.update.v1": { input: { id: string; date?: string; name?: string; note?: string; exercises?: ItemInput[]; expected?: Record<string, unknown> }; output: Saved };
   "workouts.delete.v1": { input: { id: string }; output: Saved };
   "workouts.restore.v1": { input: { id: string }; output: Done };
   "workouts.exercise.list.v1": { input: Record<string, never>; output: { exercises: ExerciseOut[] } };
   "workouts.exercise.history.v1": { input: { id?: string; name?: string; limit?: number }; output: HistoryOut };
-  "workouts.exercise.save.v1": { input: { id?: string; name: string; kind?: Kind }; output: { exercise: Exercise; message: string; undo?: Undo } };
+  "workouts.exercise.save.v1": { input: { id?: string; name: string; kind?: Kind; expected?: Record<string, unknown> }; output: { exercise: Exercise; message: string; undo?: Undo } };
   "workouts.exercise.delete.v1": { input: { id?: string; name?: string }; output: Done };
   "workouts.plan.list.v1": { input: Record<string, never>; output: { plans: PlanOut[]; text: string } };
-  "workouts.plan.save.v1": { input: { id?: string; name?: string; exercises?: PlanItemInput[] }; output: { plan: PlanOut; message: string; undo: Undo } };
+  "workouts.plan.save.v1": { input: { id?: string; name?: string; exercises?: PlanItemInput[]; expected?: Record<string, unknown> }; output: { plan: PlanOut; message: string; undo: Undo } };
   "workouts.plan.delete.v1": { input: { id?: string; name?: string }; output: Done };
   "workouts.plan.order.v1": { input: { ids: string[] }; output: { plans: PlanOut[] } };
   "workouts.start.v1": { input: { plan?: string; starter?: string; workout?: string }; output: CurrentOut };
@@ -62,6 +65,7 @@ export type Actions = {
   "workouts.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
   "workouts.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
   "workouts.launcher.start.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "workouts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "workouts.widget.week.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -70,6 +74,10 @@ const RECENT = 20, RECENT_MAX = 200, HISTORY = 20, HISTORY_MAX = 2000;
 const GLANCE_MONTHS = 2;
 
 const today = (): string => dayOf(new Date());
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+/** Everything a person would read on it. */
+const plain = (w: Workout): string => JSON.stringify([w.date, w.name, w.note, w.items.map((i) => [i.ex, i.sets.map((s) => Object.entries(s).sort(([a], [b]) => (a < b ? -1 : 1)))])]);
 const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
 const howMany = (v: unknown, usual: number, most: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(1, Math.floor(v))) : usual);
 const gone = (what: string): Error => refuse(`That ${what} is not here any more.`, "not_found");
@@ -225,20 +233,28 @@ function underWayGiven(v: unknown, units: Units, exercises: readonly Exercise[])
   };
 }
 
+/** An undo leaves alone what was changed again since. */
+function asLeft(what: string, expected: unknown, now: object): void {
+  if (!isStill(expected, now)) throw refuse(`${what} was changed again since, so it was left as it is.`, "conflict");
+}
+
 export default defineWorker<Actions>({
   async "workouts.log.v1"(input, ctx) {
     const now = today();
     if (input?.text === undefined && input?.exercises === undefined) throw refuse("Give text like “ran 5 km in 28 min”, or exercises with their sets.");
+    if (typeof input.text === "string" && input.text.trim().length > LINE_MAX) throw refuse(`That is too long for one workout. Write down up to ${LINE_MAX} characters.`);
     const line = input.text === undefined ? null : textOf(input.text, "text", LINE_MAX, true);
     const kept = await read(ctx);
     const first = line === null ? null : readLine(line, kept.exercises, kept.setup.units, now);
     if (first && !first.ok) throw refuse(first.help);
     const date = input.date === undefined ? (first?.ok ? first.date : now) : dayGiven(input.date);
-    return change(ctx, [monthOf(date)], (d) => {
+    return change<Added>(ctx, [monthOf(date)], (d) => {
       const said = line === null ? null : readLine(line, d.exercises, d.setup.units, now);
       if (said && !said.ok) throw refuse(said.help);
       const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
+      const there = assists(ctx) ? d.months.get(monthOf(date))?.find((x) => plain(x) === plain(w)) : undefined;
+      if (there) return { workout: out(d, there), message: "That workout is written down already.", already: true, undo: null };
       d.put(w);
       const shown = d.setup.units;
       d.setup = typedUnits(d.setup, w);
@@ -271,6 +287,8 @@ export default defineWorker<Actions>({
     return change(ctx, [monthOf(found.date), monthOf(date)], (d) => {
       const was = d.find(id);
       if (!was) throw gone("workout");
+      const held = (x: Workout) => ({ date: x.date, name: x.name, note: x.note, exercises: x.items.map((i) => ({ id: i.ex, sets: i.sets })) }), had = held(was);
+      asLeft(out(d, was).title, input.expected, had);
       // An imported workout that was edited is the person's own: taking the import back leaves it.
       const { from: _import, ...mine } = was;
       const w: Workout = {
@@ -278,10 +296,12 @@ export default defineWorker<Actions>({
         ...(input.exercises === undefined ? {} : { items: itemsGiven(d, input.exercises) }),
       };
       d.replace(was, w);
-      const before = out(d, was), workout = out(d, w);
+      const before = out(d, was), workout = out(d, w), now = held(w);
+      // Only what this changed goes back, so that what is changed later stays.
+      const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k, v]) => !isStill({ [k]: v }, f === now ? had : now)));
       return {
         workout, message: savedWords("Saved", workout, today()),
-        undo: { action: "workouts.update.v1", input: { id, date: was.date, name: was.name, note: was.note, exercises: was.items.map((i) => ({ id: i.ex, sets: i.sets })) }, title: `Put ${before.title} back as it was`.slice(0, 80) },
+        undo: { action: "workouts.update.v1", input: { id, ...only(had), expected: leftAs(only(now)) }, title: `Put ${before.title} back as it was`.slice(0, 80) },
       };
     });
   },
@@ -353,12 +373,13 @@ export default defineWorker<Actions>({
       }
       const e = d.exercise(input.id);
       if (!e) throw gone("exercise");
+      asLeft(e.name, input.expected, { name: e.name });
       const taken = d.exercises.find((x) => x.id !== e.id && nameKey(x.name) === nameKey(name));
       if (taken) throw refuse(`There is an exercise called ${taken.name} already.`, "conflict");
       if (input.kind !== undefined && input.kind !== e.kind) throw refuse(`${e.name} is written down as ${KIND_WORDS[e.kind].toLowerCase()}. For anything else, add an exercise with another name.`, "conflict");
       const exercise = { ...e, name };
       d.exercises = d.exercises.map((x) => (x.id === e.id ? exercise : x));
-      return { exercise, message: `Renamed to ${name}.`, undo: { action: "workouts.exercise.save.v1", input: { id: e.id, name: e.name }, title: `Call it ${e.name} again` } };
+      return { exercise, message: `Renamed to ${name}.`, undo: { action: "workouts.exercise.save.v1", input: { id: e.id, name: e.name, expected: { name } }, title: `Call it ${e.name} again` } };
     });
   },
 
@@ -401,9 +422,11 @@ export default defineWorker<Actions>({
       if (input.exercises !== undefined && !Array.isArray(input.exercises)) throw refuse("exercises must be a list.");
       if ((input.exercises?.length ?? 0) > ITEMS_MAX) throw refuse(`A plan can have up to ${ITEMS_MAX} exercises.`);
       const items = input.exercises?.map((i): PlanItem => { const e = ensure(d, { id: i?.id, name: i?.name, kind: i?.kind }); return { ex: e.id, ...targetGiven(e.kind, i, d.setup.units) }; });
+      const held = (p: Plan) => ({ name: p.name, exercises: p.items.map(({ ex, ...t }) => ({ id: ex, ...t })) });
+      if (was) asLeft(was.name, input.expected, held(was));
       const plan: Plan = { id: was?.id ?? newId("p"), name: name ?? was?.name ?? "", items: items ?? was?.items ?? [] };
       d.plans = was ? d.plans.map((p) => (p === was ? plan : p)) : [...d.plans, plan];
-      const undo: Undo = was ? { action: "workouts.plan.save.v1", input: { id: was.id, name: was.name, exercises: was.items.map(({ ex, ...t }) => ({ id: ex, ...t })) }, title: `Put ${was.name} back as it was`.slice(0, 80) } : { action: "workouts.plan.delete.v1", input: { id: plan.id }, title: `Take back ${plan.name}`.slice(0, 80) };
+      const undo: Undo = was ? { action: "workouts.plan.save.v1", input: { id: was.id, ...held(was), expected: leftAs(held(plan)) }, title: `Put ${was.name} back as it was`.slice(0, 80) } : { action: "workouts.plan.delete.v1", input: { id: plan.id }, title: `Take back ${plan.name}`.slice(0, 80) };
       return { plan: planOut(plan, d.exercises, d.setup.units), message: `${was ? "Saved" : "Added"} ${plan.name}.`, undo };
     });
   },
@@ -546,6 +569,12 @@ export default defineWorker<Actions>({
     const last = new Map<string, string>();
     for (const w of r.workouts) if (w.name && !last.has(w.name)) last.set(w.name, w.date);
     return startScreen(plansOut(k), underWayTitle(k), today(), last);
+  },
+
+  // Every exercise and plan, and the last workouts: Mini picks the ones that have the words.
+  async "workouts.launcher.find.v1"(_input, ctx) {
+    const [k, r] = await Promise.all([read(ctx), recent(ctx, FOUND_WORKOUTS)]);
+    return findScreen(k.exercises, lastDays(k.used), plansOut(k), r.workouts.map((w) => out(k, w)), today());
   },
 
   async "workouts.widget.week.v1"(_input, ctx) {

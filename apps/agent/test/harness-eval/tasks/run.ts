@@ -6,10 +6,8 @@ import { opts } from "../../fake";
 import { READ, WRITE, costOf } from "../cost-model";
 import { Player, tokensOf, type Moves, type Turn } from "./player";
 import { check, type Check, type Ended } from "./checks";
-import { checkInput } from "./host-rules";
 import type { Job } from "./jobs";
-import { refuse } from "./refuse";
-import { lookOver, takenBack } from "./taken-back";
+import { lookOver, notTaken, takenBack } from "./taken-back";
 import type { EvalTask, Group } from "./tasks";
 import { WholeMini } from "./whole";
 import { World } from "./world";
@@ -91,11 +89,8 @@ export async function runTask(task: EvalTask | Job, o: How = {}): Promise<Score>
   } finally { close(); }
 }
 
-/** An app's answer can carry the call that takes it back. The host has to take that call as it is given, or Undo does nothing. */
 async function waysBack(w: WholeMini, checks: Check[] | Promise<Check[]>, was: ReadonlyMap<string, string>): Promise<Check[]> {
-  const refused = w.undos.flatMap(({ of, action, input }) => {
-    try { checkInput(w.actions.find((a) => a.id === action) ?? refuse("not_found", `there is no ${action}`), input); return []; } catch (e) { return [`${of}: ${(e as Error).message}`]; }
-  });
+  const refused = notTaken(w);
   return [...(await checks), check("every undo an app gave is one that Mini takes", refused.length === 0, refused), await takenBack(w, was)];
 }
 

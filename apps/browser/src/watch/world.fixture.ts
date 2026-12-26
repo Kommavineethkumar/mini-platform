@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import notes from "../../../notes/src/worker";
 import tables from "../../../tables/src/worker";
 import { logOf, type LogCtx } from "./log/log";
+import { BACKGROUND_LIMITS } from "../core/backgroundLimits";
 import type { Watch } from "./core/types";
 import { UPDATES_ACTION, UPDATES_ID } from "./updates";
 import { TICK_ACTION, watchActions } from "./worker";
@@ -95,6 +96,8 @@ export function useWorldTime(): void {
   beforeEach(() => {
     clock = START;
     vi.spyOn(Date, "now").mockImplementation(() => clock);
+    // The clock stands still while a page is read, so a page with one figure on it would never have had its time to fill.
+    vi.spyOn(BACKGROUND_LIMITS, "bareMs", "get").mockReturnValue(0 as never);
     // The watcher's short pauses while a page settles; what gives up after a long time still does.
     vi.stubGlobal("setTimeout", (fn: () => void, ms = 0) => wait(fn, ms < 2000 ? 0 : ms));
   });

@@ -122,6 +122,8 @@ export interface FileRead {
   unused: string[];
   dayFirst: boolean;
   dayUnclear?: { text: string; date: string };
+  /** The line of a quotation mark that never closes. Nothing from there on could be read. */
+  unclosedAt?: number;
 }
 
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
@@ -239,7 +241,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
   // The last day of a bill is read with them: it can say for both columns which number is the month.
   const days = readDays([used.due, extra.ends].flatMap((c) => table.rows.map((r) => at(r.cells, c))), choices.dayFirst, !["USD", "PHP"].includes(cash.code));
   const out: FileRead = {
-    columns: table.columns, used, cash, bills: [], left: [], undated: 0, unsaid: 0, dayFirst: days.dayFirst, ...(days.unclear ? { dayUnclear: days.unclear } : {}),
+    columns: table.columns, used, cash, bills: [], left: [], undated: 0, unsaid: 0, dayFirst: days.dayFirst, ...(days.unclear ? { dayUnclear: days.unclear } : {}), ...(table.unclosedAt === undefined ? {} : { unclosedAt: table.unclosedAt }),
     unused: table.columns.filter((c, i) => c && !Object.values(used).includes(i) && !Object.values(extra).includes(i)),
   };
   if (used.name < 0 || used.amount < 0) return out;

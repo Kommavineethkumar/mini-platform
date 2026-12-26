@@ -3,7 +3,7 @@
 // selected shape sits in), says how long the notes take to say and what the whole deck comes to, and keeps the field's
 // text as typed until it is done: the notes reach the board as one undo step when the field loses focus, the slide
 // changes or the panel closes. On a board this person can only view, the notes are shown but not changed.
-import { frameHidden, Icon } from "@mini/kit";
+import { frameHidden, Icon, useLeaving } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { aboutWords, NOTES_MAX, sayingSeconds } from "./speakerNotes";
 import "./speakerNotes.css";
@@ -28,7 +28,7 @@ export interface NotesPanelProps {
 }
 
 export function NotesPanel({ frame, frameName, notes, deck, copyable, readOnly, onSave, onCopy, onClose, ask }: NotesPanelProps) {
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null), leaves = useLeaving<HTMLElement>();
   // What is typed, for the slide it was typed for: a teammate's change to the notes shows only while this person is
   // not mid-sentence in them.
   const [draft, setDraft] = useState<{ frame: string | null; text: string; dirty: boolean }>({ frame, text: notes, dirty: false });
@@ -59,7 +59,7 @@ export function NotesPanel({ frame, frameName, notes, deck, copyable, readOnly, 
   };
   const said = sayingSeconds(draft.text);
   return (
-    <aside class="notes-panel" aria-label="Speaker notes" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(e.target); } }}>
+    <aside ref={leaves} class="notes-panel" aria-label="Speaker notes" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(e.target); } }}>
       <header class="notes-panel-head">
         <span class="notes-panel-title"><Icon name="note" size={14} /><span>{frame ? frameName : "Speaker notes"}</span></span>
         <button type="button" class="ib notes-panel-close" aria-label="Close speaker notes" title="Close (Escape)" onClick={(e) => close(e.currentTarget)}><Icon name="x" size={14} /></button>

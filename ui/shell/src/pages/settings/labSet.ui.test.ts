@@ -120,6 +120,12 @@ it("leaves out an app that is not here, and says which", async () => {
   expect(button("Turn on all")).toBeUndefined();
 });
 
+it("names more than two apps that are not here as a list", async () => {
+  apps.value = [];
+  await mount();
+  expect(head().textContent).toMatch(/Some need \w+, \w+ and \w+, which are not available here\./);
+});
+
 it("is found by \"coding\", in Settings search and in the page's own field", async () => {
   expect(searchSettings([{ value: "labs", label: "Labs", icon: "gear" }], "coding")[0]).toMatchObject({ row: "labs-set-coding" });
   await mount();

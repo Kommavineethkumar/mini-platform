@@ -137,6 +137,15 @@ describe("in a project", () => {
     expect($(".pj-offer")).toBeNull();
   });
 
+  it("an offered row's menu opens with Shift+F10", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    act(() => { sidebarEntries.value = [tab("a"), tab("c", { openedAt: Date.now() + 5 })]; });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    act(() => { $(".pj-offer .sb-r")?.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  });
+
   it("something made from inside it goes in once it has a page", () => {
     const id = newProject([tab("a")], { name: "Trip", enter: true });
     if (!id) throw new Error("no project");

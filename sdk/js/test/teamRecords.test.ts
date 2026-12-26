@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { pageStore, type PageStore } from "../src/teamRecordsPage";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 const KEY = "k3y9";
@@ -581,6 +582,27 @@ describe("limits, and changes that could not be sent", () => {
     expect(s.state().unsent).toBe(0);
     expect(await rowsOf(s)).toMatchObject([{ id: "a", value: { name: "Lee's" } }]);
   });
+
+  it("nor does it where this device's clock is ahead of the Portal's, and a teammate's older record can still be changed", async () => {
+    const o = office(), sam = o.person("sam"), s = await sam.open(), lee = await o.person("lee").open();
+    await s.share({ copy: false }); await settle(); await lee.join();
+    await lee.store("deals").set("a", { name: "Acme" }); await lee.store("deals").set("b", { name: "Beta" }); await settle();
+    const room = o.room("t-deals"); if (!room) throw new Error("no table");
+    const kept = room.backup();
+    o.state.up = false;
+    await s.store("deals").set("a", { name: "Sam's" }); await s.store("deals").set("b", { name: "Sam's too" });
+    room.drop(); Object.assign(room, structuredClone({ head: kept.head, entries: kept.entries }));
+    o.state.up = true;
+    sam.host.hostEmit("hello", {});
+    await expect.poll(() => s.state().unsent, { timeout: 3000 }).toBe(2);
+    await settle();
+    room.set("a", { name: "Lee's" });
+    sam.host.hostEmit("portal.resync", {}); await settle();
+    await s.resend();
+    expect(room.entries.a.value).toEqual({ name: "Lee's" });
+    expect(room.entries.b.value).toEqual({ name: "Sam's too" });
+    expect(s.state()).toMatchObject({ unsent: 1, notice: "1 change was not sent, because someone changed the same record since." });
+  });
 });
 
 describe("each person chooses", () => {
@@ -692,6 +714,30 @@ describe("working together", () => {
     await tick(900);
     expect(o.room("t-deals")?.entries.b.value).toEqual({ name: "Written offline" });
     expect(again.state().offline).toBe(false);
+  });
+
+  it("words written offline that do not hold go back to the person, with why", async () => {
+    for (const [code, why] of [["conflict", /changed this first/], ["forbidden", /look at these records but not change them/]] as const) {
+      const { o, sam, kim, kimP } = await both();
+      await sam.store("deals").set("a", { name: "Acme", note: "" });
+      await settle();
+      const lost = vi.fn(), own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost } as PageStore;
+      const page = pageStore(own, kim, ["deals"]);
+      page.watch(() => {});
+      await page.load("deals");
+      o.state.up = false;
+      page.put("deals", { id: "a", name: "Acme", note: "A long note from the train", createdAt: 1, updatedAt: 1 });
+      await settle();
+      expect(lost).not.toHaveBeenCalled();
+      const theirs = o.room("t-deals")?.set("a", { name: "Acme", note: "Sam was first" });
+      o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code, current: theirs } : null);
+      o.state.up = true;
+      kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+      await tick(900);
+      expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(why)]]);
+      expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
+      if (code === "forbidden") expect(kim.state().notice).not.toMatch(/changed this first/);
+    }
   });
 
   it("someone removed from the workspace loses the shared records, and keeps their own", async () => {

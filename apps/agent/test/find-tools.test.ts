@@ -30,6 +30,8 @@ const ASKED: [string, string[]][] = [
   ["search for a file by name", ["files.search.v1"]],
   ["read all the documents in a folder", ["files.folder.read.v1"]],
   ["read the PDF and Word files in my Invoices folder", ["files.folder.read.v1"]],
+  ["make a table", ["tables.make.v1"]],
+  ["put the facts into a new table", ["tables.make.v1"]],
   ["read a file", ["files.read.v1", "editor.read.v1"]],
   ["write a file", ["files.write.v1", "editor.write.v1"]],
   ["move a file to another folder", ["files.move.v1"]],
@@ -68,6 +70,16 @@ const ASKED: [string, string[]][] = [
   ["save a login", ["vault.login.save.v1"]],
   ["when did I last clean the filters", ["chores.last.v1"]],
   ["lend something to a friend", ["belongings.lend.v1"]],
+  ["turn on dark mode", ["platform.settings.set.v1"]],
+  ["switch Mini to the light theme", ["platform.settings.set.v1"]],
+  ["do not disturb for an hour", ["platform.settings.set.v1"]],
+  ["make everything more compact", ["platform.settings.set.v1"]],
+  ["put off a shared chore", ["chores.team.change.v1"]],
+  ["pass my turn on a chore to Ben", ["chores.team.change.v1"]],
+  ["add the pizza to our shared group", ["sharedcosts.team.cost.add.v1"]],
+  ["Ben paid me back in the shared group", ["sharedcosts.team.payment.add.v1"]],
+  ["press ctrl C in the terminal", ["terminal.input.v1"]],
+  ["start the dev server and keep it running", ["terminal.task.run.v1"]],
 ];
 
 /** Written after the ranking was settled, and not used to change it. */

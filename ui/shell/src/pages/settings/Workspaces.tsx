@@ -132,7 +132,7 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
     if (ok !== undefined) onSaved(ws ? (pickFolder && folder ? `Folder set for ${name}` : "Workspace updated") : `Workspace "${name}" created`);
   };
   return (
-    <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose}
+    <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose} typed={f}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
       {/* Its name is not the question when a folder is. */}
       {!pickFolder && <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus onEnter={save} placeholder="Mini planning" />}
@@ -157,7 +157,7 @@ function TeamFolderDialog({ ws, onClose, onSaved }: { ws: TeamFolderRow; onClose
     if (r !== undefined) onSaved(next ? `Folder set for ${ws.name}` : `${ws.name} has no folder here now. The files are still there.`);
   };
   return (
-    <Dialog title={`Choose a folder for ${ws.name}`} width={480} onClose={onClose}
+    <Dialog title={`Choose a folder for ${ws.name}`} width={480} onClose={onClose} typed={folder}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
       <FolderField label="Folder" value={folder} onInput={setFolder} error={err} autoFocus onEnter={save}
         hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Only on this computer. Your team doesn't see where it is, and Mini doesn't copy the files to them."} />

@@ -1,4 +1,6 @@
 /// <reference types="vitest/importMeta" />
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import preact from "@preact/preset-vite";
 import { configDefaults } from "vitest/config";
@@ -116,9 +118,63 @@ function sharedKitCss(): Plugin {
   };
 }
 
+const IN_VITEST = Boolean(process.env.VITEST);
+
+/**
+ * Collapses the 188 static `.svg?raw` imports in `iconPacks/<pack>/{icons,layers}.ts` into inline string constants during
+ * Vitest runs. Every SVG string is byte-for-byte identical, while eliminating 188 Vite module transforms and preventing
+ * dynamic `packLayers()` loads from hanging Vitest workers on RPC teardown.
+ */
+function inlineIconPackModules(): Plugin {
+  const IMPORT_RE = /^import\s+(\w+)\s+from\s+["'](\.[^"']+\.svg)\?raw["'];?$/gm;
+  return {
+    name: "mini-inline-icon-packs-test",
+    enforce: "pre",
+    transform(code, id) {
+      const clean = id.split("?", 1)[0];
+      if (!/\/iconPacks\/[^/]+\/(?:icons|layers)\.ts$/.test(clean)) return null;
+      const dir = dirname(clean);
+      const replaced = code.replace(IMPORT_RE, (_m, ident: string, rel: string) => {
+        const svg = readFileSync(resolve(dir, rel), "utf8");
+        return `const ${ident} = ${JSON.stringify(svg)};`;
+      });
+      return { code: replaced, map: null };
+    },
+  };
+}
+
+function testPrebundleAliases(): { find: RegExp; replacement: string }[] {
+  const dir = process.env.MINI_TEST_PREBUNDLE_DIR;
+  if (!IN_VITEST || !dir) return [];
+  const entries: [RegExp, string][] = [
+    [/^@mini\/types$/, join(dir, "types.mjs")],
+    [/^@mini\/sdk$/, join(dir, "sdk.mjs")],
+    [/^@mini\/kit$/, join(dir, "kit.mjs")],
+  ];
+  return entries.filter(([, p]) => existsSync(p)).map(([find, replacement]) => ({ find, replacement }));
+}
+
+const prebundleAliases = testPrebundleAliases();
+
 export default defineConfig({
   base: "/",
-  plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact({ prefreshEnabled: !process.env.VITEST, devToolsEnabled: !process.env.VITEST })],
+  plugins: IN_VITEST
+    ? [inlineIconPackModules(), bootPacks()]
+    : [sharedFonts, sharedKitCss(), bootPacks(), preact({ prefreshEnabled: true, devToolsEnabled: true })],
+  ...(IN_VITEST
+    ? {
+        esbuild: { jsx: "automatic", jsxImportSource: "preact", sourcemap: false },
+        resolve: {
+          alias: [
+            { find: "react-dom/test-utils", replacement: "preact/test-utils" },
+            { find: "react-dom", replacement: "preact/compat" },
+            { find: "react/jsx-runtime", replacement: "preact/jsx-runtime" },
+            { find: "react", replacement: "preact/compat" },
+            ...prebundleAliases,
+          ],
+        },
+      }
+    : {}),
   build: {
     outDir: "dist",
     emptyOutDir: true,
@@ -138,6 +194,8 @@ export default defineConfig({
   server: { proxy: PROXY },
   test: {
     environment: "node",
+    css: false,
+    ...(prebundleAliases.length ? { server: { deps: { external: [/mini-test-bundles/] } } } : {}),
     // A working `localStorage` for the DOM tests on every Node version, and no read shared from one test to the next (see the files).
     setupFiles: ["@mini/types/testStorage.ts", "./src/testReads.ts"],
     include: ["src/**/*.test.ts"],

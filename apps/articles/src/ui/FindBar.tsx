@@ -4,6 +4,7 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { marksIn, passageIn } from "../core/match";
 import { END, findAll, Marks, matchFrom, readText, type PageText } from "./findText";
+import { useBarLeaves, useTextStays } from "./motion";
 
 /** The platform's own find keys: on a Mac Ctrl+F moves the caret, and still does. */
 const findKey = (e: KeyboardEvent, key: "f" | "g"): boolean =>
@@ -38,6 +39,8 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
   const words = finding.words && query === finding.seed;
   const matches = useMemo(() => (!page ? [] : words ? marksIn(page.text, query) : findAll(page.text, query)), [page, query, words]);
   const index = matchFrom(matches, at);
+  useBarLeaves(bar);
+  useTextStays(bar, scroller, finding.quiet);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -81,7 +84,7 @@ export function FindBar({ finding, scroller, text }: { finding: Finding; scrolle
 
   const none = !matches.length;
   return (
-    <search class="find" ref={bar} aria-label="Find in this article">
+    <search class="find" ref={bar} data-came={finding.quiet ? "" : undefined} aria-label="Find in this article">
       <div class="find-field">
         <span class="find-glass" aria-hidden="true"><Icon name="search" size={14} /></span>
         <input ref={field} class="inp" type="text" aria-label="Find in this article" placeholder="Find in this article" autocomplete="off" spellcheck={false} value={query}

@@ -123,6 +123,22 @@ describe("when Home says it", () => {
     await changed();
     expect(card()).toBeNull();
   });
+  it("is when Home is back, after they came while an app was in front, and nothing more is asked when nothing came", async () => {
+    const away = async () => { await act(async () => { render(null, root); }); };
+    const came = async (over: object = {}) => { await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members"], ...over } as never); }); await flush(); };
+    people(["u_me", "Asha"]);
+    await show(); await away();
+    people(["u_me", "Asha"], ["u_ben", "Ben"]);
+    // Somewhere else, so not here: the last look still holds.
+    await came({ orgId: "other" });
+    await show();
+    expect(card()).toBeNull();
+    await away();
+    await came(); await came();
+    expect(card()).toBeNull();
+    await show();
+    expect(must(card()).querySelector("h2")?.textContent).toBe("Ben joined Design");
+  });
   it("offers to write first steps where there are none yet, and the dialog says how far somebody is where there are", async () => {
     await joinedNow();
     await act(async () => { await lookSteps(true); });

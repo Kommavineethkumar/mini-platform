@@ -44,9 +44,9 @@ const messageOf = (e: unknown): string => {
   return typeof m === "string" ? m : e == null ? "" : String(e);
 };
 
-// SQLite's and the operating system's own words (the store reports "storage error: <SQLite's words>").
-const FULL = /database or disk is full|no space left on device|not enough space on the disk|dis[ck] quota exceeded/i;
-const READ_ONLY = /readonly database|read-only file system|media is write protected/i;
+// The store's plain words for a full or read-only disk (`db_err` in crates/mini-store), then SQLite's and the operating system's own.
+const FULL = /(?:the|database or) disk is full|no space left on device|not enough space on the disk|dis[ck] quota exceeded/i;
+const READ_ONLY = /data folder is read-only|readonly database|read-only file system|media is write protected/i;
 // The worker's own refusals (worker.ts, core.ts requireText).
 const TOO_LONG = /"text" is too long/;
 const GONE = /^No note with id /;

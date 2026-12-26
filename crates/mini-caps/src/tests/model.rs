@@ -2534,3 +2534,65 @@ fn claude_4_5_and_later_take_tools_that_load_on_the_way() {
         assert!(!takes(m), "{m}");
     }
 }
+
+// ---- toolDrafts: a call's arguments while they are written ----
+
+fn drafts_of(chunks: &[Value]) -> Vec<(String, String)> {
+    chunks.iter().filter(|c| c["type"] == "tool_draft").map(|c| (c["id"].as_str().unwrap().to_string(), c["text"].as_str().unwrap().to_string())).collect()
+}
+
+#[test]
+fn a_drafted_tool_is_told_as_it_is_written_and_still_comes_whole() {
+    let stream = "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"show_ui\",\"input\":{}}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"title\\\":\\\"Tr\"}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"ip\\\"}\"}}\n\n\
+                  data: {\"type\":\"content_block_stop\"}\n\n\
+                  data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"notes_add\",\"input\":{}}}\n\n\
+                  data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n\
+                  data: {\"type\":\"content_block_stop\"}\n\n\
+                  data: {\"type\":\"message_stop\"}\n\n";
+    let feed = |drafts: Vec<String>| {
+        let (mut dec, mut p) = (SseDecoder::default(), AnthropicParser::drafting(&drafts));
+        dec.push(stream.as_bytes()).into_iter().flat_map(|e| p.feed(e.event.as_deref(), &e.data)).collect::<Vec<_>>()
+    };
+    let asked = feed(vec!["show_ui".into()]);
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(drafts_of(&asked), [pair("t1", ""), pair("t1", "{\"title\":\"Tr"), pair("t1", "ip\"}")], "only the tool that was named, the start included");
+    // What runs is what always ran, whether anybody watched it being written or not.
+    let calls = |c: &[Value]| c.iter().filter(|c| c["type"] != "tool_draft").cloned().collect::<Vec<_>>();
+    let plain = feed(vec![]);
+    assert!(drafts_of(&plain).is_empty());
+    assert_eq!(calls(&asked), plain);
+    assert_eq!(plain[0], json!({"type": "tool_use", "id": "t1", "name": "show_ui", "input": {"title": "Trip"}}));
+}
+
+#[test]
+fn an_openai_style_draft_carries_the_id_its_call_gets() {
+    let stream = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c9\",\"function\":{\"name\":\"show_ui\",\"arguments\":\"\"}}]}}]}\n\n\
+                  data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"a\\\":\"}}]}}]}\n\n\
+                  data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1\"}}]}}]}\n\n\
+                  data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+    let (mut dec, mut p) = (SseDecoder::default(), OpenAiParser::drafting(&["show_ui".to_string()]));
+    let out: Vec<Value> = dec.push(stream.as_bytes()).into_iter().flat_map(|e| p.feed(&e.data)).collect();
+    let pair = |b: &str| ("c9".to_string(), b.to_string());
+    assert_eq!(drafts_of(&out), [pair(""), pair("{\"a\":"), pair("1")]);
+    // Cut off inside the arguments: a drafted call goes back to the model as text it can mend, and nothing runs on it.
+    let call = out.iter().find(|c| c["type"] == "tool_use").unwrap();
+    assert_eq!(*call, json!({"type": "tool_use", "id": "c9", "name": "show_ui", "input": {"_unparsed": "{\"a\":1"}}));
+    assert_eq!(collect(out).unwrap()["toolUses"].as_array().unwrap().len(), 1, "a collected answer holds the call once");
+}
+
+#[test]
+fn anthropic_is_asked_not_to_hold_a_drafted_tool_back_and_asked_again_without() {
+    let mut r = Request::parse(&json!({"messages": [{"role": "user", "content": "hi"}], "tools": [{"name": "show_ui"}, {"name": "notes_add"}], "toolDrafts": ["show_ui", "not_offered", 3]})).unwrap();
+    assert_eq!(r.tool_drafts, ["show_ui"], "only tools of this request");
+    let plain = anthropic_body(&r, "claude-opus-5-5");
+    assert!(!plain.to_string().contains("eager_input_streaming"), "a gateway or another server may not know the field");
+    r.eager = true;
+    let body = anthropic_body(&r, "claude-opus-5-5");
+    let eager: Vec<bool> = body["tools"].as_array().unwrap().iter().map(|t| t["eager_input_streaming"] == true).collect();
+    assert_eq!(eager, [true, false]);
+    let tries = crate::model::anthropic_retries(r.clone(), "claude-opus-5-5", "tools.0.custom.eager_input_streaming: Extra inputs are not permitted");
+    assert_eq!(tries, [plain]);
+}

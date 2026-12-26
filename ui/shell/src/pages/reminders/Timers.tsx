@@ -1,12 +1,12 @@
 // The Reminders page's way to a timer or the stopwatch, for whoever does not know the island starts them too; and the stopwatch
 // itself while there is one, with every lap (the island has room for the last few).
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { ISLAND_TIMER } from "@mini/sdk/island";
 import { startTimer } from "../../state/reminderTimers";
 import { lapStopwatch, pauseStopwatch, startStopwatch, stopStopwatch, stopwatch } from "../../state/stopwatch";
 import { lapTimes, said, total } from "../../state/stopwatchModel";
-import { useNow } from "../common/hooks";
+import { useNow, useRowMotion } from "../common/hooks";
 
 /** Laps shown before "Show all". */
 const LAPS = 8;
@@ -25,10 +25,13 @@ export function StopwatchCard() {
   const s = stopwatch.value, running = typeof s?.from === "number";
   const [every, setEvery] = useState(false);
   useNow(500, running);
+  const laps = lapTimes(s?.laps ?? []).map((t, i) => ({ n: i + 1, t })).reverse(), shown = every ? laps : laps.slice(0, LAPS);
+  // A lap comes in on top and the others make room; the rest of a long list comes in under them.
+  const card = useRef<HTMLElement>(null);
+  useRowMotion(card, s ? shown.map((l) => String(l.n)) : undefined);
   if (!s) return null;
-  const laps = lapTimes(s.laps).map((t, i) => ({ n: i + 1, t })).reverse(), shown = every ? laps : laps.slice(0, LAPS);
   return (
-    <section class="rem-watch" aria-label="Stopwatch">
+    <section ref={card} class="rem-watch" aria-label="Stopwatch">
       <div class="rem-watch-top">
         <span class="rem-text"><span class="rem-name">Stopwatch</span><span class="muted rem-when">{running ? "Running" : "Paused"}</span></span>
         <span class="rem-watch-time num" role="timer">{said(total(s, Date.now()))}</span>
@@ -40,7 +43,7 @@ export function StopwatchCard() {
       </div>
       {laps.length > 0 && (
         <ul class="rem-laps" aria-label="Laps, newest first">
-          {shown.map((l) => <li key={l.n}><span class="muted">Lap {l.n}</span><span class="num">{said(l.t)}</span></li>)}
+          {shown.map((l) => <li key={l.n} data-flip-key={l.n}><span class="muted">Lap {l.n}</span><span class="num">{said(l.t)}</span></li>)}
         </ul>
       )}
       {laps.length > shown.length && <Button size="sm" kind="ghost" onClick={() => setEvery(true)}>Show all {laps.length} laps</Button>}

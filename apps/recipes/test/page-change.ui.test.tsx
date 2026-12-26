@@ -137,7 +137,7 @@ it("uses what the page says only once it is ticked, says what that means, and tr
   const t = await sheet({ r: TEXTS, start: { event: PAGE_EVENT, eventInputs: {}, watch: { id: "w_1", title: "Flights to Goa" } }, pages: [{ ...PAGES[0], last: { news: "₹3,900, down from ₹4,300" } }] });
   await settle();
   const from = [...document.querySelectorAll("select")].find((x) => x.getAttribute("aria-label")?.includes("comes from")) as HTMLSelectElement;
-  expect([...from.options].map((o) => o.text)).toEqual(["The same every time", "Use what the page is called", "Use what is new on the page", "Use what it said before", "Use the new price", "Use the day that the news names", "Use the page that changed"]);
+  expect([...from.options].map((o) => o.text)).toEqual(["The same every time", "Use what the page is called", "Use what is new on the page", "Use what it said before", "Use the new price", "Use the day that the news names", "Use every line that changed, new and gone", "Use the lines that are new", "Use the lines that are gone", "Use the page that changed"]);
   expect(from.value).toBe("");
   expect(said()).not.toContain("the page’s own words");
   expect(t.call).toHaveBeenCalledWith("browser.watch.choices.v1", {});
@@ -168,7 +168,7 @@ it("offers ready-made ones for the page, each with what it would write of the la
   const t = await picks({ last: { news: "₹3,900 from 12 March 2027", date: "2027-03-12" } });
   expect(t.call).toHaveBeenCalledWith("browser.watch.choices.v1", { words: true });
   expect(all(".pk-t").map((x) => x.textContent)).toEqual(["Write it in a note", "Add a to-do", "Make a task on Board", "Put its day in Schedule"]);
-  expect(all(".pk-d").map((x) => x.textContent)).toEqual([expect.stringMatching(/, Flights to Goa: ₹3,900 from 12 March 2027$/), "Look at Flights to Goa: ₹3,900 from 12 March 2027", "Look at Flights to Goa: ₹3,900 from 12 March 2027", "12 March 2027: Flights to Goa"]);
+  expect(all(".pk-d").map((x) => x.textContent)).toEqual([expect.stringMatching(/, Flights to Goa · New: ₹3,900 from 12 March 2027$/), "Look at Flights to Goa: ₹3,900 from 12 March 2027", "Look at Flights to Goa: New: ₹3,900 from 12 March 2027", "12 March 2027: Flights to Goa"]);
   expect(said()).toContain("what it would have done with the page’s last change");
   await act(async () => all("button.pk-row")[1]?.click());
   expect(t.onPick.mock.calls[0]?.[0]).toMatchObject({ id: "page-change-todo" });
@@ -202,5 +202,5 @@ it("opens a ready-made one filled in, with the page's words said to be the page'
   await settle();
   expect(said()).toContain("the page’s own words");
   await press("Save");
-  expect(t.saved()).toMatchObject({ recipeId: "page-change-note", label: "Write it in a note: Flights to Goa", watch: { id: "w_1" }, eventInputs: { name: "title", url: "url", news: "news" } });
+  expect(t.saved()).toMatchObject({ recipeId: "page-change-note", label: "Write it in a note: Flights to Goa", watch: { id: "w_1" }, eventInputs: { name: "title", url: "url", lines: "lines" } });
 });

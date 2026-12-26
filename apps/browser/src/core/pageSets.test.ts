@@ -39,6 +39,7 @@ describe("a set of pages opens at its time", () => {
     expect(wake(ready, PREP + 60_000)).toBe(ready);
     const s = wake(ready, NINE);
     expect(open(s)).toEqual(["mine", "a", "b"]);
+    expect(s.tabs.some((t) => t.backAt)).toBe(false); // the set is the news, not each of its pages
     expect(s.activeId).toBe("mine");
     expect(s.groups).toMatchObject([{ id: "g1", name: "Morning" }]);
     expect(set(s)).toMatchObject({ day: "2026-12-29", opened: { at: NINE, unread: 0 } });
@@ -125,6 +126,17 @@ describe("a clock that was wrong", () => {
     expect(set(s).opened).toBeUndefined();
     expect(setsDue(s.sets, right + 60_000)).toBe(false);
     expect(open(wake(s, at(12, 29, 9)))).toEqual(["mine", "a", "b"]);
+  });
+});
+
+describe("a clock that was ahead at night", () => {
+  it("found the day missed, and the set still opens the next day by the right clock", () => {
+    const opened = wake(base(), NINE), ahead = wake(opened, at(1, 6, 2, 25, 2027));
+    expect(set(ahead)).toMatchObject({ day: "2027-01-06", opened: { at: NINE } });
+    const s = wake(ahead, at(12, 28, 12));
+    expect(set(s)).toMatchObject({ day: "2026-12-29", opened: { at: NINE } });
+    expect(set(s).missed).toBeUndefined();
+    expect(setsDue(s.sets, at(12, 28, 12, 1))).toBe(false);
   });
 });
 

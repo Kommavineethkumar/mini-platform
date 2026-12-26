@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Icon, MenuItem, Popover } from "@mini/kit";
 import type { Person } from "@mini/sdk/conversations";
 import { LOOK_NOTE_MAX, LOOK_PEOPLE_MAX, askedOf } from "@mini/types/itemQuestion";
+import { SaidWhenSettled } from "../pages/common/said";
 import { announce } from "../state/announce";
 import type { DiscussedItem } from "../state/itemDiscussionsLogic";
 import { lookWords } from "../state/itemLook";
@@ -90,18 +91,20 @@ export function LookForm({ t, item, title, ask, onDone }: { t: Thread; item: Dis
     if (r.warning) toast(r.warning, { icon: "warn" }); else announce("Asked.");
     onDone();
   };
+  const none = found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people";
   return (
     <form class="idisc-foot idisc-hand idisc-task" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onDone(); } }}>
       <h3 id={`${id}-t`}>{ask.instead ? "Ask for another look" : "Ask for a look"}</h3>
       <input ref={search} class="inp" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+      <SaidWhenSettled text={!found.people.length ? none : q.trim() && found.status === "ready" ? `${found.people.length} found` : ""} />
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own */}
       <div class="idisc-pick" role="group" aria-label="Who to ask" aria-busy={found.status === "busy"}>
         {people.slice(0, Math.max(PEOPLE_SHOWN, picked.length)).map((p) => {
           const on = picked.some((x) => x.address === p.address);
           return <Checkbox key={p.address} checked={on} disabled={busy || (full && !on)} label={p.name} onChange={(v) => setPicked(v ? [...picked, p] : picked.filter((x) => x.address !== p.address))} />;
         })}
-        {!people.length && <p class="idisc-quiet" role="status">{found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people"}</p>}
+        {!people.length && <p class="idisc-quiet">{none}</p>}
         {people.length > Math.max(PEOPLE_SHOWN, picked.length) && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} item={item} people={picked.map((p) => ({ id: p.address.slice(5), name: p.name }))} />

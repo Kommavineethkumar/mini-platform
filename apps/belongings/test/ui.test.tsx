@@ -98,7 +98,7 @@ describe("first run", () => {
     expect(root.querySelector(".bl-new")?.textContent).toContain("Give it a name.");
     await key(await type("What is it", "Kettle"), "Enter");
     expect(top()?.textContent).toContain("Kettle"); await press("Close");
-    expect(rows()).toEqual(["KKettle"]);
+    expect(rows()).toEqual(["Kettle"]);
     expect(text()).toContain("Added: Kettle");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 thing");
     await press("Undo");
@@ -156,7 +156,7 @@ describe("writing a thing down", () => {
     expect(top()?.textContent).toContain("Until 20 December 2028");
     await type("Price (€)", "1.349,00"); await type("Serial number", "PF-4K");
     await press("Add thing", top() ?? document);
-    expect(rows()[0]).toBe("LLaptopReturn by 19 Jan");
+    expect(rows()[0]).toBe("LaptopReturn by 19 Jan");
     await press("Laptop");
     for (const words of ["Until 20 December 2028", "PF-4K", "€1,349", "20 December 2026"]) expect(top()?.textContent).toContain(words);
   });
@@ -219,14 +219,14 @@ describe("the list", () => {
   it("shows what is coming up, all things, and folds away what is gone", async () => {
     await mount();
     expect(rows("Coming up")).toEqual(["BBootsReturn by 30 Dec · Hall"]);
-    expect(rows()).toEqual(["AA", "BB", "BBootsReturn by 30 Dec · Hall", "CC", "DDrillLent to Ana since 3 Nov · Garage", "KKettleKitchen", "WWashing machineWarranty until Mar 2028 · Kitchen"]);
+    expect(rows()).toEqual(["AA", "BB", "BBootsReturn by 30 Dec · Hall", "CC", "DrillLent to Ana since 3 Nov · Garage", "KettleKitchen", "Washing machineWarranty until Mar 2028 · Kitchen"]);
     expect(button("Sold or gone (1)").getAttribute("aria-expanded")).toBe("false");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Belongings", "1 coming up");
   });
   it("searches every field, filters, and offers the way back when nothing fits", async () => {
     await mount();
     await type("Search your things", "9907");
-    expect(rows()).toEqual(["WWashing machineWarranty until Mar 2028 · Kitchen"]);
+    expect(rows()).toEqual(["Washing machineWarranty until Mar 2028 · Kitchen"]);
     expect(rows("Coming up")).toEqual([]);
     await type("Search your things", "tv");
     expect(rows("Sold or gone")).toHaveLength(1);
@@ -237,7 +237,7 @@ describe("the list", () => {
     await press("Show all things");
     expect(rows()).toHaveLength(7);
     await press("Lent out");
-    expect(rows()).toEqual(["DDrillLent to Ana since 3 Nov · Garage"]);
+    expect(rows()).toEqual(["DrillLent to Ana since 3 Nov · Garage"]);
     await press("Drill is back");
     // The filter that is on stays, though nothing is left under it.
     expect(text()).toContain("Nothing fits");
@@ -331,7 +331,7 @@ describe("one thing", () => {
     await press("More for Drill"); await press("Sold or gone");
     expect(top()?.textContent).toContain("Sold or gone since 24 December 2026");
     await press("I still have it");
-    expect(rows()).toEqual(["DDrill"]);
+    expect(rows()).toEqual(["Drill"]);
   });
 });
 
@@ -413,6 +413,68 @@ describe("photos", () => {
   it("leaves a pasted text to the field", async () => {
     await mount({ thing: (await run("belongings.add.v1", { name: "Fridge" })).thing.id });
     expect((await paste()).defaultPrevented).toBe(false);
+  });
+});
+
+describe("a whole room, and the prices that are missing", () => {
+  it("adds one after another in the same place, with Added said in the form", async () => {
+    await run("belongings.add.v1", { name: "Sofa", place: "Hall" });
+    await mount();
+    await press("Add thing");
+    await type("What is it", "Oven"); await type("Where it is kept", "Kitchen"); await type("Serial number", "OV-1");
+    await press("Add and start another");
+    expect(top()?.textContent).toContain("Added: Oven");
+    expect([field("What is it").value, field("Where it is kept").value, field("Serial number").value]).toEqual(["", "Kitchen", ""]);
+    expect(document.activeElement).toBe(field("What is it"));
+    await key(field("What is it"), "Escape");
+    expect(top()).toBeNull();
+    await press("Add thing");
+    await type("What is it", "Kettle"); await type("Where it is kept", "Kitchen");
+    await press("Add and start another");
+    await key(await type("What is it", "Toaster"), "Enter");
+    expect(top()).toBeNull();
+    const { things } = await run<{ things: { name: string; place: string; serial?: string }[] }>("belongings.list.v1", {});
+    expect(things.map((t) => `${t.name}, ${t.place}, ${t.serial ?? ""}`)).toEqual(["Kettle, Kitchen, ", "Oven, Kitchen, OV-1", "Sofa, Hall, ", "Toaster, Kitchen, "]);
+  });
+  it("begins in the place that is on show", async () => {
+    await run("belongings.add.v1", { name: "Sofa", place: "Hall" }); await run("belongings.add.v1", { name: "Oven", place: "Kitchen" });
+    await mount();
+    await type("Place", "Kitchen");
+    await press("Add thing");
+    expect(field("Where it is kept").value).toBe("Kitchen");
+  });
+  it("writes down another one of the same, without the first one's serial number", async () => {
+    await run("belongings.add.v1", { name: "Office chair", place: "Study", maker: "Herman", serial: "A-1", price: 420.5, bought: "2026-12-01", warrantyMonths: 24, notes: "Squeaks" });
+    await mount();
+    await press("Office chair"); await press("More for Office chair"); await press("Add another like this…");
+    expect([field("What is it").value, field("Maker").value, field("Serial number").value, field("Notes").value]).toEqual(["Office chair", "Herman", "", ""]);
+    await key(await type("Serial number", "A-2"), "Enter");
+    const { things } = await run<{ things: Record<string, unknown>[] }>("belongings.list.v1", {});
+    expect(things.map((t) => t.serial).sort()).toEqual(["A-1", "A-2"]);
+    expect(things.map((t) => [t.price, t.warrantyMonths, t.bought, t.place])).toEqual([[420.5, 24, "2026-12-01", "Study"], [420.5, 24, "2026-12-01", "Study"]]);
+  });
+  it("offers who borrowed before, and the usual days it is back", async () => {
+    const drill = (await run("belongings.add.v1", { name: "Drill" })).thing.id;
+    await run("belongings.lend.v1", { id: drill, to: "Ana", since: "2026-11-01" }); await run("belongings.returned.v1", { id: drill });
+    await mount();
+    await press("Drill"); await press("Lend it");
+    await press("Ana", top() ?? document); await press("In 2 weeks", top() ?? document);
+    expect(field("Back by (optional)").value).toBe("2027-01-07");
+    await key(field("Who has it"), "Enter");
+    expect((await run<{ thing: { lent: unknown } }>("belongings.get.v1", { id: drill })).thing.lent).toEqual({ to: "Ana", since: "2026-12-24", back: "2027-01-07" });
+  });
+  it("fills in every missing price in one window, says which cannot be read, and takes them all back", async () => {
+    for (const name of ["Ring", "Sofa", "Table"]) await run("belongings.add.v1", { name });
+    await mount();
+    await press("More"); await press("For insurance"); await press("Fill in missing prices");
+    const price = (of: string) => [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.getAttribute("aria-label")?.startsWith(`Price of ${of}`))?.getAttribute("aria-label") ?? "";
+    await type(price("Ring"), "250"); await key(await type(price("Sofa"), "a lot"), "Enter");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(price("Sofa"));
+    await type(price("Sofa"), "799"); await press("Save 2 prices");
+    expect(top()?.textContent).toContain("€1,049 for 2 things. 1 more has no price.");
+    await press("Close", top() ?? document); await press("Undo");
+    const { things } = await run<{ things: { price?: number }[] }>("belongings.list.v1", {});
+    expect(things.map((t) => t.price)).toEqual([undefined, undefined, undefined]);
   });
 });
 

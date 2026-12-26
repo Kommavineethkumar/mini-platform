@@ -9,6 +9,7 @@ import { addressParts, noticeText, userAddress, type Address } from "@mini/types
 type Peer = { id: string; name: string };
 import { encodeMentions, mentionQuery, rowKey, segments, suggest, type Person } from "./chat";
 import { useCanvasChat, type CanvasChat } from "./panelHooks";
+import { usePanelLeaves } from "./panelLeaves";
 export { useCanvasChat, type CanvasChat };
 
 /** Today's messages say the time; an older one says its day too. */
@@ -49,6 +50,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   /** Toolbar dismissal goes through the same draft review as the header. */
   closeRequest?: { current?: (() => void) | undefined };
 }) {
+  const leaves = usePanelLeaves<HTMLElement>();
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
   const currentDraft = useRef<{ text: string; picked: Person[] }>({ text: "", picked: [] });
@@ -420,7 +422,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
 
   return (
-    <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
+    <aside ref={leaves} class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
       // Escape closes Chat (on a phone, the cover) as its close button does, unless a field, list or dialog used it.
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current || e.repeat || closeReview) return;
       e.preventDefault();

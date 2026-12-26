@@ -50,7 +50,7 @@ tools/            pack-apps.mjs, create-app.mjs, e2e-demo.py, shell-shots.mjs, e
 
 ## Process and data model
 
-* **Host** runs in the desktop process (or `mini serve`). It listens on `127.0.0.1:<port>` (default 7410, next free port if taken) and writes `<profile>/runtime.json` with `{port, pid, shellToken, cliToken}` (file mode 0600) so the CLI and `mini mcp` can find it.
+* **Host** runs in the desktop process (or `mini serve`). It listens on `127.0.0.1:<port>` (default 7410, next free port if taken; a profile then keeps its first port, in `<profile>/port`, because the window's own storage belongs to its address) and writes `<profile>/runtime.json` with `{port, pid, shellToken, cliToken}` (file mode 0600) so the CLI and `mini mcp` can find it.
 * **Profile dir**: `$MINI_HOME` or `~/Library/Application Support/Mini` (macOS) / `~/.local/share/mini` (Linux). Contains `mini.db` (SQLite, WAL), `packages/<app_id>/<version>/` (unpacked), `blobs/`, `vault.key` handling (see vault), `logs/`.
 * **Portal** keeps its own `portal.db` and `blobs/` under its data dir. A host connects to zero or more portals (accounts).
 

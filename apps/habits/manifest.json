@@ -606,7 +606,8 @@
           "paused": {"type": "boolean", "description": "true pauses it until it is started again; false starts it again, or calls off a pause that has not begun. A pause never ends a run."},
           "pausedUntil": {"type": "string", "description": "Pauses it up to this day, the first one it counts again, as YYYY-MM-DD"},
           "pausedFrom": {"type": ["string", "null"], "description": "The first day off, for a pause that starts later, as YYYY-MM-DD. With pausedUntil when it has an end. Left out, a pause starts today. null calls off a pause that has not begun."},
-          "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."}
+          "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."},
+          "expected": {"type": "object", "description": "For Undo only: what the change left. If it was changed again since, nothing happens.", "properties": {"name": {"type": "string"}, "from": {"type": "integer"}, "plan": {"type": "array"}, "ticksWith": {"type": "array"}, "stopped": {"type": "boolean"}, "pauses": {"type": "array"}}}
         }
       },
       "output": {
@@ -682,7 +683,7 @@
               "note"
             ]
           },
-          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "description": "The id, and what was changed as it was before", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "every": {"type": "string"}, "days": {"type": "array", "items": {"type": "string"}}, "times": {"type": "integer"}, "amount": {"type": "integer"}, "unit": {"type": "string"}, "from": {"type": "string"}, "ticksWith": {"type": "object", "properties": {"app": {"type": "string"}, "name": {"type": "string"}}}, "paused": {"type": "boolean"}, "pausedUntil": {"type": "string"}, "pausedFrom": {"type": ["string", "null"]}, "stopped": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "description": "The id, and what was changed as it was before", "properties": {"id": {"type": "string"}, "expected": {"type": "object", "properties": {"name": {"type": "string"}, "from": {"type": "integer"}, "plan": {"type": "array"}, "ticksWith": {"type": "array"}, "stopped": {"type": "boolean"}, "pauses": {"type": "array"}}}, "name": {"type": "string"}, "every": {"type": "string"}, "days": {"type": "array", "items": {"type": "string"}}, "times": {"type": "integer"}, "amount": {"type": "integer"}, "unit": {"type": "string"}, "from": {"type": "string"}, "ticksWith": {"type": "object", "properties": {"app": {"type": "string"}, "name": {"type": "string"}}}, "paused": {"type": "boolean"}, "pausedUntil": {"type": "string"}, "pausedFrom": {"type": ["string", "null"]}, "stopped": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
         },
         "required": ["habit"]
       },

@@ -12,7 +12,7 @@
 // what the person keeps may show the titles that wait (core/kept.ts). A private tab is refused in words: its address would outlive it.
 // While the person has the Articles app on, the page is kept there too (articles.ts `keepCopy`), and the toast says so.
 import { signal } from "@preact/signals";
-import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
+import { addLater, copiesToDrop, emptyLater, findLater, isWaiting, laterName, laterOver, laterUrl, laterKey, laterTitle, LATER_MAX, LATER_COPIES_MAX, readLaterList, readLaterPrefs, setLaterCopy, setLaterMinutes, setLaterPlace, setLaterRead, undoAddLater, type LaterAdded, type LaterItem, type LaterList, type LaterPrefs } from "./core/readLater";
 import { knownTitle } from "./core/knownTitle";
 import { isReadable, type Article } from "./core/reader";
 import { laterCopyOf, type LaterPlace } from "./core/laterCopy";
@@ -76,7 +76,7 @@ export function changeReadLater(fn: (s: LaterList) => LaterList): Promise<LaterL
       const cur = readLaterList(raw);
       if (!cur) throw new Error("The saved Read later list could not be read.");
       const next = fn(cur);
-      if (next !== cur && !await write(KV.readLater, raw, next)) continue;
+      if (next !== cur && !await write(KV.readLater, raw, laterOver(raw, next))) continue;
       same();
       readLater.value = next;
       readLaterStatus.value = "ready";
@@ -135,7 +135,7 @@ export function startReadLater(): () => void {
   load();
   void loadPrefs();
   const ws = workspaceNow();
-  void sweepLaterCopies(async () => readLaterList(await mini.kv.get<unknown>(KV.readLater, ws)), ws).catch(() => {});
+  void sweepLaterCopies(async () => { const raw = await mini.kv.get<unknown>(KV.readLater, ws), list = readLaterList(raw); return list && laterOver(raw, list); }, ws).catch(() => {});
   return () => { for (const stop of stops) stop?.(); offers = []; };
 }
 

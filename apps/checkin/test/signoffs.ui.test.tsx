@@ -354,3 +354,11 @@ it.each([["guest", false, false], ["viewer", false, true], ["member", true, true
   expect(root.querySelector(".post-checkin")?.textContent).toBeTruthy();
   expect(root.textContent?.includes("Also share with my organisation")).toBe(organisation);
 });
+
+it("says that the release became ready when a sign-off makes it so", async () => {
+  line("a", "QA pass");
+  await gates();
+  const heard = must([...root.querySelectorAll('.sr-only[role="status"]')].find(e => e.textContent === "Not ready for release"), "line");
+  await click("Sign off “QA pass”");
+  expect(heard.textContent).toBe("Ready for release");
+});

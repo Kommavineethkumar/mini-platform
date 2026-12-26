@@ -7,6 +7,8 @@
 // - Pause: turn it back on. Resume: pause it again (the note on why Mini had paused it does not come back).
 // - Each carries the routine as the change left it (`expectedRoutine`: its `updatedAt` and whether it is on), and the
 //   action refuses once that differs, so a routine changed, edited, paused by Mini or switched since is left alone.
+// - Several changes can be taken back one after the other, the last first: a change that was taken back leaves the routine
+//   standing as it was before it (`stands`), and there the way back of the change before that one fits again.
 // - None when nothing changed (pausing a paused routine, resuming one that was on). What a run
 //   answers the bar with is in typedResult.ts: its steps' own ways back.
 // Pure: the hint carries the routine's id, its time and on state, and its label in the title, nothing else.
@@ -14,10 +16,12 @@
 export interface RecipesUndo { action: string; input: Record<string, unknown>; title: string }
 
 /** The part of a routine the hint needs. */
-export interface RoutineState { id: string; label?: string; enabled: boolean; updatedAt?: number }
+export interface RoutineState { id: string; label?: string; enabled: boolean; updatedAt?: number; stands?: Stands }
+/** After an undo: the routine written `at` is as it was at `as`. Any later write has another `updatedAt`, so then it says nothing. */
+export interface Stands { at: number; as: number }
 
 /** The routine as the change left it, which the undo's own check compares. */
-export interface ExpectedRoutine { updatedAt: number; enabled: boolean }
+export interface ExpectedRoutine { updatedAt: number; enabled: boolean; /** What it was before that change (`standsAt`), for the way back alone. */ was?: number }
 
 const NAME_MAX = 40;
 const HIDDEN = /[\p{Cc}\p{Cf}]/gu;
@@ -30,24 +34,31 @@ export function routineName(label: string | undefined): string {
   return `“${chars.length <= NAME_MAX ? t : `${chars.slice(0, NAME_MAX - 1).join("").trimEnd()}…`}”`;
 }
 
-const expectedOf = (r: RoutineState): ExpectedRoutine => ({ updatedAt: r.updatedAt ?? 0, enabled: r.enabled });
+/** The `updatedAt` a routine is as it was at: its own, or an earlier one when what came after was taken back. */
+export const standsAt = (r: Pick<RoutineState, "updatedAt" | "stands">): number => (r.stands && r.stands.at === r.updatedAt ? r.stands.as : r.updatedAt ?? 0);
+/** The routine as a change leaves it: after an undo it stands as it was before the change that was taken back. */
+export function stoodBack<R extends RoutineState>(next: R, expected: unknown): R {
+  const was = (expected as Partial<ExpectedRoutine> | null | undefined)?.was, { stands: _, ...rest } = next;
+  return { ...rest, ...(typeof was === "number" ? { stands: { at: next.updatedAt ?? 0, as: was } } : {}) } as R;
+}
+const expectedOf = (r: RoutineState, before?: RoutineState): ExpectedRoutine => ({ updatedAt: r.updatedAt ?? 0, enabled: r.enabled, ...(before ? { was: standsAt(before) } : {}) });
 
-/** A routine just paused, from `wasOn`: turn it back on, or nothing when it was already paused. */
-export function undoPause(paused: RoutineState, wasOn: boolean): RecipesUndo | undefined {
-  if (!wasOn || paused.enabled) return undefined;
-  return { action: "recipes.routine.resume.v1", input: { id: paused.id, expectedRoutine: expectedOf(paused) }, title: `Turn ${routineName(paused.label)} back on` };
+/** A routine just paused: turn it back on, or nothing when it was already paused. */
+export function undoPause(paused: RoutineState, before: RoutineState): RecipesUndo | undefined {
+  if (!before.enabled || paused.enabled) return undefined;
+  return { action: "recipes.routine.resume.v1", input: { id: paused.id, expectedRoutine: expectedOf(paused, before) }, title: `Turn ${routineName(paused.label)} back on` };
 }
 
-/** A routine just resumed, from `wasOff`: pause it again, or nothing when it was already on. */
-export function undoResume(resumed: RoutineState, wasOff: boolean): RecipesUndo | undefined {
-  if (!wasOff || !resumed.enabled) return undefined;
-  return { action: "recipes.routine.pause.v1", input: { id: resumed.id, expectedRoutine: expectedOf(resumed) }, title: `Pause ${routineName(resumed.label)} again` };
+/** A routine just resumed: pause it again, or nothing when it was already on. */
+export function undoResume(resumed: RoutineState, before: RoutineState): RecipesUndo | undefined {
+  if (before.enabled || !resumed.enabled) return undefined;
+  return { action: "recipes.routine.pause.v1", input: { id: resumed.id, expectedRoutine: expectedOf(resumed, before) }, title: `Pause ${routineName(resumed.label)} again` };
 }
 
 /** A routine whose next run is now skipped, or is not any more: the other way round, from the time it was skipped until before. */
-export function undoSkip(changed: RoutineState, was: number | undefined): RecipesUndo {
+export function undoSkip(changed: RoutineState, before: RoutineState, was: number | undefined): RecipesUndo {
   return {
-    action: "recipes.routine.skip.v1", input: { id: changed.id, ...(was === undefined ? { skip: false } : { until: was }), expectedRoutine: expectedOf(changed) },
+    action: "recipes.routine.skip.v1", input: { id: changed.id, ...(was === undefined ? { skip: false } : { until: was }), expectedRoutine: expectedOf(changed, before) },
     title: was === undefined ? `Run ${routineName(changed.label)} as planned` : `Skip the runs of ${routineName(changed.label)} again`,
   };
 }
@@ -60,7 +71,7 @@ export function expectedProblem(expected: unknown, r: RoutineState): string | nu
   if (expected === undefined) return null;
   const e = expected as Partial<ExpectedRoutine> | null;
   if (!e || typeof e !== "object" || typeof e.updatedAt !== "number" || typeof e.enabled !== "boolean") return "That routine changed since, so it was left as it is.";
-  if (e.enabled !== r.enabled || e.updatedAt !== (r.updatedAt ?? 0)) return "That routine changed since, so it was left as it is.";
+  if (e.enabled !== r.enabled || (e.updatedAt !== (r.updatedAt ?? 0) && e.updatedAt !== standsAt(r))) return "That routine changed since, so it was left as it is.";
   return null;
 }
 

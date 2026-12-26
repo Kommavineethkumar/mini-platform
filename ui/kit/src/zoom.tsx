@@ -7,7 +7,7 @@
 // source. An item that is `locked` (a private tab, say) asks before its text goes to a model.
 import type { ComponentChildren } from "preact";
 import { createContext } from "preact";
-import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   keepPassages, keptWords, stepZoom, worthCondensing, zoomCaption, clipForCondense,
   type CondenseKind, type CondenseLevel, type CondenseRequest, type CondenseResult, type ZoomLevel, type ZoomToken,
@@ -195,25 +195,37 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
     return () => { live = false; };
   }, [key, blocked, retry]);
 
+  // Every link here goes once it is pressed: the keyboard goes on to the one that comes in its place, not to the page.
+  const item = useRef<HTMLDivElement>(null), owed = useRef(false);
+  const press = (go: () => void) => (e: MouseEvent) => { owed.current = document.activeElement === e.currentTarget; go(); };
+  useLayoutEffect(() => {
+    if (!owed.current) return;
+    const at = document.activeElement, link = item.current?.querySelector<HTMLElement>(".zoom-meta .zoom-link");
+    // Still on its way: the link comes with the words.
+    if (!link && item.current && (!at || at === document.body)) return;
+    owed.current = false;
+    if (link && (!at || at === document.body)) link.focus({ preventScroll: true });
+  });
+
   const back = regionLevel !== "full" && (
-    <button type="button" class="zoom-link" onClick={() => setOwn(level === "full" ? null : { at: regionLevel, level: "full" })}>
+    <button type="button" class="zoom-link" onClick={press(() => setOwn(level === "full" ? null : { at: regionLevel, level: "full" }))}>
       {level === "full" ? "Shorten again" : "Show all"}
     </button>
   );
   if (!want) return own && own.at === regionLevel && regionLevel !== "full"
-    ? <div class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
+    ? <div ref={item} class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
     : <>{children}</>;
 
   const wrap = (body: ComponentChildren, meta: ComponentChildren, extra = "") => (
-    <div class={`zoom-item${extra}${cls ? ` ${cls}` : ""}`} data-level={want}>
+    <div ref={item} class={`zoom-item${extra}${cls ? ` ${cls}` : ""}`} data-level={want}>
       {body}
       <div class="zoom-meta">{meta}</div>
     </div>
   );
-  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(review)}>Shorten</button></>);
+  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={press(() => setAllowed(review))}>Shorten</button></>);
   const cur = state && state.key === key ? state : null;
   if (!cur || cur.status === "loading") return wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending");
-  if (cur.status === "error") return wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={() => setRetry((n) => n + 1)}>Try again</button></>);
+  if (cur.status === "error") return wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={press(() => setRetry((n) => n + 1))}>Try again</button></>);
   const r = cur.result;
   if (r.unchanged) return <>{children}</>;
   return wrap(

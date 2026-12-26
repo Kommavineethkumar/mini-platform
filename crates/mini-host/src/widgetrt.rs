@@ -578,6 +578,9 @@ impl HostEnv for SurfaceEnv {
     fn app_settings(&self, app_id: &str, c: &Context) -> MiniResult<Value> {
         self.inner.app_settings(app_id, c)
     }
+    fn person_country(&self) -> Option<String> {
+        self.inner.person_country()
+    }
     fn org_policy(&self, c: &Context) -> Value {
         self.inner.org_policy(c)
     }

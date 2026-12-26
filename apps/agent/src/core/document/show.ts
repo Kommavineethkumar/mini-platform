@@ -1,10 +1,11 @@
 // How a value of an app is written in a document. The apps answer plain data (900, "2026-12-24"); this writes it the way a
-// person does (€900, Thu 24 Dec 2026). English, like the rest of what Mini writes, and the same in a worker and in the view. Pure.
+// person does (€900, Thu 24 Dec 2026, or Thu, Dec 24, 2026 where they write it so). English, like the rest of what Mini writes, and the same in a worker and in the view. Pure.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { FactAs } from "./ask";
 
 const SIGNS: Readonly<Record<string, string>> = { USD: "$", EUR: "€", GBP: "£", INR: "₹", JPY: "¥", CNY: "CN¥", KRW: "₩", BRL: "R$", CAD: "CA$", AUD: "A$", NZD: "NZ$", MXN: "MX$", ILS: "₪", VND: "₫", NGN: "₦", PHP: "₱", UAH: "₴", TRY: "₺" };
 const WHOLE = new Set(["JPY", "KRW", "VND", "CLP", "ISK"]);
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const CURRENCY = /^[A-Z]{3}$/;
 
 /** Digits in groups: 1,234,567, and 12,34,567 for rupees. */
@@ -50,12 +51,12 @@ function momentOf(v: unknown, tz: number): { y: number; m: number; d: number; da
 
 export function dateText(v: unknown, tz: number): string | undefined {
   const at = momentOf(v, tz);
-  return at && `${DAYS[at.day]} ${at.d} ${MONTHS[at.m]} ${at.y}`;
+  return at && sayDate(at.d, SHORT_MONTHS[at.m] ?? "", at.y, DAYS[at.day]);
 }
 /** "24 Dec 2026, 18:05": when a fact was read. */
 export function readText(ms: number, tz: number): string {
   const at = momentOf(ms, tz);
-  return at ? `${at.d} ${MONTHS[at.m]} ${at.y}, ${at.time}` : "";
+  return at ? `${sayDate(at.d, SHORT_MONTHS[at.m] ?? "", at.y)}, ${at.time}` : "";
 }
 
 function durationText(minutes: number): string {

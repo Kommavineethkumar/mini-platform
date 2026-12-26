@@ -24,6 +24,7 @@ export function AgentApps() {
     <SettingGroup id="agent-apps" title="Apps agents may use" sub="This also holds for helpers and scheduled jobs. What you do yourself is never limited.">
       {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list your apps" safe="Your choices were not changed, and they still apply." />
         : !list.data ? <Loading rows={3} />
+        : !rows.length ? <div class="set-only">No app here has anything for agents to use yet.</div>
         : (
           <LongList rows={rows} idOf={(a) => a.id} words={(a) => a.name} noun={["app", "apps"]} stays={(a) => a.use !== "all"}
             filters={[{ id: "limited", label: "Limited", keep: (a) => a.use !== "all" }]}>

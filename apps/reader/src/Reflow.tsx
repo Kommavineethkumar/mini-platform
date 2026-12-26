@@ -222,8 +222,10 @@ export function reflowPageAt(scroller: HTMLElement): number {
 }
 
 /** Scroll `el` so `target`'s top sits on the reading line. Never `scrollIntoView`: it also scrolls the document root (even
- *  with overflow hidden), which shifts the whole app inside its Mini frame. */
+ *  with overflow hidden), which shifts the whole app inside its Mini frame. The first page goes to the very top: its title
+ *  is above it, and would stand half under the floating toolbar. */
 export function scrollWithin(el: HTMLElement, target: HTMLElement) {
+  if (target.matches(".rpage") && target.previousElementSibling?.matches(".rtitle")) { el.scrollTop = 0; return; }
   el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - READING_LINE;
 }
 

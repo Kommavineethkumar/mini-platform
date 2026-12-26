@@ -29,7 +29,7 @@ const grid = () => document.querySelector<HTMLElement>('[role="grid"]') as HTMLE
 const field = () => document.querySelector<HTMLTextAreaElement>("textarea.tb-field, .tb-field textarea, textarea") as HTMLTextAreaElement;
 const key = async (k: string, on: Element = grid(), more: KeyboardEventInit = {}) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await wait(); };
 const words = async (text: string, el: HTMLInputElement | HTMLTextAreaElement = field()) => { await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); await wait(); };
-const rows = () => all(".tb-row").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("tb-peer"))).map((n) => n.textContent).join("")).join(" "));
+const rows = () => all(".tb-row[data-v]").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("tb-peer"))).map((n) => n.textContent).join("")).join(" "));
 const mount = async (role: "member" | "viewer" = "member") => { host.collab = team.collab; team.say({ ...team.scope({ role }), workspaceId: host.workspace }); await act(async () => { render(<App />, root); }); await wait(40); };
 
 const LUNCH = { name: "Lunch", columns: [{ id: "c0", name: "Dish" }, { id: "c1", name: "Who" }], by: { id: "asha", name: "Asha" }, at: Date.now() - 60_000, rows: 3 };
@@ -216,6 +216,16 @@ describe("one table, several people", () => {
     await act(async () => team.put("table-lunch", "asha", "r:rice", { o: "b", c0: "Wild rice" }));
     await key("z", grid(), { ctrlKey: true });
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
+  });
+
+  it("puts a row in once more, right under the one it was made from, and Undo takes it out", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Duplicate row"); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Dal Asha", "Rice ", "Cake Vic"]);
+    expect(host.did.at(-1)?.words).toBe("added 1 row");
+    await key("z", grid(), { ctrlKey: true }); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic"]);
   });
 
   it("leaves a row that a teammate brings back, or types in, just as Undo is pressed", async () => {

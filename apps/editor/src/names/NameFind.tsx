@@ -115,7 +115,7 @@ export function NameFind({ q: first, names, near, desk, held, onFiles }: { q: st
           {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "names" }} />}
           {!held && failed && <EmptyPanel size="compact" kind="error" title="Could not read the folder" body={failed} />}
           {!held && !failed && !q.trim() && <EmptyPanel size="inline" icon={null} title="Type the name of a function, type, class, component or heading." />}
-          {!held && !failed && q.trim() && !busy && !found.length && <EmptyPanel size="inline" icon={null} title={`No name matches ${nothingWords(q.trim(), scope)}`} />}
+          {!held && !failed && q.trim() && !busy && !found.length && <EmptyPanel size="inline" icon={null} title={`No name matches ${nothingWords(q.trim(), scope)}`} announce />}
           {busy && progress && progress.total > 0 && <EmptyPanel size="inline" icon={null} title={progressWords(progress)} />}
           {!held && progress?.note && <EmptyPanel size="inline" icon={null} title={progress.note} />}
         </div>

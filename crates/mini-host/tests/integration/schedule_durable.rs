@@ -464,8 +464,12 @@ async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_res
     let n = e["nextAt"].as_i64().unwrap();
     assert_eq!(t.host().run_schedules(n + 500).await, 0, "paused");
     tokio::time::sleep(Duration::from_millis(1_600)).await;
-    assert!(t.host().run_schedules(now_ms()).await >= 1, "the minute tick (here: a look now) runs what the pause held");
+    // A look now stands in for the minute tick. The host's own tick may have come just before it and left it nothing to run:
+    // either way what the pause held runs, and once.
+    t.host().run_schedules(now_ms()).await;
     until("the held window after the pause ran out", 30, || t.of("runs", "t-run").len() == 2).await;
+    settle().await;
+    assert_eq!(t.of("runs", "t-run").len(), 2, "the held window runs once");
     assert_no_portal_work(&t.seen, from);
     t.stop().await;
 }

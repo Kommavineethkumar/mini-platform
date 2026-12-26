@@ -998,7 +998,7 @@ describe("6 · Inspector", () => {
     const { c } = await setup();
     await act(() => c.toggleInspector(true, "plan"));
     await act(() => render(<Inspector c={c} s={c.state} />, root));
-    expect(root.textContent).toContain("No plan in this chat.");
+    expect(root.textContent).toContain("No plan in this chat");
     await click(btn("Switch to Plan", root));
     expect(c.state.interactionMode).toBe("plan");
     await act(() => { c.toggleInspector(true, "files"); render(<Inspector c={c} s={c.state} />, root); });
@@ -1036,7 +1036,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await show(c);
     const list = byLabel("Chats", root)!;
     expect(list.textContent).toContain("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (value: typeof listed) => void;
@@ -1048,9 +1048,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await act(() => { retry.click(); retry.click(); });
     expect(read).toHaveBeenCalledTimes(count + 1);
     expect(list.textContent).toContain("Reading saved chats…");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet");
     expect(btn("Retry chat list", list)).toBeUndefined();
     expect(opened).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
@@ -1078,9 +1078,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
       mini.context = { workspace: "next-fixture-workspace" };
       for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
     });
-    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     await act(async () => { finish(older); await held; });
-    expect(list.textContent).toContain("No chats yet.");
+    expect(list.textContent).toContain("No chats yet");
     expect(list.textContent).not.toContain("Previous workspace fixture");
   });
 
@@ -1149,7 +1149,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     expect(titles()).toEqual(["Orion"]);
     await click(btn("Running", bar));
     expect(titles()).toEqual(["Long task"]);
-    expect(root.querySelector(".ag-list .row .ag-status-dot.running")).not.toBeNull();
+    expect(root.querySelector(".ag-list .row .conv-spin")).not.toBeNull();
     // One chosen earlier stays while it is chosen, though nothing passes it any more.
     await act(async () => { c.setChatFilter("unread"); });
     expect(pressed()).toEqual(["Unread"]);
@@ -1304,7 +1304,8 @@ describe("persistent goal controls", () => {
     await draw();
     const card = byLabel("Goal", root)!;
     expect(card.textContent).toContain("Tests pass");
-    expect(card.querySelector('[title="18 tests passed"]')).toBeTruthy();
+    // On a press, and not only for a pointer that rests on the word.
+    expect([...card.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === "Evidence")?.textContent).toContain("18 tests passed");
     expect(card.textContent).toContain("2 / 20");
     await click(btn("Pause", card));
     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused"));

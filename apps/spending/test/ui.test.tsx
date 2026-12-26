@@ -99,6 +99,25 @@ describe("first run", () => {
     await press("Undo");
     expect(page()).toContain("Write down what you spend");
   });
+  it("keeps the rough sums it could not add, and adds only those the next time", async () => {
+    await open();
+    await press("Add the month so far");
+    await type("Food", "4200"); await type("Home", "15000"); await type("Fun", "800");
+    const call = shell.call;
+    let adds = 0;
+    shell.call = async (action, input) => { if (action === "spending.add.v1" && ++adds === 2) throw new Error("The entry could not be saved. Try again."); return call?.(action, input); };
+    await press("Add ₹20,000");
+    const says = document.querySelector("[role=dialog] [role=alert]")?.textContent;
+    expect(says).toMatch(/^The entry could not be saved\. Try again\. Added already: \w+\. The rest is still here\.$/);
+    expect(all("[role=dialog] input").map((i) => (i as HTMLInputElement).value).filter(Boolean)).toHaveLength(2);
+    await press(/^Add ₹/, ".mini-dialog .btn.primary");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.querySelector(".side")?.textContent).toContain("₹20,000 spent");
+    expect(rows()).toHaveLength(3);
+    expect(told()).toContain("Added ₹20,000 for December so far.");
+    await press("Undo");
+    expect(page()).toContain("Write down what you spend");
+  });
   it("has the entry line ready when Mini asks for the first step, and leaves a month alone", async () => {
     await open({ startWith: "first" });
     expect(document.activeElement).toBe(control(LINE));
@@ -322,6 +341,19 @@ describe("with the keyboard", () => {
     expect(page()).toContain("Type an amount and what it was for, like 200 coffee.");
     await press("Search all months");
     expect(page()).not.toContain("Type an amount and what it was for, like 200 coffee.");
+  });
+  it("reaches the oldest of many that were found, and starts again from the newest for other words", async () => {
+    const day = (i: number) => new Date(Date.UTC(2026, 11, 19) - i * 864e5).toISOString().slice(0, 10);
+    await run("spending.import.v1", { name: "bank.csv", text: `Date,Description,Amount\n${Array.from({ length: 320 }, (_, i) => `${day(i)},Corner shop ${i},-5.00`).join("\n")}` });
+    await open();
+    await press("Search all months");
+    await type("Search all months", "corner"); await settle(200);
+    expect([page().includes("320 entries, ₹1,600 in all. Showing the newest 300"), rows().length]).toEqual([true, 300]);
+    await press("Show 20 more"); await settle(200);
+    expect(rows()).toHaveLength(320);
+    expect(page()).not.toContain("Showing the newest");
+    await type("Search all months", "shop"); await settle(200);
+    expect(rows()).toHaveLength(300);
   });
   it("searches all months and gives the keyboard back to the button", async () => {
     await run("spending.add.v1", { text: "75 tea 2025-03-02" });
@@ -602,4 +634,88 @@ describe("a shop in the wrong category", () => {
     await press(/^PRET A MANGER 22/, "button"); await type("Amount (₹)", "4.50"); await press("Save");
     expect(told()).not.toContain("more like it");
   });
+});
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await run("spending.add.v1", { amount: 4, category: "Food", note: "Green tea" });
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.spending", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Green tea");
+    shell.call = call;
+    await press("Try again");
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Green tea");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
+describe("from month to month", () => {
+  beforeEach(async () => { for (const [d, w, a, c] of [["2026-12-02", "bus", 40, "Transport"], ["2026-12-03", "milk", 60, "Food"], ["2026-11-05", "taxi", 300, "Transport"], ["2026-10-05", "bread", 30, "Food"], ["2025-08-05", "train", 900.5, "Transport"]] as const) await run("spending.add.v1", { amount: a, what: w, date: d, category: c }); });
+  it("keeps the chosen category, and says so where it has nothing", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await press("Previous month");
+    expect(rows()).toEqual(["taxi₹300"]);
+    await press("Previous month");
+    expect(rows()).toEqual([]);
+    expect(page()).toContain("Nothing under Transport in October");
+    await press("Show all categories");
+    expect(rows()).toEqual(["bread Food₹30"]);
+  });
+  it("goes to a month far back from a list, with the category still chosen", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await press("December 2026");
+    expect(all("[role=menuitem]").map((m) => m.textContent)).toEqual(["December 2026", "November 2026", "October 2026", "August 2025"]);
+    await press("August 2025", "[role=menuitem]");
+    expect(document.querySelector("h2")?.textContent).toBe("August 2025");
+    expect(rows()).toEqual(["train₹900.50"]);
+  });
+  it("shows everything again when a new entry leads to its month", async () => {
+    await open();
+    await press(/^Transport/, ".bar");
+    await add("55 lunch 5 nov 2026");
+    await press("Show November");
+    expect(rows()).toHaveLength(2);
+  });
+});
+
+describe("what was written down before", () => {
+  it("is offered with its amount while only the words are typed, and is saved as it was", async () => {
+    await run("spending.add.v1", { amount: 1234.5, what: "Rent share", date: "2026-11-01", category: "Home" }); host.clock.advance(10);
+    await run("spending.add.v1", { amount: 99, what: "Current bun", date: "2026-11-02", category: "Food" });
+    await run("spending.add.v1", { amount: 10, what: "Rent back", date: "2026-11-03", moneyBack: true });
+    await open();
+    await type(LINE, "ren"); await settle(200);
+    expect(all('[aria-label="As before"] button').map((b) => b.textContent)).toEqual(["₹1,234.50 Rent share 1 November"]);
+    await press(/^₹1,234.50 Rent share/);
+    const line = control(LINE) as HTMLInputElement;
+    expect([line.value, document.activeElement]).toEqual(["1234.50 Rent share", line]);
+    await act(async () => { line.form?.requestSubmit(); }); await settle();
+    expect(rows()).toEqual(["Rent share Home₹1,234.50"]);
+  });
+  it("is said when the same is there already, and can be written once more", async () => {
+    await run("spending.add.v1", { amount: 120, what: "Coffee" });
+    await open();
+    await type(LINE, "120 coffe"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "121 coffee"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "120 coffee yesterday"); expect(page()).not.toContain("The same is written down");
+    await type(LINE, "120 coffee"); expect(page()).toContain("The same is written down today already.");
+    await add("120 coffee");
+    expect(rows()).toHaveLength(2);
+  });
+});
+
+it("goes from the search box to the first entry found with Down", async () => {
+  await run("spending.add.v1", { amount: 90, what: "lunch" }); await run("spending.add.v1", { amount: 20, what: "tea" });
+  await open();
+  await press("Search all months");
+  const box = await type("Search all months", "tea"); await settle(200);
+  await key("ArrowDown", box);
+  expect(nameOf(document.activeElement as HTMLElement)).toMatch(/^tea/);
 });

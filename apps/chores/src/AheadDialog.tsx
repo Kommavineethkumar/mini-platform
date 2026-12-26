@@ -19,7 +19,7 @@ export function AheadDialog({ shared, today, onOpen, onClose }: { shared: Shared
         {weeks.length === 0 && <p class="muted">Nothing is due in the next four weeks.</p>}
         {weeks.map((w) => (
           <section key={w.from} aria-labelledby={`ch-week-${w.from}`}>
-            <h3 id={`ch-week-${w.from}`} class="ch-group">{weekTitle(w, today)}</h3>
+            <h3 id={`ch-week-${w.from}`} class="ch-group mini-home-label">{weekTitle(w, today)}</h3>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul role="list">{w.chores.map((c) => { const parts = turnParts(c, me.id, today).map((p, i) => ({ ...p, text: i ? p.text : capital(p.text) })); return (
               <li key={c.id}><ListRow wrap title={c.name} aria-label={`${c.name}: ${parts.map((p) => p.text).join(", ")}`} onClick={() => onOpen(c.id)}

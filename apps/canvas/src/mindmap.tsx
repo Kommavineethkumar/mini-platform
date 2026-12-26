@@ -50,6 +50,8 @@ export interface MindMapHost {
   pasteNoticeTarget(): () => boolean;
   /** Starts one edit; false when it cannot start. An observer sees only that edit's numbered receipts. */
   commit: (ops: DocOp[], extend?: boolean, onSettled?: (receipt: EditReceipt | null) => void) => boolean;
+  /** These changes are about to be written: the nodes they only move are drawn on their way to their new places. */
+  makeRoom?: (ops: readonly DocOp[]) => void;
   /** Whether this many more shapes still fit on the board; says so when they do not. */
   fits: (more: number) => boolean;
   setSelection: (ids: ShapeId[]) => void;
@@ -317,7 +319,11 @@ export function useMindMap(host: MindMapHost): MindMap {
       if (e.key === "Tab" && isMindNode(h.layout().doc.get(id))) run(addChildOps(ctx(), id));
       return true;
     },
-    text: (id, text) => textOps(ctx(), id, text)?.ops ?? null,
+    text: (id, text) => {
+      const ops = textOps(ctx(), id, text)?.ops ?? null;
+      if (ops) live.current.makeRoom?.(ops);
+      return ops;
+    },
     textSize: (ids, size) => nodeTextSizeOps(ctx(), ids, size),
     carried: (ids) => carried(live.current.layout().doc, ids),
     over: (ids, at) => { const id = dragged(ids), h = live.current.layout(); return id ? dropTarget(h.doc, id, at, (i) => h.rectOf(i)) : null; },

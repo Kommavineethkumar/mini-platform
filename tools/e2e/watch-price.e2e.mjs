@@ -17,7 +17,8 @@ const CSS = "<style>body{font:16px/1.5 system-ui;margin:0;color:#1d2433;backgrou
 const kettle = () => `<h1>Copper Kettle, 1.2 litre</h1><p>Hand-beaten copper with a tin lining and a wooden handle. It holds six cups and pours without a drip.</p>
   <p><del>₹1,599</del> <span class="b">₹${shop.price}</span></p><p>Free delivery over ₹500</p>${shop.out ? "<p>Sold out</p>" : "<button>Add to cart</button>"}
   <section><h2>You may also like</h2><ul><li><a href="/a">Brass tumbler</a> ₹449</li><li><a href="/b">Clay cup</a> ₹199</li></ul></section>`;
-const lids = "<h1>Copper Pan</h1><p>A deep pan for slow cooking, tinned inside and polished by hand outside. It is wide enough for a whole cauliflower and sits flat on gas, induction and a wood fire.</p><p>Wash it by hand with warm water, and dry it at once so that it keeps its colour. The tin can be renewed after some years of use.</p><p>With lid ₹2,299</p><p>Without lid ₹1,899</p><button>Add to cart</button>";
+// Of few words, as a small shop writes it.
+const lids = "<h1>Copper Pan</h1><p>A deep pan for slow cooking, tinned inside and polished by hand outside.</p><p>With lid ₹2,299</p><p>Without lid ₹1,899</p><button>Add to cart</button>";
 const html = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} | Copper & Clay</title>${CSS}</head><body><header><b>Copper & Clay</b></header><main>${body}</main></body></html>`;
 const srv = createServer((q, s) => {
   const page = q.url === "/in/kettle" ? html("Copper Kettle", kettle()) : q.url === "/in/pan" ? html("Copper Pan", lids) : "";

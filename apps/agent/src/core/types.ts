@@ -65,6 +65,8 @@ export interface CompleteRequest {
   promptCacheKey?: string;
   /** The host says when it waits for a busy service (`waiting` chunks), so the person can be told. */
   tellWaits?: boolean;
+  /** Labs (live drawing): tools whose arguments the host also sends while the model writes them (`tool_draft` chunks). */
+  toolDrafts?: string[];
   /** The host waits at most this long at a time before it tries again: there is another model to turn to. */
   maxWaitMs?: number;
   /** The project folder a coding agent (Claude Code, Codex) works in for this chat, and whether it may change files there without asking. */
@@ -94,6 +96,8 @@ export type ModelChunk =
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
   | { type: "error"; error?: MiniError | string; message?: string; code?: string; detail?: Record<string, unknown> }
+  /** A piece of the arguments of a call named in `toolDrafts`, to draw from. The call itself still comes whole, as `tool_use`. */
+  | { type: "tool_draft"; id: string; name: string; text: string }
   /** The host waits before it asks the service again. */
   | { type: "waiting"; reason?: string; waitMs?: number; attempt?: number }
   /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
@@ -722,6 +726,8 @@ export interface ConversationSummary {
   bot?: boolean;
   mailOf?: string;
   workOf?: string;
+  /** The setup it works by (core/setups.ts), when that one says how to work. */
+  setup?: { id: string; name: string };
   botRole?: string;
   botMode?: Mode;
   botModel?: string;
@@ -753,6 +759,8 @@ export interface ConversationSummary {
   /** A bot's: when something last happened in its chat (`botLastActiveAt`), so the chat list orders bots the way the
    * Bots page does. Rows written before it existed lack it; readers fall back to `botHealth.lastRunAt`. */
   lastActiveAt?: number;
+  /** A bot's: the last thing it wrote, on one short line, for its row in the Agent's own list. It leaves the app nowhere (worker.ts, `agent.conversations.list.v1`). */
+  botSaid?: string;
   /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
   freshAt?: number;
   botTriggersCount?: number;
@@ -1347,8 +1355,13 @@ export type AgentEvent =
   /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
   | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
+  /** The work panel of a chat changed (core/harness/). */
+  | { type: "work"; conversationId: string; work: import("./harness/types").WorkState }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
+  /** Labs (live drawing): the next piece of the surface that is being written for a step, or `again`: it is written anew from its start. */
+  | { type: "surface_draft"; runId: string; stepId: string; text: string; again?: undefined }
+  | { type: "surface_draft"; runId: string; stepId: string; again: true; text?: undefined }
   | { type: "conversation"; conversation: Conversation }
   | { type: "island"; state: "working" | "needs" | "done" | "rest"; text: string; progress?: { done: number; total: number } }
   /** A run ended and everything that follows it (memory, delivery, hooks) is finished. `skillOffer`: the person has now typed this kind of task often enough to be offered a skill (never stored with the run). */
@@ -1572,6 +1585,8 @@ export interface RunOptions {
   interactionMode?: InteractionMode;
   /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
   setup?: import("./setups").Setup;
+  /** What the person filled in, in the work panel of a chat that does not exist yet, and why Mini picked its setup (core/harness/). */
+  harness?: import("./harness/types").HarnessStart;
   /** The project folder a new chat starts with. A chat that exists has its own (`Conversation.projectFolder`). */
   projectFolder?: string;
   /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */
@@ -1672,6 +1687,8 @@ export type HookOutput = { hookId?: string; decision?: PermissionDecision | "con
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
 export interface RunControl {
   readonly paused: boolean;
+  /** Hold at the next checkpoint: the person asked to look before this part of the work (core/harness/run.ts). */
+  pause?(): void;
   readonly takenOver?: boolean;
   /** Look for pause, resume and stop requests made elsewhere (headless runs have no view to receive them). Called at each checkpoint. */
   poll?(): Promise<void>;
@@ -2435,6 +2452,8 @@ export interface Step {
 export interface RunOptions {
   /** Labs (off by default, app setting `labsGenUi`): offer `show_ui` to a run a person started in a view. */
   labsGenUi?: boolean;
+  /** Labs (off by default, app setting `labsLiveUi`): what `show_ui` shows is drawn while the model writes it (core/surface-draft.ts). */
+  labsLiveUi?: boolean;
 }
 export interface Step {
   /** For a surface step: what `show_ui` showed and, once the person acted, what they did. */

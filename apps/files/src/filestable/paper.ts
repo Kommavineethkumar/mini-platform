@@ -79,6 +79,24 @@ export function placeOf(paper: Paper, line: Line, cell: Cell, from: number, to: 
   return { page: line.page, box: [round(left / size.w), round((line.base - cell.h * 0.86) / size.h), round((right - left) / size.w), round((cell.h * 1.12) / size.h)] };
 }
 
+/** Most words of a line taken together when typed words are looked for ("14 March 2026"). */
+const TOGETHER = 4;
+/** Where typed words stand: the one spot whose words come to the same. Nothing when there is none, or more than one. */
+export function standsAt(paper: Paper, words: number, same: (text: string) => boolean): { text: string; at: Place; line: string } | undefined {
+  for (let size = 1; size <= Math.max(TOGETHER, words); size++) {
+    const hits = paper.lines.flatMap((line) => line.cells.flatMap((cell) => {
+      const all = [...cell.text.matchAll(/\S+/g)];
+      return all.slice(0, Math.max(0, all.length - size + 1)).flatMap((first, i) => {
+        const last = all[i + size - 1] ?? first, to = last.index + last[0].length, text = cell.text.slice(first.index, to);
+        return same(text) ? [{ line, cell, from: first.index, to, text }] : [];
+      });
+    }));
+    const [hit] = hits;
+    if (hit) return hits.length === 1 ? { text: hit.text, at: placeOf(paper, hit.line, hit.cell, hit.from, hit.to), line: hit.line.text } : undefined;
+  }
+  return undefined;
+}
+
 const FOLDS: Record<string, string> = { "º": "o", "°": "o", "ª": "a", "№": "n", "ß": "s", "ø": "o", "æ": "a", "œ": "o", "ł": "l", "’": "'", "´": "'" };
 const folded = new Map<string, string>();
 /** Small letters without their marks, one for one, so a place found in it is the same place in the text. */

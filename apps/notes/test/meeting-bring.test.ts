@@ -167,3 +167,27 @@ it("the open note follows a change made elsewhere, with the caret where the pers
   expect(now.slice(caretAfter(was, now, was.indexOf("Hello") + 2))).toBe("llo");
   expect(caretAfter(now, was, now.length)).toBe(was.length);
 });
+
+describe("what was kept to bring up and cannot be read here", () => {
+  const odd = { id: "b_odd", key: "evt_9", blocks: ["Ask Asha about the lease"] };
+  it("one line stays when another is added, taken back or goes into a note", async () => {
+    const { ctx, store } = fakeCtx();
+    store.set("meeting.bring", { lines: [odd] });
+    store.set("meeting.notes", { meetings: [{ key: "evt_9", note: ["n_1"] }] });
+    const input = { key: "evt_1", title: "Weekly", start: Date.now() + 3_600_000, text: "Write the launch post" };
+    const { id } = await worker[add](input, ctx);
+    expect(store.get("meeting.bring")).toMatchObject({ lines: [{ id }, odd] });
+    await worker[undo]({ id }, ctx);
+    expect(store.get("meeting.bring")).toEqual({ lines: [odd] });
+    await worker[add](input, ctx);
+    await worker[start]({ key: "evt_1", title: "Weekly", start: input.start, end: input.start + 1_800_000 }, ctx);
+    expect(store.get("meeting.bring")).toMatchObject({ lines: [{ id }, odd] });
+    expect(store.get("meeting.notes")).toMatchObject({ meetings: [{ key: "evt_1" }, { key: "evt_9", note: ["n_1"] }] });
+  });
+  it("a list that cannot be read at all is not written over, and says so", async () => {
+    const { ctx, store } = fakeCtx(), newer = { v: 2, byMeeting: { evt_9: ["Ask Asha about the lease"] } };
+    store.set("meeting.bring", newer);
+    await expect(worker[add]({ key: "evt_1", title: "Weekly", start: Date.now() + 3_600_000, text: "Write" }, ctx)).rejects.toThrow("could not be read. Nothing was changed");
+    expect(store.get("meeting.bring")).toEqual(newer);
+  });
+});

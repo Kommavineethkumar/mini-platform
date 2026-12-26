@@ -26,7 +26,8 @@ export type Density = (typeof DENSITIES)[number];
 export type Display = (typeof DISPLAYS)[number];
 /** A colour the person named, as `#rrggbb` (lower case). */
 export type Hex = `#${string}`;
-export type Style = { layout: Layout; accent: Accent | Hex; density: Density; display: Display };
+/** `of` is the id of the app style it was made in (core/vibe/styles.ts), so whoever checks the app later knows which. */
+export type Style = { layout: Layout; accent: Accent | Hex; density: Density; display: Display; of?: string };
 
 export const DEFAULT_STYLE: Style = { layout: "focus", accent: "blue", density: "regular", display: "sans" };
 
@@ -105,31 +106,35 @@ export const DISPLAY_FACES: Readonly<Record<Display, string | null>> = {
 /** The page column: 760px for one task, 1040px where two things sit side by side. */
 export const LAYOUT_WIDTH: Readonly<Record<Layout, number>> = { focus: 760, "list-detail": 1040, board: 1040, dashboard: 1040, canvas: 1040 };
 
+const STYLE_OF = /^@[a-z0-9-]{1,40}$/;
 const pick = <T extends string>(words: readonly string[], table: readonly T[], fallback: T): T =>
   (words.find((w) => (table as readonly string[]).includes(w)) as T | undefined) ?? fallback;
 
 /**
  * The four values from a STYLE line: any order, any case, commas or pipes allowed; a missing or unknown word keeps that field's
- * default. The accent is one of the four names or the person's own colour as `#rrggbb`; anything else is never read.
+ * default (`base`). The accent is one of the four names or the person's own colour as `#rrggbb`, and `@id` is the app style it
+ * was made in; anything else is never read.
  */
-export function parseStyle(line: string | undefined): Style {
+export function parseStyle(line: string | undefined, base: Style = DEFAULT_STYLE): Style {
   const words = (line ?? "")
     .toLowerCase()
     .replace(/^\s*style\s*:/, "")
     .replace(/\blist\s*[-–—/ ]?\s*detail\b/g, "list-detail")
     .split(/[\s,|;:]+/)
     .filter(Boolean);
+  const of = words.find((w) => STYLE_OF.test(w))?.slice(1) ?? base.of;
   return {
-    layout: pick(words, LAYOUTS, DEFAULT_STYLE.layout),
-    accent: (words.find((w) => isHex(w)) as Hex | undefined) ?? pick(words, ACCENTS, DEFAULT_STYLE.accent),
-    density: pick(words, DENSITIES, DEFAULT_STYLE.density),
-    display: pick(words, DISPLAYS, DEFAULT_STYLE.display),
+    layout: pick(words, LAYOUTS, base.layout),
+    accent: (words.find((w) => isHex(w)) as Hex | undefined) ?? pick<Accent | Hex>(words, ACCENTS, base.accent),
+    density: pick(words, DENSITIES, base.density),
+    display: pick(words, DISPLAYS, base.display),
+    ...(of ? { of } : {}),
   };
 }
 
 /** `"focus blue regular sans"`: the STYLE line's value, and the marker's. */
 export function styleLine(style: Style): string {
-  return `${style.layout} ${style.accent} ${style.density} ${style.display}`;
+  return `${style.layout} ${style.accent} ${style.density} ${style.display}${style.of ? ` @${style.of}` : ""}`;
 }
 
 const accentVars = ([accent, on]: readonly [string, string]) =>

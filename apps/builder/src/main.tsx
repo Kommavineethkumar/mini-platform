@@ -13,6 +13,7 @@ import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
 import { CHAT_WIDTH_KEY } from "./core/chatWidth";
+import { type TypedBook, TYPED_KEY } from "./core/typedWords";
 import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
@@ -161,6 +162,13 @@ async function boot() {
         return mini.collab.onScope((s) => { if (s.key !== key) { key = s.key; f(); } });
       },
       teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
+      // App styles (core/vibe/place.ts): the settings of the place on screen, or the person's own.
+      styles: {
+        where: () => { try { const s = mini.collab.scope(); return s.kind === "personal" || !s.account || !s.orgId ? null : { account: s.account, org: s.orgId, workspace: s.workspaceId.split("/").pop(), ...(s.projectId ? { project: s.projectId.split("/").pop() } : {}) }; } catch { return null; } },
+        request: (method: string, path: string, body?: unknown) => mini.request(method, path, body),
+        kv: mini.kv,
+      },
+      placeNames: () => { try { return mini.collab.scope().label; } catch { return undefined; } },
       ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
     } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
@@ -192,6 +200,7 @@ async function boot() {
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
       startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
+      typedWords: { get: () => mini.kv.get(TYPED_KEY), set: (book: TypedBook) => mini.kv.set(TYPED_KEY, book) },
       chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
       // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
@@ -224,6 +233,7 @@ async function boot() {
       keepInProject,
       installed: installedApps,
       readApp: (action, input) => mini.call(action, input),
+      webData: { list: () => mini.webData.list(), describe: (id) => mini.webData.describe(id) },
       rows: { kv: mini.kv, call: (action: string, input: unknown) => mini.call(action, input) },
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },

@@ -13,6 +13,12 @@
 .canvas-app :is(.canvas-present-deck, .canvas-notes-strip) { transform-origin: 50% 100%; animation: mini-pop-c var(--dur-layout) var(--ease-settle) backwards; }
 @keyframes canvas-present-in { from { opacity: 0; transform: translateY(var(--motion-shift)); } }
 
+/* What stands over the board while something is on, and the panels beside it, fade back the way they came when they are closed. Chat,
+   Workshop, Inspect and what came of the board are gone at once, and a picture of each goes (panelLeaves.ts), as Layers and Comments do. */
+.canvas-app :is(.find-bar, .sel-float, .focus-pill, .vote-pill, .timer-pill, .follow-pill, .spotlight-pill, .hop-note, .rollcall-list, .cheer-picker, .notes-panel) { --exit: on; --exit-y: var(--sp-1); }
+.canvas-app .chat { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
+@media (max-width: 560px) { .canvas-app .chat.review { --exit-x: 0px; --exit-y: 100%; --exit-dur: var(--dur-layout); } }
+
 /* The stage of a workshop that is under way takes its colour as the last one gives it up. */
 .canvas-app .wk-steps li { transition: color var(--dur-layout) var(--ease), border-color var(--dur-layout) var(--ease); }
 

@@ -1,9 +1,12 @@
 // What a QR code can be for, and the exact text each kind puts in it, escaped the way phones read it. Pure.
+import type { HomeTone } from "@mini/kit";
 
 export const KINDS = ["text", "wifi", "contact", "phone", "email", "sms", "upi"] as const;
 export type Kind = (typeof KINDS)[number];
 export const KIND_WORDS: Record<Kind, string> = { text: "Link or text", wifi: "Wi-Fi", contact: "Contact card", phone: "Phone number", email: "Email", sms: "Text message", upi: "UPI payment" };
 export const KIND_ICONS: Record<Kind, string> = { text: "link", wifi: "globe", contact: "user", phone: "phone", email: "mail", sms: "chat", upi: "bag" };
+/** The colour each kind has in the list. */
+export const KIND_TONES: Record<Kind, HomeTone> = { text: "blue", wifi: "teal", contact: "violet", phone: "green", email: "orange", sms: "pink", upi: "amber" };
 
 export const SECURITIES = ["wpa", "wep", "none"] as const;
 export type Security = (typeof SECURITIES)[number];
@@ -150,6 +153,29 @@ export const isBlank = (kind: Kind, f: Fields): boolean => USED[kind].every((k) 
 export function asLink(text: string): string | null {
   const t = text.trim();
   return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?:[/?#]\S*)?$/i.test(t) ? `https://${t}` : null;
+}
+
+/** A text that is an email address, a phone number or a UPI ID alone, as the kind of code that does something with it. Order numbers and
+ *  dates are left alone: a phone number begins with + here, or has 10 to 12 digits. */
+export function asKind(text: string): { kind: "email" | "phone" | "upi"; fields: Fields; words: string } | null {
+  const t = text.trim();
+  if (/^[^\s@,;:<>"]+@[^\s@,;:<>"/?&]+\.[^\s@,;:<>"/?&.]+$/.test(t)) return { kind: "email", fields: { email: t }, words: "Make it an email code" };
+  if (/^[a-z0-9._-]{2,256}@[a-z][a-z0-9-]{1,64}$/i.test(t)) return { kind: "upi", fields: { upi: t }, words: "Make it a payment code" };
+  const digits = t.replace(/\D/g, "").length;
+  return /^\+?[\d\s().-]+$/.test(t) && !t.includes("\n") && digits <= (t.startsWith("+") ? 15 : 12) && digits >= (t.startsWith("+") ? 7 : 10) ? { kind: "phone", fields: { phone: t }, words: "Make it a phone code" } : null;
+}
+
+const isLink = (f: Fields): boolean => /^https?:\/\//i.test(f.text ?? "");
+/** What a phone does with the code, for whoever holds the screen up. */
+export function scanLine(kind: Kind, f: Fields): string {
+  if (kind === "upi") return "Scan it with a payment app to pay.";
+  const does = { wifi: "to join the Wi-Fi", contact: "to save the contact", phone: "to call the number", email: "to write the email", sms: "to write the message", text: isLink(f) ? "to open the link" : "to read the text" }[kind];
+  return `Point a phone's camera at it ${does}.`;
+}
+/** The part of a code that someone without a camera at hand asks for. */
+export function partToCopy(kind: Kind, f: Fields): { label: string; text: string } | null {
+  const [label, text] = { wifi: ["Copy the password", f.password], contact: ["Copy the phone number", f.phone], phone: ["Copy the number", f.phone], email: ["Copy the address", f.email], sms: ["Copy the message", f.message], upi: ["Copy the UPI ID", f.upi], text: [isLink(f) ? "Copy the link" : "Copy the text", f.text] }[kind];
+  return label && text ? { label, text } : null;
 }
 
 /** One muted line about a code. A Wi-Fi password is never in it. */

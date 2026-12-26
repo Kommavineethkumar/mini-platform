@@ -22,7 +22,7 @@ export function StartRows({ taken, first, onStart, onMore }: { taken: readonly H
       {!first && <h2 class="start-head">Add one more</h2>}
       {left.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-        <ul class="rows" role="list" onKeyDown={moveRows}>
+        <ul class="rows mini-home-list" role="list" onKeyDown={moveRows}>
           {left.map((name) => (
             <li key={name} class="habit">
               <span class="start-name">{name}</span>

@@ -8,6 +8,7 @@ import { BY_KEY } from "@mini/kit/src/rowStops";
 import { iconFor, kindSaid } from "./about";
 import { addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { folded } from "./appDates";
+import { isoWeek } from "./lengths";
 import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
@@ -23,6 +24,8 @@ export const MONTH_ROWS = 3;
 export interface MonthGridProps {
   /** Whole weeks of midnights, from `monthWeeks`. */
   weeks: number[][];
+  /** Says which week of the year each row is. */
+  weekNumbers?: boolean;
   /** Any moment in the month shown: days outside it are drawn quieter. */
   month: number;
   entries: Occurrence[];
@@ -53,9 +56,11 @@ export interface MonthGridProps {
   search?: string;
 }
 
+/** The week of the year that has the row's Thursday, with or without its weekend. */
+const weekOf = (week: readonly number[]): number => isoWeek(week.find((d) => new Date(d).getDay() === 4) ?? week[0] ?? 0);
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, onCreate, beside, rootRef, search = "" }: MonthGridProps) {
+export function MonthGrid({ weeks, weekNumbers, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, onCreate, beside, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -88,7 +93,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
   useSettle(body, shownMonth, REPLACED);
   const flipKey = countedKeys();
   return (
-    <section class={`month${onCreate ? " adds" : ""}`} aria-label="Month" ref={rootRef} onKeyDown={onKeyDown} onClick={onClick}>
+    <section class={`month${onCreate ? " adds" : ""}`} aria-label="Month" ref={rootRef} style={{ "--month-days": weeks[0]?.length ?? 7 }} onKeyDown={onKeyDown} onClick={onClick}>
       <div class="month-head" aria-hidden="true">
         {(weeks[0] ?? []).map((d) => <span key={d}>{new Date(d).toLocaleDateString(undefined, { weekday: "short" })}</span>)}
       </div>
@@ -116,7 +121,8 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                     <button type="button" class="month-open" aria-current={day === today ? "date" : undefined} tabIndex={tabIndex} aria-label={`Open ${said}${day === today ? ", today" : ""}, ${counts || "nothing planned"}`} title={`Open ${said}`} onClick={() => onOpenDay(day)}>
                       <span class="dom">{new Date(day).getDate()}</span>
                     </button>
-                    {beside?.(day, tabIndex)}
+                    {weekNumbers && day === week[0] && <span class="wk" title={`Week ${weekOf(week)}`}><span aria-hidden="true">{weekOf(week)}</span><span class="sr-only">Week {weekOf(week)}</span></span>}
+                  {beside?.(day, tabIndex)}
                   </div>
                   {/* A real list in every engine (WebKit drops the role with the bullets), named by its day: Tab goes from one day's events to the next. */}
                   {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
@@ -151,7 +157,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
                       const leading = v.end > now && !!leads?.(o);
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
-                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} data-occ={o.id} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
                             {v.kind !== "meeting" && <Icon name={iconFor(v)} size={12} />}<span class="sr-only">{kindSaid(v)}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>

@@ -97,10 +97,24 @@ describe("the rows", () => {
     await act(async () => { watchTab(tab()); }); await settle(400);
     expect(text()).toContain("Edit watch"); expect(text()).not.toContain("Allow Mini"); await press("Save");
   });
+  it("say that nobody checks the page once its tab is closed, asleep or snoozed, and offer to open it", async () => {
+    const onOpen = vi.fn(), put = (list: unknown[]) => act(async () => { tabs.value = { tabs: list, groups: [], activeId: "t", rev: 2 } as never; });
+    await show(); await press("Allow and watch");
+    await act(async () => { render(h(SignedRows, { words: [], onOpen }), root); });
+    expect(text()).not.toContain("Not being checked"); button("Pause: Your order");
+    for (const [list, says] of [[[tab({ sleeping: true })], "asleep"], [[tab({ snoozedUntil: Date.now() + 1e6 })], "snoozed"], [[tab({ private: true })], "closed"], [[], "closed"]] as const) {
+      await put([...list]); expect(text()).toContain(`Not being checked: its tab is ${says}.`);
+    }
+    await press("Open page: Your order"); expect(onOpen).toHaveBeenCalledWith(signedWatches.value[0]);
+    await put([tab()]); expect(text()).not.toContain("Not being checked");
+  });
   it("say it when the tab is closed or signed out", () => {
     const now = Date.now(), w = { id: "s", url: URL_, host: "shop.example", title: "", ask: "", rule: { kind: "change" }, status: "on", until: now + 1e9, readAt: now - 3 * 3_600_000 } as SignedWatch;
-    expect(signedLine(w, now, false).text).toBe("Last read 3 hours ago. Open it in a tab, and Mini goes on");
-    expect(signedLine({ ...w, out: "signed_out" }, now, true).text).toBe("You’re signed out there. Sign in and open the page, and Mini goes on.");
+    expect(signedLine(w, now, "open").text).toBe("Nothing new · last read 3 hours ago");
+    expect(signedLine(w, now, "closed").text).toBe("Not being checked: its tab is closed. Last read 3 hours ago");
+    expect(signedLine({ ...w, news: { at: now - 3 * 3_600_000 } }, now, "closed").text).toBe("Something changed, 3 hours ago. Not being checked: its tab is closed");
+    expect(signedLine({ ...w, status: "paused" }, now, "closed").text).toBe("Last read 3 hours ago");
+    expect(signedLine({ ...w, out: "signed_out" }, now, "open").text).toBe("You’re signed out there. Sign in and open the page, and Mini goes on.");
   });
 });
 

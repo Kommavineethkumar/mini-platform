@@ -18,7 +18,7 @@ New are only the choosing, its reasons, and the short list.
 
 ## What a person sees
 
-- **Have a few ready each morning…** on Read later, once four pages wait. One dialog: a time (every day at 8:00 to start with), two, three
+- **Have a few ready each morning…** on Read later, once four pages wait. With fewer, a line says how many more it takes. One dialog: a time (every day at 8:00 to start with), two, three
   or five pages, and whether to be told. It is in the command bar too.
 - **Ready to read**, on top of Read later: each page with its time to read, its site, one or two lines from the page itself, and why it is
   there. A press opens its words at once, with the network off too.

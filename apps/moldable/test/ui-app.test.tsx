@@ -223,6 +223,29 @@ describe("errors", () => {
     expect(script().value).toBe("table(pasted2)\nA\tB\nx\ty");
   });
 
+  it("says that a table closed with Moldable when a script misses it, and what to do", async () => {
+    const { store } = await open("pasted.length");
+    await store.set("play:tables", [{ name: "sales", file: "Sales.csv" }]);
+    const script = () => must(must(current).q("textarea.mo-editor-input")) as HTMLTextAreaElement, note = () => must(current).q(".mo-debugger .mo-note")?.textContent ?? "";
+    const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "City\tSold\nOslo\t12\nRome\t7" } });
+    await act(async () => { script().dispatchEvent(e); }); await settle();
+    runKey(); await settle();
+    expect(must(current).q(".mo-debugger")).toBeNull();
+    const kept = await store.get("play:tables");
+    expect(kept).toEqual([{ name: "pasted", file: "" }]);
+    // Mini was closed: another view on the same store, and nothing in memory.
+    must(current).unmount();
+    const f = fakeServices();
+    await f.store.set("play:source", "pasted.length + sales.length"); await f.store.set("play:tables", [{ name: "pasted", file: "" }, { name: "sales", file: "Sales.csv" }]);
+    current = mount(<App services={f.services} />); await settle();
+    runKey(); await settle();
+    expect(note()).toBe("Your pasted table was open as pasted, and closed with Moldable. Copy it and paste it here again, then run the script.");
+    await typeInto(script(), "sales.length"); runKey(); await settle();
+    expect(note()).toContain("Sales.csv was open as sales, and closed with Moldable."); expect(must(current).q(".mo-debugger .mo-note button")?.textContent).toBe("Open a data file…");
+    await typeInto(script(), "sale.length"); runKey(); await settle();
+    expect(must(current).q(".mo-debugger")?.textContent).not.toContain("closed with Moldable");
+  });
+
   it("opens pasted JSON records the same way, but not where the script waits for a value", async () => {
     await open("1 + 1");
     const script = () => must(must(current).q("textarea.mo-editor-input")) as HTMLTextAreaElement;

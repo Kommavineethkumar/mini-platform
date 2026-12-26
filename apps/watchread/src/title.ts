@@ -157,12 +157,12 @@ export function newTitle(id: string, f: TitleFields, today: string): Title {
 
 /** The fields that differ, as they are in `to`: what a change must be given to be taken back. */
 export function fieldsBack(from: Title, to: Title): TitleFields {
-  const out: Record<string, unknown> = {}, empty: Record<string, unknown> = { stopped: false, before: [], year: 0, ...Object.fromEntries(COUNTS.map(([k]) => [k, 0])) };
-  for (const k of new Set([...Object.keys(from), ...Object.keys(to)] as (keyof Title)[])) {
-    if (k === "v" || k === "id" || k === "in" || JSON.stringify(from[k]) === JSON.stringify(to[k])) continue;
-    out[k] = to[k] ?? empty[k] ?? "";
-  }
-  return out;
+  return asGiven(to, ([...new Set([...Object.keys(from), ...Object.keys(to)])] as (keyof Title)[]).filter((k) => k !== "v" && k !== "id" && k !== "in" && JSON.stringify(from[k]) !== JSON.stringify(to[k])));
+}
+/** These fields as a change would give them: an empty one is what takes it away. */
+export function asGiven(t: Title, keys: readonly string[]): Record<string, unknown> {
+  const empty: Record<string, unknown> = { stopped: false, before: [], year: 0, ...Object.fromEntries(COUNTS.map(([k]) => [k, 0])) };
+  return Object.fromEntries(keys.map((k) => [k, t[k as keyof Title] ?? empty[k] ?? ""]));
 }
 
 // ---------------------------------------------------------------- from one list to the next

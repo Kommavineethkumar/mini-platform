@@ -163,6 +163,8 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
     if (record && t && own.lost) own.lost(t, record, why); else team.say(why);
     tell();
   };
+  // What was written offline and did not hold: the page gives the words back, as for a change that is refused at once.
+  team.onLost?.((t, id, value, why) => undo(new Error(why), t, { createdAt: 0, ...value, id, updatedAt: Date.now() }));
   return {
     async load(t) {
       if (!shared()) return own.load(t);

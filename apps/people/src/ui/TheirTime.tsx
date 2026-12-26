@@ -116,6 +116,8 @@ export function TheirTimeField({ value, addresses, onValue, onEnter, wrong }: { 
         </div>
       )}
       {hint && <div id={`${id}-d`} class="hint num">{hint}</div>}
+      {/* That no place has this name came while typing and was not read out. The time itself moves on every minute, so it is left out. */}
+      <span class="sr-only" role="status">{there ? "" : hint}</span>
       {!typed && offer && <Button size="sm" kind="ghost" class="pp-set-add" onClick={() => pick(offer)}>{`${offer.name} time?`}</Button>}
     </div>
   );

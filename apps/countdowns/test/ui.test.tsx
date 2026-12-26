@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
@@ -11,13 +12,15 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
-  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
+  linkable: [] as unknown[], sent: [] as unknown[], reply: { ok: true, status: "opened" } as unknown, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.countdowns" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
     shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
+    intents: { send: async (o: unknown) => { shell.sent.push(o); return shell.reply; } },
+    onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -51,7 +54,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0;
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0; shell.sent.length = 0; shell.reply = { ok: true, status: "opened" };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -139,4 +142,112 @@ it("opens one from what it is linked to, tells Mini which one is open, and never
   expect(shell.linkable.at(-1)).toBeNull();
   for (const key of ["mine:gone", a.id]) { await go(key); expect(dialog()).toBeNull(); }
   expect(document.body.textContent).toContain("That countdown is not there any more.");
+});
+
+const given = (words: string, title = "Course guide, p. 3") => ({ intent: "share.text", from: "dev.mini.reader", data: { text: words, title } });
+it("takes a day from words that another app sends, and adds it only when Add is pressed", async () => {
+  shell.view.params = given("> Come early. The final exam for this course is on 12 March 2027 at 9 am.\n\n[Course guide, p. 3]"); await mount();
+  expect(dialog()?.querySelector("input")?.value).toBe("The final exam for this course 12 March 2027 9 am");
+  expect((await host.run<{ countdowns: unknown[] }>(worker, "countdowns.list.v1", {})).countdowns).toEqual([]);
+  await primary(); expect(text()).toContain("The final exam for this courseFriday 12 March 2027, 9 am".slice(0, 30));
+  // Something half written stays.
+  await press("Add countdown"); await type(LINE, "Trip 3 May");
+  await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn(given("Essay due 5 February")); }); await settle();
+  expect(dialog()?.querySelector("input")?.value).toBe("Trip 3 May"); expect(document.body.textContent).toContain("Finish or close what is open");
+});
+it("hands a day to Schedule, as it is in the form, and says when Schedule is not here", async () => {
+  const { countdown } = await add("Exam 12 March 2027 9 am"); await add("Stopped smoking 1 Jan 2024"); await mount();
+  await press("Exam"); shell.reply = { ok: false, status: "none" }; await press("Add to Schedule"); expect(dialog()?.textContent).toContain("Schedule is not here.");
+  shell.reply = { ok: true, status: "opened" }; await press("Add to Schedule");
+  expect(shell.sent.at(-1)).toEqual({ intent: "create.event", data: { title: "Exam", start: "2027-03-12T09:00", back: { view: "main", params: { countdown: countdown.id } } } });
+  expect(dialog()).toBeNull();
+  await press("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
+});
+
+it("a birthday comes every year by itself, and once when that is wanted", async () => {
+  await mount(); await press("Add countdown"); await type(LINE, "Mum's birthday 3 Feb 1960");
+  expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027 · 67 years old");
+  await type(LINE, "Mum's birthday 3 Feb"); await press("Only this once");
+  expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027"); expect(dialog()?.textContent).not.toContain("2027 · every year");
+  await press("Every year"); await primary();
+  expect(nameOf(button("Mum's birthday"))).toContain("1 month, 10 days · Wednesday 3 February 2027 · every year");
+});
+/** Pasted into the line, as a list copied from a note is. Answers whether the line took it as it was. */
+const paste = async (words: string) => { const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => words } }); await act(async () => { dialog()?.querySelector("input")?.dispatchEvent(e); }); await settle(); return !e.defaultPrevented; };
+it("adds a pasted list in one go, after showing what each line was read as, and takes it back in one", async () => {
+  await mount(); await press("Add countdown");
+  expect(await paste("Exam 14 March")).toBe(true);
+  expect(await paste("Birthdays\n- Mum 3 Feb 1960\n- Dad 9 May")).toBe(false);
+  expect(dialog()?.textContent).toContain("Add 2 countdowns"); expect(dialog()?.textContent).toContain("BirthdaysNo day in it, so it is left out");
+  expect(nameOf(document.activeElement as Element)).toBe("Add all 2");
+  // The heading says that they come every year, and one press says that they do not.
+  expect(dialog()?.textContent).toContain("Mum41 days · Wednesday 3 February 2027 · every year · 67 years");
+  const every = async () => { await act(async () => { dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); }); await settle(); };
+  await every(); expect(dialog()?.textContent).toContain("since Wednesday 3 February 1960"); await every();
+  await primary();
+  expect(dialog()).toBeNull(); expect(text()).toContain("2 coming up"); expect(document.body.textContent).toContain("Added 2 countdowns");
+  await press("Undo"); expect(text()).toContain("What are you counting to?");
+});
+it("a list pasted into words that stand there already goes into the line", async () => {
+  await mount(); await press("Add countdown"); await type(LINE, "Trip"); expect(await paste("Mum 3 Feb\nDad 9 May")).toBe(true);
+});
+it("says how many were added when one of a list could not be", async () => {
+  const run = shell.call; let n = 0;
+  await mount(); await press("Add countdown"); await paste("Mum 3 Feb\nDad 9 May\nAnn 1 June");
+  shell.call = (a, i) => (a === "countdowns.add.v1" && ++n > 2 ? Promise.reject(new Error("There is no room.")) : run(a, i));
+  await primary(); expect(document.body.textContent).toContain("Added 2 of 3 countdowns"); expect(document.body.textContent).toContain("There is no room.");
+  await press("Undo"); expect(text()).toContain("What are you counting to?");
+});
+it("clears what has passed in one go, and brings all of it back", async () => {
+  for (const d of ["2026-12-01", "2026-11-20", "2026-10-02"]) await add("", { name: `Old ${d}`, date: d, up: false });
+  await add("Exam 14 March"); await mount(); await press("Passed (3)"); await press("Delete all 3");
+  expect(text()).not.toContain("Passed"); expect(text()).toContain("Exam"); expect(document.body.textContent).toContain("Deleted 3 countdowns that passed");
+  await press("Undo"); expect(text()).toContain("Passed (3)");
+});
+it("goes through the list with the arrow keys, and deletes with one", async () => {
+  await add("Dentist 29 December"); await add("Exam 14 March"); await add("Trip 3 May"); await mount();
+  const rows = () => [...root.querySelectorAll<HTMLElement>(".cd-row")], on = () => document.activeElement?.textContent ?? "";
+  const key = async (k: string) => { for (const li of root.querySelectorAll("li")) li.getClientRects = () => [{}] as unknown as DOMRectList; await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  expect(rows().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+  rows()[0]?.focus(); await key("ArrowDown"); expect(on()).toContain("Exam");
+  await key("Delete"); expect(rows()).toHaveLength(2); expect(on()).toContain("Trip"); expect(document.body.textContent).toContain("Deleted: Exam");
+  await key("Backspace"); expect(on()).toContain("Dentist");
+  await press("Undo"); expect(rows()).toHaveLength(2);
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  const changed = async () => { typedLast(); await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.countdowns", workspace: "local:ws_1" }); }); await settle(90); };
+  it("a countdown that is added, given another day or deleted comes, travels or goes, and its number rolls", async () => {
+    await add("Exam 14 March 2027"); await add("Dentist 29 December"); await mount();
+    applyMotion("full"); const seen = watchMoves(), about = (name: string) => seen.filter((s) => /^(comes|goes|slides)/.test(s) && s.includes(name)).map((s) => s.split(" ")[0]);
+    await press("Add countdown"); await type(LINE, "Trip to Goa 20 January 2027"); await primary();
+    expect(about("Trip to Goa")).toContain("comes"); expect(about("Exam")).toEqual(["slides"]); expect(seen).toContain("rolls 3");
+    seen.length = 0; await press("Dentist"); await type("Day", "2027-04-01"); await primary();
+    expect(about("Dentist")).toContain("slides"); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
+    seen.length = 0; await press("Exam"); await press("Delete");
+    expect(about("Exam")).toContain("goes");
+  });
+  it("nothing moves for a change made elsewhere, nor with motion off", async () => {
+    await add("Exam 14 March 2027"); await mount();
+    applyMotion("full"); const seen = watchMoves();
+    await add("Dentist 29 December"); await changed(); expect(text()).toContain("Dentist"); expect(seen).toEqual([]);
+    applyMotion("off"); await press("Exam"); await press("Delete"); expect(root.querySelectorAll("li")).toHaveLength(1); expect(seen).toEqual([]);
+  });
 });

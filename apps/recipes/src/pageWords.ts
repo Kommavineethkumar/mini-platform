@@ -1,8 +1,9 @@
 // What a watched page says, as a recipe may use it (docs/design/recipes-page-change.md, "What changed"): what is new, what stood there
-// before, the price, and the day the new words name. It is a stranger's text. So:
+// before, the price, the day the new words name, and which lines are new or gone. It is a stranger's text. So:
 //
 //   only where ticked   A routine gets each of them only when an answer of it takes it, which the person ticked in Recipes.
-//   plain words         One short line with nothing in it that a note, a table or a board would do something with.
+//   plain words         Short, with nothing in it that a note, a table or a board would do something with. What has several lines keeps
+//                       them, each made plain by itself and behind a "•", so that none begins a heading, a list or a box to tick.
 //   never followed      In a prompt only its name stands; the words are in the quoted event (whenFire.ts). None goes into a command
 //                       (chain.ts), nor into what says where something goes: an address, a file, a person.
 //
@@ -10,9 +11,13 @@
 import type { Recipe } from "./core";
 import { type EventRef, fillFor, knownEvent } from "./events";
 
-export interface PageWords { news?: string; was?: string; price?: string; date?: string }
-export const WORD_KEYS = ["news", "was", "price", "date"] as const;
+export interface PageWords { news?: string; was?: string; price?: string; date?: string; added?: string; removed?: string; lines?: string }
+export const WORD_KEYS = ["news", "was", "price", "date", "added", "removed", "lines"] as const;
+/** The ones that have a line for each line of the page. */
+const LINED: ReadonlySet<string> = new Set(["added", "removed", "lines"]);
 const WORDS_MAX = 200;
+/** The most lines, and characters of all of them: a note, a task and an event hold that, with the address beside it. */
+const LINES_MAX = 14, LINED_MAX = 1000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /**
@@ -27,14 +32,23 @@ export function plainWords(s: string): string {
   return line.length <= WORDS_MAX ? line : `${line.slice(0, WORDS_MAX - 1).replace(/[\ud800-\udbff]$/, "").trimEnd()}…`;
 }
 
+/** Several lines of a page, each as plain words. The same again when it is given what it made. */
+export function plainLines(s: string): string {
+  const all = s.split(/[\r\n\u2028\u2029]+/).map((l) => plainWords(l.replace(/^[\s•]+/, ""))).filter(Boolean), kept: string[] = [];
+  for (const l of all.slice(0, LINES_MAX)) { if (kept.join("\n• ").length + l.length > LINED_MAX) break; kept.push(l); }
+  return kept.length > 1 ? kept.map((l) => `• ${l}`).join("\n") : kept[0] ?? "";
+}
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The Browser's words, checked and made plain. Anything else is left out. */
 export function readPageWords(raw: unknown): PageWords {
   const o = isObj(raw) ? raw : {};
-  return Object.fromEntries(WORD_KEYS.flatMap((key) => {
-    const v = Object.hasOwn(o, key) && typeof o[key] === "string" ? plainWords(o[key]) : "";
+  const words: PageWords = Object.fromEntries(WORD_KEYS.flatMap((key) => {
+    const v = Object.hasOwn(o, key) && typeof o[key] === "string" ? (LINED.has(key) ? plainLines : plainWords)(o[key]) : "";
     return v && (key !== "date" || DAY.test(v)) ? [[key, v]] : [];
   }));
+  // A Browser from before there were lines says it in one.
+  return words.news && !words.lines ? { ...words, lines: plainLines(`New: ${words.news}${words.was ? `\nBefore: ${words.was}` : ""}`) } : words;
 }
 
 const isTicked = (event: EventRef | undefined, key: string): boolean => knownEvent(event)?.things.find((t) => t.key === key)?.ticked === true;

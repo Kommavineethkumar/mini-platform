@@ -19,6 +19,8 @@ export const BACKGROUND_LIMITS = {
   loadMs: 30_000,
   /** After the load event, a page gets this long to draw itself before it is read and closed. */
   settleMs: 3_000,
+  /** The same for a page that is still bare or says "Loading": what was asked for is not there yet. */
+  bareMs: 12_000,
   /** From closing one page to opening the next. The engine holds on to a closed page's memory for up to half a minute. */
   restMs: 15_000,
   /** Data one load may bring. */

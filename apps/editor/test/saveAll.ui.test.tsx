@@ -75,6 +75,7 @@ it("leaves a file that needs an answer first, and names it", () => {
   expect(toSave(tabs)).toEqual(["/w/a.txt"]);
   expect(savedWords(2, tabs, 0)).toBe("Saved 2 files. b.txt changed on disk, so choose which version to keep.");
   expect(savedWords(1, [tab("Untitled", { draft: true })], 0)).toBe("Saved 1 file. Untitled needs a name first.");
+  expect(savedWords(1, [tab("gone.txt", { missing: true })], 0)).toBe("Saved 1 file. gone.txt was moved or deleted, so put it back or save a copy.");
   expect(savedWords(1, [...tabs, tab("Untitled", { draft: true })], 1)).toBe("Saved 1 of 2 files. 2 more need an answer from you first.");
   expect(savedWords(2, [], 0)).toBe("Saved 2 files");
 });

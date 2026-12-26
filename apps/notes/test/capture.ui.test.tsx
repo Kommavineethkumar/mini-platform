@@ -130,7 +130,11 @@ describe("the sheet", () => {
     await mount();
     await click(radio("Save as", "Bookmark"));
     await type(lineField(), "for the cache work");
+    const said = host.querySelector('.capture > [role="status"]');
+    expect(said?.textContent).toBe("");
     await click(button("Save"));
+    // Said by a line that was there before it had words.
+    expect(said?.textContent).toBe("Saved to Notes");
     expect(writes()).toEqual([["notes.create.v1", {
       text: "Ring buffers\n\nfor the cache work", kind: "bookmark", url: URL_A, sourceTitle: "Ring buffers", app: "Browser", expectedWorkspace: "local:ws_1",
       kinSource: { appId: "dev.mini.browser", id: "t7" },
@@ -170,6 +174,7 @@ describe("the sheet", () => {
     await click(button("Cancel"));
     expect(sdk.close).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Nothing was saved");
+    expect(document.activeElement).toBe(button("Back to the capture"));
     expect(writes()).toHaveLength(0);
     await click(button("Back to the capture"));
     expect(button("Save")).toBeTruthy();
@@ -527,6 +532,11 @@ describe("adding to an existing note", () => {
     await wait(140);
     expect(sdk.call).toHaveBeenCalledWith("notes.search.v1", { query: "reading", limit: 20 });
     expect(rows()).toHaveLength(1);
+    const found = host.querySelector('.capture-picker > [role="status"]');
+    expect(found?.textContent).toBe("1 note found");
+    await type(search, "zebra"); await wait(140);
+    expect(found?.textContent).toBe("No note matches that.");
+    await type(search, "reading"); await wait(140);
     search.focus();
     await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(rows()[0]);

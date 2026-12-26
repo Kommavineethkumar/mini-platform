@@ -82,3 +82,14 @@ it("does not measure every long name again when the keyboard moves", () => {
   expect(at()).toBe("flat/inner");
   expect(asked).not.toHaveBeenCalled();
 });
+
+it("brings the open file's row into sight when another file is opened from somewhere else", () => {
+  const shown: (string | undefined)[] = [];
+  HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { shown.push(this.dataset.path); };
+  act(() => render(<Fixture active="z1.ts" />, root));
+  expect(shown).toEqual(["z1.ts"]); // the list came back: at the open file, not at its top
+  act(() => render(<Fixture active="flat/component-with-a-long-name-2500.tsx" />, root));
+  expect(shown).toEqual(["z1.ts", "flat/component-with-a-long-name-2500.tsx"]);
+  act(() => { tree().scrollTop = 0; tree().dispatchEvent(new Event("scroll")); });
+  expect(shown.length).toBe(2); // scrolled away: it is left alone
+});

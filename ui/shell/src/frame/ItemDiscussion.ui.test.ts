@@ -556,6 +556,20 @@ describe("resolving and handing over", () => {
     }
   });
 
+  it("keeps whom and what is being written while a teammate writes the first comment", async () => {
+    await show(); await open({ hand: true });
+    await flush(200);
+    await click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === "Priya"));
+    const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(words, "the last slide");
+    const c = talk("launch", ["First!"]);
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data: note("launch", { conversation: c.id }) }); }); await flush(); await flush(); await flush();
+    expect(said()).toEqual(["First!"]);
+    expect(sheet().querySelector('textarea[aria-label="Note"]')).toBe(words);
+    await click(button("Hand over", sheet()));
+    expect(c.messages.map((m) => m.body)).toEqual(["First!", "@{user:u_priya} over to you: the last slide"]);
+  });
+
   it("sends nothing until Hand over is pressed, then tells the person and shows who has it", async () => {
     await show(); await open({ hand: true });
     await flush(200);
@@ -1405,6 +1419,34 @@ describe("a task from a comment", () => {
     expect(messages()[1].textContent).not.toContain("a task");
     await click(button("Open task 2 from Priya's comment: Draw the poster", sheet()));
     expect(layout.value.items.find((i) => i.appId === "dev.mini.teamboard")?.params).toMatchObject({ task: "tsk_2" });
+  });
+
+  it("says so first when a teammate made one of the same comment while the form was open, and makes another only when asked again", async () => {
+    board();
+    const c = talk("launch", ["Draw the poster"]), theirs = { id: "mcnv_11", task: "tsk_9", by: "u_priya", byName: "Priya", at: Date.now() };
+    await show(); await open();
+    await choose(0, "Make a task");
+    await type(title(), "Draw a big poster");
+    // It is on the Portal, and the event that says so has not come yet.
+    note("launch", { conversation: c.id, tasks: [theirs] });
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toEqual([]);
+    expect(title().value).toBe("Draw a big poster");
+    expect(sheet().querySelector(".idisc-task [role=status]")?.textContent).toBe("Priya made a task from this comment just now.");
+    await click(button("Make another", sheet()));
+    expect(portal.tasks).toHaveLength(1);
+    expect((entry() as { tasks?: { task: string }[] }).tasks?.map((x) => x.task).sort()).toEqual(["tsk_1", "tsk_9"]);
+  });
+
+  it("says that both are on the board when a teammate made one in the same moment", async () => {
+    board();
+    const c = talk("launch", ["Draw the poster"]), theirs = { id: "mcnv_11", task: "tsk_9", by: "u_priya", byName: "Priya", at: Date.now() };
+    await show(); await open();
+    await choose(0, "Make a task");
+    portal.conflict = () => { note("launch", { conversation: c.id, tasks: [theirs] }); };
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toHaveLength(1);
+    expect(toasts.value.map((x) => x.text)).toEqual(["Priya made a task from this comment at the same moment. Both are on the board."]);
   });
 
   it("says when it is made but could not be shown under the comment", async () => {

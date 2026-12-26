@@ -42,7 +42,7 @@ function ListLook({ list }: { list: readonly SeedItem[] }) {
   const shown = all ? list : list.slice(0, SEED_LINES);
   return (
     <>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      {/* A scrolling block takes focus, so the keyboard can scroll it. */}
       <ul class="bd-seed-list" tabIndex={all ? 0 : undefined}>
         {shown.map((i, at) => (
           <li key={at} class={i.done ? "done" : undefined}>
@@ -74,7 +74,7 @@ function TextLook({ text }: { text: string }) {
   const long = text.length > 280 || text.split("\n").length > 4;
   return (
     <>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      {/* A scrolling block takes focus, so the keyboard can scroll it. */}
       <p class={all ? "bd-seed-text all" : "bd-seed-text"} tabIndex={all ? 0 : undefined}>{all ? text : text.replace(/\n{2,}/g, "\n")}</p>
       {long && <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-seed-more")} aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</button>}
     </>

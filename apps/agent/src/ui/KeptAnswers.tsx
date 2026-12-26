@@ -12,7 +12,7 @@ export function KeptAnswers({ c, kept, chats, query, onPicked, onAll }: {
   const all = kept.map((k) => ({ ...k, title: chats.get(k.chat)?.title ?? "" }));
   const rows = findKept(all, query);
   if (all.length === 0) {
-    return <EmptyPanel size="compact" icon="bookmark" announce title="No kept answers yet." body="Open the ⋯ menu under an answer and pick Keep this answer." action={{ label: "Show all chats", onClick: onAll }} />;
+    return <EmptyPanel size="compact" icon="bookmark" announce title="No kept answers yet" body="Open the ⋯ menu under an answer and pick Keep this answer." action={{ label: "Show all chats", onClick: onAll }} />;
   }
   if (rows.length === 0) return <div class="ag-search-none"><div class="muted" role="status">No kept answer matches “{query}”.</div></div>;
   return (

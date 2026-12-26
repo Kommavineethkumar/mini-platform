@@ -31,6 +31,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./dragging": {
+      "types": "./src/dragging.ts",
+      "default": "./src/dragging.ts"
+    },
     "./picture": {
       "types": "./src/picture.ts",
       "default": "./src/picture.ts"
@@ -317,6 +321,10 @@
     "./days": {
       "types": "./src/days.ts",
       "default": "./src/days.ts"
+    },
+    "./undo": {
+      "types": "./src/undo.ts",
+      "default": "./src/undo.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

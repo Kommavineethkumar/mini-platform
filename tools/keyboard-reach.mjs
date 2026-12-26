@@ -38,8 +38,95 @@ const LOOKED_AT = {
 /** Handlers that do nothing but keep a click to themselves. */
 const ONLY_STOPS = /^\(?\w*(?::\s*[\w.<>]+)?\)?\s*=>\s*(?:\{\s*)?(?:\w+\.(?:stopPropagation|preventDefault|stopImmediatePropagation)\(\);?\s*)+\}?$/;
 
+const PLAIN_TAG_RE = new RegExp(`<(${[...PLAIN].join("|")})(?=[\\s/>])`, "g");
+const SAFE_ATTRS = new Set(["role", "tabIndex", "tabindex", "aria-hidden", "onKeyDown", "onKeyDownCapture", "onKeyUp"]);
+
+function isAttrChar(ch) {
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 45 || ch === 95;
+}
+
+/**
+ * Sound fast pre-check: returns true if any plain opening tag might have a mouse-only `onClick`/`onDblClick`.
+ * Parses only top-level JSX attribute names (outside `{...}` expressions and quoted strings) and falls back
+ * to `true` (full TS AST parse) on any complex/unclosed syntax so false negatives are impossible.
+ */
+function hasPlainClickCandidate(source) {
+  if (!/on(?:Dbl)?Click/.test(source)) return false;
+  PLAIN_TAG_RE.lastIndex = 0;
+  let m = PLAIN_TAG_RE.exec(source);
+  while (m !== null) {
+    let i = m.index + m[0].length;
+    const len = source.length;
+    let brace = 0;
+    let quote = 0; // 34=" 39=' 96=`
+    let hasClick = false;
+    let hasSafe = false;
+    let afterEq = false;
+    while (i < len) {
+      const ch = source.charCodeAt(i);
+      if (quote) {
+        if (ch === 92) { i += 2; continue; }
+        if (ch === quote) { quote = 0; if (brace === 0) afterEq = false; }
+        else if (quote === 96 && ch === 36 && source.charCodeAt(i + 1) === 123) return true;
+        i++;
+        continue;
+      }
+      if (ch === 34 || ch === 39 || ch === 96) { quote = ch; i++; continue; }
+      if (ch === 47) {
+        const next = source.charCodeAt(i + 1);
+        if (next === 47) { const nl = source.indexOf("\n", i + 2); i = nl < 0 ? len : nl + 1; continue; }
+        if (next === 42) { const end = source.indexOf("*/", i + 2); i = end < 0 ? len : end + 2; continue; }
+      }
+      if (ch === 123) { // {
+        if (brace === 0 && !afterEq) {
+          // Check for JSX spread `{...props}`
+          let j = i + 1;
+          while (j < len && (source.charCodeAt(j) <= 32)) j++;
+          if (source.charCodeAt(j) === 46 && source.charCodeAt(j + 1) === 46 && source.charCodeAt(j + 2) === 46) {
+            hasSafe = true;
+          }
+        }
+        brace++;
+        i++;
+        continue;
+      }
+      if (ch === 125) { // }
+        if (brace > 0) {
+          brace--;
+          if (brace === 0) afterEq = false;
+        }
+        i++;
+        continue;
+      }
+      if (brace === 0) {
+        if (ch === 62) { // >
+          if (hasClick && !hasSafe) return true;
+          break;
+        }
+        if (ch === 61) { // =
+          afterEq = true;
+          i++;
+          continue;
+        }
+        if (!afterEq && isAttrChar(ch)) {
+          const aStart = i;
+          while (i < len && isAttrChar(source.charCodeAt(i))) i++;
+          const name = source.slice(aStart, i);
+          if (name === "onClick" || name === "onDblClick") hasClick = true;
+          else if (SAFE_ATTRS.has(name)) hasSafe = true;
+          continue;
+        }
+      }
+      i++;
+    }
+    if (i >= len) return true; // unclosed tag — let TS parser decide
+    m = PLAIN_TAG_RE.exec(source);
+  }
+  return false;
+}
+
 export function mouseOnly(source, file = "x.tsx") {
-  if (!/on(?:Dbl)?Click/.test(source)) return [];
+  if (!hasPlainClickCandidate(source)) return [];
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX);
   const lines = source.split("\n");
   const found = [];

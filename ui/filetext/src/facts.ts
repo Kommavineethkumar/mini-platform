@@ -86,7 +86,7 @@ function ownOrder(text: string): DayOrder | undefined {
   return day === month ? undefined : day ? "dmy" : "mdy";
 }
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const written = ({ y, m, d }: Day) => `${d} ${MONTHS[m - 1]} ${y}`;
+const written = ({ y, m, d }: Day, order: DayOrder) => (order === "mdy" ? `${MONTHS[m - 1]} ${d}, ${y}` : `${d} ${MONTHS[m - 1]} ${y}`);
 const iso = ({ y, m, d }: Day) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 function dayOf(rows: Rows, text: string, person: DayOrder | undefined): { day?: Day; said?: string } {
@@ -100,7 +100,7 @@ function dayOf(rows: Rows, text: string, person: DayOrder | undefined): { day?: 
     if (!guess) return undefined;
     const as = t.slice(guess.at, guess.at + guess.length);
     if (!order) { doubt ??= as; return undefined; }
-    return { ...guess, ...(page ? {} : { said: `${as} was read as ${written(guess.day)}, the way you write dates.` }) };
+    return { ...guess, ...(page ? {} : { said: `${as} was read as ${written(guess.day, order)}, the way you write dates.` }) };
   };
   const done = (f: FoundDay & { said?: string }) => ({ day: f.day, ...(f.said ? { said: f.said } : {}) });
   for (const label of [OWN_DAY, ANY_DAY]) for (const hit of labelled(rows, label)) for (const value of beside(rows, hit, true)) {

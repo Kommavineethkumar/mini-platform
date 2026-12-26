@@ -81,7 +81,7 @@ it("are in the widget when they are due and it is my turn, before my own and in 
   expect(await widget()).toMatchObject({ kind: "list", subtitle: "due", glance: { text: "1 due" }, items: [{ title: "Water the plants", subtitle: "Your turn · overdue 2 days · as of 23 Dec", open: { params: { shared: "plants" } } }] });
   for (let n = 0; n < 14; n++) await run("chores.add.v1", HERE, { name: `Chore ${n}`, rhythm: "1 month" });
   const full = await widget();
-  expect(full).toMatchObject({ glance: { text: "15 due" }, footer: { text: "3 more" } });
+  expect(full).toMatchObject({ glance: { text: "15 due" }, value: 15, footer: { text: "All chores" } });
   expect(full.items?.map((i) => i.title).slice(0, 2)).toEqual(["Water the plants", "Chore 0"]);
   kept("d:plants:2026-12-24:u1", { name: "Asha" });
   expect(await widget()).toMatchObject({ glance: { text: "14 due" } });

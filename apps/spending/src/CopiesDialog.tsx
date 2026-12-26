@@ -2,13 +2,13 @@
 import { BusyButton, Button, Dialog, ErrorNote, Skeleton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { CopyOut } from "./copies";
-import { dayInWords, dayOf } from "./days";
+import { beginsWithDate, dayInWords, dayOf } from "./days";
 import { type Desk, messageOf, saveFile, spending } from "./shared";
 
 export function CopiesDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   const [copies, setCopies] = useState<CopyOut[] | null>(null), [asked, setAsked] = useState<CopyOut | null>(null);
   const [busy, setBusy] = useState(""), [error, setError] = useState(""), [said, setSaid] = useState("");
-  const kept = (c: CopyOut): string => { const day = dayInWords(dayOf(new Date(c.at)), desk.today); return `Kept ${/^\d/.test(day) ? "on " : ""}${day}.`; };
+  const kept = (c: CopyOut): string => { const day = dayInWords(dayOf(new Date(c.at)), desk.today); return `Kept ${beginsWithDate(day) ? "on " : ""}${day}.`; };
   /** Runs one step, says how it went and shows what is left. */
   async function step(id: string, work: () => Promise<string>): Promise<void> {
     setBusy(id);

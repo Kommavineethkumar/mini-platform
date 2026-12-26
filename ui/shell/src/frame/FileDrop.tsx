@@ -2,18 +2,19 @@
 // (state/fileCarry.ts), with what will happen in a few words. The pane stays readable underneath. A pane that does not take it
 // has none, so the pointer says no by itself. The sheets of paper in the hint are the ones being carried, three at most: they lie
 // on each other, and open like a hand of cards over the pane that would get them.
-import { Icon } from "@mini/kit";
+import { Icon, useExit } from "@mini/kit";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { endFileCarry, fileCarry, FILE_ICON, FILE_WORDS, giveFiles, takersOf, type FileTaker } from "../state/fileCarry";
 import { pointInView } from "../state/pageTakers";
 import "./fileDrop.css";
 
 function FileDropArea({ to, count, style }: { to: FileTaker; count: number; style: JSX.CSSProperties }) {
-  const [hot, setHot] = useState(false);
+  const [hot, setHot] = useState(false), area = useRef<HTMLDivElement>(null);
+  useExit(area);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: it is there only while something is dragged; without a mouse the same is a row in Files' More menu
-    <div role="presentation" class={`file-drop${hot ? " hot" : ""}`} data-file-drop={to.into} data-for={to.item.id} style={style}
+    <div ref={area} role="presentation" class={`file-drop${hot ? " hot" : ""}`} data-file-drop={to.into} data-for={to.item.id} style={style}
       onDragOver={(e) => { if (!fileCarry.value) return; e.preventDefault(); e.stopPropagation(); setHot(true); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; }}
       onDragLeave={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setHot(false); }}
       onDrop={(e) => {

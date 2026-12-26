@@ -7,7 +7,7 @@
 import "./rooms.css";
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
+import { Icon, RollingTally, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
@@ -91,6 +91,11 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const piles = pilesOf(live, appName).piles;
   const [editing, setEditing] = useState<string | null>(null);
   // Spec 3.4 / step 8: a new room's suggested name opens in edit, so it can be named straight away.
+  // The name's field and Leave go with the press that ends them: the keyboard goes on to what stands there next, not to the page.
+  const toHead = () => requestAnimationFrame(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) bodyRef.current?.querySelector<HTMLElement>(".rm-here .rm-name:not(.static), .rm-here .rm-save, .rm-add")?.focus({ preventScroll: true });
+  });
   const saveAndName = () => { const r = saveAsRoom(); if (r) setEditing(r.id); };
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
   // Flow TAB-18: when you were in each room today (one shared strip, so the rows line up), and the flattened view.
@@ -169,7 +174,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     <section class="rm-here" aria-label={`In ${cur.name}`}>
       <header class="rm-head">
         <span class="rm-dot" style={{ background: roomColor(cur) }} aria-hidden="true" />
-        {editing === cur.id ? <RenameField room={cur} done={() => setEditing(null)} /> : (
+        {editing === cur.id ? <RenameField room={cur} done={(byKey) => { setEditing(null); if (byKey) toHead(); }} /> : (
           <button type="button" class="rm-name" title="Rename (F2)" aria-label={`${cur.name}, rename`} onClick={() => setEditing(cur.id)} onKeyDown={(ev) => { if (ev.key === "F2") { ev.preventDefault(); setEditing(cur.id); } }}>{cur.name}</button>
         )}
         {cur.zoom && <span class="rm-badge">One pane</span>}
@@ -187,7 +192,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <Icon name="columns" size={12} />By pane
           </button>
         )}
-        <button type="button" class="rm-ghost" onClick={leaveRoom} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
+        <button type="button" class="rm-ghost" onClick={() => { leaveRoom(); toHead(); }} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
       </header>
       <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
     </section>
@@ -270,7 +275,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${agoInline(r.visitedAt)}.`;
     const today = strips.stays[r.id] ?? [];
     return (
-      <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
+      <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={(byKey) => { setEditing(null); if (byKey) focusRow(r.id); }} onKey={rowKey(r, k)}
         onRename={() => setEditing(r.id)} />
     );
   };
@@ -380,7 +385,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           onDrop={(ev: DragEvent) => { const src = sbDrag.value; setHallOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToHallway(src); }}>
           <button type="button" class="t" aria-expanded={hallOpen} onClick={toggleHall}>
             <span class="sb-fstack">{hall.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-            {NO_ROOM} <span class="sb-meta num">{hall.loose.length}</span>
+            {NO_ROOM} <RollingTally class="sb-meta num" value={hall.loose.length} />
           </button>
         </div>
         {/* Kin (labs.kin): the loose tray's offer lines, the palette's sets in the tray's order, folded or not, as the tray's. */}
@@ -397,7 +402,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
                   <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
                   <span class="dot" style={{ background: p.color }} aria-hidden="true" />
                   <span class="t">{p.title}</span>
-                  <span class="sb-meta num">{p.entries.length}</span>
+                  <RollingTally class="sb-meta num" value={p.entries.length} />
                 </button>
                 <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make a room</button>
               </div>
@@ -421,16 +426,16 @@ function Later({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   return (
     <div class="th-later">
       <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${items.length} snoozed`} onClick={() => toggleFold(`open:${LATER_KEY}`)}>
-        <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
+        <Moon size={13} /><span class="grow">Later</span><RollingTally class="sb-meta num" value={items.length} />
       </button>
       {open && items.map((l) => (
-        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" {...laterMeta(l)} />
+        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} snooze dim sibs="later" {...laterMeta(l)} />
       ))}
     </div>
   );
 }
 
-function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; today: readonly StaySpan[]; todayWords: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
+function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; today: readonly StaySpan[]; todayWords: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: (byKey: boolean) => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const run = (f: () => void) => () => { setMenu(null); f(); };
@@ -477,14 +482,15 @@ function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, 
   );
 }
 
-function RenameField({ room, done }: { room: Room; done: () => void }) {
+/** `done`: whether a key ended it, and not a press elsewhere. */
+function RenameField({ room, done }: { room: Room; done: (byKey: boolean) => void }) {
   // Settled once Enter, Escape or blur has decided: the blur that follows unmounting must not save after an Escape.
   const settled = useRef(false);
-  const finish = (value: string | null) => {
+  const finish = (value: string | null, byKey = true) => {
     if (settled.current) return;
     settled.current = true;
     if (value !== null) renameRoomTo(room.id, value);
-    done();
+    done(byKey);
   };
   return (
     <input class="rm-rename" aria-label={`Rename ${room.name}`} defaultValue={room.name} maxLength={60} autoFocus
@@ -496,7 +502,7 @@ function RenameField({ room, done }: { room: Room; done: () => void }) {
         if (ev.key === "Enter") finish(ev.currentTarget.value);
         else if (ev.key === "Escape") finish(null);
       }}
-      onBlur={(ev) => finish(ev.currentTarget.value)} />
+      onBlur={(ev) => finish(ev.currentTarget.value, false)} />
   );
 }
 

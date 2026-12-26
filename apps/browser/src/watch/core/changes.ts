@@ -140,3 +140,11 @@ export function changesSay(changes: Changes, now?: PricePoint): string {
   const best = list.find((c) => c.kind === "became") ?? list.find((c) => c.kind === "new") ?? list[0];
   return best ? `${changeSays(best)}${more(list.length - 1)}` : "Only dates, counters or single words are different";
 }
+
+/** One change as plain text to paste anywhere: the page, its address, when Mini saw it, and every line of it, whole. */
+export function changeText(page: { title: string; url: string }, changes: Changes, v: Pick<Version, "at" | "price">): string {
+  const when = new Date(v.at).toLocaleString(undefined, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const list = beyondPrice(changes, v.price).map((c) => (c.kind === "became" ? `“${c.was}” became “${c.now}”` : `${c.kind === "new" ? "New" : "Gone"}: “${c.text}”`));
+  const what = [...(changes.price ? [changes.price] : []), ...list];
+  return [page.title, page.url, when, "", ...(what.length ? what : [changesSay(changes, v.price)])].join("\n");
+}

@@ -34,6 +34,34 @@ function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () =>
 }
 
 describe("Popover in a DOM", () => {
+  describe("with larger text", () => {
+    const at = (left: number, width: number) => ({ left, right: left + width, top: 0, bottom: 24, width, height: 24, x: left, y: 0, toJSON: () => ({}) });
+    const place = (scale: string | null, x: number, more: { role?: "menu" | "listbox" } = {}) => {
+      if (scale) document.documentElement.style.setProperty("--text-scale", scale);
+      const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return Number.parseFloat(this.style.width) || 0; });
+      try {
+        act(() => { render(<><button type="button" id="opener">Open</button>{null}</>, root); });
+        const opener = present(document.getElementById("opener"));
+        opener.getBoundingClientRect = () => at(300, 28);
+        opener.focus();
+        act(() => { render(<><button type="button" id="opener">Open</button><Popover x={x} y={30} width={200} onClose={() => {}} {...more}><MenuItem>One</MenuItem></Popover></>, root); });
+        const { left, width } = present(document.querySelector<HTMLElement>(".mini-menu")).style;
+        return [left, width];
+      } finally { wide.mockRestore(); document.documentElement.style.removeProperty("--text-scale"); }
+    };
+    it("a menu is wider by as much as its words are", () => {
+      expect(place(null, 300)).toEqual(["300px", "200px"]);
+      act(() => { render(null, root); });
+      expect(place("1.3", 300)).toEqual(["300px", "260px"]);
+    });
+    it("one that ends where its button ends grows the other way", () => { expect(place("1.3", 128)).toEqual(["68px", "260px"]); });
+    it("smaller text and a list of choices keep the width they were given", () => {
+      expect(place("0.9", 300)).toEqual(["300px", "200px"]);
+      act(() => { render(null, root); });
+      expect(place("1.3", 300, { role: "listbox" })).toEqual(["300px", "200px"]);
+    });
+  });
+
   describe("under macOS's window buttons", () => {
     const size = (w: number, h: number) => {
       const ow = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(w);
@@ -385,6 +413,35 @@ describe("Tab in a pop-up", () => {
       // Past the last control, Tab leaves the menu the usual way: it closes.
       present(document.getElementById("add")).focus();
       key("Tab", present(document.getElementById("add")));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(open).toBe(false);
+    } finally { spy.mockRestore(); }
+  });
+  it("reaches everything in a small dialog, not only the form the focus is in", async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      let open = true;
+      const App = () => {
+        const [o, setO] = useState(true);
+        open = o;
+        return o ? (
+          <Popover x={10} y={10} onClose={() => setO(false)} label="Snooze" role="dialog">
+            <button type="button" id="way">When it changes</button>
+            <form><input id="date" /><button type="submit" id="go">Snooze</button></form>
+          </Popover>
+        ) : <button type="button">Behind</button>;
+      };
+      act(() => { render(<App />, root); });
+      const at = (id: string) => present(document.getElementById(id));
+      at("date").focus();
+      at("date").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+      expect(document.activeElement?.id).toBe("way");
+      key("Tab", at("way"));
+      expect(document.activeElement?.id).toBe("date");
+      expect(open).toBe(true);
+      // Past the last control it still closes.
+      at("go").focus();
+      key("Tab", at("go"));
       await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
       expect(open).toBe(false);
     } finally { spy.mockRestore(); }

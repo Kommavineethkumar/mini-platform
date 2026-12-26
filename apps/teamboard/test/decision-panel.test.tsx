@@ -1070,3 +1070,15 @@ it("waits for the exact suggestion receipt while its review date is locked", asy
   expect(text()).toContain("Version 3");
   expect(text()).not.toContain("could not confirm your suggestion");
 });
+
+it("reads out the affected work when it comes, in the block that was there while it was checked", async () => {
+  await showScoped(api({ decision: vi.fn(async () => displayedRecord()) }));
+  const { finish, result } = held<unknown>();
+  impactHost.request.mockReturnValueOnce(result as never);
+  await click(btn(previewButton));
+  const live = preview();
+  expect([live?.getAttribute("aria-live"), live?.textContent]).toEqual(["polite", expect.stringContaining("Checking affected work…")]);
+  await act(async () => { finish(affected([visibleReview])); await result; });
+  await vi.waitFor(() => expect(previewTitles()).toEqual(["Review B"]));
+  expect(preview()).toBe(live);
+});

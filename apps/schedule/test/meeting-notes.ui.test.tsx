@@ -63,7 +63,7 @@ it("makes the notes of this event once, opens them, and says Open notes from the
     key: "a", title: "Workshop", start: on(6, 9), end: on(6, 11), people: ["Asha", "Ben"], agenda: "Bring the plan",
     dayText: new Date(2024, 1, 6).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }), timeText: "9 – 11 AM", carry: false, expectedWorkspace: "team:first",
   }]);
-  expect(lab.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_new" } }]]);
+  expect(lab.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_new", write: true } }]]);
   expect(dialog()).toBeTruthy();
   expect(button("Take notes")).toBeUndefined();
   await press("Open notes");

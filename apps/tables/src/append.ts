@@ -122,6 +122,8 @@ export async function appendRows(disk: Disk, path: string, ask: Rows, o: { known
     // biome-ignore lint/suspicious/noControlCharactersInRegex: every character that is not plain English
     if (!utf8 && ask.rows.some((r) => r.some((c) => /[^\x00-\x7f]/.test(c)))) return no("format");
     const mark = first[0] === 0xef && first[1] === 0xbb && first[2] === 0xbf ? 3 : 0, body = first.subarray(mark), cut = size <= END ? withoutEnd(body) : wholeRows(body);
+    // Empty: somebody's save may be under way, which many programs begin by emptying the file. The rows then come with the next try.
+    if (!first.length) return no(size || (await disk.stat(path)).size ? "changed" : "format");
     if (!cut?.length) return no("format");
     const head = utf8 ? cut : plain(cut), table = await openCsvOnly(head, false), sheet = await table.sheet(0);
     const names = sheet.columns.map((c) => c.name);

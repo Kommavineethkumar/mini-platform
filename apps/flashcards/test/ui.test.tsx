@@ -11,7 +11,7 @@ const VIEW = { actor: { kind: "app" as const, appId: "dev.mini.flashcards" } };
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, titles: [] as string[], settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  sent: [] as unknown[], handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
+  sent: [] as unknown[], drafts: new Map<string, unknown>(), handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
@@ -23,6 +23,11 @@ vi.mock("@mini/sdk", () => {
     call, typed: () => ({ call }), on, get settings() { return h.settings; },
     onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); },
     intents: { send: async (o: unknown) => { h.sent.push(o); return h.reply; } },
+    kv: {
+      get: async (key: string, ws?: string) => h.drafts.get(`${ws}/${key}`),
+      set: async (key: string, value: unknown, ws?: string) => { h.drafts.set(`${ws}/${key}`, structuredClone(value)); },
+      delete: async (key: string, ws?: string) => { h.drafts.delete(`${ws}/${key}`); },
+    },
     updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; return h.settings; },
     ui: { setTitle: (_name: string, state: string) => h.titles.push(state) },
   } };
@@ -40,7 +45,7 @@ const add = (deck: string, words: string[], extra = {}) => h.host.run(worker, "f
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: START }); restore = h.host.clock.install();
-  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear();
+  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear(); h.drafts.clear();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
@@ -118,7 +123,8 @@ describe("the first time", () => {
     await write("Front", "la sal"); await key("Enter"); await write("Back", "salt"); await key("Enter");
     expect((await deck("Spanish")).map((c) => c.front)).toEqual(["el pan", "la sal"]);
     await press("Take la sal back out");
-    expect(focused()).toBe("Take el pan back out");
+    // Taken out to put it right: its words are in the boxes again.
+    expect(focused()).toBe("Front"); expect((find("Front") as HTMLTextAreaElement).value).toBe("la sal"); expect((find("Back") as HTMLTextAreaElement).value).toBe("salt");
     expect(await deck("Spanish")).toHaveLength(1);
     await key("Escape");
     expect(has("Review 1 card")).toBe(true); expect(focused()).toBe("Flashcards");
@@ -174,6 +180,27 @@ describe("pasting a list", () => {
     expect(text()).toContain("And 350 more.");
     await press("Add 450 cards");
     expect(await deck("Long")).toHaveLength(450);
+  });
+  it("does not call the cards of a long list there already while it is still being added", async () => {
+    await add("Long", ["old"]);
+    await open(); await press("Add cards"); await press("Paste a list");
+    await write("Your list, one card on each line", ["old; old back", ...Array.from({ length: 450 }, (_, i) => `w${i}; m${i}`)].join("\n"));
+    const there = () => document.querySelectorAll(".tag").length;
+    expect(there()).toBe(1);
+    let most = 0, parts = 0;
+    const run = h.host.run.bind(h.host);
+    vi.spyOn(h.host, "run").mockImplementation(async (...x: Parameters<typeof run>) => {
+      const r = await run(...x);
+      // Each part is told to the view, as Mini does, and the view has time to show it.
+      if (x[1] === "flashcards.cards.add.v1") { parts++; for (const fn of h.listeners.get("storage.changed") ?? []) fn({ type: "storage.changed", key: "deck:x" }); await new Promise((done) => setTimeout(done, 200)); most = Math.max(most, there()); }
+      return r;
+    });
+    await press("Add 450 cards");
+    for (let i = 0; i < 80 && parts < 3; i++) await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+    await settle(); await settle();
+    expect(parts).toBe(3);
+    expect(most).toBe(1);
+    expect(await deck("Long")).toHaveLength(451);
   });
 });
 
@@ -299,6 +326,79 @@ describe("reviewing", () => {
     await press("Go through all cards");
     expect(text()).toContain("1 of 1");
   });
+  it("goes through the missed cards once more at the end, and saves nothing of that", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    await open(); await press("Review 3 cards");
+    for (const k of ["1", "1", "4", "4", "4"]) { await press("Show answer"); await key(k); }
+    expect(document.querySelector("h1")?.textContent).toBe("3 cards reviewed");
+    const before = await deck("Spanish");
+    await press("Go through these 2 again");
+    expect(text()).toContain("1 of 2"); expect(text()).toContain("This does not change when your cards come back.");
+    await press("Show answer"); await press("Show again1");
+    expect(text()).not.toContain("This does not change");
+    for (let i = 0; i < 2; i++) { await press("Show answer"); await press("I knew it2"); }
+    expect(document.querySelector("h1")?.textContent).toBe("You went through 2 cards");
+    expect(await deck("Spanish")).toEqual(before);
+    await press("Go through this one again");
+    expect(text()).toContain("1 of 1");
+  });
+  it("keeps its place when going through all cards is stopped halfway", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    await open(); await press(/^Spanish/); await press("More"); await press("Go through all cards");
+    await key("Escape");
+    expect(has("Go on")).toBe(false);
+    await press("More"); await press("Go through all cards");
+    await press("Show answer"); await press("I knew it2");
+    const next = document.querySelector(".stage #card-front")?.textContent;
+    await key("Escape");
+    expect(text()).toContain("Stopped at card 2 of 3.");
+    await press("Go on");
+    expect(text()).toContain("2 of 3"); expect(document.querySelector(".stage #card-front")?.textContent).toBe(next);
+    await key("u"); expect(text()).toContain("1 of 3");
+  });
+  it("takes Space for the usual answer once it could be read, and Enter for what comes after the last card", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Review 1 card");
+    await key(" "); await key(" ");
+    expect((await deck("Spanish"))[0]?.plan.reps).toBe(0);
+    const later = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 380)); }); };
+    await later(); await key(" ");
+    expect((await deck("Spanish"))[0]?.plan).toMatchObject({ k: "learn", step: 1, reps: 1 });
+    await key(" "); await later(); await key("Enter");
+    expect(document.querySelector("h1")?.textContent).toBe("1 card reviewed");
+    await key("Enter");
+    expect(document.querySelector("h1")?.textContent).toBe("Flashcards");
+  });
+  it("deletes the card on screen, with a way back, and goes on to the next", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards"); await press("More"); await press("Delete card");
+    expect(document.querySelector(".stage")?.textContent).toContain("dos"); expect(text()).toContain("1 of 1"); expect(text()).toContain("Card deleted.");
+    expect((await deck("Spanish")).map((c) => c.front)).toEqual(["dos"]);
+    await press("Undo");
+    expect((await deck("Spanish")).map((c) => c.front).sort()).toEqual(["dos", "uno"]);
+  });
+  it("shows every card that needed another look", async () => {
+    await add("Spanish", Array.from({ length: 12 }, (_, i) => `w${i}`));
+    h.settings = { newPerDay: 20 };
+    await open(); await press("Review 12 cards");
+    for (let i = 0; i < 24; i++) { await press("Show answer"); await key(i < 12 ? "1" : "4"); }
+    expect(document.querySelectorAll(".pairs > li")).toHaveLength(9);
+    await press("Show 4 more");
+    expect(document.querySelectorAll(".pairs > li")).toHaveLength(12); expect(has(/^Show 4 more/)).toBe(false);
+  });
+  it("brings an answer under the edge into sight, and starts the next card at its top", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    const by = vi.spyOn(window, "scrollBy").mockImplementation(() => {}), to = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return this.matches(".answers-bar") ? box(500, 600) : this.matches(".answer") ? box(480, 560) : box(0, 0); });
+    await press("Show answer");
+    expect(by.mock.calls[0]?.[0]).toMatchObject({ top: 76 });
+    vi.stubGlobal("scrollY", 300); to.mockClear();
+    await key("4");
+    expect(to).toHaveBeenCalledWith(0, 0);
+    vi.unstubAllGlobals(); for (const m of [by, to, rect]) m.mockRestore();
+  });
   it("learns more new cards the same day", async () => {
     await add("Spanish", Array.from({ length: 14 }, (_, i) => `w${i}`));
     h.settings = { newPerDay: 2 };
@@ -380,6 +480,35 @@ describe("what changes elsewhere", () => {
     await emit("context", { workspace: "local:other" });
     expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
   });
+  it("a card half written is still there after Mini closed, in its own workspace, until it is added", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Add cards");
+    await write("Front", "dos"); await write("Back", "tw");
+    await emit("lifecycle", { state: "discarding" });
+    await act(async () => { render(null, root); });
+    expect([...h.drafts.keys()]).toEqual(["undefined/draft:adding"]);
+
+    await open();
+    expect(text()).toContain("The card you were writing is still here, under Add cards.");
+    await emit("context", { workspace: "local:other" });
+    await press("Add cards");
+    expect((find("Front") as HTMLInputElement).value).toBe("");
+    await emit("context", { workspace: undefined });
+    await press("Add cards");
+    expect([(find("Front") as HTMLInputElement).value, (find("Back") as HTMLInputElement).value]).toEqual(["dos", "tw"]);
+    await write("Back", "two"); await press("Add card");
+    expect((await deck("Spanish")).map((c) => c.back)).toContain("two");
+    await emit("lifecycle", { state: "discarding" });
+    expect(h.drafts.size).toBe(0);
+  });
+  it("a list not added yet comes back too", async () => {
+    await add("Spanish", ["uno"]);
+    h.drafts.set("undefined/draft:adding", { list: "dos - two", both: true, front: 7 });
+    await open();
+    expect(text()).toContain("The list you had not added yet is still here");
+    await press("Add cards"); await press("Paste a list");
+    expect((find("Your list, one card on each line") as HTMLInputElement).value).toBe("dos - two");
+  });
   it("a deck deleted elsewhere says so, with the way back", async () => {
     await add("Spanish", ["uno"]); await add("French", ["un"]);
     await open(); await press(/^Spanish/);
@@ -408,6 +537,17 @@ describe("handed over by another app", () => {
     expect(text()).toContain("Added just now: 1 card"); expect(text()).not.toContain("The text you sent");
     const found = await h.host.run<{ cards: object[] }>(worker, "flashcards.cards.search.v1", { query: "Mitochondrion" });
     expect(found.cards).toMatchObject([{ deckName: "Biology", back: "Makes energy for the cell." }]);
+  });
+  it("a passage of a PDF makes a card that leads back to its page, until other words take its place", async () => {
+    const passage = { intent: "share.text", from: "dev.mini.reader", data: { text: "> Recall rose to 74 percent, the best of all.\n\n[Memory, p. 2]", title: "Memory, p. 2", back: { view: "main", params: { path: "memory.pdf", page: 2 } } } };
+    await open(passage);
+    expect(value("Back")).toBe("Recall rose to 74 percent, the best of all."); expect(text()).toContain("The card leads back to the PDF.");
+    await write("Front", "Testing over four days"); await press("Add card");
+    const [card] = await deck("My cards");
+    expect(card).toMatchObject({ source: { kind: "document", path: "memory.pdf", page: 2, quote: "Recall rose to 74 percent, the best of all." } });
+    await emit("params", { ...passage, data: { ...passage.data, text: "> Another passage." } });
+    await write("Back", ""); await write("Back", "My own words"); await write("Front", "Mine"); await press("Add card");
+    expect((await deck("My cards")).find((c) => c.front === "Mine")).not.toHaveProperty("source");
   });
   it("a list opens where a list is pasted, with its cards in sight", async () => {
     await open(given("das Brot - bread\nder Käse - cheese"));
@@ -457,5 +597,31 @@ describe("asking the Agent", () => {
     await h.host.run(worker, "flashcards.cards.delete.v1", { deck: "Spanish", cards: cards.map((c) => c.id) });
     await open({ deck: decks[0]?.id }); await press(ASK);
     expect(JSON.stringify(h.sent)).toContain("in the deck “Spanish”");
+  });
+});
+
+describe("a day to know a deck of one's own by", () => {
+  it("is set from More, gives as many new cards a day as it takes, and can be changed and taken back", async () => {
+    await add("Exam", Array.from({ length: 40 }, (_, i) => `w${i}`));
+    await open({ deck: (await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {})).decks[0]?.id });
+    expect(has("Review 10 cards")).toBe(true);
+    await press("More"); await press("Set a day to know it by");
+    await write("Know it by", "2026-12-25"); await press("Set the day");
+    expect(text()).toContain("Know it by tomorrow: 20 new cards a day."); expect(text()).toContain("Know it by tomorrow. 40 cards left to begin, 20 a day.");
+    expect(has("Review 20 cards")).toBe(true);
+    await press("More for this day"); await press("Change the day"); await write("Know it by", "2027-01-20"); await press("Save the day");
+    expect(text()).toContain("40 cards left to begin: your 10 a day get you there."); expect(has("Review 10 cards")).toBe(true);
+    await press("All decks"); expect(text()).toMatch(/40 cards · ,? ?Know it by Wed, Jan 20/); await press(/^Exam/);
+    await press("More for this day"); await press("Take the day back"); expect(text()).not.toContain("left to begin");
+    await press("Undo"); expect(text()).toContain("Know it by Wed, Jan 20");
+  });
+  it("is not asked for in the past, and is gone once it is over", async () => {
+    await add("Exam", ["a", "b"]);
+    const { decks: [d] } = await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {});
+    await expect(h.host.run(worker, "flashcards.deck.day.v1", { deck: "Exam", day: "2026-12-23" })).rejects.toThrow("still to come");
+    await expect(h.host.run(worker, "flashcards.deck.day.v1", { deck: "Exam", day: "2026-02-30" })).rejects.toThrow("Choose a day");
+    await h.host.run(worker, "flashcards.deck.day.v1", { deck: "Exam", day: "2026-12-26" }); h.host.clock.advance(3 * 86_400_000);
+    await open({ deck: d?.id }); expect(text()).not.toContain("Know it by");
+    await press("More"); expect(has("Set a day to know it by")).toBe(true);
   });
 });
