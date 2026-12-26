@@ -9,7 +9,8 @@ import type { SampleId } from "./HighlightsDialogs";
 import type { HighlightsApp } from "./useHighlights";
 
 export function HighlightEditor({ app, start, fresh, sample, setSample, onDone }: { app: HighlightsApp; start: Rule; fresh: boolean; sample: SampleId; setSample: (s: SampleId) => void; onDone: (id?: string) => void }) {
-  const [r, setR] = useState<Rule>(start);
+  // A name that was only what it looks for goes on following that.
+  const [r, setR] = useState<Rule>(() => ({ ...start, name: start.name === nameFor({ ...start, name: "" }) ? "" : start.name }));
   const [busy, setBusy] = useState(false);
   const patch = (p: Partial<Rule>) => setR((was) => ({ ...was, ...p }));
   const checked = useMemo(() => compile(r), [r]);
@@ -54,7 +55,7 @@ export function HighlightEditor({ app, start, fresh, sample, setSample, onDone }
         </Fieldset>
         <div class="hl-field"><span class="hl-h">Look</span><Segmented kind="choice" label="Look" value={r.look} onChange={(v) => patch({ look: v })} items={[...LOOKS]} /></div>
         <Checkbox label="Tell me" sub="One alert when it matches in a terminal you are not looking at. The next comes after you have looked." checked={r.tell} onChange={(tell) => patch({ tell })} />
-        <Disclosure title="More options" defaultOpen={!fresh && (some || r.name !== nameFor({ ...r, name: "" }))}>
+        <Disclosure title="More options" defaultOpen={!fresh && (some || !!r.name)}>
           <div class="hl-more">
             <Field label="Name" value={r.name} onInput={(name) => patch({ name: name.slice(0, NAME_MAX) })} placeholder={nameFor({ ...r, name: "" })} hint="Without one, it is named after what it looks for." />
             {profiles.length > 1 && (

@@ -10,6 +10,8 @@ import { Engine, SLOW_LINE_MS } from "../src/highlights/engine";
 import { HIGHLIGHTS_KEY, changeKept, readKept, readStarted, withStarted } from "../src/highlights/keep";
 import { HighlightLayer } from "../src/highlights/layer";
 import { COLORS, LOOKS, blank, type Rule } from "../src/highlights/model";
+import { Runtime } from "../src/highlights/runtime";
+import type { LiveSession } from "../src/live";
 import { Painter } from "../src/highlights/paint";
 import { contrast, findColors } from "../src/theme";
 import { BUILT_IN_IDS } from "../src/themes/builtin";
@@ -167,6 +169,19 @@ describe("a slow rule", () => {
     e.spans(e.for("default").all, "x"); expect(off).toHaveBeenCalledTimes(1); expect(e.isSlow("e")).toBe(true); expect(e.for("default").all).toEqual([]);
     e.set([{ ...r, color: "red" }]); expect(e.for("default").all).toEqual([]);
     e.set([{ ...r, find: "y" }]); expect(e.for("default").all).toHaveLength(1);
+  });
+  it("is out of the way in the middle of a drawing, and the terminal goes on", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const term = new Terminal({ cols: 20, rows: 5, allowProposedApi: true }), slow = vi.fn(), s = { term, highlights: null, colours: theme, shown: true } as unknown as LiveSession;
+      const run = new Runtime({ live: () => new Map([["one", s]]), looking: () => true, titleOf: () => "", profileOf: () => "default", slow });
+      open.push(term, { dispose: () => run.stop() });
+      (run.engine as unknown as { clock: () => number }).clock = (() => { let t = 0; return () => (t += SLOW_LINE_MS + 1); })();
+      run.set([rule("a", { find: "x" }), rule("b", { find: "y" })]);
+      const done = new Promise<void>((ok) => term.write("x y\r\nx y 2\r\nx y 3", ok));
+      await vi.advanceTimersByTimeAsync(200); await done; await vi.advanceTimersByTimeAsync(200);
+      expect(slow.mock.calls.map(([r]) => (r as Rule).id)).toEqual(["a", "b"]);
+    } finally { vi.useRealTimers(); }
   });
   it("that is unsafe is never run", () => { const e = new Engine(() => {}); e.set([rule("e", { kind: "pattern", find: "(a+)+$" })]); expect(e.for("default").all).toEqual([]); });
 });

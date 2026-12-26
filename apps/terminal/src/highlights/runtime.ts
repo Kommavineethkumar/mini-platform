@@ -23,8 +23,12 @@ export class Runtime {
   private readonly gate = new Gate();
   private rules: readonly Rule[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private over = false;
 
-  constructor(private readonly d: RuntimeDeps) { this.engine = new Engine((r) => { this.redraw(); d.slow(r); }); }
+  constructor(private readonly d: RuntimeDeps) { this.engine = new Engine((r) => {
+      // Not in the middle of the drawing that found it out.
+      setTimeout(() => { if (this.over) return; this.redraw(); d.slow(r); });
+    }); }
   static read = readKept;
 
   set(rules: readonly Rule[]): void {
@@ -79,6 +83,7 @@ export class Runtime {
   }
 
   stop(): void {
+    this.over = true;
     clearTimeout(this.timer);
     for (const { of, layer } of this.layers.values()) { layer.dispose(); if (of.highlights === layer) of.highlights = null; }
     this.layers.clear();

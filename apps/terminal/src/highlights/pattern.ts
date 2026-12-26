@@ -9,7 +9,7 @@
 /** Letters of a line that are searched. A pattern with more to try gets a shorter line. Its cost stays below `ln(tries)`. */
 export const LINE_MAX = 2000;
 const LENGTHS = [LINE_MAX, 1000, 500, 300, 200] as const;
-const TRIES = Math.log(6e7);
+const TRIES = Math.log(1e7);
 const FREE = Math.log(LINE_MAX);
 /** Groups that repeat a fixed number of times are written out; past this there is no telling. */
 const ITEMS_MAX = 400;
@@ -176,6 +176,8 @@ function firstOf(items: readonly Item[]): Chars {
   for (const i of items) { s |= i.first; if (!i.empty) return s; }
   return s;
 }
+const lnFactorial = (n: number): number => { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); return s; };
+
 /** The dearest run of items that can trade characters among themselves. */
 function cost(items: readonly Item[]): number {
   const best: number[] = [];
@@ -231,9 +233,10 @@ export function checkPattern(source: string, matchCase: boolean): Checked {
   catch (e) { return { ok: false, why: plainError(e) }; }
   try {
     const w = cost(new Reader(source, !matchCase).all());
-    // What is open costs one line length each time, and so does where a match starts.
+    // What is open costs one line length each time, and so does where a match starts; each comes after the one before it, which halves
+    // the ways of two and leaves a sixth of those of three.
     const opens = Math.floor(w / FREE + 1e-9), rest = w - opens * FREE;
-    const line = LENGTHS.find((l) => (opens + 1) * Math.log(l) + rest <= TRIES);
+    const line = LENGTHS.find((l) => (opens + 1) * Math.log(l) - lnFactorial(opens + 1) + rest <= TRIES);
     return line ? { ok: true, line } : { ok: false, why: WHY.much };
   } catch (e) {
     if (e instanceof No) return { ok: false, why: e.message };

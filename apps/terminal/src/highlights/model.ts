@@ -5,6 +5,7 @@ import { checkPattern, LINE_MAX, type Checked } from "./pattern";
 export const COLORS = ["red", "yellow", "green", "cyan", "blue", "magenta", "brightBlack"] as const;
 export type Color = (typeof COLORS)[number];
 export const COLOR_WORDS: Record<Color, string> = { red: "Red", yellow: "Yellow", green: "Green", cyan: "Teal", blue: "Blue", magenta: "Purple", brightBlack: "Grey" };
+const USUAL: Color = COLORS[1];
 export const LOOKS = [{ value: "text", label: "Text" }, { value: "background", label: "Background" }, { value: "underline", label: "Underline" }, { value: "line", label: "Whole line" }] as const;
 export type Look = (typeof LOOKS)[number]["value"];
 
@@ -28,7 +29,7 @@ export interface Rule {
 export const RULES_MAX = 60, NAME_MAX = 40, FIND_MAX = 300, WORDS_MAX = 40, PROFILES_MAX = 40;
 let made = 0;
 export const newId = (): string => `h${Date.now().toString(36)}${(made++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-export const blank = (): Rule => ({ id: newId(), name: "", kind: "words", find: "", matchCase: false, wholeWord: true, color: "yellow", look: "background", on: true, tell: false, profiles: [] });
+export const blank = (): Rule => ({ id: newId(), name: "", kind: "words", find: "", matchCase: false, wholeWord: true, color: USUAL, look: "background", on: true, tell: false, profiles: [] });
 
 const oneLine = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, max).trim() : "");
 /** The words as they are listed: "a, b" in double quotes is one of them, comma and all. */
@@ -49,7 +50,7 @@ export function readRule(raw: unknown): Rule | null {
   if (!find.trim() || find.length > FIND_MAX || !has(["words", "pattern"], o.kind)) return null;
   const rule = {
     id: o.id, kind: o.kind, find, matchCase: o.matchCase === true, wholeWord: o.wholeWord === true,
-    color: has(COLORS, o.color) ? o.color : "yellow", look: has(LOOKS.map((l) => l.value), o.look) ? o.look : "text",
+    color: has(COLORS, o.color) ? o.color : USUAL, look: has(LOOKS.map((l) => l.value), o.look) ? o.look : "text",
     on: o.on !== false, tell: o.tell === true,
     profiles: Array.isArray(o.profiles) ? o.profiles.filter((p): p is string => typeof p === "string" && !!p && p.length <= 80).slice(0, PROFILES_MAX) : [],
   };
@@ -74,7 +75,9 @@ const SAYS = new Map(READY.flatMap((s) => s.rules.map((r) => [r.id, s] as const)
 export function saysOf(r: Rule): string {
   const from = SAYS.get(r.id)?.rules.find((x) => x.id === r.id);
   if (from && from.find === r.find) return r.id === "ready-web" ? "Starts with http://, https:// or the like" : r.id === "ready-ip" ? "Such as 192.168.1.20" : SAYS.get(r.id)!.says;
-  return r.kind === "pattern" ? r.find : wordsOf(r.find).join(", ");
+  const what = r.kind === "pattern" ? r.find : wordsOf(r.find).join(", ");
+  // Named after what it looks for: that is said once.
+  return what !== r.name ? what : r.kind === "pattern" ? "A pattern" : `${r.wholeWord ? "Whole words" : "Also inside words"}, ${r.matchCase ? "capitals as written" : "capitals or not"}`;
 }
 /** The sets of which nothing is in the list yet. */
 export const readyLeft = (rules: readonly Rule[]): ReadySet[] => READY.filter((s) => !s.rules.some((r) => rules.some((x) => x.id === r.id)));

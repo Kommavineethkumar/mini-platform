@@ -18,8 +18,9 @@ export function Preview({ rules, lines, theme, label }: { rules: readonly Rule[]
   const painter = useMemo(() => new Painter(theme), [theme]);
   const { spans } = useMemo(() => look(rules, lines), [rules, lines]);
   return (
+    // biome-ignore lint/a11y/useSemanticElements: lines of text with a name, not a set of fields
     // biome-ignore lint/a11y/noNoninteractiveTabindex: long lines scroll sideways, which the keyboard must reach too
-    <pre class="hl-see" tabIndex={0} aria-label={label} style={{ background: theme.background, color: theme.foreground }}>
+    <pre class="hl-see" role="group" tabIndex={0} aria-label={label} style={{ background: theme.background, color: theme.foreground }}>
       {lines.map((text, i) => {
         const out = [];
         let at = 0;
