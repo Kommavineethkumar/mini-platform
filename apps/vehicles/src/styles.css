@@ -36,11 +36,12 @@ body { margin: 0; overflow: hidden; }
 .vh-over { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-body); }
 .vh-over > .mini-seg { align-self: flex-start; max-width: 100%; }
 .vh-over :where(ul) { list-style: none; }
-.vh-over h3 { margin: 0; padding-block: 0; }
+.vh-over :is(h3, p) { margin: 0; }
+.vh-over h3 { padding-block: 0; }
 .vh-over-top { display: grid; gap: var(--sp-05); }
 .vh-chart { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* The line at the top is what the highest bar stands for. */
-.vh-most { padding-bottom: var(--sp-05); border-bottom: 1px dashed var(--hair2); font-size: var(--fs-meta); }
+.vh-chart > .vh-most { padding-bottom: var(--sp-05); border-bottom: 1px dashed var(--hair2); font-size: var(--fs-meta); }
 .vh-bars { display: grid; grid-template-columns: repeat(var(--vh-slots), minmax(0, 1fr)); margin-top: calc(-1 * var(--sp-2)); }
 .vh-slot { display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 100%; padding: 0 0 var(--sp-1); border: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); background: transparent; color: var(--muted); font: inherit; }
 button.vh-slot:hover { background: var(--hover); color: var(--ink); }
@@ -58,7 +59,7 @@ button.vh-slot:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
 .vh-bar-name { overflow: hidden; font-size: var(--fs-micro); line-height: var(--lh); text-align: center; white-space: nowrap; }
 button.vh-slot[aria-pressed="true"] .vh-bar-name { font-weight: var(--fw-semibold); }
 /* Work is hatched too, so the two are told apart without their colours. */
-:is(.vh-bar, .vh-legend span) > i[data-of="work"] { background: repeating-linear-gradient(135deg, var(--home-tone) 0 3px, color-mix(in oklab, var(--home-tone) 55%, var(--ground)) 3px 6px); }
+:is(.vh-bar, .vh-legend span) > i[data-of="work"] { background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--home-tone) 78%, var(--ground)) 0 3px, color-mix(in oklab, var(--home-tone) 60%, var(--ground)) 3px 6px); }
 .vh-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
 .vh-legend > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .vh-legend i { flex: none; width: 10px; height: 10px; border-radius: var(--r-2xs); background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }

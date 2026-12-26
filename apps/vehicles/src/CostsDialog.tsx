@@ -43,9 +43,9 @@ export function CostsDialog({ book, today, onFill, onWork, onClose }: { book: Bo
             <p class="mini-home-figure num">{span.all ? <RollingFigures text={say(span.all)} /> : "No costs written down"}</p>
             <p class="muted">{[at === EVERY ? "in all years" : `in ${at}`, span.compared ? comparedWords(span.compared, say) : ""].filter(Boolean).join(" · ")}</p>
           </div>
+          {facts.length > 0 && <dl class="vh-figures">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd class="num">{value}</dd></div>)}</dl>}
           <Bars span={span} v={v} say={say} on={slot.key} onPick={setPicked} />
           <Entries book={book} slot={slot} today={today} say={say} onFill={onFill} onWork={onWork} onYear={at === EVERY ? show : undefined} />
-          {facts.length > 0 && <dl class="vh-figures">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd class="num">{value}</dd></div>)}</dl>}
           <Line title={charging ? "On one kWh, each full charge" : "How far each full tank went"} tone="green" points={span.economies} today={today} say={(n) => economyText(n, v)} />
           <Line title={`Price of one ${unit}`} tone="orange" points={span.prices} today={today} say={say} />
         </>}
