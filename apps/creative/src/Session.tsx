@@ -198,7 +198,7 @@ import { useBoardBack } from "./BoardBack";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { layoutOf, shownLane as laneShownIn } from "./laneItems";
 import { shapeOf } from "./laneShape";
-import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag } from "./LaneEdit";
+import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag, useLaneSlide } from "./LaneEdit";
 import { useLaneTools, type LaneTools } from "./useLaneTools";
 import { LanesHere } from "./lanesHere";
 import { seededNotice, type SeedCard } from "./talkOver";
@@ -5168,6 +5168,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const sayNotice = useCallback((text: string) => setNotice({ text, tone: "ok" }), []);
   const laneTools = useLaneTools({ on: canRun && !rewinding, room, kind, layout, me, cardsIn: cardsInLane, isFree: laneFree, track, failed, offerUndo, dropUndo, notice: sayNotice, said: setSaid });
   const laneDrag = useLaneDrag(laneTools);
+  // Read once the board is drawn; one lane at a time has its own way in (LaneSwitch.tsx).
+  useLaneSlide(lanesRef, narrow || !ready ? "" : lanes.map((l) => l.id).join(" "));
   const [lanesOpen, setLanesOpen] = useState(false);
   const openLanes = useCallback(() => setLanesOpen(true), []);
   // Where a new lane is being named; null while none is. Once it is on the board, the keyboard goes to its add field.
