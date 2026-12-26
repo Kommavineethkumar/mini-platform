@@ -14,7 +14,8 @@
 // Pure: the hook and the sheet are BoardBack.tsx.
 import { feedbackNoteId, type CollabOp, type CollabRoom, type WorkBoardNote } from "@mini/sdk";
 import { untouched, type BroughtCard } from "./lastTime";
-import { LANES, LIMITS, type Card, type Item, type Kind, type Person } from "./model";
+import { layoutOf, shownLane } from "./laneItems";
+import { LANES, LIMITS, type Card, type Entry, type Item, type Kind, type Lane, type Person } from "./model";
 
 /** Where what this device remembers is kept. */
 export const BOARD_BACK_KEY = "mini.creative.boardback.v1";
@@ -59,9 +60,14 @@ export function sessionCardsOf(entries: Iterable<{ id: string; value: unknown }>
   return out;
 }
 
+/** The session's own cards and lanes as its board has them: a card whose lane was taken off is in the lane that took its cards. */
+export function sessionBoardOf(entries: readonly { id: string; value: unknown }[], kind: Kind): { cards: BoardBackCard[]; lanes: readonly Lane[] } {
+  const layout = layoutOf(entries as readonly Entry<Item>[], kind);
+  return { cards: sessionCardsOf(entries).map((c) => ({ ...c, lane: shownLane(layout, c.lane) })), lanes: layout.lanes };
+}
+
 /** What changed on the board, in the order of the session's lanes, each lane's newest last. */
-export function boardBackPlan(notes: readonly WorkBoardNote[], cards: readonly BoardBackCard[], kind: Kind, memory: BoardBackMemory = NO_MEMORY): BoardBackPlan {
-  const lanes = LANES[kind];
+export function boardBackPlan(notes: readonly WorkBoardNote[], cards: readonly BoardBackCard[], kind: Kind, memory: BoardBackMemory = NO_MEMORY, lanes: readonly Lane[] = LANES[kind]): BoardBackPlan {
   const first = lanes[0];
   if (!first) return { added: [], moved: [] };
   const laneOf = new Map(lanes.map((l) => [wordsKey(l.title), l]));
