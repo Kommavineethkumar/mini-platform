@@ -80,8 +80,8 @@ async fn fixture_c_ac4_effective_policy_readers() {
         let policy = request(&router, "GET", &format!("{base}/policy"), admin, Value::Null, 200).await;
         orgdata::put(state, "acct", org, orgdata::OrgEntry { policies: policy["policies"].as_object().unwrap().clone(), ..Default::default() });
         let domains = agent_domains(&effective(state, &ctx)).unwrap();
-        assert!(domain_listed(&domains, "shop.example", false));
-        assert!(!domain_listed(&domains, "other.example", false));
+        assert!(domains.allows("https://shop.example/").is_ok());
+        assert!(domains.allows("https://other.example/").is_err());
         let visit = serde_json::from_value(json!({"action":"policy.visit.v1","input":{"url":"https://other.example/"}})).unwrap();
         let actor = Actor::Agent { app_id: "test.policy".into(), run_id: "run".into() };
         let verdict = json!(crate::dispatch::invoke(state, actor, visit).await.unwrap());
