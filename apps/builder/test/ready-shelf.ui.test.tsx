@@ -4,9 +4,11 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appOfTheDay, TOOLS } from "../src/core/ready/tools";
 import { readyParam } from "../src/core/handoff";
 import { findReady, READY, READY_GROUPS } from "../src/core/ready";
-import type { LauncherAnswer } from "@mini/types/launcher";
+import { ownEntry, type StarterRow } from "../src/core/starters";
+import { checkLauncherScreen, type LauncherAnswer } from "@mini/types/launcher";
 import { makeScreen, readyFound } from "../src/core/ready/launcher";
 import { ReadyShelf, type ReadyShelfProps } from "../src/ui/ReadyShelf";
 import { pictureTaker } from "../src/ui/readyPictures";
@@ -119,6 +121,34 @@ describe("the list", () => {
     await click("Use this app");
     expect(props.onUse).toHaveBeenCalledWith("stock", { name: "Our shelves", accent: "#0d7c74" });
   });
+  it("shows one large at the top, another each day, and others of its group under an open app", async () => {
+    expect(TOOLS).toContain(appOfTheDay());
+    const days = Array.from({ length: TOOLS.length }, (_, i) => appOfTheDay(new Date(2026, 0, 1 + i, 9)).id);
+    expect(new Set(days).size).toBe(TOOLS.length);
+    expect(appOfTheDay(new Date(2026, 0, 1, 0, 1))).toBe(appOfTheDay(new Date(2026, 0, 1, 23, 59)));
+    await show();
+    expect(document.querySelector(".bd-shelf-day h3")?.textContent).toBe(appOfTheDay().name);
+    await type("stock");
+    expect(document.querySelector(".bd-shelf-day")).toBeNull();
+    await type("");
+    await click(`Try ${appOfTheDay().name}`);
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain(appOfTheDay().has[2]);
+    const others = names();
+    expect(others.length).toBeGreaterThan(1);
+    expect(others).not.toContain(appOfTheDay().name);
+    await act(async () => { cards()[0].click(); });
+    expect(names()).not.toContain(others[0]);
+    expect(document.activeElement).toBe(button("Use this app"));
+  });
+  it("can be tried as on a phone", async () => {
+    await show({ at: "stock" });
+    for (let i = 0; i < 200 && !document.querySelector(".bd-try iframe"); i++) await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); });
+    const frame = () => document.querySelector<HTMLIFrameElement>(".bd-try iframe"), doc = frame()?.getAttribute("srcdoc");
+    expect(frame()?.style.width).toBe("760px");
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('.bd-try-under [role="radio"]')].find((b) => b.textContent === "Phone")?.click(); });
+    expect(frame()?.style.width).toBe("390px");
+    expect(frame()?.getAttribute("srcdoc")).toBe(doc);
+  });
   it("says why a choice cannot be made, and does not go on with it", async () => {
     const props = await show({ at: "shopping" });
     const until = async (there: () => unknown) => { for (let i = 0; i < 200 && !there(); i++) await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); }); };
@@ -187,8 +217,33 @@ describe("Make an app in the launcher", () => {
     expect(readyFound(mine)).toBe(mine);
     expect(items(readyFound(mine, "work"))).toHaveLength(4);
   });
+  const pantry: StarterRow = { id: "a1b2-c3_d", name: "Pantry", about: "Food for the scout camp", icon: "tag", has: ["Keeps [things](https://example.com)"], at: 1766700000000 };
+  it("lists the person's own starters after describing one, and finds them by their words", () => {
+    const screen = makeScreen({}, [pantry]), own = items(screen)[1];
+    expect(titles(screen)).toEqual(["Describe your own app", "Pantry", ...READY.map((r) => r.name)]);
+    expect(checkLauncherScreen(screen)).toBeNull();
+    expect(own).toMatchObject({ subtitle: "Food for the scout camp", icon: "window", detail: { text: "Keeps [things](https://example.com)" } });
+    expect(own.detail?.markdown).toBeUndefined();
+    expect(titles(makeScreen({ query: "scout" }, [pantry]))).toEqual(["Pantry"]);
+    expect(items(makeScreen({}, [{ ...pantry, about: "" }]))[1].subtitle).toBe("Your starter");
+  });
+  it("puts their own starters before the ready-made ones in Mini's results, three in all", () => {
+    const none: LauncherAnswer = { screen: "list", items: [] };
+    expect(titles(readyFound(none, "stock", [{ ...pantry, about: "Stock at home" }]))).toEqual(["Pantry", "Shop stock"]);
+    expect(items(readyFound(none, "work", [{ ...pantry, about: "For work" }]))).toHaveLength(3);
+    expect(readyFound(none, "", [pantry])).toBe(none);
+  });
+  it("opens on a starter of the person's own by the id the list has for it, and by nothing like it", () => {
+    const { id } = ownEntry(pantry);
+    expect(items(makeScreen({}, [pantry]))[1].actions).toEqual([{ do: "open", title: "See this app", view: "main", params: { ready: id } }]);
+    expect(readyParam({ ready: id })).toBe(id);
+    expect(readyParam({ ready: ownEntry({ ...pantry, at: 0 }).id })).toBe("own:a1b2-c3_d:0");
+    for (const odd of ["own:", "own:a", "own:a:", "own::1", "own:a:1:2", "own:a:x", "own:a:-1", "own:a:1.5", "own:a b:1", "own:../x:1", "own:a/b:1", "Own:a:1", " own:a:1", "own:a:1\n", `own:${"a".repeat(61)}:1`, "own:a:12345678901234567", "mine:a:1"]) {
+      expect(readyParam({ ready: odd }), JSON.stringify(odd)).toBeNull();
+    }
+  });
   it("only ever opens a view: nothing is made from a press in passing", () => {
-    for (const i of items(makeScreen())) for (const act of i.actions ?? []) expect(act.do).toBe("open");
+    for (const i of items(makeScreen({}, [pantry]))) for (const act of i.actions ?? []) expect(act.do).toBe("open");
     expect(readyParam({ ready: "stock" })).toBe("stock");
     expect(readyParam({ ready: true })).toBe(true);
     for (const odd of [null, {}, { ready: 3 }, { ready: "../x" }, { ready: "" }, { ready: { id: "stock" } }]) expect(readyParam(odd)).toBeNull();

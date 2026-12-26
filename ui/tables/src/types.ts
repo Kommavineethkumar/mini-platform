@@ -260,4 +260,4 @@ export type Work =
   | { do: "when"; col: number; test: Test; say: string; other: string };
 
 /** An order for the rows on screen. */
-export interface RowSort { column: number; down: boolean }
+export interface RowSort { column: number; down: boolean; /** Where that leaves rows equal, the columns that decide next, in their turn. */ also?: readonly { column: number; down: boolean }[] }

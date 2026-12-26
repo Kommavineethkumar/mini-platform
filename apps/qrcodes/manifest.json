@@ -138,6 +138,66 @@
             "type": "string",
             "description": "Draw the saved code with this name instead",
             "maxLength": 200
+          },
+          "design": {
+            "type": "object",
+            "description": "How it should look; black squares on white when left out",
+            "properties": {
+              "ink": {
+                "type": "string",
+                "description": "The colour of the squares, as #rrggbb. Dark: a phone looks for dark squares on light paper"
+              },
+              "inkEnd": {
+                "type": "string",
+                "description": "The colour the squares run into towards the bottom right, as #rrggbb"
+              },
+              "paper": {
+                "type": "string",
+                "description": "The colour behind the squares, as #rrggbb. Light"
+              },
+              "shape": {
+                "type": "string",
+                "description": "The squares: with sharp corners, round where they end, or as dots",
+                "enum": [
+                  "square",
+                  "round",
+                  "dots"
+                ]
+              },
+              "corners": {
+                "type": "string",
+                "description": "The three large corner marks",
+                "enum": [
+                  "square",
+                  "round",
+                  "circle"
+                ]
+              },
+              "sign": {
+                "type": "string",
+                "description": "A line drawing in the middle",
+                "enum": [
+                  "wifi",
+                  "heart",
+                  "star",
+                  "person",
+                  "phone",
+                  "mail",
+                  "cup",
+                  "money"
+                ]
+              },
+              "picture": {
+                "type": "string",
+                "description": "A small PNG, JPEG or WebP picture for the middle, as a data address; it takes the place of the sign",
+                "maxLength": 32000
+              },
+              "words": {
+                "type": "string",
+                "description": "Words on a band under the code, like Scan for Wi-Fi",
+                "maxLength": 28
+              }
+            }
           }
         }
       },
@@ -172,6 +232,70 @@
           "fields": {
             "type": "object",
             "description": "For a saved code: what was filled in, by the names this action takes"
+          },
+          "design": {
+            "type": "object",
+            "description": "How it looks; left out for a plain black and white one",
+            "properties": {
+              "ink": {
+                "type": "string",
+                "description": "The colour of the squares, as #rrggbb. Dark: a phone looks for dark squares on light paper"
+              },
+              "inkEnd": {
+                "type": "string",
+                "description": "The colour the squares run into towards the bottom right, as #rrggbb"
+              },
+              "paper": {
+                "type": "string",
+                "description": "The colour behind the squares, as #rrggbb. Light"
+              },
+              "shape": {
+                "type": "string",
+                "description": "The squares: with sharp corners, round where they end, or as dots",
+                "enum": [
+                  "square",
+                  "round",
+                  "dots"
+                ]
+              },
+              "corners": {
+                "type": "string",
+                "description": "The three large corner marks",
+                "enum": [
+                  "square",
+                  "round",
+                  "circle"
+                ]
+              },
+              "sign": {
+                "type": "string",
+                "description": "A line drawing in the middle",
+                "enum": [
+                  "wifi",
+                  "heart",
+                  "star",
+                  "person",
+                  "phone",
+                  "mail",
+                  "cup",
+                  "money"
+                ]
+              },
+              "picture": {
+                "type": "string",
+                "description": "A small PNG, JPEG or WebP picture for the middle, as a data address; it takes the place of the sign",
+                "maxLength": 32000
+              },
+              "words": {
+                "type": "string",
+                "description": "Words on a band under the code, like Scan for Wi-Fi",
+                "maxLength": 28
+              }
+            }
+          },
+          "warning": {
+            "type": "string",
+            "description": "Why a phone may not read a code in these colours. Left out when it can: tell the person when it is there"
           }
         },
         "required": [
@@ -271,13 +395,76 @@
           "note": {
             "type": "string",
             "description": "For upi: what the payment is for"
+          },
+          "design": {
+            "type": "object",
+            "description": "How it should look; black squares on white when left out",
+            "properties": {
+              "ink": {
+                "type": "string",
+                "description": "The colour of the squares, as #rrggbb. Dark: a phone looks for dark squares on light paper"
+              },
+              "inkEnd": {
+                "type": "string",
+                "description": "The colour the squares run into towards the bottom right, as #rrggbb"
+              },
+              "paper": {
+                "type": "string",
+                "description": "The colour behind the squares, as #rrggbb. Light"
+              },
+              "shape": {
+                "type": "string",
+                "description": "The squares: with sharp corners, round where they end, or as dots",
+                "enum": [
+                  "square",
+                  "round",
+                  "dots"
+                ]
+              },
+              "corners": {
+                "type": "string",
+                "description": "The three large corner marks",
+                "enum": [
+                  "square",
+                  "round",
+                  "circle"
+                ]
+              },
+              "sign": {
+                "type": "string",
+                "description": "A line drawing in the middle",
+                "enum": [
+                  "wifi",
+                  "heart",
+                  "star",
+                  "person",
+                  "phone",
+                  "mail",
+                  "cup",
+                  "money"
+                ]
+              },
+              "picture": {
+                "type": "string",
+                "description": "A small PNG, JPEG or WebP picture for the middle, as a data address; it takes the place of the sign",
+                "maxLength": 32000
+              },
+              "words": {
+                "type": "string",
+                "description": "Words on a band under the code, like Scan for Wi-Fi",
+                "maxLength": 28
+              }
+            }
           }
         }
       },
       "output": {
         "type": "object",
         "properties": {
-          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "code": {
             "type": "object",
             "properties": {
@@ -312,7 +499,10 @@
             ]
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
             "properties": {
               "action": {
@@ -437,6 +627,66 @@
           "note": {
             "type": "string",
             "description": "For upi: what the payment is for"
+          },
+          "design": {
+            "type": "object",
+            "description": "A new look, all of it; the code keeps the one it has when left out. An empty one makes it plain again",
+            "properties": {
+              "ink": {
+                "type": "string",
+                "description": "The colour of the squares, as #rrggbb. Dark: a phone looks for dark squares on light paper"
+              },
+              "inkEnd": {
+                "type": "string",
+                "description": "The colour the squares run into towards the bottom right, as #rrggbb"
+              },
+              "paper": {
+                "type": "string",
+                "description": "The colour behind the squares, as #rrggbb. Light"
+              },
+              "shape": {
+                "type": "string",
+                "description": "The squares: with sharp corners, round where they end, or as dots",
+                "enum": [
+                  "square",
+                  "round",
+                  "dots"
+                ]
+              },
+              "corners": {
+                "type": "string",
+                "description": "The three large corner marks",
+                "enum": [
+                  "square",
+                  "round",
+                  "circle"
+                ]
+              },
+              "sign": {
+                "type": "string",
+                "description": "A line drawing in the middle",
+                "enum": [
+                  "wifi",
+                  "heart",
+                  "star",
+                  "person",
+                  "phone",
+                  "mail",
+                  "cup",
+                  "money"
+                ]
+              },
+              "picture": {
+                "type": "string",
+                "description": "A small PNG, JPEG or WebP picture for the middle, as a data address; it takes the place of the sign",
+                "maxLength": 32000
+              },
+              "words": {
+                "type": "string",
+                "description": "Words on a band under the code, like Scan for Wi-Fi",
+                "maxLength": 28
+              }
+            }
           }
         },
         "required": [

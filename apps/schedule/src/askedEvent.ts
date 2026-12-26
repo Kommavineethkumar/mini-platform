@@ -2,7 +2,8 @@
 // press that arrives before the screen is ready is answered. The room write needs the open screen (its collab room keeps
 // the sequence numbers and the sync right), so App.tsx binds the creator, like Join; the decisions here are plain functions.
 //
-// What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session. Moving one or taking it off is
+// What it can do is narrow on purpose: one Only me event, no people, no repeat but that of a template of the person's own
+// (`template`, templateAsk.ts), no live session. Moving one or taking it off is
 // askedChange.ts. `until` makes it whole days (a trip), and `from` says which thing in another app it is there for: the same way
 // back an event keeps when that app sent it (origin.ts), so whoever changes that thing finds its event again (originEvents.ts).
 //
@@ -10,13 +11,16 @@
 // that one event back with schedule.event.undo.v1, only while it is exactly as it was added. The person who had an event added here
 // (from Mini's bar, from their phone) may take it back the same way: the answer tells them how.
 import { LIMITS, MINUTE, DAY_MINUTES, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isAbout, type EventAbout, type Person, type ScheduleEvent } from "./model";
+import { TIMES_MAX, cleanTimes, type Own } from "./ownRemind";
 import { localStamp } from "./agentEvents";
 import { waitForScreen } from "./joinAction";
 import { appId, readOrigin, type Origin } from "./origin";
 import { planTarget } from "./river";
 import { clean } from "./reminders";
+import { cleanWhere } from "./where";
 import { TypedLine, eventFromLine } from "./typedAsk";
 import { projectIn, type Asker } from "./about";
+import { TemplateAsk, filledAsk, fromTemplate } from "./templateAsk";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { idsFor } from "./weekdays";
@@ -137,7 +141,7 @@ export function timeAsked(date: unknown, time: unknown, minutes: unknown, now: n
  * The event a request becomes, or one plain sentence for why it cannot. Dates and times are local fields, never instants, so
  * the model cannot get the time zone wrong. Where the form has a sentence for the problem, this uses it.
  */
-export function eventFromAsk(input: unknown, now: number, me: Person): { value: ScheduleEvent } | { message: string } {
+export function eventFromAsk(input: unknown, now: number, me: Person): { value: ScheduleEvent; remind?: Own } | { message: string } {
   if (!isRecord(input)) return { message: NOTHING };
   const title = typeof input.title === "string" ? clean(input.title, LIMITS.title + 1) : "";
   const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
@@ -147,6 +151,9 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
   const notes = typeof input.notes === "string" ? cleanNotes(input.notes) : input.notes === undefined || input.notes === null ? "" : null;
   if (notes === null) return { message: `Keep the notes under ${LIMITS.notes} characters.` };
   const link = input.link === undefined || input.link === null || input.link === "" ? "" : input.link;
+  const where = typeof input.where === "string" ? cleanWhere(input.where) : "";
+  const remind = remindAsked(input.remind);
+  if (remind === null) return { message: "Say how many minutes before the event to be reminded, like [10] or [1440, 10]: at most 5 times, each at most 4 weeks before. An empty list is no reminder." };
   const about = askedAbout(input), from = askedFrom(input);
   if (about === null) return { message: NOT_ABOUT };
   if (from === null) return { message: NOT_FROM };
@@ -155,16 +162,31 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
     title, kind: about ? "build" : "meeting", ...when, host: me, attendees: [],
     ...(notes ? { notes } : {}),
     ...(link ? { link: link as string } : {}),
+    ...(where ? { where } : {}),
     ...(about ? { about } : {}),
     ...(from ? { from } : {}),
   };
   const problem = eventProblem(value);
-  return problem ? { message: problem } : { value };
+  return problem ? { message: problem } : { value, ...(remind ? { remind } : {}) };
+}
+/** When an ask says to remind the person: undefined when it says nothing, null when it cannot be used. Of a whole day only days count (ownRemind.ts `ownFor`). */
+function remindAsked(v: unknown): Own | null | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v) || v.length > TIMES_MAX) return null;
+  const times = cleanTimes(v, false);
+  return times.length === new Set(v).size ? { times } : null;
 }
 
 /** The event of an ask from Chat (fields) or of a line the person typed. */
-const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[] } | { message: string } =>
-  input instanceof TypedLine ? eventFromLine(input, now, me) : eventFromAsk(input, now, me);
+const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[]; remind?: Own } | { message: string } =>
+  input instanceof TypedLine ? eventFromLine(input, now, me) : input instanceof TemplateAsk ? eventOfTemplate(input, now, me) : eventFromAsk(input, now, me);
+/** What the ask says, and its template for the rest. */
+function eventOfTemplate(ask: TemplateAsk, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[]; remind?: Own } | { message: string } {
+  const read = eventFromAsk(filledAsk(ask), now, me);
+  if ("message" in read) return read;
+  const made = fromTemplate(read.value, ask.template, me);
+  return "message" in made || !read.remind ? made : { ...made, remind: read.remind };
+}
 
 /** The part of a collab room the write needs, so a test can stand in for it. */
 export type AskRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "update"> & Partial<Pick<CollabRoom<ScheduleEvent, never>, "remove">>;
@@ -181,6 +203,8 @@ export interface AskDeps {
   /** The workspace is still the one the screen was opened in. */
   inScope(): boolean;
   newId(): string;
+  /** Keeps when the person is reminded of what was just added, on this device alone. */
+  keepRemind?(ids: string[], own: Own): void;
 }
 
 /**
@@ -195,7 +219,7 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
   const where = planTarget(d.plan);
   const room = where ? d.roomFor(where === "private") : null;
   if (!room) return { created: false, message: NO_ROOM };
-  const { value, others = [] } = asked;
+  const { value, others = [], remind } = asked;
   // An event the person made themselves with the same words is not the time set aside for a task, so it does not stand in for it.
   const same = room.entries().find((e) => e.value.title === value.title && e.value.start === value.start && e.value.end === value.end
     && (!value.about || (e.value.about?.app === value.about.app && e.value.about.task === value.about.task)));
@@ -206,7 +230,7 @@ export async function createAsked(input: unknown, d: AskDeps): Promise<CreateAns
   if (writing.has(key)) return { created: false, message: "That is already on your schedule." };
   writing.add(key);
   try {
-    return await write(room, value, others, d);
+    return await write(room, value, others, d, remind);
   } finally {
     writing.delete(key);
   }
@@ -220,7 +244,7 @@ let last: Added | null = null;
 /** The one the typed line's notice is about. Events other apps add are never taken back by that Undo. */
 let typed: Added | null = null;
 
-async function write(room: AskRoom, value: ScheduleEvent, others: ScheduleEvent[], d: AskDeps): Promise<CreateAnswer> {
+async function write(room: AskRoom, value: ScheduleEvent, others: ScheduleEvent[], d: AskDeps, remind?: Own): Promise<CreateAnswer> {
   const id = d.newId();
   const saved = await room.update(id, value, { ifSeq: 0 });
   const rows = [{ id, seq: saved.seq }];
@@ -238,6 +262,7 @@ async function write(room: AskRoom, value: ScheduleEvent, others: ScheduleEvent[
       throw e;
     }
   }
+  if (remind) d.keepRemind?.(rows.map((r) => r.id), remind);
   // Only this window's own Undo knows of the other days, so an event on several has no version for anyone else to take back by.
   last = { id, value, others, ...(saved.pending || others.length ? {} : { version: saved.seq }), takeBack: async () => {
     const now = new Map(room.entries().map((e) => [e.id, e.seq]));

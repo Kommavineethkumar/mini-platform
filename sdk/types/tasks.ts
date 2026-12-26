@@ -97,7 +97,7 @@ export interface OrgNotificationBase {
  * A row about a shared app (docs/design/builder-share.md), given only to who asks for them (`?apps=1`): someone shared an app
  * with the reader, someone asks the reader to let one be shared, or the reader's own request was answered. `title` is the app's name.
  */
-export interface AppNotification extends OrgNotificationBase {
+export interface AppListingNotification extends OrgNotificationBase {
   kind: "app_shared" | "app_review" | "app_decided";
   listingId: string;
   packageId: string;
@@ -105,10 +105,30 @@ export interface AppNotification extends OrgNotificationBase {
   /** The listing now: `approved`, `pending`, `rejected` or `blocked`. */
   status: string;
 }
-export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided";
+/** An announcement to the reader (docs/PORTAL_API.md, "Announcements"), given only to who asks for them (`?news=1`). `title` is its title. */
+export interface AnnouncementNotification extends OrgNotificationBase {
+  kind: "announcement";
+  announcementId: string;
+  /** It asks the reader to confirm that they read it, and they have not yet. */
+  confirm: boolean;
+}
+/** A question about covering for somebody who is away (docs/PORTAL_API.md, "Time away"), given only to who asks for them (`?away=1`). */
+export interface AwayNotification extends OrgNotificationBase {
+  kind: "time_away";
+  /** `sender` asks the reader to cover; otherwise `sender` cannot cover the reader's own days. */
+  asks: boolean;
+  /** The first and the last day, `YYYY-MM-DD`. */
+  from: string;
+  until: string;
+}
+/** The rows that are not about work: a shared app, an announcement, or time away. */
+export type AppNotification = AppListingNotification | AnnouncementNotification | AwayNotification;
+export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided" || n.kind === "announcement" || n.kind === "time_away";
 
-/** {@link notificationWords} for a row about an app. */
+/** {@link notificationWords} for a row about an app, an announcement or time away. */
 export function appNotificationWords(n: AppNotification): { who: string; action: string } {
+  if (n.kind === "time_away") return { who: n.sender, action: n.asks ? "asks you to cover" : "cannot cover for you" };
+  if (n.kind === "announcement") return { who: n.sender, action: n.confirm ? "asks you to confirm you read" : "announced" };
   return { who: n.sender, action: n.kind === "app_shared" ? "shared an app with you" : n.kind === "app_review" ? "asks to share an app" : n.status === "approved" ? "said yes to sharing" : "said no to sharing" };
 }
 
