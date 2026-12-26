@@ -65,8 +65,9 @@ app's lists; press one to ask for one more detail in it. The pictures have sampl
 
 **Test**, in the row under the app, shows it live on a phone, a tablet and a wide screen, or at a width you drag to, in light, dark
 or both. Beside it is what is wrong in plain words: errors, parts that run off the side, small buttons, faint words, buttons
-without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. Each fix is
-a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
+without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. For an app with tables, choose what it has in it
+while you look: `As it is`, `Nothing yet`, `A lot`, or `Awkward` (long names, very large numbers, gaps). These records are made up
+and never saved. The test tries them too. Each fix is a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
 ([how it works](../design/builder-test.md)).
 
 **Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
