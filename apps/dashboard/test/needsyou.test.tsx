@@ -122,6 +122,32 @@ describe("Needs you from the keyboard", () => {
     s.dispose();
   });
 
+  it("leaves the keys to the layout while it is being edited, and to whatever took them first", async () => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    await act(() => draw(s, two));
+    s.editing.value = true;
+    for (const k of ["Enter", "d", "a", "ArrowDown"]) await press(k);
+    expect(h.openView).not.toHaveBeenCalled();
+    expect(current()).toEqual(["true", null]);
+    s.editing.value = false;
+    const taken = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    taken.preventDefault();
+    await act(() => { window.dispatchEvent(taken); });
+    expect(h.openView).not.toHaveBeenCalled();
+    s.dispose();
+  });
+
+  it("gives the arrows back to the page past the last row", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    await act(() => draw(s, two));
+    const down = async () => { const e = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }); await act(() => { window.dispatchEvent(e); }); return e.defaultPrevented; };
+    expect(await down()).toBe(true);
+    expect(current()).toEqual([null, "true"]);
+    expect(await down()).toBe(false);
+    s.dispose();
+  });
+
   it("a and d answer the row the focus is in, not the one selected before", async () => {
     const h = host();
     const s = new Store({ host: h, kv }); await s.load();
