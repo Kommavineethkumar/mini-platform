@@ -34,6 +34,15 @@ async function readGone(ctx: WorkerCtx): Promise<{ day: string; countdown: Count
 }
 /** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+/** Pictures that no countdown has any more, kept or deleted, and that no Undo on screen can ask for: they go. */
+const PHOTO = "photo:", PHOTO_KEEP_MS = 7 * 86_400_000;
+async function sweep(ctx: WorkerCtx): Promise<void> {
+  const { keys } = await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: PHOTO });
+  if (!keys.length) return;
+  const used = new Set([...(await readAll(ctx)), ...(await readGone(ctx)).map((d) => d.countdown)].map((c) => PHOTO + c.photo));
+  const gone = keys.filter((k) => !used.has(k) && Date.now() - Number.parseInt(k.slice(PHOTO.length, PHOTO.length + 8), 36) > PHOTO_KEEP_MS).slice(0, 100);
+  if (gone.length) await ctx.cap("storage.kv", "deleteMany", { keys: gone });
+}
 const newId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 async function one(ctx: WorkerCtx, i: Which | undefined): Promise<Countdown> {
@@ -68,14 +77,16 @@ export default defineWorker<Actions>({
     if (!isStill(expected, allFields(was))) throw problem(`“${was.name}” was changed again since, so it was left as it is.`, "conflict");
     const c = withFields(was, given), now = allFields(c), before = allFields(was);
     // Only what this changed goes back, so that what is changed later stays.
-    const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k]) => now[k as keyof Fields] !== before[k as keyof Fields]));
+    const only = (f: typeof now) => Object.fromEntries(Object.entries(f).filter(([k]) => JSON.stringify(now[k as keyof Fields]) !== JSON.stringify(before[k as keyof Fields])));
     await put(ctx, c);
+    if (c.photo !== was.photo) await sweep(ctx);
     return { countdown: rowOf(c, Date.now()), undo: { action: "countdowns.update.v1", input: { id, ...only(before), expected: leftAs(only(now)) }, title: `Change “${was.name}” back` } };
   },
   async "countdowns.delete.v1"(input, ctx) {
     const c = await one(ctx, input), today = localDay(Date.now()), old = (await readGone(ctx)).filter((d) => tooOld(d.day, today));
     await ctx.cap("storage.kv", "set", { key: GONE + c.id, value: { day: today, countdown: c } satisfies Deleted });
     await ctx.cap("storage.kv", "deleteMany", { keys: [HERE + c.id, ...old.map((d) => GONE + d.countdown.id)] });
+    if (c.photo || old.some((d) => d.countdown.photo)) await sweep(ctx);
     return { deleted: { id: c.id, name: c.name }, undo: { action: "countdowns.restore.v1", input: { id: c.id }, title: `Bring back “${c.name}”` } };
   },
   async "countdowns.restore.v1"(input, ctx) {

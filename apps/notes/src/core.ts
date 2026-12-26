@@ -372,6 +372,8 @@ export function plainLine(line: string): string {
   }
   if (DRAWN_LINE.test(s)) return "";
   s = s.replace(/^(?:>[ \t]*)+(?:\[![^\]\n]{1,32}\][+-]?(?:[ \t]+|$))?/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
+  // Also one in a quote: the line between two columns.
+  if (DRAWN_LINE.test(s)) return "";
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
     .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
