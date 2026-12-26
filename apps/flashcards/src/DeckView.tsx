@@ -34,9 +34,10 @@ import { useWays } from "./useWays";
 import { AnswerCards, WantedLine } from "./WantedView";
 import { LeaveWay } from "./WaysView";
 import { SetPage } from "./PageView";
+import { Practise, type PractiseWay } from "./PractiseView";
 import { ordered, ORDERS, SeveralBar, Tick, useOrder } from "./Several";
 
-type Open = { kind: "edit" | "way" | "ask" | "check" | "page"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" | "time" } | { kind: "move"; cards: Card[] } | null;
+type Open = { kind: "edit" | "way" | "ask" | "check" | "page"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" | "time" | "practise" } | { kind: "move"; cards: Card[] } | null;
 /** From this many cards on, a deck has a search box. */
 export const SEARCH_FROM = 8;
 /** So many go in one change. */
@@ -46,9 +47,9 @@ const parts = <T,>(list: readonly T[]): T[][] => Array.from({ length: Math.ceil(
 const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined) => <>{what === "changed" ? "Changed" : "Added"}{who && <> by <bdi>{who}</bdi></>}</>;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onProgress, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept, card: asksFor }: {
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onProgress, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept, card: asksFor, practise, onPractise }: {
   id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onProgress: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
-  /** Cards for this deck that wait to be checked. */ waiting: readonly Waiting[]; onCheck: (id: string) => void; /** Cards were just made from a source: a time to review them is offered. */ justKept?: boolean; /** The card it was opened for, by its id: it is there to be changed. */ card?: string;
+  /** Cards for this deck that wait to be checked. */ waiting: readonly Waiting[]; onCheck: (id: string) => void; /** Cards were just made from a source: a time to review them is offered. */ justKept?: boolean; /** The card it was opened for, by its id: it is there to be changed. */ card?: string; /** Opens with the ways to practise it. */ practise?: boolean; onPractise: (way: PractiseWay) => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
   const [error, setError] = useState("");
@@ -99,6 +100,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
 
   // Found from the list of decks: straight to its words, once.
   const opened = useRef(false);
+  useEffect(() => { if (practise && data?.cards.some((c) => !c.paused)) setOpen({ kind: "practise" }); }, [practise, !data]);
   useEffect(() => {
     if (!asksFor || !data || opened.current) return;
     opened.current = true;
@@ -210,7 +212,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         <Button icon="plus" onClick={() => onAdd("one")}>Add cards</Button>
         <More label="More" items={[
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
-          ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
+          ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }, { label: "Practise", icon: "puzzle" as const, onSelect: () => setOpen({ kind: "practise" }) }] : []),
           ...(cards.length ? [{ label: "Progress", icon: "chart" as const, onSelect: onProgress }] : []),
           ...(cards.length > 1 && !picks ? [{ label: "Choose several cards", icon: "check" as const, onSelect: () => { lastPick.current = ""; setPicks(new Set()); } }] : []),
           ...(resting.length && resting.length < cards.length && only !== "paused" ? [{ label: `Show ${counted(resting.length, "paused card")}`, icon: "pause" as const, onSelect: () => { setQuery(""); setPart("paused"); } }] : []),
@@ -316,6 +318,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       }} />}
       {open?.kind === "time" && <SetTime deck={{ id, name: deck.name }} ready={deck.ready} near={near} tell={tell} onReview={onReview} onSet={() => setTimes((n) => n + 1)} onClose={() => setOpen(null)} />}
       {open?.kind === "answer" && ways && <AnswerCards deck={id} wanted={wanted} ways={ways} tell={tell} refresh={refresh} onClose={() => setOpen(null)} />}
+      {open?.kind === "practise" && <Practise deck={{ id, name: deck.name }} cards={cards.filter((c) => !c.paused)} onStart={onPractise} onClose={() => setOpen(null)} />}
       {open?.kind === "together" && <Together name={deck.name} ways={together} onClose={() => setOpen(null)} />}
       {open?.kind === "plan" && team && deck.team && <PlanRound team={team} deck={{ id: deck.team.id, name: deck.name }} tell={tell} onClose={() => setOpen(null)} />}
       {open?.kind === "own" && team && deck.team && <OwnUntil team={team} deck={{ id: deck.team.id, name: deck.name }} was={own?.day} tell={tell} onStart={(day) => onOwn(deck, day).then(() => setOpen(null))} onClose={() => setOpen(null)} />}

@@ -106,7 +106,7 @@ it("looks back, sees one through on that very file by only reading, and gives th
   expect(dialog()).toContain("About a.pdf");
   expect(dialog()).toContain("Review [path: see event_context]");
   expect(dialog()).toContain("Mini’s agent asks you before it changes anything in a run like this.");
-  expect(button("Close the preview")).toBeUndefined();
+  expect(button("Close the test run")).toBeUndefined();
   await press("Back");
   expect(active()).toMatch(/for a\.pdf and 1 more/);
   // Close and Escape go back to the form too: what was typed is not lost
