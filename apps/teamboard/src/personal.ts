@@ -771,6 +771,16 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       t.commentCount += 1;
       return c;
     }),
+    removeComment: (id: string, comment: string) => change((s) => {
+      const t = find(s, id), was = s.comments.find((c) => c.id === comment && c.taskId === id && !c.from);
+      if (was) { s.comments = s.comments.filter((c) => c !== was); t.commentCount = Math.max(0, t.commentCount - 1); }
+      return out(s, id);
+    }),
+    restoreComment: (c: Comment) => change((s) => {
+      const t = find(s, c.taskId);
+      if (!s.comments.some((x) => x.id === c.id)) { s.comments = [...s.comments, c].sort((a, b) => a.createdAt - b.createdAt); t.commentCount += 1; }
+      return out(s, c.taskId);
+    }),
     config: async () => ({ values: { columns: PERSONAL_COLUMNS, fields: PERSONAL_FIELDS, cardFields: ["priority"], onboarded: true }, sources: {}, layers: {} }),
     putConfig: async () => { throw fixedSetup(); },
     templates: async () => [],
