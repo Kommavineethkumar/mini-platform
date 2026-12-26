@@ -2,6 +2,7 @@
 // waits in a private numbered queue, or rides along as context in the Agent's chat. The pure rules live here: which key
 // does what, what a shape is called, the words and the hand-off params the Agent gets (apps/agent/src/core/launch.ts),
 // and the queue kept in this person's `storage.kv`, never in the board's shared rooms. The view is AnnotateLayer.tsx.
+import { MORE_KINDS, MORE_SHAPES } from "./moreShapes";
 import { kindName } from "./kinds";
 import { SHAPE_KINDS, isShapeId, textOf, type KnownShape, type Rect, type ShapeId, type ShapeKind } from "./model";
 
@@ -26,12 +27,14 @@ export function keyAction(e: { key: string; shiftKey?: boolean; metaKey?: boolea
   return e.shiftKey ? null : "now";
 }
 
-const NOUN: Record<ShapeKind, string> = {
+const NOUN: Partial<Record<ShapeKind, string>> = {
   rect: "rectangle", ellipse: "ellipse", text: "text", frame: "frame", diamond: "diamond", pill: "pill", hexagon: "hexagon",
-  cylinder: "cylinder", sticky: "sticky note", table: "table", drawing: "drawing", connector: "connector",
+  cylinder: "cylinder", sticky: "sticky note", table: "table", icon: "icon", sticker: "sticker", drawing: "drawing", connector: "connector",
+  // The library's shapes go by their own names ("arrow right").
+  ...Object.fromEntries(MORE_KINDS.map((k) => [k, MORE_SHAPES[k].name.toLowerCase()])),
 };
 /** The noun for a kind; a kind this build does not know is just "shape". */
-const nounOf = (kind: string): string => (Object.hasOwn(NOUN, kind) ? NOUN[kind as ShapeKind] : "shape");
+const nounOf = (kind: string): string => (Object.hasOwn(NOUN, kind) ? NOUN[kind as ShapeKind] ?? "shape" : "shape");
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
