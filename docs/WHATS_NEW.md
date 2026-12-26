@@ -756,6 +756,7 @@ New app. Add it from the Library.
 ### Countdowns
 
 - **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
+- **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
 ### Watch and read

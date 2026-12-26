@@ -2,9 +2,9 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
-import { allFields, findByName, fromStore, MAX, newCountdown, problem, restarted, rowOf, rowsOf, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
+import { allFields, findByName, fromStore, MAX, newCountdown, problem, restarted, rowOf, rowsOf, stepTicked, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
-import { findScreen, nextWidget } from "./glances";
+import { choicesOf, findScreen, nextWidget, oneWidget } from "./glances";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -18,10 +18,13 @@ export type Actions = {
   "countdowns.add.v1": { input: Fields & { text?: string }; output: Added };
   "countdowns.update.v1": { input: Fields & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "countdowns.restart.v1": { input: Which & { on?: string; note?: string }; output: Changed };
+  "countdowns.step.tick.v1": { input: Which & { step: string; done?: boolean }; output: Changed };
   "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo } };
   "countdowns.restore.v1": { input: Which; output: Changed };
   "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "countdowns.widget.next.v1": { input: Record<string, never>; output: WidgetData };
+  "countdowns.widget.one.v1": { input: { countdown?: string }; output: WidgetData };
+  "countdowns.widget.choices.v1": { input: { countdown?: string; find?: string }; output: ReturnType<typeof choicesOf> };
   "countdowns.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
@@ -92,6 +95,11 @@ export default defineWorker<Actions>({
     await put(ctx, c);
     return changed(was, c);
   },
+  async "countdowns.step.tick.v1"(input, ctx) {
+    const was = await one(ctx, input), c = stepTicked(was, input?.step, input?.done !== false);
+    await put(ctx, c);
+    return changed(was, c);
+  },
   async "countdowns.delete.v1"(input, ctx) {
     const c = await one(ctx, input), today = localDay(Date.now()), old = (await readGone(ctx)).filter((d) => tooOld(d.day, today));
     await ctx.cap("storage.kv", "set", { key: GONE + c.id, value: { day: today, countdown: c } satisfies Deleted });
@@ -114,5 +122,11 @@ export default defineWorker<Actions>({
     return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today) })));
   },
   "countdowns.widget.next.v1": async (_input, ctx) => nextWidget(rowsOf(await readAll(ctx), Date.now())),
+  async "countdowns.widget.one.v1"(input, ctx) {
+    const now = Date.now(), rows = rowsOf(await readAll(ctx), now), hit = input?.countdown ? rows.find((r) => r.id === input.countdown) : undefined;
+    const w = oneWidget(hit ?? rows.find((r) => r.group === "coming"), !!hit, localDay(now), now, rows.length > 0);
+    return input?.countdown && !hit ? { ...w, chosen: { gone: "countdown" } } : w;
+  },
+  "countdowns.widget.choices.v1": async (input, ctx) => choicesOf(rowsOf(await readAll(ctx), Date.now()), String(input?.find ?? "")),
   "countdowns.launcher.find.v1": async (input, ctx) => findScreen(rowsOf(await readAll(ctx), Date.now()), String(input?.query ?? "")),
 });
