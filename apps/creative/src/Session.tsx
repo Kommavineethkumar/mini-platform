@@ -239,6 +239,7 @@ import { ActivityLine, NO_WRITERS, useActivity, useCardWriters, useWritingPresen
 import { activityLab, type WritingAt } from "./activity";
 import { SessionTips, showTipsAgain, useTipMemory, useTipsLab } from "./SessionTips";
 import { TIPS_AGAIN_LABEL } from "./tips";
+import { LiveVoice, RECENT_KEYS, RECENT_TITLE, useBoardVoice, useVoiceLab, VoiceLine } from "./LiveVoice";
 
 /** The line in the notice slot when starting the live session did not go through. */
 export const START_FAILED = "Could not start the session. Try again.";
@@ -1797,7 +1798,7 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
       {v.tone !== "up" && (
         <span class="session-time-line" aria-hidden="true"><span style={{ transform: `scaleX(${v.share})` }} /></span>
       )}
-      <span class="sr-only" role="status">{!say ? "" : v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""}</span>
+      <VoiceLine text={!say ? "" : v.tone === "low" ? "Almost out of time" : v.tone === "up" ? "Time is up" : ""} level={v.tone === "up" ? "alert" : "status"} />
     </div>
   );
 }
@@ -4834,6 +4835,20 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
   };
+  // Hear live sessions calmly (Labs, voice.ts): other people's changes to the board are told through one calm voice, and
+  // Recently said can take the keyboard to the card a line is about (its lane first, on a narrow window).
+  const voiceOn = useVoiceLab();
+  const [recentOpen, setRecentOpen] = useState(false);
+  useBoardVoice(board, me, { ready: loaded, veiled });
+  const goToCard = (id: string) => {
+    const lane = board.lanes.findIndex((l) => l.cards.some((c) => c.id === id));
+    if (narrow && lane >= 0) showLane(lane);
+    setTimeout(() => {
+      const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+      el?.focus();
+      el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }, 0);
+  };
   // Waiting for you (waitingFor.ts): when this person last had the session open, for the list; and, opened from a row there that
   // says something waits, that card or comment is shown first (landing.ts).
   useLooked(ready ? room.scope.key : undefined, opening.session);
@@ -5615,6 +5630,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       templatesOn && { key: "template", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSaveOpen(true))}>{SAVE_TITLE}</MenuItem> },
       !!liveWindowLink && { key: "live-window", rank: 3, row: <MenuItem icon="link" onClick={menuDo(() => { void copyLiveWindow(); })}>{COPY_LIVE_WINDOW}</MenuItem> },
       findOn && board.cards > 0 && { key: "find-board", rank: 3, row: <MenuItem icon="search" shortcut={findKeys()} onClick={menuDo(() => { setTimeout(openFind, 0); })}>{FIND_LABEL}</MenuItem> },
+      voiceOn && { key: "recently-said", rank: 3, row: <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={menuDo(() => { setTimeout(() => setRecentOpen(true), 0); })}>{RECENT_TITLE}</MenuItem> },
       commandsOn && { key: "commands", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
       !!looks.value.ask && { key: "ask-look", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
       { key: "keys", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
@@ -6017,7 +6033,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           busy={menu !== null || keysOpen || fullOpen || stageId !== null || roundLive || catchUpShown} onSaid={setSaid} />
       )}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
-      <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
+      <VoiceLine text={slowLoad ? "Loading the board" : said} />
+      {/* Hear live sessions calmly (Labs, voice.ts): one voice for everything said about the session, and Recently said. */}
+      {voiceOn && <LiveVoice onGo={goToCard} cardHere={onTheBoard} open={recentOpen} onOpenChange={setRecentOpen} />}
       {/* Sound for live moments (Labs, useSound.ts): off unless Creative's `labsSound` is on; other streams call cue() from sound.ts. A part of its own, so a reaction does not draw this screen again. */}
       <SessionSound kind={kind} meId={me.id} peers={peers} board={board} arrived={arrived} hidden={rules.hidden} roundLive={roundLive} live={live} ready={ready} playOn={playOn} />
       </ActionItemsContext.Provider>

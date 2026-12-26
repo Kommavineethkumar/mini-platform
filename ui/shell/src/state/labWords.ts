@@ -495,6 +495,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   unfold: ["Unfold", "Mini's opening", "Opening animation", "Opening and icon animation", "Moving icon", "Animated icon", "Launch animation", "Start-up animation"],
   versions: ["Versions in pictures", "Version history pictures", "Go back to an earlier version"],
   videonotes: ["Notes on a video", "Video notes", "Lecture notes", "Playback speed"],
+  voice: ["Hear live sessions calmly", "Recently said", "Screen reader announcements", "Live announcements"],
   wakelater: ["Wake me later"],
   walkboard: ["Walk the board", "Stand-up", "Daily standup", "Team meeting", "Who is blocked", "Go round the team"],
   warmups: ["Warm-ups", "Warm up", "Quick games", "This or that", "Quick poll", "One word", "Word cloud", "Icebreaker"],

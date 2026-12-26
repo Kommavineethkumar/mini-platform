@@ -613,6 +613,7 @@ export type LabId =
   | "unfold"
   | "versions"
   | "videonotes"
+  | "voice"
   | "wakelater"
   | "walkboard"
   | "walkcheckin"
@@ -1749,6 +1750,15 @@ export const LABS: readonly Lab[] = [
     sentence: "A calm line at the top of a Creative session says the newest thing someone else did there and counts a burst up in place; press it for the last few happenings. Kenji is writing shows under a lane while someone types in it, and coming back after a while says what happened meanwhile. On Creative's list, Live now shows who is in a session right now and what they are doing, with Hop in.",
     where: "Creative, the top of a session, under its lanes, and Live now on the list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsActivity" },
+  },
+  // Live accessibility: a busy live session told to a screen reader in calm, short lines through one voice, with what
+  // it said kept in Recently said (voice.ts and LiveVoice.tsx in the Creative app).
+  {
+    id: "voice",
+    name: "Hear live sessions calmly",
+    sentence: "A screen reader hears what other people do in a Creative session, new cards, moves, votes and reactions, in short lines that never talk over each other: a burst becomes one line, news waits while you type, and Recently said lists everything said, with how much you want to hear.",
+    where: "Creative, in a session (Alt+Shift+H, or More › Recently said)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsVoice" },
   },
   // Creative: How it went, for the host (apps/creative/src/hostNotes.ts), from the team pulse in Vinny's "Apps made together"
   // prototype, turned into the host's quiet reading after a session. Worked out and kept on the host's device only.
