@@ -11,6 +11,7 @@ mod agent_answer_share;
 mod agent_progress;
 mod agent_request_task;
 mod agent_services;
+mod announcements;
 mod api;
 mod app_servers;
 mod app_sharing;

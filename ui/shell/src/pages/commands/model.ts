@@ -153,7 +153,7 @@ export function addAction(d: Draft, a: ActionInfo, actions: ReadonlyMap<string, 
   const input: Record<string, unknown> = {};
   for (const f of schemaToFields(a.input)) {
     if (!f.required || f.type === "json" || f.type === "boolean" || next.asks.length >= LAUNCHER_ASKS_MAX) continue;
-    const from = /(^id$|Id$)/.test(f.key) ? earlier(next, next.steps.length, actions).findLast((x) => x.label === "The thing itself") : undefined;
+    const from = /(^id$|Id$)/.test(f.key) ? earlier(next, next.steps.length, actions).filter((x) => x.label === "The thing itself").at(-1) : undefined;
     if (/(^id$|Id$)/.test(f.key)) { if (from) input[f.key] = `{${from.token}}`; continue; }
     const same = next.asks.find((q) => q.title.toLowerCase() === f.label.toLowerCase());
     const q = same ?? askFor(f, next);

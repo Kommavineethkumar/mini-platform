@@ -20,7 +20,7 @@ const field = (label: string) => {
 const type = async (label: string, v: string) => { await act(async () => { const el = field(label); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 /** In a page of its own: what was on the last page never got to tidy up. */
 const draw = async (form: Parameters<typeof render>[0]) => { const at = document.body.appendChild(document.createElement("div")); await act(async () => { render(form, at); }); await settle(20); return at; };
-const usual = { people: [], places: [] }, BOX = "What do you want to watch or read";
+const usual = { people: [], places: [], lists: [] }, BOX = "What do you want to watch or read";
 const add = (start?: string) => <AddDialog rows={[]} usual={usual} today="2026-12-26" start={start} onAdd={async () => {}} onAddMany={async () => {}} onClose={() => {}} />;
 
 it("has back what was being added, and a part of it that was changed", async () => {

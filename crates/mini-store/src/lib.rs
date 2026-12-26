@@ -3734,6 +3734,18 @@ impl Store {
     }
 
     /// `(keys, bytes)` stored in namespaces starting with `prefix`.
+    /// What each namespace under `namespace_prefix` holds: `(namespace, values, bytes)`, in one read. The bytes are the keys and
+    /// values as they are kept, without what the database adds around them.
+    pub fn kv_usage_each(&self, namespace_prefix: &str) -> MiniResult<Vec<(String, i64, i64)>> {
+        let upper = next_prefix(namespace_prefix).unwrap_or_else(|| "\u{10FFFF}".into());
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT namespace, COUNT(*), COALESCE(SUM(length(CAST(key AS BLOB)) + length(CAST(value AS BLOB))), 0) FROM kv WHERE namespace >= ?1 AND namespace < ?2 GROUP BY namespace")
+            .map_err(db_err)?;
+        let rows = st.query_map(params![namespace_prefix, upper], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(db_err)?;
+        rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
     pub fn kv_usage(&self, namespace_prefix: &str) -> MiniResult<(i64, i64)> {
         let conn = self.reader();
         if namespace_prefix.is_empty() {
@@ -4771,6 +4783,9 @@ mod tests {
             vec!["notes", "notes2"]
         );
         assert_eq!(s.kv_usage("app:x:").unwrap().0, 2);
+        let each = s.kv_usage_each("app:x:").unwrap();
+        assert_eq!(each.iter().map(|(_, items, _)| items).sum::<i64>(), 2);
+        assert!(each.iter().all(|(namespace, _, bytes)| namespace.starts_with("app:x:") && *bytes > 0));
         assert!(s.kv_delete("app:x:user", "notes").unwrap());
         assert_eq!(s.kv_get("app:x:user", "notes").unwrap(), None);
         assert_eq!(s.kv_delete_namespace_prefix("app:x:").unwrap(), 1);

@@ -11,6 +11,8 @@ import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { plainMoney, toDecimal } from "./money";
 import { canCount, freeFrom, inYear, nextAfter, NUMBER_MAX, numberKey } from "./numbers";
+import { type RepeatActions, repeatActions } from "./repeatActions";
+import { undoRepeats } from "./repeatStore";
 import { clashes, isQuoteId, type QuoteActions, quoteActions, quoteHanded, type QuoteSetup, setupOfQuotes } from "./quoteActions";
 import { Quotes, readBack } from "./quoteStore";
 import { change, clients, type Draft, invoice, keepLogo, logo, read, refuse } from "./store";
@@ -63,7 +65,7 @@ export type Actions = QuoteActions & {
   "invoices.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "invoices.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "invoices.widget.waiting.v1": { input: Record<string, never>; output: WidgetData };
-};
+} & RepeatActions;
 
 const LIST_LIMIT = 50, LIST_MAX = 2000;
 const TITLE_MAX = 80;
@@ -167,6 +169,7 @@ function setupOut(d: Pick<Draft, "book" | "clients">, invoices: number, quotes: 
 const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (s) => s === "overdue", draft: (s) => s === "draft", paid: (s) => s === "paid", cancelled: (s) => s === "cancelled" || s === "replaced" };
 
 export default defineWorker<Actions>({
+  ...repeatActions({ blank, count, keepClient, around, pick, newId, undoing, assists }),
   ...quoteActions({ pick, newId, assists, undoing, keepClient, blank, around, count }),
 
   async "invoices.create.v1"(input, ctx) {
@@ -308,7 +311,7 @@ export default defineWorker<Actions>({
       const back = await d.undoable(token);
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
-      let renumbered = "";
+      let renumbered = "", made = 0;
       const free = d.book.next === back.next.now, quotes = readBack(back.quotes), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
@@ -316,6 +319,8 @@ export default defineWorker<Actions>({
         if (!was) {
           if (!inv) continue;
           remove(d, inv);
+          // The date of one that a repeating invoice made by itself stays done, or its draft would be there again at once.
+          if (inv.repeat && !back.repeats) made++;
           if (![...d.rows(), ...(all?.rows() ?? [])].some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name));
           continue;
         }
@@ -326,6 +331,7 @@ export default defineWorker<Actions>({
         if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
         d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) }, number === was.number ? was.rev : undefined);
       }
+      await undoRepeats(d, back);
       if (free) d.book.next = back.next.was;
       if (quotes && all) {
         renumbered ||= await all.takeBack(quotes);
@@ -336,7 +342,7 @@ export default defineWorker<Actions>({
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
       d.settleNext();
-      return { message: renumbered || "Undone." };
+      return { message: renumbered || (made ? `Undone. ${made === 1 ? "That date is" : "Those dates are"} not made again.` : "Undone.") };
     });
   },
 

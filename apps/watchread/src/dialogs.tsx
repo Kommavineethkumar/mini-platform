@@ -13,7 +13,7 @@ import type { Dates, Deleted, Details } from "./worker";
 export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; usual: Usual; today: string; onSave: (fields: Details & Dates) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row)), [began, setBegan] = useState(row.began ?? ""), [ended, setEnded] = useState(row.ended ?? "");
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [error, setError] = useState("");
-  const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft(v.draft); setBegan(v.began); setEnded(v.ended); });
+  const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft((d) => ({ ...d, ...v.draft })); setBegan(v.began); setEnded(v.ended); });
   const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(0); setError(""); };
   async function save() {
     if (busy) return;
@@ -30,6 +30,7 @@ export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; u
         <TypedBack kept={kept} />
         <TitleFieldsBox draft={draft} usual={usual} missing={missing} autoFocus onChange={change} onEnter={() => void save()} />
         <Field label="Who made it" value={draft.by} onInput={(by) => change({ by })} placeholder="Author or director" onEnter={() => void save()} />
+        {(row.state === "waiting" || row.out) && <DateField label={draft.out && draft.out <= today ? "Came out on" : "Comes out on"} value={draft.out} onInput={(out) => change({ out })} />}
         {row.state !== "waiting" && <div class="wr-pair">
           <DateField label="Started on" value={began} max={today} onInput={setBegan} />
           {row.state === "finished" && <DateField label={row.stopped ? "Stopped on" : "Finished on"} value={ended} max={today} onInput={setEnded} />}
