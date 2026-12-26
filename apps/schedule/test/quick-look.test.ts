@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Occurrence, ScheduleEvent } from "../src/model";
-import { lookOf, whenSaid, whoSaid } from "../src/quickLook";
+import { lookOf, whenSaid, whoSaid } from "../src/quickLookWords";
 
 const on = (d: number, h = 0, m = 0) => new Date(2026, 11, d, h, m).getTime();
 const me = { id: "me", name: "Ravi Kumar" }, P = (...n: string[]) => n.map((name) => ({ id: name, name }));

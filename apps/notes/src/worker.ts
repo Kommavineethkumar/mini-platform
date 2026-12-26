@@ -24,6 +24,9 @@ import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks, teamCopyOf, teamNote } from "./about/pageLinks";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
+import { dayStore, type DayStoreParts } from "./today/store";
+import { addToDay, journalWidget, listDays, widgetDays } from "./today/serve";
+import { dayBook, dayNotes } from "./today/model";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
 import { rewordIn, undoReword, wordsWithDay } from "./todos/move";
 import { unread } from "./unread";
@@ -665,6 +668,12 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
 }
 // endregion
 
+/** What the days' notes need from here (today/store.ts): Notes' own actions, with their rules and their Undo. */
+const days = (ctx: WorkerCtx, expectedWorkspace?: string) => dayStore(ctx, expectedWorkspace, {
+  read: manyReader(ctx), all: () => listNotes(ctx, "recent", LISTED_MOST), together: (key) => idTogether(ctx, key), create: (text, id) => createNote({ text, expectedWorkspace }, ctx, id),
+  append: (id, text) => worker["notes.append.v1"]({ id, text, ...(expectedWorkspace === undefined ? {} : { expectedWorkspace }) }, ctx),
+} satisfies DayStoreParts);
+
 /** The open to-dos of the notes edited last, newest note first, and whether there was more than a widget may read. */
 async function recentTodos(ctx: WorkerCtx, today: string): Promise<{ todos: Todo[]; more: boolean }> {
   const page = await indexedDocumentList(ctx, "updated", WIDGET_NOTES);
@@ -995,6 +1004,16 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const one = await chosenNote(ctx, input?.note);
     const choices = oneNoteChoices(one && !notes.some((n) => n.id === one.id) ? [one, ...notes.slice(0, 99)] : notes);
     return { choices, ...(total > notes.length ? { more: true as const } : {}), ...(choices.length ? {} : { none: "Write a note in Notes, and you can keep it in view here." }) };
+  },
+
+  // The days' notes (today/serve.ts): write on a day, read the days back, and the Journal widget.
+  "notes.day.add.v1": (input, ctx) => addToDay(input, days(ctx, input?.expectedWorkspace)),
+  "notes.days.list.v1": (input, ctx) => listDays(input, days(ctx, input?.expectedWorkspace)),
+  async "notes.widget.journal.v1"(_input, ctx) {
+    const store = days(ctx), today = dayOf(new Date()), kept = dayBook(await store.book());
+    // Day notes that came from elsewhere are known by their titles until one is opened here.
+    const book = Object.keys(kept.notes).length ? kept : { ...kept, notes: Object.fromEntries(dayNotes(kept, await store.all(), () => true).map((d) => [d.day, d.id])) };
+    return journalWidget(book, await store.read(widgetDays(book, today).map((d) => book.notes[d] ?? "")), today);
   },
 
   /** Add a line at the end of one note, written as the line it follows (a to-do after to-dos). Saved by the append, which answers with the way back. */

@@ -1,0 +1,106 @@
+/* Spaces and folders in the sidebar (Spaces.tsx, SpaceDialogs.tsx; docs/design/spaces.md). The colour of a space or a folder is `--sp`. Tokens only. */
+
+/* ---- the row of spaces: the one in front has its name, the others their icon */
+.sp-row { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; margin-top: calc(var(--sp-05) * -1); }
+.sb-top > .sp-row:last-child { padding-bottom: var(--sp-2); }
+.sp-chips { flex: 0 1 auto; display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow-x: auto; scrollbar-width: none; padding: var(--sp-05); margin: calc(var(--sp-05) * -1); }
+.sp-chips::-webkit-scrollbar { display: none; }
+.sp-chip { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); min-width: var(--hit, 28px); min-height: var(--hit, 28px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: color-mix(in srgb, var(--sp) 42%, var(--sb-label)); touch-action: pan-y;
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .sp-chip { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sp-chip { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); } }
+.sp-chip:hover { background: color-mix(in srgb, var(--sp) 14%, transparent); }
+.sp-chip:active { transform: scale(var(--press-scale)); }
+.sp-chip[data-on] { max-width: 168px; padding: 0 var(--sp-25) 0 var(--sp-2); font-weight: var(--fw-semibold); font-size: var(--fs-sm); color: color-mix(in srgb, var(--sp) 30%, var(--sb-label));
+  background: linear-gradient(color-mix(in srgb, var(--sp) 26%, transparent), color-mix(in srgb, var(--sp) 15%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sp) 26%, transparent); /* style-ok: the hairline of the chosen space, in its colour */ }
+.sp-chip[data-on] .mini-icon, .sp-chip[data-on] > svg { flex: none; }
+.sp-chip .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-chip .dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); /* style-ok: the cut-out ring every small dot here has */ }
+.sp-chip.sp-rail { padding: 0; min-width: 32px; min-height: 32px; margin: 0 auto; }
+.sp-add { flex: none; }
+.sp-chip[data-carried] { opacity: .4; }
+.sp-chip[data-over="into"] { background: color-mix(in srgb, var(--sp) 30%, transparent); box-shadow: inset 0 0 0 var(--bw-md) var(--sp); transform: scale(1.06); }
+.sp-chip:is([data-over="before"], [data-over="after"])::before { content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--sys-accent); /* style-ok: half of the 2 px drop line the tiles have */ }
+.sp-chip[data-over="before"]::before { inset-inline-start: -2px; }
+.sp-chip[data-over="after"]::before { inset-inline-end: -2px; }
+
+/* ---- the tiles of a space: as many lines as fit a third of the window, then they scroll */
+.sidebar .sb-pins.sp-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; max-height: min(38vh, 380px); padding: var(--sp-15) var(--sp-1) var(--sp-15); margin: calc(var(--sp-1) * -1) calc(var(--sp-1) * -1) 0; }
+.sp-strip::-webkit-scrollbar { display: none; }
+.sb-pins[data-over="end"] { border-radius: var(--r-lg); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); /* style-ok: the ring every drop target wears */ }
+.sb-pins > .app-wrap, .sp-panel-apps > .app-wrap { min-width: 0; touch-action: pan-y; }
+@keyframes sp-in { from { opacity: 0; transform: translateX(var(--sp-from)); } to { opacity: 1; transform: none; } }
+.sb-pins[data-came="after"] > * { --sp-from: 18px; animation: sp-in var(--dur-layout, 220ms) var(--ease) backwards; }
+.sb-pins[data-came="before"] > * { --sp-from: -18px; animation: sp-in var(--dur-layout, 220ms) var(--ease) backwards; }
+:root[data-motion="reduced"] .sb-pins[data-came] > * { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-pins[data-came] > * { animation: none; } }
+/* A space with nothing in it yet says what goes there. */
+.sp-empty { grid-column: span 4; display: flex; align-items: center; min-height: 40px; padding: 0 var(--sp-25); border: 1px dashed var(--sb-sep); border-radius: var(--r-lg); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); text-align: start; }
+
+/* ---- where a carried tile would go */
+.app-wrap[data-tile][data-carried] { opacity: .35; }
+.app-wrap[data-tile]:is([data-over="before"], [data-over="after"])::after { content: ""; position: absolute; top: 5px; bottom: 5px; width: 2px; height: auto; border-radius: 1px; background: var(--sys-accent); pointer-events: none; z-index: 1; /* style-ok: the 2 px drop line of the pinned tabs, over its own tile */ }
+.app-wrap[data-over="before"]::after { inset-inline-start: -3px; }
+.app-wrap[data-over="after"]::after { inset-inline-end: -3px; }
+.app-wrap:is([data-over="with"], [data-over="into"]) > .sb-pin { background: var(--a-drop); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); transform: scale(1.06); /* style-ok: the ring every drop target wears */ }
+
+/* ---- a folder's tile: its first four apps on its colour */
+.sp-face { flex: none; display: grid; grid-template-columns: repeat(2, auto); grid-auto-rows: min-content; place-content: center; gap: calc(var(--sp-size) * .07); box-sizing: border-box; width: var(--sp-size); height: var(--sp-size); border-radius: 28%; /* style-ok: a corner that keeps its proportion at every size of the tile */
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sp) 34%, var(--sb-ring, var(--panel))), color-mix(in srgb, var(--sp) 20%, var(--sb-ring, var(--panel)))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sp) 34%, transparent), inset 0 1px 0 var(--highlight, transparent); /* style-ok: the folder's own edge, in its colour */ }
+.sp-face > * { display: block; }
+.sp-folder[aria-expanded="true"] { background: color-mix(in srgb, var(--sp) 16%, transparent); border-end-start-radius: var(--r-sm); border-end-end-radius: var(--r-sm); }
+.sidebar .app-btn.sp-folder[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+
+/* ---- an open folder: its apps across the strip, under the line of its tile */
+.sp-panel { position: relative; grid-column: 1 / -1; min-width: 0; padding: var(--sp-05) var(--sp-1) var(--sp-1); border-radius: var(--r-xl); background: linear-gradient(color-mix(in srgb, var(--sp) 17%, transparent), color-mix(in srgb, var(--sp) 8%, transparent)); animation: sp-open var(--dur-base, 180ms) var(--ease); }
+.sp-panel::before { content: ""; position: absolute; top: -5px; inset-inline-start: calc((100% / 5) * (var(--sp-col) + .5) - 6px); border: 6px solid transparent; border-top-width: 0; border-bottom-color: color-mix(in srgb, var(--sp) 17%, transparent); height: 0; /* style-ok: the panel's small point under its tile */ }
+@keyframes sp-open { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .sp-panel { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sp-panel { animation: none; } }
+.sp-panel-head { display: flex; align-items: center; min-height: var(--hit-sm, 24px); padding-inline-start: var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: color-mix(in srgb, var(--sp) 30%, var(--sb-label)); }
+.sp-panel-head .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-name { flex: 1; min-width: 0; height: 22px; margin-inline-start: calc(var(--sp-1) * -1); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: var(--field, var(--panel)); box-shadow: 0 0 0 1.5px var(--sp); color: var(--ink); font: inherit; outline: none; /* style-ok: the field's focus ring, in the folder's colour */ }
+.sp-panel-head .sb-ib { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); }
+.sp-panel-apps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); }
+.sp-panel-apps .app-wrap > .app-btn { flex: 1; min-width: 0; }
+.sp-panel[data-over="into"] { box-shadow: inset 0 0 0 1.5px var(--sp); /* style-ok: the ring of a drop target, in the folder's colour */ }
+
+/* ---- what is carried */
+.sp-ghost { position: fixed; top: 0; left: 0; z-index: var(--z-tooltip); pointer-events: none; will-change: transform; }
+.sp-ghost-card { display: grid; place-items: center; width: 46px; height: 46px; margin: -30px 0 0 -23px; border-radius: var(--r-xl); background: var(--mat-regular, var(--panel)); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); transform: rotate(-3deg); /* style-ok: the card stands over the pointer by half its own size */ }
+
+/* ---- the dialogs and the colours in a menu */
+.sp-badge { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 28%; color: #fff; background: linear-gradient(160deg, color-mix(in srgb, var(--sp) 82%, #fff), var(--sp) 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 10%, transparent); /* style-ok: white on the space's own colour in either theme, with a corner that keeps its proportion */ }
+.sp-badge.big { width: 48px; height: 48px; }
+.sp-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.sp-top { display: flex; align-items: flex-end; gap: var(--sp-3); }
+.sp-top > :last-child { flex: 1; min-width: 0; }
+.sp-pick { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.sp-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.sp-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); }
+.sp-count { font-size: var(--fs-meta); color: var(--muted); }
+.sp-colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-05); margin: 0; padding: var(--sp-1) var(--sp-2); border: 0; }
+.sp-pick .sp-colors { grid-template-columns: repeat(10, minmax(0, 1fr)); padding: 0; }
+.sp-colors button { display: grid; place-items: center; min-height: var(--hit, 28px); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; cursor: default; }
+.sp-colors button::after { content: ""; width: 18px; height: 18px; border-radius: 30%; background: var(--sp); box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 12%, transparent); /* style-ok: the tile's proportional corner and hairline */ }
+.sp-colors button:hover { background: var(--hover); }
+.sp-colors button[aria-checked="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--sp); }
+.sp-icons { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: var(--sp-05); }
+.sp-icons button { display: grid; place-items: center; min-height: max(32px, var(--hit, 28px)); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); cursor: default; }
+.sp-icons button:hover { background: var(--hover); color: var(--ink); }
+.sp-icons button[aria-checked="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 var(--bw-md) var(--sys-accent); color: var(--ink); }
+.sp-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--sp-1); max-height: min(244px, 32vh); overflow-y: auto; margin: 0 calc(var(--sp-1) * -1); padding: var(--sp-1); }
+.sp-app { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-2) var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.sp-app:hover { background: var(--hover); }
+.sp-app[aria-pressed="true"] { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--ink); }
+.sp-app .t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-app-ic { position: relative; display: grid; place-items: center; width: 30px; height: 30px; }
+.sp-app-ic > i { position: absolute; right: -6px; bottom: -4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 0 2px var(--panel); /* style-ok: the tick's cut-out ring */ }
+.sp-none { grid-column: 1 / -1; margin: 0; padding: var(--sp-3) 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); }
+:is(.sp-colors, .sp-icons) button:focus-visible, .sp-app:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@media (max-width: 480px) { .sp-icons { grid-template-columns: repeat(6, minmax(0, 1fr)); } .sp-pick .sp-colors { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (forced-colors: active) {
+  .sp-chip[data-on], .sp-app[aria-pressed="true"], :is(.sp-colors, .sp-icons) button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sp-colors button::after, .sp-badge { forced-color-adjust: none; }
+  .sp-face, .sp-panel { border: 1px solid CanvasText; }
+}

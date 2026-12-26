@@ -42,6 +42,7 @@ const CORE: &[&str] = &[
     "sidebar.rowShow",
     "sidebar.tidyOfferMin",
     "sidebar.pinnedApps",
+    "sidebar.spaces",
     "sidebar.widgets",
     "sidebar.widgetSets",
     "sidebar.widgetsOneAtATime",

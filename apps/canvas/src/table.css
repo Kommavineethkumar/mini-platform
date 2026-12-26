@@ -1,0 +1,63 @@
+/* Working in a table on the board (useTables.tsx). The layer lies over the table's own box, turned as it is, and lets presses through
+   everywhere but on what it holds. */
+.canvas-app .table-layer { position: absolute; left: 0; top: 0; z-index: 2; width: 0; height: 0; transform-origin: 0 0; } /* style-ok: level with .fb-pins, below .colour-bar (3) */
+.canvas-app .table-layer > * { position: absolute; box-sizing: border-box; }
+.canvas-app .table-cells { cursor: cell; touch-action: none; }
+.canvas-app .table-layer[data-readonly] .table-cells { cursor: default; }
+.canvas-app .table-range { background: var(--sel); border: 1px solid var(--accent); border-radius: var(--sp-05); pointer-events: none; }
+.canvas-app .table-cell-ring { border: 2px solid var(--accent); border-radius: var(--sp-05); pointer-events: none; animation: canvas-cell-in var(--dur-fast, 80ms) var(--ease, ease-out); }
+@keyframes canvas-cell-in { from { opacity: .3; } to { opacity: 1; } }
+
+/* The field is there all the time, so an input method has somewhere to write: unseen until something is typed. */
+.canvas-app .table-field { margin: 0; border: 0; border-radius: var(--sp-05); outline: none; resize: none; overflow: hidden; color: transparent; caret-color: transparent; background: transparent; pointer-events: none; }
+.canvas-app .table-field[data-typing] { z-index: 2; color: var(--ink); caret-color: var(--accent); background: var(--ground-solid); box-shadow: 0 0 0 2px var(--accent), var(--pop-shadow); pointer-events: auto; } /* style-ok: over the strips and rings of its own layer */
+.canvas-app .table-field[data-typing][data-fill="neutral"] { background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); }
+.canvas-app .table-field[data-typing][data-fill="accent"] { background: linear-gradient(var(--sel), var(--sel)), var(--ground-solid); }
+.canvas-app .table-field[data-typing][data-fill="ok"] { background: linear-gradient(var(--ok-wash), var(--ok-wash)), var(--ground-solid); }
+.canvas-app .table-field[data-typing][data-fill="progress"] { background: linear-gradient(var(--progress-wash), var(--progress-wash)), var(--ground-solid); }
+.canvas-app .table-field[data-typing][data-fill="danger"] { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--ground-solid); }
+.canvas-app .table-field[data-typing][data-fill="private"] { background: linear-gradient(var(--private-wash), var(--private-wash)), var(--ground-solid); }
+.canvas-app .table-field::placeholder { color: var(--muted); opacity: 1; }
+
+/* What a row or a column is held by: a quiet strip that shows a grip under the pointer, and is filled while it is picked. */
+.canvas-app .table-grip { display: flex; align-items: center; justify-content: center; padding: 1px; border: 0; background: none; cursor: grab; touch-action: none; }
+.canvas-app .table-layer[data-readonly] .table-grip { cursor: pointer; }
+.canvas-app .table-grip::before { content: ""; position: absolute; inset: 1px; border-radius: var(--r-sm); background: var(--ground-solid); box-shadow: inset 0 0 0 1px var(--hair); }
+.canvas-app .table-grip:hover::before { background: linear-gradient(var(--hover), var(--hover)), var(--ground-solid); }
+.canvas-app .table-grip[data-on]::before { background: linear-gradient(var(--sel), var(--sel)), var(--ground-solid); box-shadow: inset 0 0 0 1px var(--accent); }
+.canvas-app .table-grip > span { position: relative; width: 14px; height: 3px; border-radius: var(--r-pill); background: var(--faint); }
+.canvas-app .table-grip[data-axis="rows"] > span { width: 3px; height: 14px; }
+.canvas-app .table-grip:hover > span { background: var(--muted); }
+.canvas-app .table-grip[data-on] > span { background: var(--accent); }
+.canvas-app .table-edge { cursor: col-resize; touch-action: none; }
+.canvas-app .table-edge[data-axis="rows"] { cursor: row-resize; }
+.canvas-app .table-edge::after { content: ""; position: absolute; inset: 0 3px; border-radius: var(--r-pill); background: var(--accent); opacity: 0; }
+.canvas-app .table-edge[data-axis="rows"]::after { inset: 3px 0; }
+.canvas-app .table-edge:hover::after { opacity: 1; }
+
+.canvas-app .table-add { display: flex; align-items: center; justify-content: center; padding: 0; border: 1px dashed var(--faint); border-radius: var(--r-sm); background: var(--ground-solid); color: var(--muted); cursor: pointer; animation: canvas-cell-in var(--dur-layout, 140ms) var(--ease, ease-out); }
+.canvas-app .table-add:hover { border-style: solid; border-color: var(--accent); background: linear-gradient(var(--sel), var(--sel)), var(--ground-solid); color: var(--ink); }
+.canvas-app .table-hand { background: var(--a-drop); border-radius: var(--sp-05); pointer-events: none; }
+.canvas-app .table-line { z-index: 3; border-radius: var(--r-pill); background: var(--accent); pointer-events: none; } /* style-ok: over the field of its own layer */
+
+.canvas-app .table-bar { align-items: center; gap: var(--sp-1); }
+.canvas-app .table-bar :is(.size-chip, .ib) { width: 28px; height: 28px; color: var(--ink); }
+.canvas-app .table-bar .size-chip[aria-pressed="true"] { background: var(--sel); }
+.table-swatch { box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1.5px solid var(--faint); border-radius: var(--r-round); background: var(--raised); }
+.table-swatch:not([data-fill]) { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--faint) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); }
+.table-swatch[data-fill="accent"] { background: var(--sel); border-color: var(--accent); }
+.table-swatch[data-fill="ok"] { background: var(--ok-wash); border-color: var(--ok); }
+.table-swatch[data-fill="progress"] { background: var(--progress-wash); border-color: var(--progress); }
+.table-swatch[data-fill="danger"] { background: var(--danger-wash); border-color: var(--danger); }
+.table-swatch[data-fill="private"] { background: var(--private-wash); border-color: var(--private); }
+.table-pick { display: inline-flex; align-items: center; gap: var(--sp-2); }
+
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .canvas-app .table-bar :is(.size-chip, .ib) { width: var(--hit); height: var(--hit); }
+}
+:root[data-motion="reduced"] .canvas-app :is(.table-cell-ring, .table-add) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app :is(.table-cell-ring, .table-add) { animation: none; } }
+@media (forced-colors: active) {
+  .canvas-app :is(.table-cell-ring, .table-range) { border-color: Highlight; }
+  .canvas-app .table-line { forced-color-adjust: none; background: Highlight; }
+}

@@ -9,6 +9,7 @@ import { heightFor, grows, type Measure } from "./textFit";
 import { thingOf } from "./things";
 import { pageOf } from "./pages/page";
 import { textPx, type TextSize } from "./textLayout";
+import { wordLook } from "./wordStyle";
 
 /** The sizes offered, in order, as a person reads them. */
 export const TEXT_SIZES = [["small", "Small"], ["normal", "Normal"], ["large", "Large"]] as const satisfies readonly (readonly [TextSize | "normal", string])[];
@@ -20,7 +21,7 @@ export const sizeOf = (s: { textSize?: unknown }): SizeChoice => (s.textSize ===
 /** Whether a size can be chosen for this shape: it has words, a line's label too, and they are its own. A frame's name, a caption, a card's words and a cable's have a size of their own. */
 export const sizable = (s: Shape | undefined): s is BoxShape | Connector =>
   isConnector(s) ? !!s.text?.trim() && s.cable === undefined
-    : isBox(s) && s.kind !== "frame" && !!s.text?.trim() && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s);
+    : isBox(s) && s.kind !== "frame" && (s.kind === "table" || !!s.text?.trim()) && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s);
 
 /** The size one step larger or smaller than what these are all drawn at; of several sizes, a step from the largest (or the smallest). Null at the end, or with no words. */
 export function sizeStep(doc: Doc, ids: readonly ShapeId[], by: 1 | -1): SizeChoice | null {
@@ -43,7 +44,7 @@ export function sizeNow(doc: Doc, ids: readonly ShapeId[]): SizeChoice | null {
 }
 
 /** A note or a text box no taller than its words was made to fit them; it may get shorter again, down to about what it was drawn at. */
-const LEAST = { sticky: (s: BoxShape) => Math.max(s.w, 160), text: () => 40 };
+export const LEAST = { sticky: (s: BoxShape) => Math.max(s.w, 160), text: () => 40 };
 
 /**
  * The updates that draw the words of these shapes at `size`. A note and a text box make room for larger words, as they do
@@ -56,7 +57,7 @@ export function textSizeOps(doc: Doc, ids: readonly ShapeId[], size: SizeChoice,
     if (!sizable(s) || isLocked(s) || sizeOf(s) === size) continue;
     const patch: Partial<BoxShape> = { textSize } as Partial<BoxShape>;
     if (isBox(s) && grows(s.kind)) {
-      const tall = (px: number, least: number) => heightFor(s.kind, s.text ?? "", s.w, least, measure(px), px);
+      const tall = (px: number, least: number) => heightFor(s.kind, s.text ?? "", s.w, least, measure(px), px, wordLook(s));
       const least = tall(textPx(s), 0) === s.h ? Math.min(s.h, LEAST[s.kind as "sticky" | "text"](s)) : s.h, h = tall(textPx({ textSize }), least);
       if (h !== s.h) patch.h = h;
     }

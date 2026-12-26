@@ -8,6 +8,8 @@ import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAc
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, oddTiles, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, withOddTiles, toTop, type OddTiles } from "./core/doc";
+import type { Part } from "./core/dayparts";
+import { moveInStack, pinInStack, setStackWhen, stackTogether, unstackAll, unstackOne, wholeOrder } from "./core/stacks";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
@@ -573,7 +575,9 @@ export class Store {
   /** `moved`: the tile the person took hold of. */
   reorder(order: string[], moved?: string): void {
     // A tile that is set aside keeps its place among the others.
-    const left = [...order], ids = (this.doc.value?.items ?? []).map((i) => (order.includes(i.id) ? left.shift() ?? i.id : i.id));
+    // Where the tile in front of a stack goes, the tiles behind it go too.
+    const all = this.doc.value?.items ?? [], whole = wholeOrder(all, order);
+    const left = [...whole], ids = all.map((i) => (whole.includes(i.id) ? left.shift() ?? i.id : i.id));
     this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." });
   }
   /** Bring a tile to the top in one step, show where it went, and offer Undo. */
@@ -584,6 +588,19 @@ export class Store {
     this.reorder(ids, id);
     this.did(`${called} is at the top.`);
   }
+  // ---- widget stacks (core/stacks.ts): several tiles in one spot. Each is one change with its own Undo.
+  /** `id` moves onto `onto`'s spot. False when it can't (a full stack, a dashboard that is set). */
+  stackWith(id: string, onto: string): boolean {
+    const before = this.doc.value;
+    this.edit((d) => stackTogether(d, id, onto), { said: `${this.name(id)} has its own spot again.`, tile: onto });
+    return this.doc.value !== before;
+  }
+  unstack(id: string): void { this.edit((d) => unstackOne(d, id), { said: `${this.name(id)} is back in its stack.`, tile: id }); }
+  unstackAll(id: string): void { this.edit((d) => unstackAll(d, id), { said: "The widgets share one spot again.", tile: id }); }
+  pinInStack(id: string, on: boolean): void { this.edit((d) => pinInStack(d, id, on), { said: on ? `${this.name(id)} is not pinned any more.` : `${this.name(id)} is pinned in front again.`, tile: id }); }
+  stackWhen(id: string, part: Part | null): void { this.edit((d) => setStackWhen(d, id, part), { said: `${this.name(id)} comes forward as before.`, tile: id }); }
+  moveInStack(id: string, delta: 1 | -1): void { this.edit((d) => moveInStack(d, id, delta), { said: "The stack has its old order again.", tile: id }); }
+
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size), { said: `${this.name(id)} is its old size again.`, tile: id }); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input), { said: `${this.name(id)} has its old settings again.`, tile: id }); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) }), { said: `${this.name(id)} has its old name again.`, tile: id }); }

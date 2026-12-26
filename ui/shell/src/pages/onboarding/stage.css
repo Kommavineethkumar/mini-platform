@@ -81,7 +81,8 @@
 .onb-stage .onb-body > p { margin: 0; }
 .onb-stage .onb-body .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; } /* four tabs in half a window: they slide on their own, and the page never does */
 .onb-stage .onb-body .mini-seg::-webkit-scrollbar { display: none; }
-.onb-stage .onb-body .mini-seg:has(> button:nth-of-type(4)) > button { flex: none; padding-inline: var(--sp-15); }
+.onb-stage .onb-body .mini-seg:has(> button:nth-of-type(4)) { --onb-tab-flex: none; --onb-tab-pad: var(--sp-15); }
+.onb-stage .onb-body .mini-seg > button { flex: var(--onb-tab-flex, 0 1 auto); padding-inline: var(--onb-tab-pad, 10px); }
 .onb-stage .onb-foot { border-top: 0; background: transparent; justify-content: flex-start; flex-wrap: wrap; gap: var(--sp-15); padding-block: var(--sp-3) var(--sp-1); }
 .onb-stage :is(.onb-foot .btn, .onb-act:not(.sm)) { min-height: var(--onb-hit); padding-inline: 18px; border-radius: var(--c-btn-r, var(--r-xl)); font-size: var(--fs-title); font-weight: var(--fw-semibold); gap: var(--sp-2); } /* style-ok: the stage's own button size */
 .onb-stage .onb-foot .btn.ghost { padding-inline: var(--sp-3); color: var(--muted); font-weight: var(--fw-medium); }

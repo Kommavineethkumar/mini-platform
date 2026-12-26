@@ -1,0 +1,100 @@
+/* Password health (Health.tsx): the ring, the line on the page, the head of the page and the small mark on a login. */
+.health-ring, .health-strip, .health-head { --tone: var(--faint); --tone-ink: var(--muted); }
+:is(.health-ring, .health-strip, .health-head)[data-tone="ok"] { --tone: var(--ok); --tone-ink: var(--ok-ink); }
+:is(.health-ring, .health-strip, .health-head)[data-tone="warn"] { --tone: var(--warn); --tone-ink: var(--warn-ink); }
+:is(.health-ring, .health-strip, .health-head)[data-tone="danger"] { --tone: var(--danger); --tone-ink: var(--danger-ink); }
+
+.health-ring { position: relative; flex: none; display: inline-grid; place-items: center; }
+.health-ring svg { grid-area: 1 / 1; display: block; }
+.health-track { stroke: color-mix(in oklab, var(--tone) 16%, var(--fill2)); }
+.health-arc { stroke: var(--tone); transition: stroke-dashoffset var(--dur-slow) var(--ease), stroke var(--dur-slow); }
+.health-in { grid-area: 1 / 1; display: grid; justify-items: center; line-height: 1; color: var(--tone-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.health-in > svg { display: block; }
+.health-badge { position: absolute; bottom: -5px; left: 50%; width: 26px; height: 26px; translate: -50%; display: grid; place-items: center; border-radius: var(--r-round); background: var(--ok-fill); color: var(--on-accent); outline: var(--bw-strong) solid var(--raised); }
+.health-score { color: var(--ink); font-size: calc(var(--fs-head) * 1.7); letter-spacing: -.02em; }
+.health-of { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+:root[data-motion="reduced"] .health-arc { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .health-arc { transition: none; } }
+
+/* On the page: one line, as tall as a row of the list and drawn like one, since it opens like one. */
+.health-strip { position: relative; width: 100%; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); color: inherit; text-align: left; }
+.health-strip::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.health-strip:hover::before { background: var(--hover); }
+.health-strip:active::before { background: var(--press); }
+.health-strip > svg:last-child { flex: none; color: var(--faint); }
+.health-strip .item-text small { white-space: normal; }
+
+/* The head: the ring stands on a wash of its own colour. */
+.health-head { display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-4); border-radius: var(--c-group-r, var(--r-xl)); background: radial-gradient(120% 160% at 0% 0%, color-mix(in oklab, var(--tone) 13%, transparent), transparent 62%), var(--wash); box-shadow: inset 0 0 0 var(--bw) var(--hair-0); }
+.health-say { flex: 1; min-width: 0; }
+.health-say h3 { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: 1.25; text-wrap: balance; }
+.health-say p { margin-top: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
+.health-say > .chip { margin-top: var(--sp-2); }
+.health-bar { display: flex; gap: var(--sp-05); height: 8px; margin-top: var(--sp-3); }
+.health-bar > span { flex: 1 1 0; min-width: 8px; border-radius: var(--r-pill); }
+.health-parts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); margin: var(--sp-15) 0 0 calc(-1 * var(--sp-15)); padding: 0; list-style: none; }
+.health-parts button { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font-size: var(--fs-sm); }
+.health-parts button:hover { background: var(--hover); color: var(--ink); }
+.health-parts button:active { background: var(--press); }
+.health-parts b { color: var(--ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+[data-part="weak"] { --part: var(--danger); --part-ink: var(--danger-ink); }
+[data-part="shared"] { --part: var(--warn); --part-ink: var(--warn-ink); }
+[data-part="old"] { --part: var(--faint); --part-ink: var(--muted); }
+[data-part="fine"] { --part: var(--ok); --part-ink: var(--ok-ink); }
+.health-bar > [data-part] { background: var(--part); }
+.health-parts [data-part] > svg { color: var(--part-ink); }
+
+/* A login's strength: beside its hidden password, and in the list of the fine ones. */
+.strength-mark { --part: var(--ok); flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--ink2); font: var(--fw-medium) var(--fs-meta) / 1 var(--sans); letter-spacing: normal; }
+.strength-mark:is([data-score="0"], [data-score="1"]) { --part: var(--danger); color: var(--danger-ink); }
+.strength-mark[data-score="2"] { --part: var(--warn); }
+.strength-bars { display: inline-flex; align-items: flex-end; gap: var(--sp-05); }
+.strength-bars i { width: 3px; height: 10px; border-radius: var(--r-pill); background: var(--hair3); }
+.strength-bars i:nth-child(1) { height: 5px; }
+.strength-bars i:nth-child(2) { height: 7px; }
+.strength-bars i:nth-child(3) { height: 9px; }
+.strength-bars i:nth-child(4) { height: 11px; }
+.strength-bars i[data-on] { background: var(--part); }
+.masked .strength-mark { margin-left: auto; }
+
+/* The list under the head. */
+.tidy-card .health-head + .tidy-group { margin-top: var(--sp-5); }
+.tidy-group h3 { display: flex; align-items: center; gap: var(--sp-15); }
+.tidy-group h3 > svg { color: var(--part-ink, var(--muted)); }
+.tidy-group h3 > .count { margin-left: var(--sp-05); }
+.tidy-group:focus { outline: none; }
+.tidy-row > .item-icon { align-self: flex-start; }
+.tidy-row > .item-icon[data-part] { background: color-mix(in oklab, var(--part) 13%, var(--raised)); color: var(--part-ink); }
+.health-fine ul { list-style: none; margin: 0; padding: 0; }
+.health-fine li + li { border-top: 1px solid var(--hair-0); }
+/* Its title on the line of the other groups' titles, and its rows as wide as theirs. */
+.health-fine .mini-disc-head { width: auto; margin-inline: calc(-1 * var(--sp-2)); }
+.health-fine .mini-disc-body { padding-inline: 0; }
+.health-row { width: calc(100% + 2 * var(--sp-2)); display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; color: inherit; text-align: left; }
+.health-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.health-row:active { background: var(--press); }
+.health-row:focus-visible { outline-offset: -2px; }
+.health-row .item-text { min-width: 0; }
+
+@media (max-width: 640px) {
+  .library:has(> .browse.with-detail) > .health-strip { display: none; } /* as the search is: an open item has the page */
+}
+.shell.changing .health-strip { display: none; }
+@media (max-width: 480px) {
+  /* The presses under the words, not under the picture. */
+  .tidy-row:has(> .item-icon) { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .tidy-row > .item-icon + .tidy-text + .tidy-actions { grid-column: 2; }
+  .health-head { flex-direction: column; align-items: stretch; gap: var(--sp-3); }
+  .health-head > .health-ring { align-self: center; }
+  .health-say > [role="status"], .health-say[role="status"] { text-align: center; }
+  .health-say > .chip { display: flex; width: fit-content; margin-inline: auto; }
+  .health-parts { justify-content: center; margin-left: 0; }
+  .health-say .change-actions { justify-content: center; }
+}
+@media (forced-colors: active) {
+  .health-strip, .health-head { border: 1px solid ButtonText; }
+  .health-track { stroke: GrayText; }
+  .health-arc { stroke: Highlight; }
+  .health-bar > [data-part], .strength-bars i[data-on] { forced-color-adjust: none; background: Highlight; }
+  .health-bar > [data-part="fine"] { background: GrayText; }
+}
