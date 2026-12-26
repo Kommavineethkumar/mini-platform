@@ -34,7 +34,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "belongings.kept.list.v1", "canvas.kept.about.v1", "canvas.kept.list.v1", "portal.kept.about.v1", "portal.kept.list.v1",
   "reader.cite.details.v1", "reader.kept.about.v1", "reader.kept.item.v1", "reader.kept.list.v1",
   // One app asking another.
-  "agent.work.get.v1", "agent.work.set.v1",
+  "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",
   "canvas.board.forget.v1", "canvas.copies.where.v1", "files.arrive.v1", "files.handle.v1", "files.handle.find.v1",
   "files.page.keep.v1", "focus.sites.keep.v1", "focus.sites.now.v1", "focus.task.time.v1", "focus.together.times.v1",

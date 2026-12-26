@@ -1379,7 +1379,7 @@ export async function workspaceListingVersions(accountId: string, org: string, w
   }
   return [...versions.values()];
 }
-export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
+export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required"; vibe?: "cleared" | "skipped" }) => req("POST", `/listings/${enc(id)}/decide`, body);
 export const withdrawListing = (id: string, targetAccount: string) => req("POST", `/listings/${enc(id)}/withdraw`, undefined, targetAccount);
 /** Operator only: block or unblock one package version in every scope. The note goes to the audit log. */
 export const blockVersion = (packageId: string, version: string, note?: string) =>

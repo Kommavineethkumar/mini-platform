@@ -1,6 +1,8 @@
 // Writing down what somebody told you about. One line is taken apart as it is typed, and every part of it can be changed before it is
 // kept; many lines at once are shown one under the other. The empty page has the same box, open.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
+import { type KeptForm, TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
@@ -81,6 +83,7 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
     });
   }, [lines, kinds, kind, shelf, today]);
   const fresh = many.filter((m) => !m.left).map((m) => m.title);
+  const kept: KeptForm = useKeptForm(mini, "add", draft?.name.trim() || many[0]?.title.name || "", { text, changed, kinds }, (v) => { setText(v.text); setChanged(v.changed); setKinds(v.kinds); setMissing(0); setError(""); }, { text: "" });
   async function save() {
     if (busy) return;
     if (!lines.length) { setEmpty(true); document.querySelector<HTMLElement>(".wr-box textarea")?.focus(); return; }
@@ -91,7 +94,7 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
     try { await (draft ? onAdd({ ...placed(got), ...fieldsOf(draft) }) : onAddMany(fresh)); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return {
-    text, draft, many, busy, bare, error, empty, missing, twin: twin && `${twin.name} is already here: ${standsIn(twin, today)}.`, at: got && draft?.kind === (got.kind ?? kind) ? atText(got) : undefined,
+    kept, text, draft, many, busy, bare, error, empty, missing, twin: twin && `${twin.name} is already here: ${standsIn(twin, today)}.`, at: got && draft?.kind === (got.kind ?? kind) ? atText(got) : undefined,
     label: many.length ? (fresh.length === 1 ? "Add 1 title" : `Add ${fresh.length} titles`) : "Add title", stuck: many.length ? !fresh.length : !!twin,
     type: (v: string) => { setText(v); setError(""); setEmpty(false); if (!v.trim()) { setChanged({}); setMissing(0); } }, change: (part: Partial<Draft>) => { setChanged((c) => ({ ...c, ...part })); setError(""); if (part.name) setMissing(0); },
     keys: (e: KeyboardEvent) => {
@@ -111,6 +114,7 @@ function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
   const { draft, many } = a;
   return (
     <div class="wr-form">
+      <TypedBack kept={a.kept} />
       <div class="wr-box">
         <TextArea label="What do you want to watch or read" value={a.text} onInput={a.type} error={a.empty ? "Write down a title first, like “Dune book from Ravi”." : undefined} rows={many.length ? Math.min(6, many.length + 1) : 2} placeholder="Dune book from Ravi"
           hint={many.length || a.twin ? undefined : a.bare ? "This link does not say what it goes to. Write its title below, and the link stays in the notes." : draft ? "Press Enter to add it, or check what was understood first." : "Write it as you would say it. Or paste a list, one title on each line."} />

@@ -52,7 +52,7 @@ export function sentencePrefill(params: unknown): string {
 }
 
 /** An input Builder cannot use. `code` is the contract's, so the caller is told which field to change. */
-const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
+export const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
 
 const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 

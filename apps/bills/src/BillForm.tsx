@@ -1,6 +1,6 @@
 // Adding a bill, and changing one. A name chooses the kind; what few people need waits under "More details", open when something is
 // filled in there. Only what was changed is sent, so a price or a date nobody touched keeps its history.
-import { Banner, BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, SettingRow, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, NumberField, Segmented, Select, SettingRow, TextArea, Toggle, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
@@ -108,7 +108,8 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
 
   const symbol = currencyOf(m.cash.code).symbol;
   // ---- what a page said, beside the field it is about
-  const chosen = prices[Number(plan || Number.NaN)], read1 = chosen ?? due, free = trialFrom(page?.trial, localDay(Date.now())), had = page && alreadyHere(bills, name, page.site);
+  const chosen = prices[Number(plan || Number.NaN)], read1 = chosen ?? due, free = trialFrom(page?.trial, localDay(Date.now())), had = bill ? undefined : alreadyHere(bills, name, page?.site ?? "");
+  const hadText = had && `You already have ${had.name}: ${sayAmount(m, had.amount, had.changesEachTime)} ${had.howOften}${had.cancelled ? ", cancelled" : ""}.`;
   function choose(at: string) {
     const p = prices[Number(at || Number.NaN)];
     setWrong(null); setPlan(at);
@@ -128,9 +129,11 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
       typed={[name, amount, varies, often, every, unit, next, lastDay, mine, chosenKind, paidWith, trial, days, ends, into, address, note, price, from, plan]}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{bill ? "Save changes" : "Add bill"}</BusyButton></>}>
       <form ref={box} class="bi-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {had && <Banner role="note" action={onOpen && <Button size="sm" onClick={() => onOpen(had)}>Open it</Button>}>{`You already have ${had.name}: ${sayAmount(m, had.amount, had.changesEachTime)} ${had.howOften}${had.cancelled ? ", cancelled" : ""}.`}</Banner>}
+        {page && had && <Banner role="note" action={onOpen && <Button size="sm" onClick={() => onOpen(had)}>Open it</Button>}>{hadText}</Banner>}
         {prices.length > 1 && <Select label="Your plan" value={plan} onChange={choose} options={[{ value: "", label: "Choose the price you pay" }, ...prices.map((p, i) => ({ value: String(i), label: planText(p) }))]} />}
-        <Field label="Name" value={name} onInput={put(setName)} placeholder="Rent, electricity, music" error={err("name")} autoFocus />
+        <Field label="Name" value={name} onInput={put(setName)} placeholder="Rent, electricity, music" error={err("name")} autoFocus
+          // While a name is typed it is said under it: a banner on top would push the field away.
+          hint={!page && had ? <>{hadText}{onOpen && <> <LinkButton size="inline" onClick={() => onOpen(had)}>Open it</LinkButton></>}</> : undefined} />
         <div class="bi-field">
           <Field label={varies ? `Last amount (${symbol})` : `Amount (${symbol})`} value={amount} onInput={put(setAmount)} error={err("amount")}
             hint={amountSays || (newAmount !== undefined && /[.,'\s]/.test(amount) ? sayAmount(m, newAmount) : varies ? "Used as an estimate until you enter the next one." : undefined)} />

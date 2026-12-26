@@ -2520,6 +2520,7 @@ export class Controller {
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
     if (l.askedIn) void readGathered(this);
     if (l.setupOf && !this.state.conv) void this.startSetup(l.setupOf);
+    if (l.bySetup && !this.state.conv) void this.setups.load().then(() => (this.disposed || this.state.conv ? false : this.setups.choose(l.bySetup)));
     if (l.task && !this.state.conv && !this.state.setup) void this.fitTask(l.task);
     if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
   }

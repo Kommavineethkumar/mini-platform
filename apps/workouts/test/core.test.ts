@@ -160,11 +160,19 @@ describe("a workout under way", () => {
   it("offers last time's sets one by one, and goes on from the last one", () => {
     const item = { sets: [{ v: kg(62.5, 8) }, { v: {} }, { v: {} }] };
     expect(offered("weight", { sets: [{ v: {} }] }, 0, last)).toEqual(kg(60, 8));
-    expect(offered("weight", item, 1, last)).toEqual(kg(60, 7));
+    expect(offered("weight", { sets: [{ v: kg(60, 8) }, { v: {} }, { v: {} }] }, 1, last)).toEqual(kg(60, 7));
     expect(offered("weight", item, 2, last)).toEqual(kg(60, 7));
     expect(offered("weight", item, 1)).toEqual(kg(62.5, 8));
     expect(offered("weight", { sets: [{ v: {} }], target: { each: { reps: 8 } } }, 0)).toEqual({ reps: 8 });
     expect(offered("weight", { sets: [{ v: {} }] }, 0)).toBeNull();
+  });
+  it("goes on at a new weight in the sets that had one weight last time, and leaves sets of other weights alone", () => {
+    const three = { date: "2026-12-16", sets: [kg(60, 8), kg(60, 7), kg(60, 6)] }, new_ = { sets: [{ v: kg(62.5, 8) }, { v: {} }, { v: {} }] };
+    expect([1, 2].map((i) => offered("weight", new_, i, three))).toEqual([kg(62.5, 7), kg(62.5, 6)]);
+    // Back to the old weight in the second set: the third follows the newest.
+    expect(offered("weight", { sets: [{ v: kg(62.5, 8) }, { v: kg(60, 8) }, { v: {} }] }, 2, three)).toEqual(kg(60, 6));
+    const up = { date: "2026-12-16", sets: [kg(40, 10), kg(60, 8), kg(80, 5)] };
+    expect([1, 2].map((i) => offered("weight", new_, i, up))).toEqual([kg(60, 8), kg(80, 5)]);
   });
   it("offers what a set held before it was cleared, first of all", () => {
     expect(offered("weight", { sets: [{ v: {}, was: kg(70, 3) }] }, 0, last)).toEqual(kg(70, 3));

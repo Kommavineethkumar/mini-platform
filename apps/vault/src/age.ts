@@ -25,6 +25,12 @@ export function changedAgo(at: number, now = Date.now()): string {
 /** A login nobody touched for over a year. An item with no time is not called old. */
 export const isOldLogin = (item: Item, now = Date.now()): boolean => item.kind === "login" && item.updatedAt !== undefined && now - item.updatedAt > YEAR;
 
+/** The order Mini sends the list in, for one that a new item was put into here. */
+export function byName(items: Item[]): Item[] {
+  const key = (item: Item) => item.name.toLowerCase();
+  return [...items].sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.id < b.id ? -1 : 1);
+}
+
 /** Mini sends the list by name; the other two orders keep that order between equals and put items with no time last. */
 export function sortItems(items: Item[], sort: Sort): Item[] {
   if (sort === "name") return items;

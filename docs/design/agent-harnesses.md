@@ -187,6 +187,39 @@ The package then has one more action, `<app id>.agent-setup.v1`, that only gives
 
 Nothing new. No tool, no words in the prompt, no control. The four that come with Mini stand in the Setups sheet, which is opened from a menu.
 
+## All of them together
+
+Tasks has two looks once a chat works by a setup: `List`, as before, and `By setup` (`ui/work/Together.tsx`). Before that there is no
+switch. `By setup` shows, in this order:
+
+1. **Needs you**: every task that waits, with its question and its answers on the card. Nobody opens three chats to answer three questions.
+2. **A lane for each setup**: its running and recent tasks, with the targets, the signs and what came of each. Then the tasks without one.
+3. **The other setups**, folded, each with `New task`.
+
+On a card, `More` has `Tell it something…`, `Pause`, `Stop` and the time you have for its questions.
+
+What is drawn is one plain description, `agent.setups.overview.v1` (`core/harness/overview.ts`, its shape and strict reader in
+`sdk/types/agentWork.ts`). Only the person's own window and their own Canvas may ask for it: an agent's run is refused, and so is any other app.
+A task that read something private says that it did, and nothing it found, chose or measured, nor its question.
+
+## On a board
+
+`Lay out on a board` puts all of it on one Canvas board, "Agent work": a frame for each setup, its card first, then a live card for each
+task. From there it is a board like any other. This is where a person makes a harness of their own shape without writing one:
+
+* **Any part of a task can stand alone.** `Take out a part…` makes a card of its question, targets, what it watches, chose or found, your
+  time, what you filled in, or its result. Put the targets of four tasks in a row and you have a wall of targets.
+* **An arrow brings something.** From a note to a task, `Send 1 note` tells the task what the note says. From the result of one task to
+  another, it is given as material, marked as such. From a note to a setup, `New task` starts with those words. An arrow sends nothing by
+  itself: the person presses, and the same words are not offered twice.
+* **Answer, tell, pause and stop** are under the card and in its right-click menu. An answer goes to Mini's window, which holds the question
+  and checks it, and never to the Agent directly.
+* **New work is offered, never put there by itself**: "1 new task by the Agent", `Add` or `Not now`. It goes in a free place of its setup's
+  frame. Nothing the person moved is moved again, and the board is made once: the next `Lay out on a board` opens the same one.
+
+It needs Canvas's Labs switch `Cards from your other apps`. With it off, the board says how to turn it on. Only a title and an id are kept on a
+board ([canvas-things.md](canvas-things.md)), and on a board other people can open these cards become plain boxes.
+
 ## Left out for now
 
 * Sharing a setup with a team. Project playbooks are the shared, versioned way today.

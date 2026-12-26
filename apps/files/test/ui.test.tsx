@@ -709,7 +709,7 @@ describe("Checkpoints rewind", () => {
     await type(host.querySelector("textarea") as HTMLTextAreaElement, "# changed");
     apiMocks.read.mockClear();
     await click([...host.querySelectorAll(".file-row")][1]);
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     expect(apiMocks.read).not.toHaveBeenCalled();
     await click(byText("Keep editing"));
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# changed");
@@ -739,7 +739,7 @@ describe("Checkpoints rewind", () => {
       current.focus();
       await act(() => { current.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     }
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     expect(host.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe(draft);
     expect(apiMocks.read).toHaveBeenCalledTimes(reads);
@@ -747,7 +747,7 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.write).toHaveBeenCalledTimes(writes);
 
     await click(row("second.md"));
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     await click(byText("Keep editing"));
     expect(host.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe(draft);
@@ -1104,7 +1104,7 @@ describe("Checkpoints rewind", () => {
       });
       expect(apiMocks.read).not.toHaveBeenCalledWith("b.txt");
       expect(host.querySelector("textarea")?.value).toBe("Preserve the original draft");
-      expect(host.textContent).not.toContain("Discard unsaved changes?");
+      expect(host.textContent).not.toContain("Save your changes?");
     } finally {
       sdkMocks.currentWorkspace = "fixture-one";
       if (notified) {
@@ -1172,7 +1172,7 @@ describe("Checkpoints rewind", () => {
         await type(area, opened);
         await click([...host.querySelectorAll(".file-row")].find(row => row.querySelector(".file-name")?.textContent === anotherPath));
       }
-      expect(host.textContent).toContain("Discard unsaved changes?");
+      expect(host.textContent).toContain("Save your changes?");
       expect(host.querySelector("textarea")?.value).toBe(opened);
       expect(apiMocks.read.mock.calls).toHaveLength(reads);
       expect(files.get(path)?.content).toBe(opened);
@@ -1186,7 +1186,7 @@ describe("Checkpoints rewind", () => {
         expect(apiMocks.read.mock.calls.slice(reads)).toEqual([[anotherPath]]);
         await click(byText("Edit"));
         await click(byText("Cancel"));
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
         expect(host.querySelector("textarea")).toBeNull();
         await settle();
         expect(files.get(path)?.content).toBe(submitted);
@@ -1204,7 +1204,7 @@ describe("Checkpoints rewind", () => {
         expect(host.textContent).toContain("Fixture refused the earlier write");
         expect(files.get(path)?.content).toBe(opened);
         await click(byText("Cancel"));
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
         expect(host.querySelector("textarea")).toBeNull();
         expect(apiMocks.write).toHaveBeenCalledTimes(1);
         return;
@@ -1224,7 +1224,7 @@ describe("Checkpoints rewind", () => {
     await mount();
     await click(byText("Edit"));
     await click(byText("Cancel"));
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     expect(host.querySelector("textarea")).toBeNull();
   });
 
@@ -1242,7 +1242,7 @@ describe("Checkpoints rewind", () => {
     await type(host.querySelector("textarea") as HTMLTextAreaElement, "# unsaved");
     apiMocks.restore.mockClear();
     await startRestore();
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     expect(apiMocks.restore).not.toHaveBeenCalled();
     await click(byText("Keep editing"));
     expect(apiMocks.restore).not.toHaveBeenCalled();
@@ -1262,7 +1262,7 @@ describe("Checkpoints rewind", () => {
     apiMocks.restore.mockClear();
     await click([...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")));
     await click(byText("Restore file"));
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
@@ -1537,7 +1537,7 @@ describe("Checkpoints rewind", () => {
         });
         expect(editor.value).toBe(composed);
         await click([...host.querySelectorAll(".file-row")].find(row => row.querySelector(".file-name")?.textContent === another));
-        expect(host.textContent).toContain("Discard unsaved changes?");
+        expect(host.textContent).toContain("Save your changes?");
         expect(apiMocks.read.mock.calls).toHaveLength(reads);
         await click(byText("Keep editing"));
         expect(textarea()).toBe(editor);
@@ -1575,7 +1575,7 @@ describe("Checkpoints rewind", () => {
     await click(byText("Save file"));
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "markdown", content: "# Next", size: 6 } });
     await click([...host.querySelectorAll(".file-row")].find(row => row.textContent?.includes("next.md")));
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     await click(byText("Discard changes"));
     await vi.waitFor(() => expect(host.textContent).toContain("Next"));
     await click(byText("Edit"));
@@ -1603,7 +1603,7 @@ describe("Checkpoints rewind", () => {
     await type(editor, "# Private file draft");
     const folder = () => [...host.querySelectorAll(".file-row")].find(row => row.textContent?.includes("fixtures"));
     await click(folder());
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     expect(host.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe("# Private file draft");
     expect(apiMocks.list).not.toHaveBeenCalledWith("fixtures", true);
@@ -1657,7 +1657,7 @@ describe("Checkpoints rewind", () => {
     const up = () => host.querySelector('[aria-label="Go to parent folder"]');
 
     await click(up());
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     await click(byText("Keep editing"));
     expect(host.querySelector("textarea")).toBe(editor);
     expect(editor.value).toBe("# unfinished session notes");
@@ -1691,14 +1691,14 @@ describe("Checkpoints rewind", () => {
     await type(host.querySelector("textarea") as HTMLTextAreaElement, "# unsaved");
     apiMocks.read.mockClear();
     await click(moreRow(host, "Rename file"));
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     await type(host.querySelector('input[aria-label="Name"]') as HTMLInputElement, "moved.md");
     await click(byText("Rename"));
     expect(apiMocks.rename).toHaveBeenLastCalledWith("README.md", "moved.md");
     expect(apiMocks.read).not.toHaveBeenCalled();
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
     await click([...host.querySelectorAll(".file-row")][0]);
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
   });
 
 
@@ -1900,7 +1900,7 @@ describe("Checkpoints rewind", () => {
       expect(row(relocated)).toBeNull(); // Wait for the listing's own metadata.
       expect(host.querySelector(".location-count")).toBeNull();
       await click(row(sibling));
-      expect(host.querySelector('[aria-label="Discard unsaved changes?"]')).not.toBeNull();
+      expect(host.querySelector('[aria-label="Save your changes?"]')).not.toBeNull();
       expect(apiMocks.read.mock.calls.slice(reads)).toEqual([]);
       await click(byText("Keep editing"));
       expect(host.querySelector("textarea")).toBe(editor);
@@ -1960,7 +1960,7 @@ describe("Checkpoints rewind", () => {
     const lists = apiMocks.list.mock.calls.length;
     apiMocks.list.mockImplementationOnce(() => list(to));
     await click(byText("Retry folder"));
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     await vi.waitFor(() => expect(row(relocated)).not.toBeNull());
     expect(row(original)).toBeNull();
     expect(apiMocks.list.mock.calls.slice(lists)).toEqual([[to, true]]);
@@ -2022,7 +2022,7 @@ describe("Checkpoints rewind", () => {
           });
           // A discard confirmation proves final text entered the draft, not just the DOM value.
           await click(byText("Cancel"));
-          expect(host.textContent).toContain("Discard unsaved changes?");
+          expect(host.textContent).toContain("Save your changes?");
           await click(byText("Keep editing"));
           expect(host.querySelector('textarea[aria-label="Edit moved.md"]')).toBe(editor);
           expect(editor.value).toBe(text);
@@ -2172,7 +2172,7 @@ describe("Checkpoints rewind", () => {
         expect(currentPath()).toBe("README.md");
         expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([]);
         expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
         if (mode === "composing") {
           await act(() => {
             must(editor).value = draft;
@@ -2220,7 +2220,7 @@ describe("Checkpoints rewind", () => {
       expect(document.activeElement).toBe(filter());
       await click(row());
       expect(column().classList.contains("hidden-narrow")).toBe(true);
-      expect(host.querySelector('[aria-label="Discard unsaved changes?"]')).toBeNull();
+      expect(host.querySelector('[aria-label="Save your changes?"]')).toBeNull();
     } else {
       expect(await receipt).toEqual({ focused: false });
       expect(column().classList.contains("hidden-narrow")).toBe(true);
@@ -2250,14 +2250,14 @@ describe("Checkpoints rewind", () => {
     await activate();
     expect(host.querySelector('textarea[aria-label="Edit README.md"]')).toBe(editor);
     expect(editor.value).toBe("# 途中");
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     expect(apiMocks.read.mock.calls).toHaveLength(reads);
     await act(() => {
       editor.value = "# 完成した下書き";
       editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: editor.value }));
     });
     await activate();
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     await click(byText("Keep editing"));
     expect(editor.value).toBe("# 完成した下書き");
     await activate();
@@ -2295,7 +2295,7 @@ describe("Checkpoints rewind", () => {
     });
     noNavigation();
     expect(sdkMocks.toast.mock.calls.slice(toasts)).toEqual([["Finish composing your text, then open the file again."]]);
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
     const text = "# 完成した下書き";
     await act(async () => {
       editor.value = text;
@@ -2305,7 +2305,7 @@ describe("Checkpoints rewind", () => {
     expect(editor.value).toBe(text);
 
     await act(async () => { open(); });
-    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(host.textContent).toContain("Save your changes?");
     noNavigation();
     await click(byText("Keep editing"));
     expect(editor.value).toBe(text);
@@ -2366,22 +2366,22 @@ describe("Checkpoints rewind", () => {
         mockHistory("README.md");
         await sendLink();
         await vi.waitFor(() => expect(history()?.textContent).toContain("Workshop checkpoint"));
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
         expect(newReads()).toEqual({ checkpoints: [[undefined]], read: [], list: [] });
         kept();
       } else if (route === "clean") {
         selectTarget();
         mockHistory();
         await sendLink(target);
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
       } else {
         await sendLink(target);
-        expect(host.textContent).toContain("Discard unsaved changes?");
+        expect(host.textContent).toContain("Save your changes?");
         waitingForDecision();
         if (route === "keep editing") {
           await click(byText("Keep editing"));
           waitingForDecision();
-          expect(host.textContent).not.toContain("Discard unsaved changes?");
+          expect(host.textContent).not.toContain("Save your changes?");
         } else {
           selectTarget();
           mockHistory();
@@ -2440,7 +2440,7 @@ describe("Checkpoints rewind", () => {
     await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path } }); });
     expect(host.querySelector(".preview-path")?.textContent).toBe(path);
     expect(apiMocks.read.mock.calls.slice(readBefore)).toEqual([[path]]);
-    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.textContent).not.toContain("Save your changes?");
   });
 
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {

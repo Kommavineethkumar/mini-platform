@@ -25,19 +25,27 @@ interface RowsProps { habits: HabitView[]; label: string; today: number; now: nu
 /** `folded`: the rows are not on screen, so nothing travels to them (App.tsx moves the rows). */
 function Rows({ habits, label, folded, today, now, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
   const withOthers = (h: HabitView) => { const at = together?.of.get(h.id), note = at?.group && noteWith(at.group, today, now, at.changed && changedNote(at.changed)); return note ? <> · {note}</> : null; };
+  /** Alt with Up and Down takes the row along. */
+  const shift = (e: KeyboardEvent) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-habit]")?.dataset.habit, at = habits.findIndex((h) => h.id === id), h = habits[at], up = e.key === "ArrowUp";
+    if (!h) return;
+    e.preventDefault();
+    if (up ? at > 0 : at < habits.length - 1) onCommand(h, up ? "up" : "down");
+  };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-    <ul class="rows mini-home-list" role="list" aria-label={label} onKeyDown={moveRows}>
+    <ul class="rows mini-home-list" role="list" aria-label={label} onKeyDown={(e) => { shift(e); moveRows(e); }}>
       {habits.map((h, i) => (
         <li key={h.id} class="habit" data-habit={h.id} data-flip-key={folded ? undefined : h.id} data-state={h.today.state}>
           <KindTile {...habitPicture(h.name)} />
-          <button type="button" class="habit-open" data-col="open" onClick={() => onOpen(h)} title={`Open ${h.name}`}>
+          <button type="button" class="habit-open" data-col="open" aria-keyshortcuts={habits.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined} onClick={() => onOpen(h)} title={`Open ${h.name}`}>
             <span class="habit-name">{h.name}</span><span class="sr-only">, </span>
             <span class="habit-note num"><Counted text={h.note} />{withOthers(h)}</span>
           </button>
           <WeekStrip habit={h} onDay={onDay} />
           {h.status === "active" ? <Tick habit={h} onTick={onTick} /> : <span class="tick-box" />}
-          <span class="in-row" data-col="menu"><HabitMenu habit={h} onCommand={onCommand} up={i > 0} down={i < habits.length - 1} together={together?.of.has(h.id) ? "is" : together?.mayKeep ? "can" : undefined} /></span>
+          <span class="in-row" data-col="menu"><HabitMenu habit={h} onCommand={onCommand} up={i} down={habits.length - 1 - i} together={together?.of.has(h.id) ? "is" : together?.mayKeep ? "can" : undefined} /></span>
         </li>
       ))}
     </ul>
@@ -54,14 +62,15 @@ function DayHeads({ habit }: { habit: HabitView }) {
   );
 }
 
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: (from?: Details) => void; onStart: OnStart; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, reminding, onSkipRest, onStopped, onImport, onExport, onDeleted, onRemind, onKeep, onAway, onPauseAll, onResumeAll, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
+  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: (from?: Details) => void; onStart: OnStart; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onImport: () => void; onExport: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void; /** Asks when the person is back, from what they keep with others. */ onAway: () => void; /** Asks until when, for every habit that is on. */ onPauseAll: (on: HabitView[]) => void; onResumeAll: (paused: HabitView[]) => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={24} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
   const { habits, stopped, deleted } = lists, today = parseDate(lists.date) ?? 0, rows = { ...shared, today };
   const due = habits.filter((h) => h.today.due), rest = habits.filter((h) => !h.today.due);
   const left = due.filter(isLeft);
+  const on = habits.filter((h) => h.status === "active"), paused = habits.filter((h) => h.status === "paused");
   const pick = (then: () => void) => () => { setMore(null); then(); };
   const head = due[0] ?? rest[0];
   const menu = (
@@ -72,6 +81,8 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStart, r
           {left.length > 1 && <MenuItem icon="right" onClick={pick(() => onSkipRest(left))}>Skip the rest of today</MenuItem>}
           {habits.length > 0 && <MenuItem icon="bell" check={reminding} onClick={pick(onRemind)}>Remind me in the evening</MenuItem>}
           {shared.together?.mayKeep && shared.together.of.size > 0 && <MenuItem icon="cal" onClick={pick(onAway)}>{shared.together.away ? "Change when you are back" : "Say you are away"}</MenuItem>}
+          {on.length > 1 && <MenuItem icon="pause" onClick={pick(() => onPauseAll(on))}>{paused.length ? "Pause the others until a day…" : "Pause all until a day…"}</MenuItem>}
+          {paused.length > 1 && <MenuItem icon="play" sub={String(paused.length)} onClick={pick(() => onResumeAll(paused))}>Start all again</MenuItem>}
           {stopped.length > 0 && <MenuItem icon="history" sub={String(stopped.length)} onClick={pick(onStopped)}>Stopped habits</MenuItem>}
           {deleted > 0 && <MenuItem icon="trash" onClick={pick(onDeleted)}>Deleted habits</MenuItem>}
           <MenuSep />

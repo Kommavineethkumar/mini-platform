@@ -1,12 +1,12 @@
 // The first screen: the groups in use, each with its state in words, and the archived ones folded away.
-import { Button, Disclosure, EmptyPanel, Icon, IconButton, KindTile, LinkButton, ListRow, listStep, MenuItem, pictureOf, Popover, toneOf, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Icon, IconButton, KindTile, LinkButton, ListRow, listStep, MenuItem, pictureOf, Popover, RollingFigures, toneOf, useListMotion } from "@mini/kit";
 import { walletGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useRef, useState } from "preact/hooks";
 import { FirstCost } from "./FirstCost";
 import type { FirstCostValues } from "./readFirst";
 import { budgetIn, minorOf, type GroupRow, type Lists, sharedBy } from "./shared";
 import { moneyIn } from "./viewMoney";
-import { capital, checkWords, confirmWords, countWord, settleWords, stateWords } from "./words";
+import { capital, checkWords, confirmWords, countWord, mineWords, settleWords, stateWords } from "./words";
 
 /** "3 payments to settle. You owe ₹250. 1 payment to confirm. Shared by Asha". */
 function rowWords(g: GroupRow, today: string): string {
@@ -38,6 +38,8 @@ export function GroupsPage({ lists, today, first, onOpen, onAdd, onImport }: { l
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const used = lists.groups.filter((g) => !g.archived), archived = lists.groups.filter((g) => g.archived);
   const open = used.reduce((n, g) => n + g.payments, 0);
+  // Of one group its own row says it.
+  const mine = used.length > 1 ? mineWords(used.map((g) => ({ balance: minorOf(g.myBalance, g.currency), currency: g.currency })), moneyIn(used[0]?.currency ?? "")) : "";
   const old = archived.length > 0 && <Disclosure class="old" title={`Archived groups (${archived.length})`}><Rows groups={archived} today={today} onOpen={onOpen} /></Disclosure>;
   if (!lists.groups.length) return <FirstCost today={today} usual={first.usual()} asked={first.asked} onKeep={first.onKeep} onGroup={onAdd} onImport={onImport} />;
   if (!used.length) {
@@ -54,7 +56,7 @@ export function GroupsPage({ lists, today, first, onOpen, onAdd, onImport }: { l
   return (
     <>
       <header class="head">
-        <div class="head-text"><p class="state mini-home-figure">{open ? `${countWord(open, "payment")} to settle` : used.some((g) => g.costs) ? "Everyone is even" : "No costs yet"}</p></div>
+        <div class="head-text"><p class="state mini-home-figure">{open ? `${countWord(open, "payment")} to settle` : used.some((g) => g.costs) ? "Everyone is even" : "No costs yet"}</p>{mine && <p class="muted"><RollingFigures text={mine} /></p>}</div>
         <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAdd()}>Add group</Button>
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 210, y: r.bottom + 4 }); }} />
       </header>

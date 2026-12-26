@@ -15,9 +15,11 @@ export function useHoldPress(step: () => void, on = true): { onPointerDown: (e: 
   useEffect(() => { if (!on) stop(); }, [on]);
   // A button that turned itself off at the last number is sent no "let go" of its own, so the window is asked.
   useEffect(() => {
-    const all = ["pointerup", "pointercancel", "blur"] as const;
+    const all = ["pointerup", "pointercancel"] as const;
     for (const t of all) window.addEventListener(t, stop, true);
-    return () => { stop(); for (const t of all) window.removeEventListener(t, stop, true); };
+    // Not caught on its way down: that also hears each field on the page, and the press itself takes the focus from the one typed in.
+    window.addEventListener("blur", stop);
+    return () => { stop(); for (const t of all) window.removeEventListener(t, stop, true); window.removeEventListener("blur", stop); };
   }, []);
   const again = () => {
     held.current += 1;

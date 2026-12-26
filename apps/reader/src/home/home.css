@@ -18,3 +18,6 @@
 .find-pdf-list .labs-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .find-pdf-note { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
 .find-pdf-note:empty { display: none; }
+
+/* Under the PDFs of the folder: how the look went. */
+.folder-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-15); margin: var(--sp-15) 0 0; color: var(--muted); font-size: var(--fs-meta); }

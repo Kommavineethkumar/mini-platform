@@ -14,12 +14,13 @@ import { type DayView, type HabitView, pressed, tally } from "./core";
 import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
 import { DeletedDialog } from "./DeletedDialog";
-import type { Details } from "./edits";
+import type { Details, Undo } from "./edits";
 import { focusStart } from "./FirstHabits";
 import { HabitForm } from "./HabitForm";
 import { habitPicture } from "./habitPicture";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
+import { PauseDialog } from "./PauseDialog";
 import { ImportHabits } from "./ImportHabits";
 import { useDayDone, useFolding } from "./motion";
 import { useRowStops } from "@mini/kit/src/rowStops";
@@ -68,6 +69,8 @@ export function App() {
   const [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [deleted, setDeleted] = useState(false), [counting, setCounting] = useState<{ habit: HabitView; date: string; was: number } | null>(null);
+  /** What is being paused up to a day: one habit, or all that are on. */
+  const [pausing, setPausing] = useState<{ habits: HabitView[]; all?: boolean } | null>(null);
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0), /** The message of the last import. */ imported = useRef(0);
   useKeepFocus(root);
@@ -195,20 +198,42 @@ export function App() {
     await update(h, { paused: false });
     if (h.nextPause) await update(h, { pausedFrom: h.nextPause.from, ...(h.nextPause.until ? { pausedUntil: h.nextPause.until } : {}) });
   }
-  async function move(h: HabitView, by: -1 | 1) {
+  /** Moves a row past others of its own list. The keyboard stays on the button of the row it was on. */
+  async function move(h: HabitView, where: (at: number, last: number) => number) {
     if (!lists) return;
-    const beside = lists.habits.filter((x) => x.today.due === h.today.due), other = beside[beside.indexOf(h) + by];
-    if (!other) return;
-    const ids = all.map((x) => (x.id === h.id ? other.id : x.id === other.id ? h.id : x.id));
+    const beside = lists.habits.filter((x) => x.today.due === h.today.due), at = beside.findIndex((x) => x.id === h.id), to = where(at, beside.length - 1);
+    if (at < 0 || to === at || !beside[to]) return;
+    const next = beside.filter((x) => x.id !== h.id);
+    next.splice(to, 0, h);
+    const ids = all.map((x) => (beside.includes(x) ? next.shift() ?? x : x).id);
+    const from = document.activeElement?.closest("[data-habit]") ? document.activeElement : null, on = from?.matches(".habit-open") ? ".habit-open" : from?.matches(".tick") ? ".tick" : ".mini-ib[aria-haspopup]";
     focus.current = null;
-    if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on: ".mini-ib[aria-haspopup]" }; setSaid(`${h.name} moved ${by < 0 ? "up" : "down"}, now ${beside.indexOf(h) + by + 1} of ${beside.length}.`); }
+    if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on }; setSaid(`${h.name} moved ${to < at ? "up" : "down"}, now ${to + 1} of ${beside.length}.`); }
+  }
+  /** Changes several, and gives back the way back. Each goes back to what it was, a pause planned for later included. */
+  async function updateAll(some: readonly HabitView[], change: { paused?: boolean; pausedUntil?: string }): Promise<() => Promise<unknown>> {
+    const undos: Undo[] = [];
+    try { for (const h of some) { const { undo } = await send("habits.update.v1", { id: h.id, ...change }); if (undo) undos.push(undo); } } finally { await load(); }
+    return async () => { for (const u of undos) await run("habits.update.v1", u.input); };
+  }
+  async function pauseUntil(until: number) {
+    if (!pausing) return;
+    const { habits, all: every } = pausing, [one] = habits, back = await updateAll(habits, { pausedUntil: dateText(until) });
+    setPausing(null);
+    toast(`${every || !one ? `${habits.length} habits are` : `${one.name} is`} paused until ${longDate(until, today)}.`, back);
+  }
+  async function resumeAll(paused: HabitView[]) {
+    try { toast(`${paused.length} habits started again.`, await updateAll(paused, { paused: false })); } catch (e) { failed(e); }
   }
   const toJoin = (name: string) => together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === name.toLowerCase());
   const commands: Record<Command, (h: HabitView) => unknown> = {
     amount: (h) => setCounting({ habit: h, date: lists?.date ?? "", was: h.today.amount }),
     edit: (h) => setForm(h),
-    up: (h) => move(h, -1),
-    down: (h) => move(h, 1),
+    up: (h) => move(h, (at) => at - 1),
+    down: (h) => move(h, (at) => at + 1),
+    top: (h) => move(h, () => 0),
+    bottom: (h) => move(h, (_at, last) => last),
+    until: (h) => setPausing({ habits: [h] }),
     skip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date })) setSaid(`${h.name} skipped today. Its run stays as it is.`); },
     unskip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date, skip: false })) setSaid(`${h.name} is back on today's list.`); },
     pause: async (h) => { if (await update(h, { paused: true })) { await load(); toast(`${h.name} paused. Its run stays as it is.`, () => backOn(h)); } },
@@ -372,7 +397,8 @@ export function App() {
       const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", start ? { ...details, from: dateText(start) } : details);
       await load();
       setForm(null);
-      if (!at) focus.current = { id: habit.id, on: ".habit-open" };
+      // One that is not due today is under "Not today", which opens so that it is there to see.
+      if (!at) { if (!habit.today.due) setRestOpen(true); focus.current = { id: habit.id, on: ".habit-open" }; }
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
       const one = at && together?.of.get(at.id);
       if (one?.link.made && one.group && at?.howOften !== habit.howOften) tellTeam(one.link.id, "changed how often it is", one.group);
@@ -429,7 +455,7 @@ export function App() {
                 </ul>
               </>
             ) : !lists && error ? null : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
-              together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
+              together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onPauseAll={(on) => setPausing({ habits: on, all: true })} onResumeAll={(paused) => void resumeAll(paused)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
@@ -442,6 +468,7 @@ export function App() {
         imported.current = toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
       }} />}
       {counting && <AmountDialog habit={counting.habit} was={counting.was} day={parseDate(counting.date) ?? today} today={today} onSave={count} onClose={() => setCounting(null)} />}
+      {pausing && <PauseDialog habits={pausing.habits} all={pausing.all} today={today} onSave={pauseUntil} onClose={() => setPausing(null)} />}
       {deleted && <DeletedDialog onRestore={async (id) => { const { habit } = await send("habits.restore.v1", { id }); await load(); setSaid(`${habit.name} is back.`); }} onClose={() => setDeleted(false)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}
       {keeping && together && <KeepDialog today={today} place={together.place} habit={keeping.habit} group={keeping.group} onKeep={keep} onClose={() => { clearError(); setKeeping(null); }} />}

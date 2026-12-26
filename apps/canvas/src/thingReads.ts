@@ -6,12 +6,14 @@
 // The second half is what "Add from your apps" lists (ThingPicker.tsx), from the same actions. Private and busy events are left out
 // of both: Schedule gives another app only their times, and one it marks private is never offered.
 import { ago } from "@mini/kit";
+import { AGENT_OVERVIEW, OVERVIEW_LIMITS, readOverview, standWords, type AgentOverview } from "@mini/types/agentWork";
 import { mini } from "@mini/sdk";
 import { movesOf, UPDATE_TASK } from "./taskMove";
+import { setupNow, workNow } from "./workCards";
 import { codeOf, LIST_MAX, LIST_TASKS, READ_MS, readBoard, standing, type TaskPlace, type TaskState } from "./boardTasks";
 import {
   cannotRead, fromElsewhere, notOffered, oneTitle, readThing, THING_KINDS, thingKey, THINGS, whereFrom,
-  type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState,
+  type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type SetupThing, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState, type WorkThing,
 } from "./things";
 
 /** How the actions are called; a test plays the apps. */
@@ -24,6 +26,8 @@ export interface ReadAt {
   offered: Offered;
   now: number;
   ask?: Ask;
+  /** The chats whose work is on the board (`readThings` fills it in). */
+  chats?: readonly string[];
 }
 /** Tasks are asked of the shared board's own Board, so a switch of project in between cannot ask another one. */
 export const askFor = (kind: Thing["kind"], board: TaskPlace | undefined): Ask => (action, input) => mini.call<unknown>(action, input, { ...(kind === "task" && board ? { context: { ...board } } : {}), timeoutMs: READ_MS });
@@ -32,7 +36,7 @@ const askOf = (kind: ThingKind, at: ReadAt): Ask => at.ask ?? askFor(kind, at.bo
 const NOTE_GET = "notes.get.v1", NOTE_LIST = "notes.list.v1", NOTE_SEARCH = "notes.search.v1", EVENTS = "schedule.events.list.v1";
 const FOLDER = "files.list.v1", FILE_SEARCH = "files.search.v1", FILE_RECENT = "files.widget.recent.v1";
 /** What each kind is read with. An app that does not offer it is not installed here, or is turned off. */
-export const READS: Record<ThingKind, string> = { task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER };
+export const READS: Record<ThingKind, string> = { task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER, work: AGENT_OVERVIEW, setup: AGENT_OVERVIEW };
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -234,14 +238,32 @@ const files: Reader<FileThing> = (things, at, ask, out) => {
   });
 };
 
-const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = { task: tasks, note: notes, event: events, file: files };
+/** The Agent is asked once for all its cards of one look, setups and chats together. */
+const looks = new WeakMap<ReadAt, Promise<AgentOverview | null>>();
+const overview = (at: ReadAt, ask: Ask): Promise<AgentOverview | null> => {
+  let look = looks.get(at);
+  if (!look) { look = ask(AGENT_OVERVIEW, at.chats?.length ? { chats: at.chats } : {}).then(readOverview); looks.set(at, look); }
+  return look;
+};
+const works: Reader<WorkThing> = async (things, at, ask, out) => {
+  const o = await overview(at, ask);
+  if (!o) return;
+  for (const t of things) { const w = o.work.find((x) => x.chat === t.id); if (w) out.set(thingKey(t), workNow(t, w)); else if (o.gone.includes(t.id)) out.set(thingKey(t), { is: "gone" }); }
+};
+const setups: Reader<SetupThing> = async (things, at, ask, out) => {
+  const o = await overview(at, ask);
+  if (!o) return;
+  for (const t of things) { const s = o.setups.find((x) => x.id === t.id); out.set(thingKey(t), s ? setupNow(t, s) : { is: "gone" }); }
+};
+
+const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = { task: tasks, note: notes, event: events, file: files, work: works, setup: setups };
 
 /**
  * How each of these things is now, by `thingKey`: every one gets a state. A thing of another workspace is not asked about, since the
  * same id there may be something else; one of another project is, but only what is found is believed.
  */
-export async function readThings(things: readonly Thing[], at: ReadAt): Promise<ReadonlyMap<string, ThingState>> {
-  const out: States = new Map();
+export async function readThings(things: readonly Thing[], from: ReadAt): Promise<ReadonlyMap<string, ThingState>> {
+  const out: States = new Map(), at: ReadAt = { ...from, chats: [...new Set(things.flatMap((t) => (t.kind === "work" && whereFrom(t, from.here) !== "workspace" ? [t.id] : [])))].slice(0, OVERVIEW_LIMITS.asked) };
   await Promise.all(THING_KINDS.map(async (kind) => {
     const all = things.filter((t) => t.kind === kind), here = all.filter((t) => whereFrom(t, at.here) !== "workspace"), can = at.offered?.has(READS[kind]) === true, read: States = new Map();
     if (here.length && can) try { await (READERS[kind] as Reader<Thing>)(here, at, askOf(kind, at), read); } catch { /* not read: each says so below */ }
@@ -311,6 +333,16 @@ const FINDERS: Record<ThingKind, Finder> = {
     const found = [...top];
     await pooled(newest(top).filter((e) => e.kind === "dir" && e.path !== "node_modules").slice(0, FOLDERS), async (d) => { found.push(...((await list(String(d.path)).catch(() => null)) ?? [])); });
     return newest(found).filter((e) => e.kind === "file").slice(0, RECENT).flatMap((e) => row(e.path, fileWords(String(e.path), e.size)));
+  },
+  async work(query, at, ask) {
+    const o = await overview(at, ask);
+    if (!o) throw new Error("The Agent gave no list.");
+    return o.work.filter((w) => !query || matches(w.title, query)).map((w) => ({ raw: { kind: "work", id: w.chat, title: oneTitle(w.title) }, sub: [standWords(w), w.setup?.name].filter(Boolean).join(" · ") }));
+  },
+  async setup(query, at, ask) {
+    const o = await overview(at, ask);
+    if (!o) throw new Error("The Agent gave no list.");
+    return o.setups.filter((s) => !query || matches(s.name, query)).map((s) => ({ raw: { kind: "setup", id: s.id, title: oneTitle(s.name) }, sub: s.used ? `Used ${s.used} ${s.used === 1 ? "time" : "times"}` : "Setup" }));
   },
 };
 

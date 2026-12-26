@@ -26,6 +26,7 @@ import { MoreMenu } from "./Menu";
 import { articleLeaves, listReturns, placeOfTitle, usePageSettles, type From } from "./motion";
 import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
+import { readPlaces } from "./places";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
 import { SearchBar, SearchResults } from "./Search";
@@ -276,6 +277,7 @@ export function App() {
   const settled = () => !now.current.reading && (list.current?.scrollTop ?? 0) < 40;
   useEffect(() => {
     void readTextSize().then(setTextStep);
+    void readPlaces();
     void store.load().then(() => store.look(true, settled));
     const off = [
       mini.onViewParams((p) => go(p)),
@@ -339,10 +341,15 @@ export function App() {
         case "s": case "S": {
           done();
           const p = inPane ? undefined : focusedPost();
-          const saved = p?.savedId ? now.current.state.saved.find((x) => x.id === p.savedId) : undefined;
-          if (!p) acts.current?.save();
-          else if (saved) void (saved.auto ? store.keepAuto(saved) : store.remove(saved));
-          else void store.save({ url: p.url, title: p.title, post: p });
+          if (p) store.keepOrRemove(p); else acts.current?.save();
+          break;
+        }
+        case "m": case "M": {
+          const p = inPane && reading?.kind === "post" ? postOf(reading) : focusedPost();
+          if (!p) break;
+          done();
+          if (e.shiftKey) void store.markAll(everyPost(now.current.state).filter((x, i, all) => x.siteId === p.siteId && all.findIndex((y) => y.id === x.id) === i));
+          else void store.mark([p], !p.readAt);
           break;
         }
         case "f": case "F": { const p = inPane && reading?.kind === "post" ? postOf(reading) : focusedPost(); if (p) { done(); store.set({ fewer: p }); } break; }
@@ -401,7 +408,7 @@ export function App() {
               : state.place?.at === "words" ? <WordsPage store={store} state={state} siteId={state.place.siteId} />
               : state.place ? <LeftPage store={store} state={state} reading={reading} onOpen={openPost} />
               : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
-              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <><TeamLink team={team} onOpen={() => toSub("team")} /><NoSites /></>)
+              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onSite={(id) => { setTab("sites"); setSiteId(id); if (list.current) list.current.scrollTop = 0; }} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <><TeamLink team={team} onOpen={() => toSub("team")} /><NoSites /></>)
               : inMarks ? <HighlightsPage store={store} state={state} current={openId} onOpen={(a, h) => void openHighlight(a, h)} onBack={() => setSub(null)} />
               : inTeam && team ? <TeamPage store={store} team={team} current={openShared?.id ?? null} onOpen={openTeam} onBack={() => setSub(null)} />
               : tab === "saved" ? <><TeamLink team={team} onOpen={() => toSub("team")} /><HighlightsLink marked={state.marked} onOpen={() => toSub("marks")} /><SavedTab store={store} state={state} reading={reading} onOpen={openPage} /></>

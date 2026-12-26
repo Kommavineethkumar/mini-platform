@@ -123,7 +123,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
         </div>
         {note && <p class="muted">{note}</p>}
         {how === "one"
-          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} onReview={onReview} />
+          ? <OneByOne d={d} now={() => draft.current} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} keepIn={mayKeepPage ? ways.place : undefined} cards={cards} there={there} refresh={refresh} onReview={onReview} />
           : <PasteList d={d} set={set} cards={cards} busy={busy} ask={ask && { ...ask, fronts: (fronts, back) => { setError(""); return ask.fronts(fronts, back).catch((e) => { setError(words(e)); throw e; }); } }} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
@@ -147,8 +147,8 @@ function useCards(deck: string, stamp: number, wanted: boolean): CardRow[] {
   return read.deck === deck ? read.cards : NONE;
 }
 
-function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, refresh, onReview }: {
-  d: Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
+function OneByOne({ d, now, set, form, first, busy, add, ask, keepIn, cards, there, refresh, onReview }: {
+  d: Draft; /** What is in the boxes at this moment. */ now: () => Draft; set: SetDraft; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
   add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: Ask; /** Where the page a text is from can be kept for others. */ keepIn?: string; cards: CardRow[]; there: There; refresh: () => Promise<void>; onReview?: () => void;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
@@ -191,7 +191,14 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
     asking.current = false;
   }
   async function undo(card: JustAdded) {
-    try { await takeBack(card.undo); setAdded(""); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
+    try {
+      await takeBack(card.undo);
+      setAdded("");
+      // As a rule it is taken out to put something right, so its words are back in the boxes, unless another card is being written there.
+      const { front, back } = now(), free = !front.trim() && !back.trim();
+      if (free) { set({ front: card.front, back: card.back }); setTurn((n) => n + 1); }
+      setSaid(free ? "Card taken back out. Its words are in the boxes, to change them." : "Card taken back out.");
+    } catch (e) { setSaid(words(e)); }
     setRecent((list) => list.filter((c) => c !== card));
     setCount((n) => Math.max(0, n - (card.undo[0] ? (card.undo[0].input.cards as unknown[]).length : 0)));
     await refresh();
@@ -244,7 +251,10 @@ const Lines = ({ title, ask, rows }: { title: string; ask?: boolean; rows: reado
 function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const wanted = d.list.trim() !== "";
-  const list: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
+  /** The list has the answer first. */
+  const [swapped, setSwapped] = useState(false);
+  const read: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
+  const list: List = useMemo(() => (swapped ? { ...read, rows: read.rows.map((r) => ({ ...r, front: r.back, back: r.front })) } : read), [read, swapped]);
   // While a long list is being added it comes to the deck in parts, and those are not cards that were there before.
   const held = useRef(now);
   if (!busy) held.current = now;
@@ -286,6 +296,7 @@ function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Dra
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"
             options={[{ value: "auto", label: list.mark && mark === "auto" ? `Found by itself: ${MARK_WORDS[list.mark]}` : "Find it by itself" }, ...list.marks.map((m) => ({ value: m, label: `At ${MARK_WORDS[m]}` }))]} />}
           <BothWays on={d.both} set={set} />
+          {list.rows.length > 0 && !d.both && <Checkbox checked={swapped} onChange={setSwapped} label="Swap front and back" sub="For a list that has the answer first." />}
           {twins.size > 0 && <Checkbox checked={without} onChange={setWithout} label={twins.size === 1 ? "Leave out the card that is there with another answer" : `Leave out the ${twins.size} cards that are there with another answer`} sub={`${twins.size === 1 ? "It is" : "They are"} marked below, with the answer that the deck has.`} />}
           <p role="status">{counts}</p>
           <Lines title="Without an answer" ask rows={halves} />
@@ -305,7 +316,7 @@ function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Dra
           <div class="do sticky">
             {(plan.add.length > 0 || !halves.length) && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(lines, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>}
             {ask && halves.length > 0 && <BusyButton kind={plan.add.length ? undefined : "primary"} busy={asking} busyLabel="Asking…" onClick={leave}>{`Ask ${ask.place} for ${counted(halves.length, "answer")}`}</BusyButton>}
-            <Button onClick={() => set({ list: "" })}>Clear list</Button>
+            <Button onClick={() => { set({ list: "" }); setSwapped(false); }}>Clear list</Button>
           </div>
         </>
       )}

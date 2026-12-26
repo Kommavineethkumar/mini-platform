@@ -12,7 +12,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { byHello, cut, fold, matches, wordsOf, type Gift, type Note, type Owed, type PersonRow, type Promised, type Talk } from "./core";
 import { writeTable } from "./csv";
-import { dateText } from "./days";
+import { dateText, everyText } from "./days";
 import { DeletedDialog } from "./DeletedDialog";
 import { FirstPeople, focusNames } from "./FirstPeople";
 import { GiftDialog, NoteDialog, PlanDialog, PromiseDialog, SaidDialog, TalkDialog } from "./FormDialog";
@@ -41,7 +41,7 @@ const STEP_CHARS = 500_000;
 const NONE: readonly string[] = [];
 
 type Entry = { talk: Talk } | { note: Note } | { gift: Gift } | { promise: Promised | null };
-type Open = { kind: "add"; name?: string } | { kind: "edit"; person: PersonOut; birthday?: true } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: Entry } | { kind: "plan"; row: PersonRow } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "deleted" };
+type Open = { kind: "add"; name?: string; group?: string } | { kind: "edit"; person: PersonOut; birthday?: true } | { kind: "another-day"; row: PersonRow } | { kind: "said"; row: PersonRow } | { kind: "entry"; row: PersonRow; entry: Entry } | { kind: "plan"; row: PersonRow } | { kind: "import"; brought?: BroughtFile[] } | { kind: "remind" } | { kind: "deleted" };
 
 const personOf = (params: unknown): string | null => {
   const id = (params as { person?: unknown } | null | undefined)?.person;
@@ -265,7 +265,7 @@ export function App() {
   useEffect(() => { void readUnsent(); }, []);
   const names = useMemo(() => people.map((p) => p.name), [people]);
   const dialogs = dialog && (
-    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person, toBirthday: dialog.birthday } : { start: dialog.name })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
+    dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person, toBirthday: dialog.birthday } : { start: dialog.name, group: dialog.group })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
     : dialog.kind === "another-day" ? <TalkDialog form={`talk ${dialog.row.id}`} name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "said" ? <SaidDialog form={`said ${dialog.row.id}`} name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
@@ -276,6 +276,14 @@ export function App() {
   );
   const pick = (run: () => void) => () => { setMore(null); run(); };
   const on = { openId: wide ? openId : null, held, onOpen: setOpenId, onTalked: talked, onMenu: setMenu };
+  const wish = { rowOf: (id: string) => people.find((p) => p.id === id), onTalked: talked };
+  /** From the search box on into the list, and back up to it. */
+  const intoList = (e: KeyboardEvent) => { if (e.key !== "ArrowDown" || !(e.target instanceof HTMLInputElement)) return; const row = lists.current?.querySelector<HTMLElement>('li button[data-col="open"], li [data-col="open"] button'); if (row) { e.preventDefault(); row.focus(); } };
+  const inList = (e: KeyboardEvent) => {
+    const at = (e.target as HTMLElement).closest("li"), box = all.current?.querySelector<HTMLElement>(".kt-filters input");
+    if (e.key === "ArrowUp" && box && at && at === lists.current?.querySelector("li") && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); box.focus(); } else moveRows(e);
+  };
+  const openFirst = () => { const first = found[0]; if (words.length && first) { along.current = true; setOpenId(first.id); } };
   const searching = words.length > 0, chips = allCircles ? circles : circles.filter((c, i) => i < CIRCLES_SHOWN || c.name === here);
 
   return (
@@ -294,11 +302,12 @@ export function App() {
           ) : <>
             <header class="kt-head">
               <p class="kt-sum mini-home-figure">{home.summary}</p>
-              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add person</Button>
+              <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add", group: here })}>Add person</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </header>
-            {(people.length >= SEARCH_FROM || query || circles.length > 1) && <div class="kt-filters">
-              {(people.length >= SEARCH_FROM || query) && <SearchField label="Search people and notes" value={query} onInput={setQuery} />}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
+            {(people.length >= SEARCH_FROM || query || circles.length > 1) && <div class="kt-filters" onKeyDown={intoList}>
+              {(people.length >= SEARCH_FROM || query) && <SearchField label="Search people and notes" value={query} onInput={setQuery} onEnter={openFirst} />}
               {circles.length > 1 && <ChipGroup label="Show one group">
                 {chips.map((c) => <Chip key={c.name} pressed={c.name === here} onClick={() => setCircle(c.name === here ? "" : c.name)}>{c.name}</Chip>)}
                 {chips.length < circles.length && <Chip onClick={() => setAllCircles(true)}>{`${circles.length - chips.length} more`}</Chip>}
@@ -307,10 +316,10 @@ export function App() {
             {/* Nobody found is said by the panel below. */}
             <p class="sr-only" role="status">{(searching || here) && found.length > 0 ? `${peopleWord(found.length)} found` : ""}</p>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
-            <div ref={lists} class="kt-groups" onKeyDown={moveRows}>
-              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody${here ? ` in ${here}` : ""} fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} secondary={searching ? { label: `Add “${cut(query.trim(), 30)}”`, icon: "plus", haspopup: "dialog", onClick: () => setDialog({ kind: "add", name: query.trim() }) } : undefined} /> : <>
-                {!searching && coming.length > 0 && <ComingList coming={coming} today={today} openId={on.openId} onOpen={setOpenId} />}
-                {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} />}
+            <div ref={lists} class="kt-groups" onKeyDown={inList}>
+              {found.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={`Nobody${here ? ` in ${here}` : ""} fits “${query.trim()}”`} action={{ label: "Show everyone", onClick: () => { setQuery(""); setCircle(""); } }} secondary={searching ? { label: `Add “${cut(query.trim(), 30)}”`, icon: "plus", haspopup: "dialog", onClick: () => setDialog({ kind: "add", name: query.trim(), group: here }) } : undefined} /> : <>
+                {!searching && coming.length > 0 && <ComingList coming={coming} today={today} openId={on.openId} onOpen={setOpenId} {...wish} />}
+                {!searching && passed.length > 0 && <PassedList passed={passed} openId={on.openId} onOpen={setOpenId} {...wish} />}
                 {!searching && promises.length > 0 && <PromiseList promises={promises} openId={on.openId} onOpen={setOpenId} onDone={done} />}
                 {!searching && hello.length > 0 && <HelloList people={hello} {...on} />}
                 <EveryoneList people={found} found={quotes} above={!searching && hello.length > 0} title={searching ? "Found" : here || "Everyone"} resetKey={`${query}|${here}`} {...on} />
@@ -326,7 +335,7 @@ export function App() {
         </aside>
       )}
       {!wide && open && <Sheet title={open.name} width={420} scrim onClose={close}>{page}</Sheet>}
-      {menu && <PersonMenu at={menu} plans={plans} onAsk={ask} onClose={() => setMenu(null)} />}
+      {menu && <PersonMenu at={menu} plans={plans} onAsk={ask} onEvery={(row, every) => void attempt(() => change(every === "none" ? `No set time for ${row.name}` : `Talk to ${row.name} ${everyText(every)}`, () => keep.call("keepintouch.person.update.v1", { id: row.id, every })))} onClose={() => setMenu(null)} />}
       {more && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="upload" onClick={pick(() => setDialog({ kind: "import" }))}>Import contacts…</MenuItem>
         <MenuItem icon="bell" check={reminder.on} onClick={pick(() => setDialog({ kind: "remind" }))}>Remind me in the morning</MenuItem>

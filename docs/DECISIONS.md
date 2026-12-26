@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-26: App styles and the vibe check (see [builder-styles.md](design/builder-styles.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D175 | How built apps look, and who looks before they are shared | (Builder's call; the owner asked for a standard look, styles a workspace sets, and a vibe check by the maker, an admin or a bot.) (1) Styles are Builder's settings of the organisation, workspace or project, not recipes: a recipe runs steps, a style runs nothing. (2) Every new app starts in Mini standard or the place's own style, and the person's words win over it. (3) A place asks for nothing, the maker's look, an admin's, or a bot's; the strictest level counts, and the Portal holds the share, not a window. (4) A check never says no by itself: it is clear, or a person looks. What was not read is never clear. An admin can turn that round with "Only apps that pass can be shared", which holds for admins too. (5) A bot never lets in new access. (6) Builder, and the Agent when it is asked, may put right what a check finds. That is a new version in Builder and nothing more, so D31 stands: no agent shares or publishes. | `crates/mini-portal/src/service/vibe.rs`, `crates/mini-host/src/vibe.rs`, `apps/builder/src/core/vibe/`. A chosen bot is the admin's own and runs on their computer. |
+
 ## 2026-12-24: Rules a person writes for the agent (see `docs/PARITY.md`, Configurable hooks)
 
 | # | Topic | Decision | Consequence |

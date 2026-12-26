@@ -156,7 +156,7 @@ import { PickMark, PicksFoot, PicksStrip, keepField, usePicks } from "./palette/
 import type { Place, PlaceHost } from "./picker/Place";
 import { lateParts, loadLateParts } from "./palette/late";
 import { liftNamed, understoodFirst } from "./picker/named";
-import { appSearches, splitThings, useAppThings } from "./picker/appThings";
+import { appSearches, splitThings, thingsInstead, useAppThings } from "./picker/appThings";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingChanges, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
@@ -1181,12 +1181,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // ranked, so a word like "related" stays inside the menu budget (roomsCommands.ts `kinOneRowsCapped`); as before with it off.
     const mine = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action" && i.kind !== "launch") : pool, q, scope, calm ? CALM_EACH : 6, usage);
     // Read together: a row by name anywhere silences mere mentions and guesses at a slip (state/calmRows.ts).
-    const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || !!things.rows.length);
+    const { lists: [standardRows = [], rankedExtra = [], teamFound = []], found: crossFound, instead: calmInstead } = calmRows([mine, rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3), team ? rankTeam(team, query) : []], query, shownCross, !!calc || !!linkHits.length || !!quick.length || lead.any || (!!things.rows.length && !thingsInstead(things.rows)));
+    // An app's things that were found but for a slip are for when nothing else was found.
+    const thingsNear = thingsInstead(things.rows), thingsHere = thingsNear && !calmInstead && (crossFound.length || standardRows.length || rankedExtra.length || teamFound.length) ? [] : things.rows, instead = calmInstead ?? (thingsHere.length ? thingsNear : undefined);
     // One row for each of the team's items: a pinned one and one called by its alias have theirs, and what an app or the shelf's
     // own command found of the same item stands behind it.
     const theirs = team ? teamRows(team, teamFound, Date.now(), (i) => { const row = shelfRowOf(i); return alias?.item.id === row || pinned.some((p) => p.id === row); }) : [];
     const ownWord = hitOfRow(alias?.item);
-    const said = currentRecipes(things.rows, query); // recipes by typing them (palette/recipeRows.ts)
+    const said = currentRecipes(thingsHere, query); // recipes by typing them (palette/recipeRows.ts)
     const { rows: teamShown, hits: crossShown } = foldFound(theirs, crossFound, crossItems);
     const standard = kinOneRowsCapped(withoutShelfRows(standardRows, teamShown));
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutSaid(crossShown, said)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];

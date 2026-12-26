@@ -31,6 +31,7 @@ const P = await import("./pages");
 const B = await import("./sidebar");
 const T = await import("./thumbs");
 const I = await import("./icons");
+const TI = await import("./tabIcons");
 const CL = await import("./closedTabsLab");
 const TA = await import("./tabActions");
 
@@ -125,6 +126,24 @@ describe("publishing tabs as shell.sidebar entries", () => {
     I.movingIcons.value = { "a.example": "data:image/gif;base64,BBBB" };
     await B.publishNow();
     expect(sidebarCalls().at(-1)).toMatchObject({ op: "upsert", args: { entries: [{ id: "a", icon: "data:image/png;base64,AAAA", iconMotion: "data:image/gif;base64,BBBB" }] } });
+  });
+
+  it("shows the icon a page changed to on its tab alone, in place of the site's moving one", async () => {
+    await open("a");
+    const site = "data:image/png;base64,AAAA", count = "data:image/png;base64,CCCC";
+    I.siteIcons.value = { "a.example": site };
+    I.movingIcons.value = { "a.example": "data:image/gif;base64,BBBB" };
+    P.pages.value = { ...P.pages.value, a: { ...P.pages.value.a, loading: false, wvId: "wv-a" } };
+    await B.publishNow();
+    TI.tabIcons.value = { a: { host: "a.example", icon: count } };
+    try {
+      await B.publishNow();
+      const [entry] = (sidebarCalls().at(-1)?.args.entries ?? []) as { id: string; icon?: string; iconMotion?: string }[];
+      expect([entry?.id, entry?.icon, entry?.iconMotion]).toEqual(["a", count, undefined]);
+      expect(I.siteIcons.value).toEqual({ "a.example": site });
+    } finally { TI.tabIcons.value = {}; }
+    await B.publishNow();
+    expect(sidebarCalls().at(-1)).toMatchObject({ op: "upsert", args: { entries: [{ id: "a", icon: site, iconMotion: "data:image/gif;base64,BBBB" }] } });
   });
 
   it("publishes a pinned tab's page colour, and one change when the colour arrives later", async () => {

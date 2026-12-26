@@ -218,6 +218,16 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("puts a row in once more, right under the one it was made from, and Undo takes it out", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Duplicate row"); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Dal Asha", "Rice ", "Cake Vic"]);
+    expect(host.did.at(-1)?.words).toBe("added 1 row");
+    await key("z", grid(), { ctrlKey: true }); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic"]);
+  });
+
   it("leaves a row that a teammate brings back, or types in, just as Undo is pressed", async () => {
     lunch(); await mount(); await open();
     await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
