@@ -25,6 +25,7 @@ import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
 import { movingIcons, siteIcons } from "./icons";
+import { tabIcons } from "./tabIcons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, mutateBookmarks, refreshTabs, settings, tabs, uid } from "./state";
@@ -125,13 +126,13 @@ const pinAccents = computed((): Readonly<Record<string, string>> => {
  */
 function entryOwners(now: number) {
   const me = viewInstance();
-  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, sharing: false, asking: undefined };
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string; icon?: string }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, sharing: false, asking: undefined, icon: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
     if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
-    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), sharing: sharing.value.has(id), asking: askingLines.value[id] };
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), sharing: sharing.value.has(id), asking: askingLines.value[id], icon: tabIcons.value[id]?.icon };
   }
   return out;
 }
@@ -191,6 +192,13 @@ export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
 };
 
+/** The moving icon of the tab in front: its site's, or, while its page shows another icon, that one's if it moves. */
+const frontMoving = (owner: { icon?: string } | undefined): Readonly<Record<string, string>> => {
+  if (!owner?.icon) return movingIcons.value;
+  const now = tabIcons.value[activeTab.value?.id ?? ""];
+  return now?.motion ? { [now.host]: now.motion } : {};
+};
+
 const liveEntries = (now: number): SidebarEntry[] => {
   const pageMap = pages.value;
   let loading: Set<string> | undefined;
@@ -200,16 +208,17 @@ const liveEntries = (now: number): SidebarEntry[] => {
       loading.add(id);
     }
   }
+  const held = entryOwners(now);
   return buildEntries(tabs.value, {
     now,
     activeId: activeTab.value?.id ?? null,
-    owners: entryOwners(now),
+    owners: held,
     loading,
     audible: audible.value,
     media: mediaStates(pageMap, tabs.value.tabs, audible.value, mediaPaused.value),
     sharing: sharing.value,
     icons: siteIcons.value,
-    moving: movingIcons.value,
+    moving: frontMoving(held[activeTab.value?.id ?? ""]),
     thumbs: thumbs.value,
     accents: pinAccents.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
@@ -283,7 +292,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, movingIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, movingIcons.value, tabIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.

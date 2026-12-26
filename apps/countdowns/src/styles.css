@@ -38,5 +38,8 @@ body { margin: 0; overflow: hidden; }
 .cd-checks { display: flex; flex-direction: column; gap: var(--sp-25); }
 .cd-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .cd-label { color: var(--muted); font-size: var(--fs-sm); }
+.cd-pasted { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cd-pasted .cd-reads { margin-top: 0; }
+.cd-clear { padding: var(--sp-3) var(--sp-2) 0; }
 .cd-dot { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--peer, var(--muted)); }
 .cd-foot-start { margin-inline-end: auto; }

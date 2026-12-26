@@ -67,6 +67,30 @@ describe("what is new", () => {
     expect(fresh(range(30, 21), range(10, 1))).toHaveLength(3);
     expect(fresh(range(60, 21), range(20, 1), { page: false })).toHaveLength(40);
   });
+  it("may go on behind the end of the list, unless the list goes back to what was known", () => {
+    const gap = (now: ParsedPost[], was: ParsedPost[], o: { page?: boolean; first?: number; okAt?: number } = {}) => newPosts(now, knownOf(was), { page: true, okAt: NOW, ...o }).gap;
+    const day = (n: number) => ({ at: NOW + (n - 10) * DAY });
+    expect(gap(range(30, 21), range(10, 1))).toBe(true);
+    expect(gap(range(18, 9), range(10, 1))).toBe(false);
+    expect(gap(range(10, 1), range(10, 1))).toBe(false);
+    expect(gap([post("p11")], [post("p10")])).toBe(false); // a page of one post says nothing of others
+    // Held at the top, or last by its date: that one is known, and the rest still goes on.
+    expect(gap([post("held"), ...range(30, 21)], [post("held"), ...range(10, 1)])).toBe(true);
+    expect(gap([...range(30, 21, day), post("held", day(-90))], [...range(10, 1, day), post("held", day(-90))])).toBe(true);
+    // A page that grows at its foot has all it had.
+    expect(gap(range(1, 9), range(1, 3))).toBe(false);
+    // Another list, but of old posts; and a site that gave all its posts new addresses.
+    expect(gap([...range(30, 27, day), ...range(60, 55, (n) => ({ at: NOW - n * DAY }))], range(10, 1, day), { page: false })).toBe(false);
+    expect(gap(range(8, 1).map((p) => ({ ...p, id: `x${p.id}`, url: `https://new.example/${p.id}` })), range(8, 1))).toBe(false);
+  });
+  it("counts all without a date once the list behind the first page is the one that was known", () => {
+    const now = range(35, 1);
+    const { fresh, known, gap } = newPosts([...now.slice(0, 30)], knownOf(range(10, 1)), { page: true, okAt: NOW, first: 10 });
+    expect([fresh.length, gap]).toEqual([25, false]);
+    // The next look compares with the first page only.
+    expect(known.filter((k) => k.on).map((k) => k.id)).toEqual(now.slice(0, 10).map((p) => p.id));
+    expect(newPosts(range(36, 27), known, { page: true, okAt: NOW }).fresh.map((p) => p.id)).toEqual(["p36"]);
+  });
   it("goes by the id alone where every post has the same address", () => {
     const show = (n: number) => post(`e${n}`, { url: "https://show.example/" });
     expect(fresh([show(3), show(2), show(1)], [show(2), show(1)], { page: false })).toEqual(["e3"]);
@@ -86,6 +110,7 @@ describe("the words", () => {
     expect(foundWords(found, "")).toBe("3 new posts, the newest “Winter \"hours\"”");
     expect(foundWords({ n: 1, list: found.list.slice(0, 1) }, "new jobs")).toBe("New job: “Winter \"hours\"”");
     expect(newWords({ n: 2 }, "when there is a new episode")).toBe("2 new episodes");
+    expect(foundWords({ ...found, n: 40, more: true }, "new jobs")).toBe("40 or more new jobs, the newest “Winter \"hours\"”");
     expect(found.list[2]).toEqual({ title: "Post a" }); // an address on the person's own network is not kept
   });
   it("add up, and open at the one post or at the list", () => {
@@ -93,6 +118,8 @@ describe("the words", () => {
     const one = { n: 1, list: [{ title: "D", url: "https://blog.example/d" }] };
     expect(together([found, one])).toMatchObject({ n: 4, list: [{ title: "D" }, { title: "Winter “hours”" }, {}, {}] });
     expect(opensAt(one, { url: "https://blog.example/" })).toEqual({ url: "https://blog.example/d" });
+    expect(together([{ ...found, more: true }, one])?.more).toBe(true);
+    expect(opensAt({ ...one, more: true }, { url: "https://blog.example/" })).toEqual({ url: "https://blog.example/", quote: "D" });
     expect(opensAt(found, { url: "https://blog.example/feed", posts: { home: "https://blog.example/" } })).toEqual({ url: "https://blog.example/", quote: "Winter “hours”" });
   });
   it("are understood in the ways people say them", () => {

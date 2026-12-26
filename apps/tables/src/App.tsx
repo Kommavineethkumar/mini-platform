@@ -18,7 +18,7 @@ import { readGiven } from "./made";
 import { useAnswerRoom, useSwapped } from "./motion";
 import { boardPath, useOnBoards } from "./onBoards";
 import { FollowLine, MOMENT, useFollowed } from "./Followed";
-import { ColumnMenu, Grid, pasted, RowMenu, usesOf } from "./parts";
+import { ColumnMenu, Grid, type GridRowsMore, pasted, RowMenu, usesOf } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useSaveFolder } from "./SaveFolder";
@@ -33,6 +33,8 @@ import { TidyPanel } from "./Tidy";
 import { told } from "./told";
 import { roomWords, useTeam } from "./useTeamRoom";
 import { useTeamTables } from "./useTeamTables";
+import { TABLE } from "./views/look";
+import { viewOf } from "./views/registry";
 import { AddMenu, WorkDialog } from "./Working";
 import { count, type Way } from "./words";
 
@@ -79,7 +81,7 @@ export function App() {
   /** The table that is being given a name and a place, and the box to paste one into. */
   const [naming, setNaming] = useState<OpenFile | null>(null);
   const [pasting, setPasting] = useState(false);
-  const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; key: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; more: GridRowsMore; key: number } | null>(null);
   /** "Tidy up" is open, and which column it begins with. */
   const [tidying, setTidying] = useState<{ at?: number } | null>(null);
   /** A second table is being chosen, or stands beside this one (Bring.tsx). */
@@ -110,6 +112,8 @@ export function App() {
   // "Show them" looks for the moment of the last change. Once there is a later one, those words would only hide rows.
   // Never while the person is in a cell: the rows would move under their hands.
   useEffect(() => { if (followed && view && !document.activeElement?.matches("[data-cell]") && MOMENT.test(view.words) && view.words !== followed.link.changedAt) { setFinding(false); desk.setWords(""); } }, [file?.id, ready, followed?.link.changedAt]);
+  /** Another way to see it than the table, when one was chosen. */
+  const seen = view ? viewOf(view.look.kind) : undefined;
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
   useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); setSharing(false); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
@@ -136,9 +140,12 @@ export function App() {
     return true;
   };
   const go = (at: { row: number; col: number } | null) => { if (at) requestAnimationFrame(() => grid.current?.reveal(at.row, at.col)); };
+  /** Back to the table from another view of it, before a row or a column is shown there. */
+  const toTable = () => desk.setLook(TABLE);
   /** One row of an answer, in the table. A narrow view shows one at a time, so there the rows take the answer's place first. */
   const goRow = (row: number, col?: number) => {
     const narrow = window.innerWidth <= NARROW;
+    toTable();
     if (narrow && desk.view()?.chosen === null) desk.choose("all");
     // With room for two or three columns, which row it is matters more than the figure that was in the list already.
     requestAnimationFrame(() => { grid.current?.reveal(row, narrow ? 0 : col); grid.current?.focus(); });
@@ -174,8 +181,9 @@ export function App() {
   const given = async (data: unknown) => { setFinding(false); try { await desk.make(readGiven(data, Date.now())); } catch (e) { problem(e); } };
   /** The example with its first question asked, so there is an answer to look at right away. */
   const tryExample = async () => { setFinding(false); try { await desk.make(exampleTable(new Date())); if (!desk.view()?.asked) await asker.ask(EXAMPLE_QUESTION); } catch (e) { problem(e); } };
-  const addColumn = async () => { const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
+  const addColumn = async () => { toTable(); const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
   const insertRow = async (row: number, below: boolean) => { const r = await desk.insertRow(row, below); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
+  const duplicateRows = async (rows: number[]) => { const r = await desk.duplicateRows(rows); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
   const join = (id: string) => { setFinding(false); placeOf(workspaceNow()).desk.show(null); setJoined({ id, ws: workspaceNow() }); };
   const copyTeam = async (from: ReturnType<typeof copyOf>) => {
     try { const f = await desk.make(from); copyOfTeam.current = f; setNaming(f); } catch (e) { problem(e); }
@@ -371,23 +379,24 @@ export function App() {
                   <div ref={gathered} class="rows-room"><RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} /></div>
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
-                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid} rowLink={fileOf} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
+                      : seen ? <seen.View key={seen.id} desk={desk} file={file} view={view} set={view.look.sets[seen.id] ?? {}} onSet={(change) => desk.setChoices(seen.id, change)} canType={desk.canType(file)} onRow={goRow} />
+                      : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} which={JSON.stringify([view.words, view.only, view.chosen])} words={view.words.trim() || undefined} lit={lit} gridRef={grid} rowLink={fileOf} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
                         place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
-                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: (anchor: HTMLElement) => setAdding(anchor), onRows: (rows: number[], row: number, at: { x: number; y: number }) => setRowMenu({ rows, row, at, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
+                        {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: (anchor: HTMLElement) => setAdding(anchor), onRows: (rows: number[], row: number, at: { x: number; y: number }, more: GridRowsMore) => setRowMenu({ rows, row, at, more, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
                   </div>
                 </div>
                 {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }}
                   {...(desk.canType(file) ? { onRename: () => { const c = heading.column; requestAnimationFrame(() => grid.current?.name(c)); }, ...(view.shown.columns.length > 1 ? { onRemove: () => void desk.removeColumn(heading.column) } : {}), ...(canWork(view.shown.columns[heading.column]) ? { onWork: () => { const c = heading.column; setWorking(view.shown.columns[c]?.work ? { at: c } : { about: c }); } } : {}) } : {})} onClose={() => setHeading(null)} />}
                 {adding && <AddMenu anchor={adding} onEmpty={() => void addColumn()} onWork={() => setWorking({})} onClose={() => setAdding(null)} />}
                 {working && <WorkDialog desk={desk} file={file} view={view} {...working} onDone={(c) => requestAnimationFrame(() => { grid.current?.reveal(desk.view()?.rows[0] ?? 0, c); grid.current?.focus(); })} onClose={() => setWorking(null)} />}
-                {rowMenu && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void insertRow(rowMenu.row, below)} onRemove={() => void desk.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
+                {rowMenu && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void insertRow(rowMenu.row, below)} onDuplicate={() => void duplicateRows(rowMenu.rows)} {...rowMenu.more} onRemove={() => void desk.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
               </>}
       </main>
       {ready && view && <span class="sr-only" role="status">{view.rows.length !== view.shown.rows ? `${view.rows.length.toLocaleString("en-US")} of ${count(view.shown.rows, "row")}` : count(view.shown.rows, "row")}</span>}
-      {tidying && ready && view && file && <TidyPanel key={`${file.id}\n${file.sheet}\n${tidying.at}`} desk={desk} file={file} view={view} at={tidying.at} onRow={(row, col) => { desk.bring(row); if (window.innerWidth <= NARROW) setTidying(null); go({ row, col }); }} onLeft={() => paint(0)} onClose={() => setTidying(null)} />}
+      {tidying && ready && view && file && <TidyPanel key={`${file.id}\n${file.sheet}\n${tidying.at}`} desk={desk} file={file} view={view} at={tidying.at} onRow={(row, col) => { desk.bring(row); toTable(); if (window.innerWidth <= NARROW) setTidying(null); go({ row, col }); }} onLeft={() => paint(0)} onClose={() => setTidying(null)} />}
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
-      {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => requestAnimationFrame(() => grid.current?.show(c))} />}
+      {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => { toTable(); requestAnimationFrame(() => grid.current?.show(c)); }} />}
       {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
       {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => { const f = copyOfTeam.current; copyOfTeam.current = null; setNaming(null); if (f && desk.files.includes(f)) { desk.close(f, { quiet: true, drop: true }); desk.show(null); } }} save={(name) => desk.saveMade(name, naming)} />}
       {sharing && ready && file && view && team && <ShareTable file={file} view={view} team={team} onClose={() => setSharing(false)} onDone={({ id, table }) => { told("shared it", { key: id, title: table.name }); mini.ui.toast(`Shared with ${team.place}`); join(id); }} />}

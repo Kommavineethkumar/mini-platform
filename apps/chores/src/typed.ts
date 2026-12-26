@@ -79,6 +79,16 @@ export function readLine(text: string, today: string): ReadChore | null {
   };
 }
 
+/** What a name says beside the name itself, for the form: "Water the plants every 3 days, last done Monday". Null when it is only a name. */
+export function saidIn(text: string, today: string): { name: string; every?: number; unit?: Unit; lastDone?: string } | null {
+  const read = readLine(text, today);
+  if (!read || read.name === capital(oneLine(text).replace(/[\s,;:.–-]+$/u, "").slice(0, NAME_MAX).trim())) return null;
+  // The rhythm it falls back to was not said: read without the words about the last time, nothing but the name is left.
+  const before = read.lastDone ? oneLine(text).replace(LAST, "") : text, said = capital(oneLine(before).replace(/[\s,;:.–-]+$/u, "")) !== read.name;
+  const [n, unit] = read.rhythm.split(" ");
+  return { name: read.name, ...(said ? { every: Number(n), unit: unit as Unit } : {}), ...(read.lastDone ? { lastDone: read.lastDone } : {}) };
+}
+
 /** What the chore will say in the list: "Every 3 days · last done 21 Dec · due today". Empty when it cannot be one. */
 export function saysOf(c: ReadChore, today: string): string {
   try {

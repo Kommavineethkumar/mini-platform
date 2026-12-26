@@ -135,7 +135,7 @@ export interface EntryEnv {
   accents?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
-  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string }>;
+  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; sharing?: boolean; asking?: string; /** The icon its page shows now, when it is not the site's own. */ icon?: string }>;
   /**
    * Labs, Ask from where it asked: tab id -> "news.example is asking to use your camera" for a tab whose permission card waits for
    * the person (core/askPulse.ts). The holder's owner entry says it for a page held in another view.
@@ -394,7 +394,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
       e.url = cut(trimmed, 2000);
     }
     const host = hostOf(t.url);
-    const real = host ? env.icons?.[host] : undefined;
+    const real = t.sleeping || !validIcon(owner?.icon) ? (host ? env.icons?.[host] : undefined) : owner.icon;
     e.icon = validIcon(real) ? real : fallbackIcon(t.url, { title: t.title });
   }
   if (t.private) e.icon = fallbackIcon(t.url, { private: true });
@@ -468,6 +468,7 @@ interface CachedTabEntry {
   mute: TabMuteStatus | undefined;
   ownerInstance: string | undefined;
   ownerEngine: string | undefined;
+  ownerIcon: string | undefined;
   group: Group | undefined;
   groupsRef: readonly Group[];
   parent: string | undefined;
@@ -583,6 +584,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const owner = h.owners ? h.owners[tid] : undefined;
   const ownerInstance = owner?.instance;
   const ownerEngine = owner?.engine;
+  const ownerIcon = owner?.icon;
   const mute = h.mute ? h.mute[tid] : undefined;
   const active = h.activeId === tid && !t.snoozedUntil;
   const isStateActive = tid === h.stateActiveId;
@@ -631,6 +633,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.mute === mute &&
     prev.ownerInstance === ownerInstance &&
     prev.ownerEngine === ownerEngine &&
+    prev.ownerIcon === ownerIcon &&
     prev.group === g &&
     prev.groupsRef === h.groupsRef &&
     prev.parent === parent &&
@@ -662,7 +665,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const copyRows: CopyLinkRows = { all: copyAll, group: copyGroup };
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
-    index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine,
+    index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine, ownerIcon,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,

@@ -1,7 +1,7 @@
 // The plan, a part for each day. A trip that is on opens at today: the days before it are folded away above.
 import { Button, Disclosure, IconButton, ListRow, MenuItem, MenuSep, Pill, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { plural } from "./core";
+import { parsePlanLine, plural } from "./core";
 import { addDays, dateText, dayName, dayTitle } from "./days";
 import { DatesPart } from "./DatesPart";
 import { ToSchedule } from "./dialogs";
@@ -17,6 +17,8 @@ import { TodoPart } from "./TodoPart";
 import type { TripOut } from "./worker";
 
 const MENU = 260;
+/** How a typed line is taken: the time apart from the words. Nothing while it has none, or is too long to be read. */
+const readPlan = (typed: string): string => { if (!typed.trim()) return ""; try { const { time, text } = parsePlanLine(typed); return time ? `${time}, ${text}` : ""; } catch { return ""; } };
 type Menu = { x: number; y: number; id: string; days: boolean };
 
 /** A stay stands on the plan twice, when it starts and when it ends; anything else keeps its name when it goes to another day. */
@@ -97,7 +99,7 @@ export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }:
     </ul>
   );
   const part = (d: Day) => (
-    <AddSection key={d.day} title={d.title} spoken={dayName(d.day)} add={`Add to ${dayName(d.day)}`} placeholder="09:30 train to Pisa" onAdd={fixed ? undefined : add(d.day)}
+    <AddSection key={d.day} title={d.title} spoken={dayName(d.day)} add={`Add to ${dayName(d.day)}`} placeholder="09:30 train to Pisa" reads={readPlan} keep={`${trip.id} ${d.day}`} onAdd={fixed ? undefined : add(d.day)}
       aside={d.today ? <Pill>Today</Pill> : <span class="tr-aside">Day {d.number}</span>}>{list(d.entries)}</AddSection>
   );
 
@@ -120,7 +122,7 @@ export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }:
           {list(outside, true)}
         </section>
       )}
-      <AddSection title="Ideas" aside={<span class="tr-aside">{trip.shared && !fixed && ideas.length > 0 ? "Star what you want to do" : "Without a day"}</span>} add="Add an idea" placeholder="A walk on the city walls" onAdd={fixed ? undefined : add()}>{list(ideas)}</AddSection>
+      <AddSection title="Ideas" aside={<span class="tr-aside">{trip.shared && !fixed && ideas.length > 0 ? "Star what you want to do" : "Without a day"}</span>} add="Add an idea" placeholder="A walk on the city walls" keep={`${trip.id} ideas`} onAdd={fixed ? undefined : add()}>{list(ideas)}</AddSection>
 
       {menu && at && (menu.days ? (
         <Popover x={menu.x} y={menu.y} width={MENU} label={`Move ${at.text} to`} onClose={() => setMenu(null)}>

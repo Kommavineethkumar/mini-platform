@@ -1,6 +1,6 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, LinkButton, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, itemsTotal, type LastSplit, lastSplit, personIn, type Place, shareRest } from "./costs";
 import { dayInWords } from "./days";
@@ -12,12 +12,14 @@ import { Reveal, useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
 import { useSaving } from "./useSaving";
-import { beyondWords, costSentence, questionWords } from "./words";
+import { beyondWords, called, costSentence, questionWords } from "./words";
 
 /** "items" is kept as exact amounts, with the items beside them. */
 type Way = Split | "items";
 const SPLIT_NAMES: { value: Way; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }, { value: "items", label: "Items" }];
 const SEVERAL = "";
+/** With this many people it is less work to pick a few than to take the others out. */
+const A_LOT = 4;
 export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})` }));
 const write = (amount: number, code: string): string => amount.toFixed(decimalsToShow(minorOf(amount, code), code));
 type Typed = Record<string, string>;
@@ -36,10 +38,10 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const typedOf = (list: readonly { person: string; amount: number }[]): Typed => Object.fromEntries(list.map((s) => [idOf(s.person) ?? "", write(s.amount, entry?.currency ?? home)]));
   const [what, setWhat] = useState(entry?.what ?? start?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : start?.amount ?? ""), [date, setDate] = useState(entry?.date ?? start?.date ?? desk.today);
   // A name that is not in the group, or could be two people, leaves the choice as it always starts.
-  const called = (name: string | undefined): string | undefined => { const p = name ? personIn(group.people, name) : ""; return typeof p === "string" ? undefined : p.id; };
+  const idCalled = (name: string | undefined): string | undefined => { const p = name ? personIn(group.people, name) : ""; return typeof p === "string" ? undefined : p.id; };
   /** Only when each of them is in the group: a split that leaves somebody out by mistake is worse than one to change. */
-  const startAmong = (): string[] => { const its = (start?.splitBetween ?? []).map(called); return its.length && its.every((id) => id !== undefined) ? (its as string[]) : group.people.map((p) => p.id); };
-  const startPayer = (): string => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : called(start?.paidBy) ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL;
+  const startAmong = (): string[] => { const its = (start?.splitBetween ?? []).map(idCalled); return its.length && its.every((id) => id !== undefined) ? (its as string[]) : group.people.map((p) => p.id); };
+  const startPayer = (): string => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : idCalled(start?.paidBy) ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL;
   const [payer, setPayer] = useState(startPayer);
   const [paid, setPaid] = useState<Typed>(() => (entry?.paid && entry.paid.length > 1 ? typedOf(entry.paid) : {}));
   const [split, setSplit] = useState<Way>(entry?.items ? "items" : entry?.split ?? "equally");
@@ -102,6 +104,9 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const typedAmount = costFrom({ what: "Cost", amount, currency, rate: 1 }, { ...group }, desk.today, { id: "", at: 0 });
   const whole = "ok" in typedAmount ? typedAmount.ok.amount : 0;
 
+  // Two of a group often write down the same dinner: it is said, and can still be added.
+  const twin = entry || !whole ? undefined : g.entries.find((e) => e.kind === "cost" && e.date === date && e.currency === currency && minorOf(e.amount, e.currency) === whole);
+
   function change(run: () => void): void { setProblem(null); run(); }
   async function save(): Promise<void> {
     const r = costFrom(fields, group, desk.today, { id: "", at: 0 });
@@ -158,6 +163,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
             hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : whole && /[.,'\s]/.test(amount.trim()) ? desk.say(whole, currency) : undefined} /></div>
           <div data-at="date"><DateField label="Day" value={date} onInput={(v) => change(() => setDate(v))} {...marks("date")} /></div>
         </div>
+        {twin && <p class="twin"><Icon name="info" size={14} /><span>{`${desk.say(whole, currency)} is written down for ${dayInWords(date, desk.today)} already: ${twin.what}${twin.paid?.length === 1 ? `, paid by ${called(personCalled(g, twin.paid[0]?.person))}` : ""}.`}</span></p>}
         <fieldset class="part-field" data-at="paid">
           <legend class="lbl">Paid by</legend>
           <ChipGroup>
@@ -208,6 +214,8 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
                 <Chip key={p.id} pressed={among.has(p.id)} onClick={() => change(() => setAmong(new Set(group.people.map((x) => x.id).filter((id) => (id === p.id ? !among.has(id) : among.has(id))))))}>{p.name}</Chip>
               ))}
               {among.size < group.people.length && <Button size="sm" kind="ghost" onClick={() => change(() => setAmong(new Set(group.people.map((p) => p.id))))}>Everyone</Button>}
+              {/* For one that only a few of many share: they are picked, and not all the others taken out one by one. */}
+              {among.size === group.people.length && among.size >= A_LOT && <Button size="sm" kind="ghost" onClick={() => change(() => setAmong(new Set()))}>Pick who</Button>}
             </ChipGroup>
           ) : (
             <div class="shares">

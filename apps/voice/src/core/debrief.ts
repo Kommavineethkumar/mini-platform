@@ -171,6 +171,19 @@ export function draftAgain(id: string, c: HandoffContent): Draft {
 
 const wordRe = (w: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu");
 
+/** In how many places of the draft a name stands: its title and its lines, or in the transcript alone. */
+export function countTerm(d: Draft, name: string): { draft: number; transcript: number } {
+  const a = name.trim();
+  if (!a) return { draft: 0, transcript: 0 };
+  const re = wordRe(a), count = (all: readonly string[]) => all.reduce((n, t) => n + (t.match(re)?.length ?? 0), 0);
+  return { draft: count([d.title, ...[...d.summary, ...d.questions, ...d.tasks].map((l) => l.text)]), transcript: count(d.excerpts.map((x) => x.text)) };
+}
+/** What "Replace everywhere" did, in words. */
+export function renamedSaid(n: { draft: number; transcript: number }, from: string, to: string): string {
+  if (!n.draft && !n.transcript) return `“${from}” is not in this draft, so nothing was changed. Check how it is written above.`;
+  return n.draft ? `“${from}” is now “${to}” in ${n.draft === 1 ? "1 place" : `${n.draft} places`}.` : `“${from}” is now “${to}” in the transcript. The lines above do not have it.`;
+}
+
 /** Fix a name that was heard wrong, everywhere it appears (transcript, summary, questions, task titles). Assignees are matched again afterwards. */
 export function renameTerm(d: Draft, from: string, to: string): Draft {
   const a = from.trim();

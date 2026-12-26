@@ -726,6 +726,8 @@ export interface ConversationSummary {
   bot?: boolean;
   mailOf?: string;
   workOf?: string;
+  /** The setup it works by (core/setups.ts), when that one says how to work. */
+  setup?: { id: string; name: string };
   botRole?: string;
   botMode?: Mode;
   botModel?: string;
@@ -1685,6 +1687,8 @@ export type HookOutput = { hookId?: string; decision?: PermissionDecision | "con
 /** What the loop needs from the object that pauses and steers it. Implemented in `control.ts`. */
 export interface RunControl {
   readonly paused: boolean;
+  /** Hold at the next checkpoint: the person asked to look before this part of the work (core/harness/run.ts). */
+  pause?(): void;
   readonly takenOver?: boolean;
   /** Look for pause, resume and stop requests made elsewhere (headless runs have no view to receive them). Called at each checkpoint. */
   poll?(): Promise<void>;

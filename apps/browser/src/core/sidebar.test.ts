@@ -69,6 +69,23 @@ describe("entries", () => {
     expect(motions("a")).toEqual([]);
   });
 
+  it("a tab whose page shows another icon carries that one, and a sleeping or private tab never", () => {
+    const icon = "data:image/png;base64,AAAA", count = "data:image/png;base64,CCCC", icons = { "a.example": icon, "b.example": icon };
+    let s = open(open(open(emptyTabs(), "a"), "b"), "p", { private: true });
+    const held = (id: string, now?: string) => ({ [id]: { instance: "me", ...(now ? { icon: now } : {}) } });
+    const built = (owners: Record<string, { instance: string; icon?: string }>) => buildEntries(s, { now: 1, activeId: "b", icons, owners });
+    const plain = built(held("a")), counting = built(held("a", count));
+    expect(counting.map((e) => [e.id, e.icon]).slice(0, 2)).toEqual([["a", count], ["b", icon]]);
+    // One row is sent when the count comes, one when it goes.
+    const sent = diffEntries(diffEntries(new Map(), plain).json, counting);
+    expect(sent.upsert.map((e) => e.id)).toEqual(["a"]);
+    expect(diffEntries(sent.json, built(held("a"))).upsert.map((e) => [e.id, e.icon])).toEqual([["a", icon]]);
+    expect(built(held("a", "https://a.example/icon.png"))[0]?.icon).toBe(icon); // only a small picture is taken
+    expect(built(held("p", count))[2]?.icon).not.toBe(count);
+    s = { ...s, tabs: s.tabs.map((t) => (t.id === "a" ? { ...t, sleeping: true } : t)) };
+    expect(built(held("a", count))[0]?.icon).toBe(icon);
+  });
+
   it("drops a parent that is gone and a self-parent, and never outgrows the host's 500", () => {
     let s = open(open(emptyTabs(), "a", { parentId: "ghost" }), "b", { parentId: "b" });
     expect(buildEntries(s, { now: 1 }).map((e) => e.parentId)).toEqual([undefined, undefined]);

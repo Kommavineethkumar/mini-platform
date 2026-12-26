@@ -53,6 +53,7 @@ import { ScheduleRows } from "./ScheduleRows";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
+import { picturesOf, useLargePicture } from "./Pictures";
 import { PICKER_ACCEPT, dragHasFiles, fileNotHanded, imageFiles, imageSrc, shortName } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, documentFiles, isTextFile } from "./officeText";
 import { isSkillFileName } from "../core/skillFile";
@@ -1138,14 +1139,17 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
 /** What is going with the next message: context chips and image thumbnails, each removable. */
 function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
   const project = shownProject(s);
+  const pictures = s.attachments.filter((a) => imageSrc(a));
+  const { open, large } = useLargePicture(picturesOf(s.attachments));
   return (
     <>
+      {large}
       {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true), whole = c.attachmentCut?.(a);
         return src ? (
-          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
+          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} label={`Show ${a.label} large`} title={`${a.label} · image, sent with your next message`} onClick={() => open(pictures.indexOf(a))} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
           <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${whole ? `only the first ${a.text.length.toLocaleString()} characters${Number.isFinite(whole) ? ` of ${whole.toLocaleString()}` : ""}` : `${a.text.length.toLocaleString()} characters`}, sent with your next message${a.private ? `\n${PRIVATE_CHIP}` : ""}`} {...chipLock(a)} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : whole ? `${shortName(name, 28)} · start only` : name}</Chip>
         );
@@ -1450,7 +1454,7 @@ function DraftWait() {
 
 /** The box that is just being replaced had the keyboard. */
 let keyboardHere = false;
-export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }: { help?: ChecklistHelp; c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
+export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, onCanvas }: { /** The Canvas side is open: it shows the panel and the steps itself. */ onCanvas?: boolean; help?: ChecklistHelp; c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
   const textNow = useRef(text);
@@ -2202,9 +2206,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
-      <BoardStrip c={c} s={s} />
-      {worksBy && <LazyWorkPanel key={worksBy.id} c={c} s={s} setup={worksBy} request={wordsChecked} onSay={insert} />}
-      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
+      <BoardStrip c={c} s={s} sides={!worksBy} />
+      {worksBy && !onCanvas && <LazyWorkPanel key={worksBy.id} c={c} s={s} setup={worksBy} request={wordsChecked} onSay={insert} />}
+      {checklist && !onCanvas && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />

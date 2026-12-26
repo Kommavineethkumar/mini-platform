@@ -70,6 +70,8 @@ fn timers() -> &'static Mutex<HashMap<(String, String), i64>> {
 pub(crate) enum Kind {
     Tasks,
     Mail,
+    /// Apps that wait for one of my bots to check them (vibe.rs).
+    Vibe,
     /// A local workspace's personal board (the key's org is the workspace, its account empty).
     Personal,
 }
@@ -224,6 +226,7 @@ fn wants(e: &OrgEvent, me: &str, host: &str) -> Option<Kind> {
     match e.action.as_str() {
         "task.assigned" if my_work(e, me) => Some(Kind::Tasks),
         "task.work" if my_work(e, me) && e.detail["to"].as_str() == Some("queued") && !own_give_back() => Some(Kind::Tasks),
+        "listing.requested" => Some(Kind::Vibe),
         "message.created" if e.detail["kind"].as_str() == Some("mail") => Some(Kind::Mail),
         _ => None,
     }
@@ -256,6 +259,7 @@ pub fn on_events(state: &S, acct: &AccountRow, org: &str, events: &[OrgEvent]) {
 pub fn on_resync(state: &S, account: &str, org: &str) {
     wake(state, account, org, Kind::Tasks);
     wake(state, account, org, Kind::Mail);
+    wake(state, account, org, Kind::Vibe);
 }
 
 /// One pull at a time per org and kind; a wake while one runs makes it run once more.
@@ -283,6 +287,7 @@ fn wake(state: &S, account: &str, org: &str, kind: Kind) {
                     _ => match state.store.account_get(&key.0) {
                         Ok(Some(acct)) => match kind {
                             Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
+                            Kind::Vibe => pull_vibe(&state, &acct, &key.1).await,
                             _ => pull_mail(&state, &acct, &key.1).await,
                         },
                         _ => Ok(()),
@@ -612,18 +617,39 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
     Ok(())
 }
 
+fn workspaces_of(acct: &AccountRow, org: &str) -> Vec<String> {
+    acct.me["orgs"].as_array().into_iter().flatten()
+        .filter(|o| o["id"].as_str() == Some(org))
+        .flat_map(|o| o["workspaces"].as_array().cloned().unwrap_or_default())
+        .filter_map(|w| w["id"].as_str().map(String::from))
+        .collect()
+}
+
+/// The vibe checks that wait for one of my bots. The bot has to be one the Agent has here, as for any other work of a bot.
+async fn pull_vibe(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
+    if acct.id == mini_store::PERSONAL_ACCOUNT_ID {
+        return Ok(()); // nobody else is there to share with
+    }
+    let mut here = Vec::new();
+    for ws in workspaces_of(acct, org) {
+        let Some(ctx) = team_context(state, acct, org, &ws) else { continue };
+        if let Some(bots) = bots_here(state, &ctx).await.filter(|b| !b.is_empty()) {
+            here.push((ctx, bots));
+        }
+    }
+    if here.is_empty() {
+        return Ok(());
+    }
+    crate::vibe::pull(state, acct, org, &here).await
+}
+
 /// Have the Agent read its bots' mail in each workspace of the org where it can (the window-open watcher is the fallback; both
 /// claim each message once in the Agent's own records).
 async fn pull_mail(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
     if acct.id == mini_store::PERSONAL_ACCOUNT_ID {
         return pull_personal_mail(state, acct, org).await;
     }
-    let workspaces: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten()
-        .filter(|o| o["id"].as_str() == Some(org))
-        .flat_map(|o| o["workspaces"].as_array().cloned().unwrap_or_default())
-        .filter_map(|w| w["id"].as_str().map(String::from))
-        .collect();
-    for ws in workspaces {
+    for ws in workspaces_of(acct, org) {
         let Some(ctx) = team_context(state, acct, org, &ws) else { continue };
         if !agent_here(state, &ctx, "portal.api") || !agent_here(state, &ctx, portal::MESSAGES_CAPABILITY) {
             continue;

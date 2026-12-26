@@ -60,7 +60,7 @@ export type Actions = {
   "cookbook.import.last.v1": { input: Record<string, never>; output: { last: { id: string; name: string; at: number; dishes: number } | null } };
   "cookbook.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "cookbook.team.v1": { input: Record<string, never>; output: TeamAnswer };
-  "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
+  "cookbook.week.get.v1": { input: { from?: string; days?: number }; output: WeekOut };
   "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Omit<Said, "undo"> & { meal: MealOut; /** Asked for again by an assistant: it is there, and nothing was added. */ already?: true; undo?: Undo | null } };
   "cookbook.week.fill.v1": { input: FillInput; output: Said & Filled & { shopping?: FilledShopping } };
   "cookbook.avoid.get.v1": { input: Record<string, never>; output: { items: string[] } };
@@ -321,12 +321,12 @@ export default defineWorker<Actions>({
   // ---------------------------------------------------------------- the week
 
   async "cookbook.week.get.v1"(input, ctx) {
-    const from = dayFrom(input?.from, "from"), range = daysFrom(from);
+    const from = dayFrom(input?.from, "from"), count = daysOf(input?.days), range = daysFrom(from, count);
     const s = await read(ctx, { days: range, dishes: await dishesPlanned(ctx, range), shopping: true });
-    const days = weekOut(from, Object.values(s.meals), s.rows, s.shopping.meals, today());
-    if (!s.avoid.length) return { from, to: lastDay(from), today: today(), days };
+    const days = weekOut(from, Object.values(s.meals), s.rows, s.shopping.meals, today(), count);
+    if (!s.avoid.length) return { from, to: lastDay(from, count), today: today(), days };
     const has = (m: MealOut): string => { const d = m.dish ? s.dishes[m.dish] : undefined; return namedText(s.avoid)({ name: m.name, items: d ? wordsIn(d) : [] }); };
-    return { from, to: lastDay(from), today: today(), avoid: s.avoid, days: days.map((d) => ({ ...d, meals: d.meals.map((m) => { const notFor = d.date >= today() ? has(m) : ""; return notFor ? { ...m, notFor } : m; }) })) };
+    return { from, to: lastDay(from, count), today: today(), avoid: s.avoid, days: days.map((d) => ({ ...d, meals: d.meals.map((m) => { const notFor = d.date >= today() ? has(m) : ""; return notFor ? { ...m, notFor } : m; }) })) };
   },
 
   async "cookbook.week.fill.v1"(input, ctx) {

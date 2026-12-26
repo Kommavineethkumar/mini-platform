@@ -35,6 +35,13 @@ body { margin: 0; overflow: hidden; }
 /* ---------------------------------------------------------------- list */
 .bi-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
 .bi-group[data-now] { color: var(--ink); }
+/* A group's name, and what waits in it together, at the end where the amounts stand. */
+.bi-group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--sp-3); }
+.bi-group-sum { padding: 0 var(--sp-35) var(--sp-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* There from the start, so that what it says is heard, and takes no room while it says nothing. */
+.bi-found { padding-inline: var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.bi-found:empty { position: absolute; }
+.bi-had { color: var(--warn-ink); }
 /* A bill on its way to another card (the kit's useListMotion lifts it) is not cut off by the edge of the one it goes to. */
 .bi-card:has(> li[style*="z-index"]) { overflow: visible; }
 /* The amounts stand in one line at the end of every row, and Paid never waits for a hover. The row's button reaches under them. */

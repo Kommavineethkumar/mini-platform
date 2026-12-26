@@ -151,6 +151,18 @@ describe("the + and - of a number", () => {
     act(() => { plus().click(); });
     expect(q("output").textContent).toBe("7");
   });
+  it("goes on when the press takes the focus from a field, and stops when the window loses it", () => {
+    vi.useFakeTimers();
+    mount(<><input aria-label="Name" /><Count /></>);
+    const name = q<HTMLInputElement>('[aria-label="Name"]');
+    act(() => { name.focus(); });
+    down(); act(() => { plus().focus(); });
+    expect(document.activeElement).toBe(plus());
+    wait(HOLD.wait + HOLD.step * 3 + 10);
+    expect(q("output").textContent).toBe("5");
+    act(() => { window.dispatchEvent(new Event("blur")); }); wait(2000);
+    expect(q("output").textContent).toBe("5");
+  });
   it("stops at the last number, and when the pointer leaves", () => {
     vi.useFakeTimers();
     mount(<Count max={3} />);

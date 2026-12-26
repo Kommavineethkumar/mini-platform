@@ -4,7 +4,7 @@ import { Banner, BusyButton, Button, Dialog, Field, formatShortcut, Icon, IconBu
 import { DeletedShared } from "@mini/past";
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Grid, RowMenu } from "./parts";
+import { Grid, type GridRowsMore, RowMenu } from "./parts";
 import { copyOf, type Listed, nameFor, removedWords } from "./teamTables";
 import { told, useOnShow } from "./told";
 import { type Said, type TeamRows, useTeamRows } from "./useTeamRows";
@@ -23,7 +23,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
   useOnShow(table.id, table.name);
   const t = useTeamRows(scope, table, { ...say, did: (words) => told(words) });
   const [finding, setFinding] = useState(false), [asking, setAsking] = useState(false), [removed, setRemoved] = useState(false), [naming, setNaming] = useState(false);
-  const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; key: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; more: GridRowsMore; key: number } | null>(null);
   const [scrolled, setScrolled] = useState<{ top: number; left: number }>();
   const grid = useRef<Reveal | null>(null), find = useRef<HTMLInputElement>(null);
   const startFind = () => { setFinding(true); requestAnimationFrame(() => { find.current?.focus(); find.current?.select(); }); };
@@ -71,13 +71,13 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
         : words && !rows.length ? <div class="center" role="status"><Icon name="search" size={22} /><p>No row has “{words}”.</p><Button onClick={() => { t.setWords(""); setFinding(false); }}>Show every row</Button></div>
           : <div class="table-side"><div class="table-area">
             <Grid sheet={sheet} rows={rows} sort={t.sort} onSort={t.setSort} name={table.name} words={words || undefined} gridRef={grid} place={scrolled} onPlace={setScrolled} live={t.live}
-              {...(write ? { onEdit: t.type, onEdits: (cells: { row: number; col: number; text: string }[]) => void t.typeAll(cells), onAddRow: t.addRow, onRows: (rows: number[], row: number, at: { x: number; y: number }) => setRowMenu({ rows, row, at, key: performance.now() }) } : {})} />
+              {...(write ? { onEdit: t.type, onEdits: (cells: { row: number; col: number; text: string }[]) => void t.typeAll(cells), onAddRow: t.addRow, onRows: (rows: number[], row: number, at: { x: number; y: number }, more: GridRowsMore) => setRowMenu({ rows, row, at, more, key: performance.now() }) } : {})} />
           </div></div>}
     </main>
     {/* Not announced as people move: there to be read when somebody wants to know. */}
     {t.peers.length > 0 && <p class="sr-only">{t.peers.map((p) => `${p.name} is ${p.typing ? "typing in" : "on"} ${table.columns[p.col]?.name || `column ${p.col + 1}`}, row ${t.live.number(p.row)}.`).join(" ")}</p>}
     {sheet && <span class="sr-only" role="status">{rows.length !== all.length ? `${rows.length.toLocaleString("en-US")} of ${count(all.length, "row")}` : ""}</span>}
-    {rowMenu && write && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void t.insertRow(rowMenu.row, below).then(go)} onRemove={() => void t.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
+    {rowMenu && write && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void t.insertRow(rowMenu.row, below).then(go)} onDuplicate={() => void t.duplicateRows(rowMenu.rows).then(go)} {...rowMenu.more} onRemove={() => void t.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
     {naming && <Rename team={team} table={table} onClose={() => setNaming(false)} />}
     {removed && t.removed && <DeletedShared past={t.removed} what="rows" place={team.place} there={() => false} describe={(some) => removedWords(some, table.columns)}
       sure="Delete it for good? Nobody can bring it back then." onBack={(g) => t.bringBack(g.value)} onClose={() => setRemoved(false)} />}

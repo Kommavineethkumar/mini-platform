@@ -455,3 +455,14 @@ describe("the pages dishes came from, for the Browser", () => {
     }
   });
 });
+
+describe("more than a week", () => {
+  it("gives as many days as asked, and refuses what is no number of days", async () => {
+    const h = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }), back = h.clock.install();
+    try {
+      const w = await h.run<{ from: string; to: string; days: unknown[] }>(worker, "cookbook.week.get.v1", { from: "2026-12-01", days: 31 });
+      expect([w.from, w.to, w.days.length]).toEqual(["2026-12-01", "2026-12-31", 31]);
+      await expect(h.run(worker, "cookbook.week.get.v1", { days: 32 })).rejects.toThrow(/1 to 31/);
+    } finally { back(); }
+  });
+});

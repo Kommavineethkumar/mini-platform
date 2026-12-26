@@ -59,9 +59,9 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
 
 interface EditDate { key: number; title: string; parts: Parts; yearly: "yearly" | "once" }
 
-export function PersonForm({ person, start = "", toBirthday, known, names, today, onSave, onClose }: { person?: PersonOut; /** The name somebody new begins with. */ start?: string; /** Opened to write their birthday down. */ toBirthday?: boolean; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function PersonForm({ person, start = "", group = "", toBirthday, known, names, today, onSave, onClose }: { person?: PersonOut; /** The name somebody new begins with. */ start?: string; /** The group the list was showing: somebody added there starts in it. */ group?: string; /** Opened to write their birthday down. */ toBirthday?: boolean; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(person?.name ?? start);
-  const [circles, setCircles] = useState<string[]>(person?.circles ?? []), [fresh, setFresh] = useState<string | null>(null);
+  const [circles, setCircles] = useState<string[]>(person?.circles ?? (group ? [group] : [])), [fresh, setFresh] = useState<string | null>(null);
   const [birthday, setBirthday] = useState(partsOf(person?.birthday));
   const [every, setEvery] = useState<string>(person?.every ?? "none");
   const [last, setLast] = useState("");
@@ -80,8 +80,10 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
 
   // A row nobody filled in is not a date.
   const filled = dates.filter((d) => d.title.trim() || d.parts.day !== null || d.parts.month || d.parts.year !== null);
+  // The name of a new group that was typed and not added yet goes with the rest.
+  const typed = fresh?.trim(), groups = typed && !circles.some((c) => c.toLowerCase() === typed.toLowerCase()) ? [...circles, typed] : circles;
   const save = () => onSave({
-    name, circles, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
+    name, circles: groups, how, birthday: dateFrom(birthday), every, phone, email, address, ...(!person && every !== "none" && last ? { lastTalked: last } : {}),
     dates: filled.map((d) => ({ title: d.title, date: dateFrom(d.parts), yearly: d.yearly === "yearly" })),
   });
   const change = (key: number, v: Partial<EditDate>) => setDates((all) => all.map((d) => (d.key === key ? { ...d, ...v } : d)));
