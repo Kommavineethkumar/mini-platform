@@ -127,7 +127,7 @@ export function piecesOf(w: World, root: ShapeId): ShapeId[] {
 
 // ------------------------------------------------------------------ the original as it is kept
 
-const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "clip", "picture", "table", ...LOOKS] as const;
+const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "clip", "picture", "table", "ink", ...LOOKS] as const;
 const LINE_KEEPS = ["kind", "parent", "from", "to", "route", "fromHead", "toHead", "line", "curve", "fromMark", "toMark", "weight", "dash", "labelAt", ...LINE_LOOKS] as const;
 const only = (s: Shape, keys: readonly string[]): Shape => Object.fromEntries(keys.flatMap((k) => { const v = raw(s)[k]; return v === undefined ? [] : [[k, v]]; })) as unknown as Shape;
 /** What a part can hold: shapes, lines and pictures. Cards that show another app's thing, code, a timeline or a session belong to the board they are on. */
