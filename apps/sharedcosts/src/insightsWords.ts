@@ -1,5 +1,6 @@
 // The sentences of the insights, written alike on screen, on paper, in the text to copy and for the Agent. `Say` writes the amounts. Pure.
 import type { InsightsOut } from "./insightsOut";
+import { digitsOf } from "./money";
 import type { Say } from "./words";
 import { capital, countWord } from "./words";
 
@@ -8,9 +9,13 @@ export interface Money { currency: string; say: Say; /** The answers carry decim
 const words = ({ currency, say, minor }: Money) => (n: number): string => say(minor(n), currency);
 
 /** "₹12,000 for 8 costs". */
-export const spentWords = (o: Pick<InsightsOut, "total" | "costs">, m: Money): string => (o.costs ? `${words(m)(o.total)} for ${countWord(o.costs, "cost")}` : "No costs");
-/** "About ₹3,200 in a usual month", "About ₹900 a day". */
-export const usualWords = (o: Pick<InsightsOut, "usual">, m: Money): string => (o.usual ? `About ${words(m)(o.usual.amount)} ${o.usual.unit === "month" ? "in a usual month" : "a day"}` : "");
+export const spentWords = (o: Pick<InsightsOut, "total" | "costs">, m: Money): string => (o.costs ? `${words(m)(o.total)} for ${countWord(o.costs, "cost")}` : "no costs");
+/** "About ₹3,200 in a usual month", "About ₹900 a day". Cents say nothing beside a word like "about", unless there is little else. */
+export function usualWords({ usual }: Pick<InsightsOut, "usual">, m: Money): string {
+  if (!usual) return "";
+  const one = 10 ** digitsOf(m.currency), exact = m.minor(usual.amount);
+  return `About ${m.say(exact < 10 * one ? exact : Math.round(exact / one) * one, m.currency)} ${usual.unit === "month" ? "in a usual month" : "a day"}`;
+}
 /** "₹500 more than in November", "₹40 less than in the 10 days before", "The same as in October". */
 export function beforeWords(o: Pick<InsightsOut, "before">, m: Money): string {
   if (!o.before) return "";

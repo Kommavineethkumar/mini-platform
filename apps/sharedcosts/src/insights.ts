@@ -68,8 +68,10 @@ export function earlierThan(period: Period | null, range: Range, span: Range | n
 
 export type Step = "day" | "week" | "month";
 export interface Bucket extends Range { label: string; /** It is not over yet. */ open?: true }
-/** Up to this many days a bar is one day, and up to this many one week. */
-const DAYS_MOST = 14, WEEKS_MOST = 70;
+/** Up to this many days a bar is one day. */
+const DAYS_MOST = 14;
+/** Longer than this it is no trip: a bar is a month then, and a usual month says more than a day. */
+const TRIP_DAYS = 62;
 
 export const monthName = (month: string, today: string): string => { const name = MONTHS[Number(month.slice(5)) - 1] ?? ""; return month.slice(0, 4) === today.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`; };
 /** "3 December", "1 to 7 December", "28 November to 4 December". */
@@ -84,7 +86,7 @@ export function daysName({ from, to }: Range, today: string): string {
 export function bucketsOf(range: Range, span: Range | null, today: string, all: boolean, weekStart = 1): { by: Step; buckets: Bucket[] } {
   const shown = span && livedIn(range, span, today, all);
   if (!shown || shown.from > shown.to) return { by: "day", buckets: [] };
-  const days = lengthOf(shown), by: Step = days <= DAYS_MOST ? "day" : days <= WEEKS_MOST ? "week" : "month", buckets: Bucket[] = [];
+  const days = lengthOf(shown), by: Step = days <= DAYS_MOST ? "day" : days <= TRIP_DAYS ? "week" : "month", buckets: Bucket[] = [];
   for (let day = shown.from; day <= shown.to;) {
     const back = (WEEKDAYS.indexOf(weekdayOf(day) as (typeof WEEKDAYS)[number]) - weekStart + 7) % 7;
     const whole: Range = by === "day" ? { from: day, to: day } : by === "week" ? { from: addDays(day, -back), to: addDays(day, 6 - back) } : monthRange(monthOf(day));
@@ -123,8 +125,6 @@ export interface Insights {
   payments: Figure;
 }
 
-/** Longer than this it is no trip, and a month says more than a day. */
-const TRIP_DAYS = 62;
 function usualOf(range: Range, span: Range | null, costs: readonly Fact[], today: string, all: boolean): Usual | undefined {
   if (!span || !costs.length) return undefined;
   const lived = livedIn(range, span, today, all), days = lengthOf(lived);
@@ -175,7 +175,7 @@ export function insightsOf(group: Pick<Group, "people" | "currency">, entries: r
     return { person, paid: list.reduce((n, l) => n + l.x.paid, 0), part: list.reduce((n, l) => n + l.x.part, 0), ids: list.map((l) => l.id) };
   });
   const before = earlierThan(period, range, span, today), usual = usualOf(range, span, its, today, all);
-  const gave = entries.flatMap((e) => (isPayment(e) && inside(e.date, range) ? [e] : []));
+  const gave = entries.flatMap((e) => (isPayment(e) && (all || inside(e.date, range)) ? [e] : []));
   return {
     range, total, ids: ids(its), ...(me ? { mine: people.find((p) => p.person === me)?.part ?? 0 } : {}), ...(usual ? { usual } : {}),
     ...(before ? { before: { range: before.range, called: before.called, total: sum(within(before.range)), now: sum(within(before.now)), costs: within(before.range).length } } : {}),

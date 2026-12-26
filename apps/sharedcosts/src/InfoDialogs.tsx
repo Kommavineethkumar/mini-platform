@@ -8,6 +8,7 @@ import { costs, type Desk, type GroupFull, messageOf, minorOf, paidAs, personCal
 import { columnDecimals } from "./viewMoney";
 import type { Asked } from "./InsightsPage";
 import { madeWords } from "./insightsWords";
+import { isKind, KIND_NAMES } from "./kinds";
 import { called, capital, paymentWords, questionWords, stateWords } from "./words";
 
 /** Lines drawn at first: the newest. The earlier ones stand as one line until they are asked for. */
@@ -87,7 +88,7 @@ export function EntryDialog({ desk, group: g, entry: e, onClose }: { desk: Desk;
     ...(e.paid ?? []).map((p): [string, string] => [`${name(p.person, "You")} paid`, desk.say(minorOf(p.amount, e.currency), e.currency)]),
     ...(e.shares ?? []).map((s): [string, string] => [`${name(s.person, "Your")}${personCalled(g, s.person)?.me ? "" : "’s"} share`, home(s.part)]),
     ...(e.items ?? []).map((i): [string, string] => [i.what, `${desk.say(minorOf(i.amount, e.currency), e.currency)}, ${i.for.length === g.people.length ? "everyone" : andWords(i.for.map((n) => name(n, "you")))}`]),
-    ...(e.note ? [["Note", e.note] as [string, string]] : []), ...(e.monthly ? [["Comes", "Every month"] as [string, string]] : []), ...(e.question ? [["Question", questionWords(e.question)] as [string, string]] : []), ...(e.addedBy ? [["Added by", e.addedBy] as [string, string]] : []),
+    ...(e.note ? [["Note", e.note] as [string, string]] : []), ...(isKind(e.category) ? [["Kind", KIND_NAMES[e.category]] as [string, string]] : []), ...(e.monthly ? [["Comes", "Every month"] as [string, string]] : []), ...(e.question ? [["Question", questionWords(e.question)] as [string, string]] : []), ...(e.addedBy ? [["Added by", e.addedBy] as [string, string]] : []),
   ];
   return (
     <Dialog title={e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what} sub={g.name} width={400} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>

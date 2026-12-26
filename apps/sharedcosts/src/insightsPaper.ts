@@ -15,7 +15,7 @@ const table = (title: string, head: string[], rows: string[]): string => (rows.l
 export function paperHtml(g: GroupFull, o: InsightsOut, myName: string | null, desk: Pick<Desk, "say">): string {
   const money: Money = { currency: g.currency, say: desk.say, minor: (n) => minorOf(n, g.currency) }, say = (n: number): string => desk.say(money.minor(n), g.currency);
   const name = (p: { name: string; me?: boolean }): string => (p.me && p.name === ME ? myName || ME : p.name), called = (n: string): string => name(g.people.find((p) => p.name === n) ?? { name: n });
-  const facts = [spentWords(o, money), usualWords(o, money), beforeWords(o, money)].filter(Boolean);
+  const facts = [capital(spentWords(o, money)), usualWords(o, money), beforeWords(o, money)].filter(Boolean);
   return `<article><header><h1>${esc(g.name)}</h1><p>${esc(o.label)}</p></header>${facts.map((f) => `<p>${esc(f)}</p>`).join("")}${
     table("Who paid, and whose share", ["", "Paid", "Share"], o.people.filter((p) => p.costs).map((p) => row(name(p), say(p.paid), say(p.part))))}${
     table("By kind", ["", "Costs", "Of all", "Spent"], o.kinds.map((k) => row(k.name, String(k.costs), percentWords(k.percent), say(k.total))))}${
