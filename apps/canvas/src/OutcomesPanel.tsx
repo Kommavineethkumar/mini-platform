@@ -21,6 +21,7 @@ import { countWords, framesWords, isAgreed, isWaiting, outcomesText, questionWor
 import { ShareOutcomes, type ShareDraft, type ShareTo } from "./ShareOutcomes";
 import { TaskStand } from "./TaskMark";
 import type { Session } from "./workshop";
+import { usePanelLeaves } from "./panelLeaves";
 import "./outcomes.css";
 import "./taskMark.css";
 
@@ -116,7 +117,7 @@ export function OutcomesPanel(p: OutcomesProps) {
     setCopied(true);
     setTimeout(() => { if (mine === turn.current) setCopied(false); }, 2500);
   };
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement>(null), leaves = usePanelLeaves(panel);
   const close = () => {
     const more = panel.current?.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
     p.onClose();
@@ -202,7 +203,7 @@ export function OutcomesPanel(p: OutcomesProps) {
   const count = countWords(tasks, p.questions, p.me, whole) || (p.frames.length ? `${framesWords(p.frames)}.` : "No tasks and no questions yet.");
 
   return (<>
-    <aside ref={panel} class="chat outcomes" aria-label="What came of this board" data-mini-region="inspector" data-mini-region-label="What came of this board"
+    <aside ref={leaves} class="chat outcomes" aria-label="What came of this board" data-mini-region="inspector" data-mini-region-label="What came of this board"
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !sharing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
       <header class="chat-head">
         <h2 class="chat-title">What came of this board</h2>

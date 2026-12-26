@@ -92,6 +92,29 @@
 .menu-more, .lp-in { display: flex; flex-direction: column; flex: none; --motion-shift: 0px; }
 .lp-in { gap: inherit; }
 
+/* ---------------------------------------------------------------- Settings (docs/design/design-system/motion.md § 5, "Settings")
+   The place of a part that a press shows or takes away (SettingsUi Room): no box of its own, so the card lays out as without it. */
+.set-room { display: contents; }
+/* The settings opened lately hang under the field: they drop from it, and go back up. */
+.set-recent { transform-origin: top; animation: mini-menu-in var(--dur-layout) var(--ease-settle); --exit: on; --exit-y: -2px; }
+/* The dot of a setting that was just changed. Those that were changed before the page opened are simply there. */
+.set-changed[data-now] { animation: set-dot var(--dur-slow) var(--ease-pop) backwards; }
+@keyframes set-dot { from { opacity: 0; transform: scale(2.4) } }
+/* The "?" bubble comes as a tooltip does. The one with Put back in it fades off the row it put back. */
+.set-tip { animation: mini-fade var(--dur-fast) var(--ease); }
+.set-tip[data-change] { --exit: on; }
+/* Recording a key: the box to press them in, what is said of the key that was pressed, and the ways on when it is taken. */
+.sc-rec, .sc-look { animation: mini-fade var(--dur-layout) var(--ease); }
+.sc-msg, .sc-taken { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+/* A set's name in Labs turns its mark as a fold does. */
+.lab-set-t::before { transition: transform var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] :is(.set-recent, .set-changed[data-now], .sc-msg, .sc-taken) { animation-name: mini-fade; }
+:root[data-motion="reduced"] .lab-set-t::before { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.set-recent, .set-changed[data-now], .sc-msg, .sc-taken) { animation-name: mini-fade; }
+  :root:not([data-motion="full"]) .lab-set-t::before { transition: none; }
+}
+
 /* ---------------------------------------------------------------- the stage (frame/paneLeave.ts)
    A closed pane fades where it stood, in the time a pane takes to move: a whole pane gone in the time of a menu reads as a cut. */
 .pane[data-exit], .slot-empty[data-exit], .band-dock[data-exit] { --dur-exit: var(--dur-layout); --ease: var(--ease-in-out); }

@@ -5,7 +5,7 @@ import { useEffect } from "preact/hooks";
 import { Banner, Button, Select } from "@mini/kit";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil, wireProactive } from "../../state/proactive";
 import { dndChoices, dndEndText, type DndChoiceId } from "../../state/proactiveModel";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { Room, Setting, SettingGroup } from "./SettingsUi";
 
 type DndPick = DndChoiceId | "off" | "now";
 
@@ -31,11 +31,11 @@ export function DoNotDisturb({ children }: { /** Rows that belong with it. */ ch
   };
   return (
     <SettingGroup id="dnd-group">
-      {on && (
+      <Room shows={on ? "on" : ""}>{on && (
         <Banner icon="bell" title={`Do Not Disturb is on ${endText}`} action={<Button size="sm" onClick={() => void setDnd(false)}>Turn off</Button>} attrs={{ "data-testid": "dnd-banner" }}>
           Only urgent alerts come through until then.
         </Banner>
-      )}
+      )}</Room>
       <Setting id="dnd" title="Do Not Disturb"
         sub={on ? `On ${endText}: only urgent alerts come through.` : "Off: alerts show as they happen."}
         help="For an hour, until this evening (6:00 pm), until tomorrow (8:00 am) or until you turn it off. The Controls menu in the top bar offers the same, and a chip there turns it off."
