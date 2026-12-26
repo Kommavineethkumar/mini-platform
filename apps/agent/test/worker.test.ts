@@ -76,6 +76,16 @@ describe("worker", () => {
     expect(convs.conversations[0]).toMatchObject({ id: out.conversationId, title: "Note: milk" });
   });
 
+  it("lists a bot's chat for another app without what the bot last wrote", async () => {
+    const { ctx } = fakeCtx([]);
+    const store = new AgentStore(createWorkerPlatform(ctx as never).store);
+    await store.saveConversation({ id: "conv_b", title: "Brief", createdAt: 1, updatedAt: 1, items: [], history: [{ role: "assistant", content: "The **landlord** wants an answer." }], scopes: null, bot: true } as never);
+    expect((await store.listConversations())[0]).toMatchObject({ id: "conv_b", bot: true, botSaid: "The landlord wants an answer." });
+    const { conversations } = await worker["agent.conversations.list.v1"]({}, ctx as never);
+    expect(conversations[0]).toMatchObject({ id: "conv_b", title: "Brief" });
+    expect(JSON.stringify(conversations)).not.toContain("landlord");
+  });
+
   it("rejects an empty prompt", async () => {
     const { ctx } = fakeCtx([]);
     await expect(worker["agent.ask.v1"]({ prompt: "  " }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });

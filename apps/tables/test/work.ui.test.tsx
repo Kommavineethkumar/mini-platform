@@ -25,7 +25,7 @@ const press = async (words: string | RegExp) => {
 };
 const fill = async (sel: string, text: string) => { const el = document.querySelector(sel) as HTMLInputElement; await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); await wait(); };
 const headings = () => all('[role="columnheader"]').map((h) => h.textContent?.trim()).filter(Boolean);
-const rows = () => all(".tb-row").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => c.textContent)).filter((r) => r.some(Boolean));
+const rows = () => all(".tb-row[data-v]").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => c.textContent)).filter((r) => r.some(Boolean));
 const dialog = () => document.querySelector(".tb-work");
 
 beforeEach(async () => {
