@@ -99,3 +99,13 @@ export const PLAN_SHORTCUTS: typeof SHORTCUTS = [
   { keys: ["T"], label: "Plan today" },
   { keys: ["Alt", "↑", "↓"], label: "Move a task up or down in Today" },
 ];
+
+/** The table's own keys: listed with the others while the tasks are shown as a table. */
+export const TABLE_SHORTCUTS: typeof SHORTCUTS = [
+  { keys: ["←", "→", "↑", "↓"], label: "In the table, go from cell to cell" },
+  { keys: ["Enter"], label: "Change the cell you are on, or just start typing", write: true },
+  { keys: ["F2"], label: "Rename the task in the table", write: true },
+  { keys: ["Shift", "←", "→", "↑", "↓"], label: "Choose several cells" },
+  { keys: ["Delete"], label: "Empty the chosen cells", write: true },
+  { keys: ["Shift"], label: "Hold it and press a heading to sort by one more column" },
+];
