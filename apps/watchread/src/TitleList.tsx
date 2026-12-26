@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { ContinueCard } from "./Continue";
 import { yearOf } from "./days";
-import { type Row, STATE_WORD, type Year } from "./rows";
+import { bySoonest, newsFirst, type Row, STATE_WORD, type Year } from "./rows";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import { Dots, Tile } from "./Tile";
 
@@ -14,7 +14,7 @@ const NOW_SHOWN = 4;
 interface RowActions { openId: string | null; /** The words of the notes a search found a title by. */ quoteOf?: ((row: Row) => string | undefined) | undefined; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; onFinish: (row: Row) => void }
 
 function TitleRow({ row, openId, quoteOf, onOpen, onStart }: RowActions & { row: Row }) {
-  const quote = quoteOf?.(row), button = row.state === "waiting" && <Button size="sm" label={`Start ${row.name}`} onClick={() => onStart(row)}>Start</Button>;
+  const quote = quoteOf?.(row), button = row.state === "waiting" && !row.soon && <Button size="sm" label={`Start ${row.name}`} onClick={() => onStart(row)}>Start</Button>;
   return (
     <li data-id={row.id} data-flip-key={row.id} data-quiet>
       <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Tile row={row} />} title={row.name} sub={quote ? `“${quote}”` : <Dots text={row.line} />}
@@ -41,7 +41,7 @@ function moveRows(e: KeyboardEvent, above?: () => boolean): void {
 interface Group { key: string; title: string; note?: string; rows: readonly Row[]; /** Covers to go on with, not rows. */ covers?: true }
 
 /** The groups in order. A long list is drawn a part at a time, as it is scrolled. */
-export function TitleList({ groups, view, searched, beside, children, onAbove, ...on }: RowActions & { /** Something was looked for: all that was found is in sight. */ searched?: boolean; /** Up from the first row. True when there is something above. */ onAbove?: () => boolean; groups: readonly Group[]; /** What was chosen above the list: when it changes these are other rows. */ view: string; /** What stands at the right of the last heading. */ beside?: ComponentChildren; /** What stands under that heading. */ children?: ComponentChildren }) {
+export function TitleList({ groups, view, searched, beside, children, onAbove, ...on }: RowActions & { /** Something was looked for: all that was found is in sight. */ searched?: boolean; /** Up from the first row. True when there is something above. */ onAbove?: () => boolean; groups: readonly Group[]; /** What was chosen above the list: when it changes these are other rows. */ view: string; /** What stands at the right of the heading over what waits, or else of the last one. */ beside?: ComponentChildren; /** What stands under that heading. */ children?: ComponentChildren }) {
   const list = useRef<HTMLDivElement>(null), under = useRef<HTMLDivElement>(null), [allNow, setAllNow] = useState(false), total = groups.reduce((n, g) => n + g.rows.length, 0);
   const chunk = useAutoChunk(total, { resetKey: view });
   useKeepFocus(list);
@@ -58,11 +58,12 @@ export function TitleList({ groups, view, searched, beside, children, onAbove, .
     </>;
   };
   let room = chunk.shown;
+  const waits = groups.findIndex((g) => g.key === "waiting"), host = waits < 0 ? groups.length - 1 : waits;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
     <div ref={list} class="wr-groups" onKeyDown={(e) => moveRows(e, onAbove)}>
       {groups.map((g, i) => {
-        const shown = g.rows.slice(0, room), last = i === groups.length - 1;
+        const shown = g.rows.slice(0, room), last = i === host;
         room -= shown.length;
         if (!shown.length && g.rows.length) return null;
         return (
@@ -79,8 +80,9 @@ export function TitleList({ groups, view, searched, beside, children, onAbove, .
   );
 }
 
-export const openGroups = (rows: readonly Row[]): Group[] => (["underway", "waiting"] as const).flatMap((state) => {
-  const of = rows.filter((r) => r.state === state);
+export const openGroups = (rows: readonly Row[], today: string): Group[] => (["underway", "waiting", "soon"] as const).flatMap((state): Group[] => {
+  if (state === "soon") { const of = bySoonest(rows.filter((r) => r.soon)); return of.length ? [{ key: state, title: "Not out yet", note: String(of.length), rows: of }] : []; }
+  const all = rows.filter((r) => r.state === state && !r.soon), of = state === "waiting" ? newsFirst(all, today) : all;
   return of.length ? [{ key: state, title: STATE_WORD[state], note: String(of.length), rows: of, ...(state === "underway" ? { covers: true as const } : {}) }] : [];
 });
 
