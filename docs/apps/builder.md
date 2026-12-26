@@ -47,7 +47,7 @@ made there, until you turn them off in one of yours. What people do to these app
 ## The working screen
 
 The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
-one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
 to use them on.
 
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
@@ -75,9 +75,11 @@ chat; the package's own number is in Compose. In a narrow window their tabs are 
 **Publish** opens on the app itself, its screens and its name, and says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
 button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
 
-**Vibe check** in Publish reads the app against its style, rule by rule, and says `Clear`, `Worth a look` or `Not checked`, with the
-words in the app that it means. `Ask Builder to fix it…` puts what it found in the box. Where a workspace asks for it, the check also runs
-when you share: you confirm it yourself, or an admin or a bot looks first ([how it works](../design/builder-styles.md)).
+**Vibe check**, beside Share and Publish, reads the app against its style, rule by rule, and says `Clear`, `Worth a look` or
+`Not checked`, with the words in the app that show it. The button keeps the answer for the version on screen. `Fix it` has Builder
+put right what was found and check once more; Undo brings back the version before. The Agent can do both when it is asked
+("does my stock app pass the vibe check?", "fix what it found"). An admin can say that only apps that pass are shared
+([app styles](../design/builder-styles.md)).
 
 **After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
 here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new

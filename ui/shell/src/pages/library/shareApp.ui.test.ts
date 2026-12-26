@@ -271,8 +271,7 @@ it("a version people here already have is not read again when only the people ch
 });
 
 const PASS = { check: { mode: "maker", mustPass: true }, decides: true };
-/** Builder is here and switched on; what is opened is written down. */
-const withBuilder = () => { apps.value = [{ id: "dev.mini.builder", enabled: true, source: "bundled", manifest: { views: [{ id: "main" }] } }] as never; return vi.spyOn(store, "openView").mockReturnValue("v1" as never); };
+const withBuilder = () => { vi.spyOn(builder, "builderInstalled").mockReturnValue(true); return vi.spyOn(builder, "fixVibeInBuilder").mockReturnValue(true); };
 
 it("where only apps that pass are shared, an admin has no way past what the check found, and Builder fixes it", async () => {
   asks = PASS; reads(LOOK); const opened = withBuilder();
@@ -281,7 +280,7 @@ it("where only apps that pass are shared, an admin has no way past what the chec
   expect(button("Share")).toBeUndefined(); expect(button("Share anyway")).toBeUndefined();
   expect(text()).not.toContain("Why it is different");
   await press("Fix it in Builder");
-  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ appId: "dev.mini.builder", params: { fixVibe: pkg.appId } }));
+  expect(opened).toHaveBeenCalledExactlyOnceWith(pkg.appId);
   expect(publish).not.toHaveBeenCalled(); expect(onClose).toHaveBeenCalled();
 });
 
@@ -302,5 +301,5 @@ it("a bot sent it back: the window says so, and offers the fix for that version"
   expect(text()).toContain("Taste bot sent it back"); expect(text()).not.toContain("An admin said no");
   expect(text()).toContain("What does not pass comes back to you.");
   await press("Fix it in Builder");
-  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ params: { fixVibe: pkg.appId } }));
+  expect(opened).toHaveBeenCalledExactlyOnceWith(pkg.appId);
 });

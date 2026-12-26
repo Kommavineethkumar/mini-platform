@@ -39,7 +39,7 @@ why, how it works, and what is enforced where.
 
 What we took from it: a default that is there before the first word; the person's words above it; the style as values that code
 writes; one check at the end and not a loop; every fault with the words in the app that show it; and a check that can never say
-no by itself. It is **Clear**, or a person looks.
+no by itself, unless an admin asks for that. It is **Clear**, or a person looks.
 
 ## Where styles live
 
@@ -65,9 +65,15 @@ is checked.**
    nothing else about the look unless the person named it.
 3. **The person's words win.** "Make it green" gives a green app in any style.
 4. Later, the style over the box changes it. The colour, spacing and typeface change at once as a version of their own, with Undo.
-   For the rest, **Vibe check** in Publish says what does not fit, and **Ask Builder to fix it…** puts that in the box as an ask.
+5. **Vibe check** is a button beside Share and Publish. It says what the last check of the version on screen found, and opens it.
+6. **Fix it** has Builder put right what was found: the colour, spacing and typeface by code, the rest as one change in the chat. Then
+   the app is checked again, once. What is still found is another press, so Builder never goes round in circles by itself. The fix is
+   a version like any other, with Undo, and a new permission is still asked for.
 
 An app that the Agent starts (`builder.draft.create.v1`) goes the same way: words such as "in our House style" choose the style.
+Asked whether an app passes, the Agent runs `builder.app.check.v1`. Asked to fix it, it runs `builder.app.fix.v1`: the same fix and
+second check without a window, kept as a new version in Builder. It shares and publishes nothing (D31), a change that would reach
+something new is dropped, and nobody has tried the version out yet, which the answer says.
 
 ### Setting it up
 
@@ -80,6 +86,8 @@ Everybody else reads there what they are:
   2. **Whoever shares it runs the check and decides.** They read it and share, also when it found something.
   3. **An admin looks at the check and decides.** The request waits, with the check in it. The admin can run it again.
   4. **A bot runs the check**, and then either **shares what is clear** or **asks an admin**.
+- **Only apps that pass can be shared**, a tick under 2, 3 and 4. An app that is not Clear is then not shared by anybody, the owner and
+  admins included.
 
 A person alone has styles too, kept in their own Builder, and the check when they want it. Nothing ever waits.
 
@@ -87,6 +95,10 @@ A person alone has styles too, kept in their own Builder, and the check when the
 
 The Share window has a **Vibe check** part wherever a place asks for one. It runs by itself, shows each rule with what was seen, and
 the button says what a press does: Share, Share anyway, Ask to share. A line for "why it is different" goes along to the admin.
+
+Where only apps that pass can be shared, there is no Share anyway. The button is **Fix it in Builder**, which opens the app there and
+puts right what was found, or **Check again** when it could not be checked. What a bot finds comes back to whoever asked, with what to
+change, and no admin has to answer. An admin's review has no yes for such an app: they run the check, or send it back with the faults filled in.
 
 The admin meets the request in Mini's inbox, with what the check found and **Run the check** or **Check it again**. The button for a yes
 says what it means: **Let them share it**, **It's fine, share it** where something was found, or **Share without a check**. The Portal app's
@@ -121,6 +133,9 @@ decide (below).
 - With 2, a share without a confirmed check waits for an admin. With 3 and 4, every share waits, whatever Mini sent it, except by
   someone who could let it in themselves and has confirmed the check.
 - Letting an app in says whether it was cleared or let through without a check. The activity log keeps which.
+- With **Only apps that pass**, a share that is not Clear in every rule of the style as it is now is refused (`403`,
+  `reason: "vibe_must_pass"`), and so is an admin's yes. With 2, the check of whoever shares counts. With 3 and 4, only an admin's own or
+  the bot's does. A style that gets a new rule needs a new check. When one level asks for this, every level under it has it.
 - A check belongs to one listing of one version, by its fingerprint. A changed app is a new version and starts again.
 - A bot's answer counts only from its owner's account, for the bot named in the setting, while its owner may let apps in there. An
   admin can choose only a bot of their own: it runs on their computer and with their AI model.
@@ -136,6 +151,8 @@ with Members share their own apps.
 
 ## Limits
 
+- With **Only apps that pass**, a fault that the model names wrongly stops the app too, and so does a rule that it is "not sure" of. The ways
+  on are Check again, a fix, or an admin who words the rule better. So the tick is off until an admin sets it.
 - An app saved as a file can be passed on without a check. A file has no place, so no rules.
 - The check reads the app's page. It does not see it as a picture, so "looks crowded" is for a person.
 - A check costs one call to the AI model of whoever runs it.
@@ -152,7 +169,7 @@ with Members share their own apps.
 | Way | For | Against | To switch later |
 | --- | --- | --- | --- |
 | **The check helps, a person or a clear result decides** (this) | A wrong fault costs a look, never an app | An admin has some to look at | |
-| A failed check blocks | Strict | About two in five faults that a model names are not faults | One rule in `service/vibe.rs` |
+| A failed check always blocks | Strict | About two in five faults that a model names are not faults | It is there as a choice: **Only apps that pass can be shared** (asked for on 2026-12-26) |
 | Check every change while building | Found early | A model call for each change, and less useful each time | Moderate |
 | Pictures for the check | It could judge what a page looks like | Needs a model that sees, and a window on the bot's computer | Large |
 
@@ -162,8 +179,8 @@ with Members share their own apps.
 | --- | --- |
 | Styles and the check as settings, what holds a share, the bot's work and its answers | `crates/mini-portal/src/service/vibe.rs`, `src/store/sqlite/vibe.rs` ([PORTAL_API](../PORTAL_API.md#styles-and-the-vibe-check)) |
 | Reading a shared app, and the bot | `crates/mini-host/src/vibe.rs`, `botwork.rs` (`POST /api/v1/vibe/check`, [HOST_API](../HOST_API.md)) |
-| The styles, the check itself and its action `builder.vibe.check.v1` | `apps/builder/src/core/vibe/` |
-| The style button, the window for admins | `apps/builder/src/ui/Styles.tsx`, `useStyles.tsx` |
+| The styles, the check itself, the fix, and the actions `builder.vibe.check.v1`, `builder.app.check.v1`, `builder.app.fix.v1` | `apps/builder/src/core/vibe/` |
+| The style button, Vibe check beside Publish, the window for admins | `apps/builder/src/ui/Styles.tsx`, `useStyles.tsx` |
 | What a check says, everywhere | `sdk/types/vibe.ts`, `VibeLines` in `ui/kit` |
 | Share, and the admin's review | `ui/shell/src/pages/library/vibeModel.ts`, `ShareApp.tsx`, `frame/AppReview.tsx` |
 | Approvals in the Portal app | `apps/portal/src/sections/ListingFacts.tsx` (`VibeCard`) |

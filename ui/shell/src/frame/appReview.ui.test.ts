@@ -23,6 +23,7 @@ const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Pro
 const open = async () => { act(() => { appReview.value = { account: "acc", org: "org_1", note }; render(h(AppReview, {}), root); }); await settle(); };
 const text = () => document.body.textContent ?? "";
 const press = async (label: string) => { const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === label); if (!b) throw new Error(`no ${label}`); act(() => b.click()); await settle(); };
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === label);
 const sent = () => portal.mock.calls.filter((c) => c[1] === "POST").map((c) => c.slice(2));
 
 it("shows what it is, who gets it and what it can use, and lets it through", async () => {
