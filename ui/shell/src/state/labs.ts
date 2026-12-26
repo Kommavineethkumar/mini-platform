@@ -209,6 +209,7 @@ export type LabId =
   | "coverpdf"
   | "coversecrets"
   | "creativecommands"
+  | "creativefind"
   | "creativeprofile"
   | "creativesound"
   | "crew"
@@ -612,12 +613,14 @@ export type LabId =
   | "unfold"
   | "versions"
   | "videonotes"
+  | "voice"
   | "wakelater"
   | "walkboard"
   | "walkcheckin"
   | "warmups"
   | "watchwork"
   | "weekahead"
+  | "weekboard"
   | "weekreview"
   | "weekwent"
   | "welcome"
@@ -1748,6 +1751,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, the top of a session, under its lanes, and Live now on the list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsActivity" },
   },
+  // Live accessibility: a busy live session told to a screen reader in calm, short lines through one voice, with what
+  // it said kept in Recently said (voice.ts and LiveVoice.tsx in the Creative app).
+  {
+    id: "voice",
+    name: "Hear live sessions calmly",
+    sentence: "A screen reader hears what other people do in a Creative session, new cards, moves, votes and reactions, in short lines that never talk over each other: a burst becomes one line, news waits while you type, and Recently said lists everything said, with how much you want to hear.",
+    where: "Creative, in a session (Alt+Shift+H, or More › Recently said)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsVoice" },
+  },
   // Creative: How it went, for the host (apps/creative/src/hostNotes.ts), from the team pulse in Vinny's "Apps made together"
   // prototype, turned into the host's quiet reading after a session. Worked out and kept on the host's device only.
   {
@@ -2254,6 +2266,15 @@ export const LABS: readonly Lab[] = [
     where: "Creative, in a session (press K, or More › Commands)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCommands" },
   },
+  // Creative: Find on the board (find.ts, SessionFind.tsx in the Creative app). A session's cards found by their words, writer,
+  // label or lane, lit where they are, walked in reading order, and live as new cards land.
+  {
+    id: "creativefind",
+    name: "Find in a session",
+    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
+    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
+  },
   {
     id: "pourbuilder",
     name: "Quick Add in Builder",
@@ -2554,6 +2575,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Pick the few tasks you mean to do today, in order, and see whether they fit in the time you have left. Tasks that slipped are added or given a new date in one press, and on your own board dated to-dos from your notes can be picked too. What you pick stays on this device.",
     where: "Board, More menu: Plan today, or press T",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsPlanToday" },
+  },
+  {
+    id: "weekboard",
+    name: "The week on the board",
+    sentence: "See the board's tasks by the day they are due, and drag a card to a day to give it that date. Tasks that slipped can be spread over the week: you see where each would go before anything changes, and one undo takes it back.",
+    where: "Board, the view named Week",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWeekBoard" },
   },
   {
     id: "taskseverywhere",
@@ -2894,8 +2922,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "todaynote",
     name: "A note for today",
-    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. For notes on this device.",
-    where: "Notes list: \"Today\"",
+    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. Journal shows your days on a calendar, with moods, questions to start from and a look back. For notes on this device.",
+    where: "Notes list: \"Today\" and \"Journal\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsToday" },
   },
   {
