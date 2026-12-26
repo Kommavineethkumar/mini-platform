@@ -5,6 +5,8 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "../src/core";
+import { projectChoices, projectWidget } from "../src/projectWidget";
+import { readTimer } from "../src/work/workModel";
 import { nextHourWidget, nextStart, weekWidget } from "../src/widgets";
 import worker from "../src/worker";
 
@@ -77,6 +79,70 @@ describe("This week", () => {
   });
 });
 
+describe("the hour being worked on", () => {
+  const at = (min: number) => new Date(NOW + min * 60_000).toISOString();
+  const block = (over: object = {}) => readTimer({ session: { title: "x", linkedHourId: "w", startedAt: at(-20), endsAt: at(25), durationMin: 45, status: "active", ...over } });
+  const day = [hour("w", "11:00"), hour("live", "14:00"), hour("next", "16:00")];
+
+  it("leads with the time Focus has left, and what is typed goes after it", () => {
+    const w = nextHourWidget(day, [], NOW, block());
+    sound(w);
+    expect(w.items?.map((i) => [i.id, i.subtitle])).toEqual([["w", "Working on it"], ["live", "Now"], ["next", undefined]]);
+    expect([w.value, w.subtitle, w.endsAt, w.glance?.text]).toEqual([25, "min left", NOW + 25 * 60_000, "25 min left"]);
+    expect(w.items?.[0]).toMatchObject({ action: { id: "capital.hour.done.v1" }, open: { params: { workHourId: "w" } } });
+    expect(w.add?.input).toMatchObject({ startTime: "14:45" });
+  });
+  it("counts nothing down while it is paused, and says when the time is up", () => {
+    const w = nextHourWidget(day, [], NOW, block({ status: "paused", remainingMs: 600_000 }));
+    sound(w);
+    expect(w).not.toHaveProperty("endsAt");
+    expect([w.value, w.glance?.text]).toEqual([10, "Paused, 10 min left"]);
+    const up = nextHourWidget(day, [], NOW, block({ status: "completed", endsAt: at(-5), completedAt: at(-5) }));
+    sound(up);
+    expect(up.items?.[0]).toMatchObject({ subtitle: "Time is up", open: { params: { closeHourId: "w" } } });
+  });
+  it("is only for an hour of Capital's that is still open", () => {
+    expect(nextHourWidget(day, [], NOW, block({ linkedHourId: "gone" }))).toEqual(nextHourWidget(day, [], NOW));
+    expect(nextHourWidget([hour("w", "11:00", { status: "completed" })], [], NOW, block()).items?.[0]?.subtitle).not.toBe("Working on it");
+  });
+});
+
+describe("Project", () => {
+  const p = (id: string, over: Partial<Row> = {}): Row => ({ id, name: `Project ${id}`, color: "blue", expectedHours: null, due: "", finishedAt: "", goal: "", mark: "", createdAt: "2026-12-01T08:00:00.000Z", ...over });
+  const rows = { projects: [p("a", { expectedHours: 5, due: "2026-12-30" }), p("b"), p("old", { finishedAt: "2026-12-20T08:00:00.000Z" })],
+    hours: [hour("done", "09:00", { projectId: "a", status: "completed" }), hour("late", "10:00", { projectId: "a" }), hour("soon", "16:00", { projectId: "a" }), hour("bdone", "09:00", { projectId: "b", date: "2026-12-22", status: "completed" })],
+    backlog: [item("t", 30, { projectId: "a" })] };
+  const show = (chosen = "", r: typeof rows = rows) => { const w = projectWidget(r, chosen, NOW, 1); sound(w); return w; };
+
+  it("shows the one that is next: how far it is, what to close, the next hour and the backlog", () => {
+    const w = show();
+    expect(w).toMatchObject({ kind: "progress", chosen: { text: "Project a" }, progress: { value: 1, max: 5, label: "1 of 5 hours" }, glance: { text: "1 of 5 hours" }, footer: { open: { params: { project: "a" } } } });
+    expect(w.items?.map((i) => i.id)).toEqual(["late", "soon", "t"]);
+    expect(w.add?.input).toMatchObject({ project: "a", startTime: "14:20" });
+    // The name stands only where the card shows in full.
+    expect(JSON.stringify({ ...w, chosen: undefined })).not.toContain("Project a");
+  });
+  it("keeps to the one chosen, finished or not, and says when that one is gone", () => {
+    expect(show("b")).toMatchObject({ kind: "metric", value: 1, unit: "hour", caption: "Nothing planned for it", chosen: { text: "Project b" }, days: { bars: [0, 0, 0, 0, 1, 0, 0] } });
+    const old = show("old");
+    expect([old.caption, old.add]).toEqual(["Finished", undefined]);
+    expect(show("lost").chosen).toEqual({ text: "Project a", gone: "project" });
+  });
+  it("without a project takes the name of one, and offers the open ones to choose from", () => {
+    expect(show("", { projects: [], hours: [], backlog: [] })).toMatchObject({ kind: "empty", add: { id: "capital.project.add.v1", field: "name" } });
+    expect(projectChoices(rows, NOW, 1).choices.map((c) => c.value)).toEqual(["a", "b"]);
+    expect(projectChoices({ projects: [], hours: [], backlog: [] }, NOW, 1).none).toBeTruthy();
+  });
+});
+
+it("This week leads to the review only while it is time for one", () => {
+  const closed = [hour("a", "09:00", { status: "completed" })], late = new Date(2026, 11, 25, 17, 0).getTime(), look = { reviews: [], declined: [], firstDay: 1, off: [6, 7] };
+  expect(weekWidget(closed, late, look).footer).toMatchObject({ text: "Look back on this week", open: { params: { review: "2026-12-21" } } });
+  expect(weekWidget(closed, new Date(2026, 11, 28, 9, 0).getTime(), look).footer?.text).toBe("Look back on last week");
+  expect(weekWidget(closed, NOW - 86_400_000, look).footer?.text).toBe("Open Capital");
+  expect(weekWidget(closed, late, { ...look, declined: ["2026-12-21"] }).footer?.text).toBe("Open Capital");
+});
+
 describe("ticking an hour off", () => {
   const store = new Map<string, unknown>();
   const ctx = {
@@ -135,7 +201,7 @@ describe("ticking an hour off", () => {
 });
 
 it("the manifest's samples are sound", () => {
-  expect(manifest.widgets.map((w) => w.title)).toEqual(["Next hour", "This week"]);
+  expect(manifest.widgets.map((w) => w.title)).toEqual(["Next hour", "This week", "Project"]);
   for (const w of manifest.widgets) sound(w.preview);
 });
 

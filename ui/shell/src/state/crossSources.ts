@@ -1,5 +1,5 @@
 // More of what the apps hold, for the launcher's search (crossSearch.ts `searchWorkspace` calls `moreSources`): calendar
-// events, recent PDFs, notebook pages, Capital's backlog and queue, terminal sessions and routines. Each is read through its
+// events, recent PDFs, notebook pages, Capital's backlog and queue (and what capitalSources.ts finds there), terminal sessions and routines. Each is read through its
 // app's own read-only action, so an app that is not installed is simply absent. Each row carries the view params that open
 // that exact thing, and `stillThere` asks the same app again just before it opens.
 //
@@ -8,6 +8,7 @@
 // asked to do: a session is known by its name and folder.
 import { headOf } from "./headOf";
 import type { ActionInfo } from "@mini/types";
+import { hitsFromMonths, hitsFromProjects, hitsFromReviews, hitsFromUsualDays, listOf, MONTHS_LOOK, periodTyped, placeOf, PROJECTS_LIST, REVIEWS_LIST, USUAL_DAYS_LIST } from "./capitalSources";
 import type { CrossHit } from "./crossSearch";
 import { dateWords } from "./dateWords";
 import { titleMatch } from "./rank";
@@ -239,7 +240,12 @@ export function moreSources({ query: q, now, read, ask, max = MORE_PER_KIND }: S
     const [list, found] = await Promise.all([ask(a, {}, (out) => out), ask(read("notebook", NOTEBOOK_SEARCH), { query: q }, (out) => out)]);
     return hitsFromNotebook(list, found, q, a.appId, max);
   };
-  const capital = async () => best((await Promise.all([one("capital", BACKLOG_LIST, hitsFromBacklog), one("capital", QUEUE_LIST, hitsFromQueue)])).flat(), q, max);
+  const months = async () => {
+    const period = periodTyped(q, now);
+    return period ? one("capital", MONTHS_LOOK, (out, _q, appId) => hitsFromMonths(out, period, appId), { period }) : [];
+  };
+  const capital = async () => best((await Promise.all([one("capital", BACKLOG_LIST, hitsFromBacklog), one("capital", QUEUE_LIST, hitsFromQueue),
+    one("capital", PROJECTS_LIST, hitsFromProjects), one("capital", USUAL_DAYS_LIST, hitsFromUsualDays), one("capital", REVIEWS_LIST, hitsFromReviews), months()])).flat(), q, max);
   return [events(), one("document", DOCUMENTS_LIST, hitsFromDocuments, { limit: LIBRARY_MAX }), notebook(), capital(), one("session", SESSIONS_LIST, hitsFromSessions), one("routine", ROUTINES_LIST, hitsFromRoutines)];
 }
 
@@ -259,7 +265,11 @@ export async function stillThere(h: CrossHit, ask: (id: string, input: Record<st
     }
     case "document": return listed(await ask(DOCUMENTS_LIST, { limit: LIBRARY_MAX }), "documents", "path");
     case "notebook": return listed(await ask(NOTEBOOK_LIST, {}), "pages");
-    case "capital": return h.params?.taskId ? listed(await ask(QUEUE_LIST, {}), "tasks") : rows(await ask(BACKLOG_LIST, {}), "backlog").some((b) => b.id === h.ref && b.status === "open");
+    case "capital": {
+      const list = listOf(h.params);
+      if (list !== undefined) return !list || listed(await ask(list.action, {}), list.key, list.by);
+      return h.params?.taskId ? listed(await ask(QUEUE_LIST, {}), "tasks") : rows(await ask(BACKLOG_LIST, {}), "backlog").some((b) => b.id === h.ref && b.status === "open");
+    }
     case "session": return rows(await ask(SESSIONS_LIST, {}), "sessions").some((s) => s.id === h.ref && s.status === "running");
     case "routine": return listed(await ask(ROUTINES_LIST, {}), "routines");
     default: return false;
@@ -272,7 +282,7 @@ export function goneWords(h: CrossHit): string {
     case "event": return `"${h.title}" is no longer on that day. It was moved or deleted.`;
     case "document": return `"${h.title}" is no longer in your recent PDFs. Open it from Files.`;
     case "notebook": return `The page "${h.title}" is no longer available. It was deleted.`;
-    case "capital": return `"${h.title}" is no longer in your ${h.params?.taskId ? "agent queue" : "backlog"}.`;
+    case "capital": return `"${h.title}" is no longer in your ${placeOf(h.params) ?? (h.params?.taskId ? "agent queue" : "backlog")}.`;
     case "session": return `The terminal session "${h.title}" has ended.`;
     default: return `The routine "${h.title}" is no longer available. It was deleted.`;
   }

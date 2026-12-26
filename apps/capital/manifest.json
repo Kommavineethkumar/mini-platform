@@ -1955,22 +1955,19 @@
     {
       "id": "capital.review.week.v1",
       "title": "Review a week",
-      "description": "Answers one week: hours closed and still open, where the time went, the average value, the week before beside it, and the person's review when there is one. Use this when they ask how a week went or want help to review it. To write the review, use capital.review.save.v1.",
+      "description": "Answers one week: hours closed and still open, where the time went, the average value, the week before beside it, and the person's review when there is one. Use this when they ask how a week went or want help to review it. To write the review, use capital.review.save.v1 with the from it answers.",
       "input": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
-            "description": "The first day of the week, as YYYY-MM-DD, by the person's own week (often a Monday)."
+            "description": "Any day of the week, as YYYY-MM-DD. Left out: the week worth looking back on now, which is this one from its last working day on and the one before when a week has just begun."
           },
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
-        },
-        "required": [
-          "from"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -3519,6 +3516,50 @@
       "handler": "worker"
     },
     {
+      "id": "capital.widget.project.v1",
+      "title": "Show a project in a widget",
+      "description": "How far one project is and what is next in it, as a widget. To read a project, use capital.project.read.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.widget.projects.v1",
+      "title": "List the projects a widget can show",
+      "description": "The open projects, to choose one from for the Project widget. To see how they are going, use capital.project.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "capital.backup.export.v1",
       "title": "Export a backup",
       "description": "Answers all of the person's Capital hours, backlog items, saved Agent tasks and week reviews as one backup. Use this only when they ask for a backup; to look things up, use the list actions.",
@@ -4555,7 +4596,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The usual day's name as the person says it."
+            "description": "The usual day's name as the person says it, such as Monday for \"my usual Monday\"."
           },
           "dates": {
             "type": "array",
@@ -5473,7 +5514,7 @@
     {
       "id": "next-hour",
       "title": "Next hour",
-      "description": "The hour you are in, the ones still to close, what comes next, and a box to plan one",
+      "description": "The hour you are in or working on, with the time left, the ones still to close, what comes next, and a box to plan one",
       "action": "capital.widget.next.v1",
       "sizes": [
         "s",
@@ -5601,7 +5642,7 @@
     {
       "id": "weekly-leverage",
       "title": "This week",
-      "description": "Hours you closed on each of the last seven days, and how many you scored high",
+      "description": "Hours you closed on each of the last seven days, how many you scored high, and the way to your week review when it is time for it",
       "action": "capital.widget.weekly.v1",
       "sizes": [
         "s",
@@ -5661,12 +5702,12 @@
           }
         ],
         "footer": {
-          "text": "Open Capital",
+          "text": "Look back on this week",
           "open": {
             "app": "dev.mini.capital",
             "view": "main",
             "params": {
-              "section": "7-day patterns"
+              "review": "2026-12-21"
             }
           }
         },
@@ -5676,6 +5717,144 @@
         }
       },
       "privacy": "private"
+    },
+    {
+      "id": "project",
+      "title": "Project",
+      "description": "How far a project is, the hour that comes next in it and what is still open, with a box to plan an hour of it",
+      "action": "capital.widget.project.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "options": [
+        {
+          "id": "project",
+          "label": "Project",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "The one that is next"
+            }
+          ],
+          "from": "capital.widget.projects.v1",
+          "title": true
+        }
+      ],
+      "preview": {
+        "kind": "progress",
+        "title": "Project",
+        "private": true,
+        "chosen": {
+          "text": "New pricing page"
+        },
+        "progress": {
+          "value": 12,
+          "max": 20,
+          "label": "12 of 20 hours"
+        },
+        "subtitle": "3 planned, 5 not planned yet",
+        "items": [
+          {
+            "id": "h1",
+            "title": "Write the words for the yearly price",
+            "icon": "clock",
+            "badge": "2 h 10 min",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "hourId": "h1"
+              }
+            }
+          },
+          {
+            "id": "b1",
+            "title": "Ask three customers to read it",
+            "subtitle": "From your backlog · 45 min",
+            "icon": "flag",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "backlogId": "b1"
+              }
+            }
+          },
+          {
+            "id": "b2",
+            "title": "Pictures for each plan",
+            "subtitle": "From your backlog · 1 h",
+            "icon": "flag",
+            "open": {
+              "app": "dev.mini.capital",
+              "view": "main",
+              "params": {
+                "backlogId": "b2"
+              }
+            }
+          }
+        ],
+        "days": {
+          "text": "5 hours in the last 7 days",
+          "from": "2026-12-18",
+          "bars": [
+            1,
+            0,
+            0,
+            2,
+            1,
+            1,
+            0
+          ],
+          "values": [
+            "1 hour",
+            "0 hours",
+            "0 hours",
+            "2 hours",
+            "1 hour",
+            "1 hour",
+            "0 hours"
+          ]
+        },
+        "add": {
+          "id": "capital.hour.plan.v1",
+          "label": "Plan an hour of it from now",
+          "field": "intention",
+          "placeholder": "What will you do on it?",
+          "input": {
+            "date": "2026-12-24",
+            "startTime": "16:00",
+            "category": "Artifact Creation",
+            "workMode": "human",
+            "project": "p1"
+          },
+          "done": "Planned, starting now"
+        },
+        "footer": {
+          "text": "Open the project",
+          "open": {
+            "app": "dev.mini.capital",
+            "view": "main",
+            "params": {
+              "project": "p1"
+            }
+          }
+        },
+        "glance": {
+          "text": "12 of 20 hours",
+          "icon": "flag"
+        }
+      }
     }
   ],
   "roles": [

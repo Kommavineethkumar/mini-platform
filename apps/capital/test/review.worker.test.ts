@@ -1,9 +1,13 @@
 // The actions behind week reviews, over a store in memory.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { expect, it } from "vitest";
+import { homeOf } from "@mini/types/region";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 
-const FROM = "2026-12-14";
+const FROM = "2026-12-14", place = globalThis as { miniHome?: unknown };
+// A week that begins on Monday, wherever the test runs.
+beforeEach(() => { place.miniHome = homeOf({ country: "GB" }); });
+afterEach(() => { delete place.miniHome; vi.useRealTimers(); });
 type Answer = { review?: Record<string, unknown>; undo?: { action: string; input: Record<string, unknown> } | null; reviews?: Record<string, unknown>[]; declined?: string[] };
 function host(kind: "user" | "agent" = "user") {
   const store = new Map<string, unknown>();
@@ -64,7 +68,7 @@ it("answers one week with its hours, and refuses what is not one", async () => {
   store.set("capital.hours.a", { id: "a", date: FROM, startTime: "09:00", intention: "Write", category: "Learning", status: "completed", score: 4 });
   store.set("capital.hours.b", { id: "b", date: "2026-12-15", startTime: "09:00", intention: "Call", category: "Learning", status: "planned" });
   expect(await run("review.week", { from: FROM })).toMatchObject({ to: "2026-12-20", closed: 1, closedBefore: 0, averageValue: 4, categories: [{ category: "Learning", hours: 1, before: 0 }], open: [{ id: "b" }], review: null });
-  for (const bad of [{}, { from: "2026-02-30" }]) await expect(run("review.week", bad)).rejects.toMatchObject({ code: "invalid_input" });
+  for (const bad of [{ from: "" }, { from: "2026-02-30" }]) await expect(run("review.week", bad)).rejects.toMatchObject({ code: "invalid_input" });
   await expect(run("review.save", { from: FROM })).rejects.toMatchObject({ code: "invalid_input" });
   await expect(run("review.save", { from: FROM, well: "x".repeat(4001) })).rejects.toMatchObject({ code: "invalid_input" });
   await expect(run("review.save", { from: FROM, well: "x", expectedWorkspace: "other" })).rejects.toMatchObject({ code: "conflict" });
@@ -80,4 +84,17 @@ it("goes with a backup, comes back from one, and leaves an older backup as it wa
   expect((await two.run("review.list")).reviews).toEqual([]);
   expect(await two.run("backup.import", { backup: { version: 1, hours: [], backlog: [], tasks: [] } })).toMatchObject({ imported: { reviews: 0 } });
   await expect(two.run("backup.import", { backup: { version: 1, hours: [], backlog: [], tasks: [], reviews: [{}] } })).rejects.toMatchObject({ code: "invalid_input" });
+});
+
+it("takes any day of the week from the Agent, and without one means the week worth looking back on", async () => {
+  const { store, run } = host("agent"), hour = (id: string, date: string) => store.set(`capital.hours.${id}`, { id, date, startTime: "09:00", intention: id, category: "Learning", status: "completed" });
+  hour("a", "2026-12-15"); hour("b", "2026-12-22");
+  expect(await run("review.week", { from: "2026-12-18" })).toMatchObject({ from: FROM, closed: 1 });
+  expect((await run("review.save", { from: "2026-12-20", well: "Shipped" })).review).toMatchObject({ from: FROM });
+  await run("review.save", { from: FROM, finished: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // Early in a week: the one before, while it was not reviewed yet. This one from its last working day on.
+  vi.setSystemTime(new Date("2026-12-28T10:00:00")); expect(await run("review.week")).toMatchObject({ from: "2026-12-21", closed: 1 });
+  vi.setSystemTime(new Date("2026-12-25T17:00:00")); expect(await run("review.week")).toMatchObject({ from: "2026-12-21" });
+  vi.setSystemTime(new Date("2026-12-21T10:00:00")); expect(await run("review.week")).toMatchObject({ from: "2026-12-21" });
 });

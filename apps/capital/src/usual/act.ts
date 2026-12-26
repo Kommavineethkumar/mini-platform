@@ -7,7 +7,7 @@ import { toMinutes } from "../dayTime";
 import { addDays } from "../planTimes";
 import { dayOf } from "../todayGlanceModel";
 import { asExpected, putBack, shown } from "../undo";
-import { copyName, DAYS_MOST, type Fit, fitOf, fits, HOURS_MOST, hoursFrom, inPlaces, inProject, isDate, LAY_MOST, NAME_MAX, oneLine, OUTPUT_MAX, PLAN_MOST, planChange, readDay, readRepeat, type Repeat, REPEAT_DAYS, repeatDates, type RepeatPatch, sameName, startOn, stillToCome, type UsualDay, usualHours, weekdaysOf, WORDS_MAX } from "./model";
+import { copyName, DAYS_MOST, type Fit, fitOf, fits, HOURS_MOST, hoursFrom, inPlaces, inProject, isDate, LAY_MOST, NAME_MAX, oneLine, OUTPUT_MAX, PLAN_MOST, planChange, readDay, readRepeat, type Repeat, REPEAT_DAYS, repeatDates, type RepeatPatch, sameName, saidUsual, startOn, stillToCome, type UsualDay, usualHours, weekdaysOf, WORDS_MAX } from "./model";
 
 type Input = Record<string, unknown>;
 export type UsualList = "hours" | "usualdays" | "repeats";
@@ -67,7 +67,7 @@ export function usualActions(desk: Desk) {
   /** The usual day meant: by id, or by the name the person says. */
   async function dayFrom(c: WorkerCtx, i: Input): Promise<UsualDay> {
     const list = await days(c), name = oneLine(i.name, NAME_MAX);
-    const found = i.id !== undefined ? list.find((d) => d.id === i.id) : name ? list.find((d) => sameName(d.name, name)) : undefined;
+    const found = i.id !== undefined ? list.find((d) => d.id === i.id) : name ? list.find((d) => sameName(d.name, name)) ?? list.find((d) => sameName(saidUsual(d.name), saidUsual(name))) : undefined;
     if (!found && i.id === undefined && !name) throw bad("Say which usual day: its id or its name.");
     if (!found) throw missing(list.length ? `There is no such usual day. There is ${list.slice(0, 8).map((d) => `“${d.name}”`).join(", ")}.` : "There are no usual days yet.");
     return found;
