@@ -65,7 +65,7 @@ describe("a widget's first answer that comes late", () => {
     const t = await open([coming, coming, here]);
     await t.draw();
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect(host.textContent).not.toContain("Retry");
+    expect(host.textContent).not.toContain("Try again");
     await t.advance(WAIT0 + WAIT1);
     expect(t.widgetRead).toHaveBeenCalledTimes(3);
     expect(t.s.state("n1").value.status).toBe("ok");
@@ -91,7 +91,7 @@ describe("a widget's first answer that comes late", () => {
     await t.advance(WAIT0);
     await t.draw();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Notes could not read its list.");
-    expect(host.querySelector("button")?.textContent).toBe("Retry");
+    expect(host.querySelector("button")?.textContent).toBe("Try again");
     // A failure still backs off: nothing asks again in the next seconds.
     const asked = t.widgetRead.mock.calls.length;
     await t.advance(20_000);

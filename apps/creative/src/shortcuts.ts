@@ -2,7 +2,7 @@
 // sheet lists these rows, so what the sheet says is what the keys do. docs/apps/creative.md lists the same keys; a test
 // holds the two together.
 
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, keyNow } from "@mini/kit";
 
 /** The single keys Creative listens for. Letters are compared in lower case. */
 export const KEYS = {
@@ -57,7 +57,7 @@ export const PICK_ALL_KEYS = "Mod+A";
 export const UNDO_KEYS = "Mod+Z";
 
 /** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere, "Alt+Up" "⌥↑" there. */
-export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : key);
+export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : keyNow(key));
 
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */

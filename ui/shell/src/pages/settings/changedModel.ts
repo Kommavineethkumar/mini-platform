@@ -21,7 +21,7 @@ import { DETAILS_KEY, DND_MIRROR_KEY } from "../../state/notificationsLogic";
 import { isDesktop } from "../../state/popWindows";
 import { labHyper } from "../../state/labs";
 import { saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
-import { bindingOf, buildCatalog, formatChord, resetTo, type Overrides } from "../../state/shortcutsModel";
+import { appEntries, bindingOf, buildCatalog, formatChord, resetTo, type Overrides } from "../../state/shortcutsModel";
 import { DEFAULT_LAYOUT, detachedSidebarScope, setDetachedSidebarScope, type DetachedSidebarScope } from "../../state/sidebar";
 import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
 import { DASHBOARD_APP_ID, DASHBOARD_START } from "../../state/startPage";
@@ -106,8 +106,9 @@ export interface AppFacts {
 const readActions = async (): Promise<ReadonlyMap<string, string> | undefined> => {
   if (!Object.keys(shortcutPrefs.peek().overrides).length && !Object.keys(gesturePrefs.peek().presses).length) return undefined;
   const m = await loadCommands().catch(() => undefined);
-  const list = buildCatalog(m?.PALETTE_COMMANDS ?? [], (n) => !m || Object.hasOwn(m.COMMANDS, n), [...appById.peek().values()].map((a) => ({ id: a.id, name: a.manifest.name })));
-  return new Map(list.map((e) => [e.cmd, e.title]));
+  const apps = [...appById.peek().values()].map((a) => ({ id: a.id, name: a.manifest.name }));
+  const list = buildCatalog(m?.PALETTE_COMMANDS ?? [], (n) => !m || Object.hasOwn(m.COMMANDS, n), apps);
+  return new Map([...list.map((e): [string, string] => [e.cmd, e.title]), ...appEntries(apps).map((e): [string, string] => [e.cmd, `${e.title} in ${e.group}`])]);
 };
 
 /** `section`: only what its rows need. */

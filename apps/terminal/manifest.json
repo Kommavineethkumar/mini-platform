@@ -473,7 +473,7 @@
     },
     {"key": "copyOnSelect", "type": "boolean", "title": "Copy on select", "description": "Copy the selection to the clipboard as soon as you release the mouse.", "default": false},
     {"key": "pasteGuard", "type": "boolean", "title": "Confirm multi-line paste", "description": "Ask before pasting several lines into a shell that would run them at once.", "default": true},
-    {"key": "persistHistory", "type": "boolean", "title": "Remember command history", "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. A tab whose session ended can then say what ran there last. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.", "default": false},
+    {"key": "persistHistory", "type": "boolean", "title": "Remember command history", "description": "Keep the commands you type across restarts, in Terminal's own storage on this computer. A tab whose session ended can then say what ran there last, and Command insights keep where and when each command ran, how long it took and how it ended, for up to 90 days. Lines that look like passwords, tokens or keys are never kept. Off: history is forgotten when Terminal closes.", "default": false},
     {"key": "keepShells", "type": "enum", "title": "Keep terminals after quitting Mini", "options": ["off", "ask", "on"], "description": "off: terminals end when Mini quits. on: they keep running in the background and come back, with their recent output, the next time Mini starts. ask: same, and Mini asks at each quit whether to keep them. Applies to terminals you open from now on. Not available on Windows.", "default": "off"},
     {
       "key": "schemeDark",
