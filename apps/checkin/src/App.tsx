@@ -33,6 +33,7 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { SharePage } from "./SharePage";
 import { SumUp } from "./SummaryPage";
 import { CatchUpLine, NewMark } from "./CatchUpLine";
 import { useCatchUp } from "./useCatchUp";
@@ -118,7 +119,9 @@ const ENTRIES_FIRST = 20;
 /** How many of the newest check-ins say where they went. */
 const WENT_NEAR = 6;
 const BODY_MAX = 10_000;
-const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "calendar", label: "Calendar" }, { value: "goals", label: "Goals" }, { value: "highlights", label: "Highlights" }, { value: "gates", label: "Milestones" }, { value: "check", label: "Weekly check" }] as const;
+const MODES = [{ value: "checkins", label: "Check-ins" }, { value: "calendar", label: "Calendar" }, { value: "goals", label: "Goals" }, { value: "highlights", label: "Highlights" }, { value: "gates", label: "Milestones" }, { value: "page", label: "Page to share" }, { value: "check", label: "Weekly check" }] as const;
+/** What is opened now and then waits behind "More views", and is a view like the others while it is open. */
+const LATER: readonly Mode[] = ["page", "check"];
 type Mode = (typeof MODES)[number]["value"];
 /** Name the active view for the shell's title band; the app name rides along unless it would just repeat the title. */
 function setTitle(title: string): void {
@@ -135,7 +138,7 @@ export function App() {
   const labs = useLabs();
   const [mode, setMode] = useState<Mode>("checkins");
   /** The calendar shows the same check-ins as the list and a goal says which of them moved it, so what reads them again does it for all three. */
-  const reads = mode === "checkins" || mode === "calendar" || mode === "goals", calendar = useRef<Place>({});
+  const reads = mode === "checkins" || mode === "calendar" || mode === "goals" || mode === "page", calendar = useRef<Place>({});
   // Another view picked: it settles into place below the view switcher.
   const view = useRef<HTMLDivElement>(null);
   useSettle(view, mode, SETTLE_SM);
@@ -889,7 +892,7 @@ export function App() {
     void pullSources(true).finally(() => setDayAsk(ask => (ask === dayAsk ? null : ask)));
   }, [dayAsk, mode, busy, feed, feedError]);
   const shell = inShell();
-  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : mode === "calendar" ? "Calendar" : mode === "goals" ? "Goals" : mode === "highlights" ? "Highlights" : APP_NAME;
+  const viewTitle = mode === "gates" ? (chosen ? `Milestones · ${chosen.title}` : "Milestones") : mode === "check" ? "Weekly check" : mode === "calendar" ? "Calendar" : mode === "goals" ? "Goals" : mode === "highlights" ? "Highlights" : mode === "page" ? "Page to share" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   /** Add the milestone typed: its button, or Enter in the field. `first`: from the page that has none yet. */
   const addMilestone = (first: boolean) => {
@@ -925,10 +928,10 @@ export function App() {
   const goTo = (value: Mode) => { wantedRelease.current = null; setSought(null); setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setGoalAt(null); setMode(value); };
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={goTo} items={MODES.filter(m => m.value !== "check" || mode === "check")} />
-      {/* The weekly check is set up once and then runs by itself, so it waits behind More; while it is open it is a view like the others. */}
-      {!personal(ctx) && mode !== "check" && <IconButton icon="more" label="More views" haspopup="menu" expanded={!!views} onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setViews(views ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }} />}
-      {views && <Popover x={views.x} y={views.y} width={200} label="More views" onClose={() => setViews(null)}><MenuItem icon="history" onClick={() => { setViews(null); goTo("check"); }}>Weekly check</MenuItem></Popover>}</div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={goTo} items={MODES.filter(m => !LATER.includes(m.value) || mode === m.value)} />
+      {!personal(ctx) && <IconButton icon="more" label="More views" haspopup="menu" expanded={!!views} onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setViews(views ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }} />}
+      {views && <Popover x={views.x} y={views.y} width={200} label="More views" onClose={() => setViews(null)}>
+        {MODES.filter(m => LATER.includes(m.value) && m.value !== mode && (m.value !== "page" || sharedFeed)).map(m => <MenuItem key={m.value} icon={m.value === "page" ? "file" : "history"} onClick={() => { setViews(null); goTo(m.value); }}>{m.label}</MenuItem>)}</Popover>}</div>
     {mode !== "check" && <><ErrorNote error={errorAtPost && mode === "checkins" && !lookOnly ? null : error} /><p class="muted"><span aria-live="polite">{notice}</span>{mode === "checkins" && notice === POSTED && justPosted?.ctx === ctx && blank(form) && <> <LinkButton onClick={() => void unpost()}>Undo</LinkButton></>}</p></>}
     <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "calendar" ? <CalendarPage key={milestoneScope} ctx={ctx} client={client} feed={feed} shared={sharedFeed} me={me ?? days.me} canWrite={sharedFeed && days.canWrite} offline={sharedFeed && days.offline}
@@ -936,6 +939,7 @@ export function App() {
       sought={sought?.ctx === ctx ? sought : null} onSought={there => { setSought(null); if (!there) setNotice("That check-in is not here any more. This is the day it was from."); }} onNotice={setNotice}
       talk={(u, past) => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
       : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
+      : mode === "page" ? <SharePage key={milestoneScope} ctx={ctx} client={client} feed={feed} goals={goals} good={good} way={way} me={me} place={way.place} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} kept={calendar} />
       : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} away={out} card /></>}
@@ -1140,7 +1144,7 @@ export function App() {
       {sharedFeed && <HandoverList hands={hands} list={hands.below} card />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} away={out} needs={needs} above={sorted.keys} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} above={way} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} goals={goals.goals} me={me} picked={weeks.picked} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} goals={goals.goals} me={me} picked={weeks.picked} onPage={() => goTo("page")} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan || !!asks.list?.length) && <div class="who-lines">
         {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} told={!!hands.own?.over || !!catching.news || !!catching.walk} onWrite={firstBox} />}
         {(feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
