@@ -33,7 +33,7 @@
 .notes .show-cell { min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 190px; padding: var(--sp-15); margin: calc(-1 * var(--sp-15)); }
 .notes .show-card { display: block; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); overflow: hidden; background: transparent; box-shadow: 0 0 0 1px var(--hair2), var(--card-shadow); cursor: pointer; }
 .notes .show-card:hover { box-shadow: 0 0 0 1px var(--hair3), var(--card-lift); }
-.notes .show-card[aria-current] { box-shadow: 0 0 0 2px var(--sys-accent); }
+.notes .show-card[aria-current] { box-shadow: 0 0 0 2px var(--sys-accent); } /* style-ok: a ring round the slide that is up */
 .notes .show-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .notes .show-no { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .notes .show-no > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }

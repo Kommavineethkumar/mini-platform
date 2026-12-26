@@ -3,8 +3,10 @@
 // PowerPoint file is another reader of the same text (@mini/deck/flow): that one draws boxes for another program.
 //
 // A new slide begins at each large heading and at each rule (---). What does not fit goes on to the next slide under the same title.
+import { isDiagram } from "../rich/diagram";
+import { boxAt } from "../rich/read";
 
-export type Layout = "title" | "section" | "statement" | "text" | "list" | "quote" | "picture" | "side" | "table" | "code" | "columns";
+export type Layout = "diagram" | "title" | "section" | "statement" | "text" | "list" | "quote" | "picture" | "side" | "table" | "code" | "columns";
 export interface Slide {
   layout: Layout;
   /** The words of its heading, in Markdown; "" for one that has none. */
@@ -23,7 +25,7 @@ export interface Slide {
   full: number;
 }
 
-type Kind = "heading" | "para" | "list" | "quote" | "table" | "code" | "picture" | "rule" | "note";
+type Kind = "heading" | "para" | "list" | "quote" | "table" | "code" | "picture" | "rule" | "note" | "box" | "diagram";
 interface Block { kind: Kind; lines: string[]; line: number; level?: number; words?: string; /** A note's last line. */ to?: number }
 
 /** A longer first line is text, not a title: as in the list and in Preview (markdown.tsx). */
@@ -56,7 +58,7 @@ export function blocksOf(text: string): Block[] {
     if (fence?.[1]) {
       const own = fence[1], lines = [row];
       for (i++; i < rows.length; i++) { lines.push(rows[i] ?? ""); const close = FENCE.exec(rows[i] ?? ""); if (close?.[1] && close[1][0] === own[0] && close[1].length >= own.length && !close[2]?.trim()) { i++; break; } }
-      out.push({ kind: "code", lines, line });
+      out.push({ kind: isDiagram(fence[2]?.trim().split(/\s+/)[0]) ? "diagram" : "code", lines, line });
       continue;
     }
     if (row.trimStart().startsWith("<!--")) {
@@ -80,6 +82,9 @@ export function blocksOf(text: string): Block[] {
     if (RULE.test(row)) { out.push({ kind: "rule", lines: [row], line }); i++; continue; }
     if (tableAt(i)) { const lines: string[] = []; while (i < rows.length && (rows[i] ?? "").trim() && (rows[i] ?? "").includes("|")) lines.push(clean(rows[i++] ?? "")); out.push({ kind: "table", lines, line }); continue; }
     if (PICTURES.test(row)) { const lines: string[] = []; while (i < rows.length && PICTURES.test(rows[i] ?? "")) lines.push(rows[i++] ?? ""); out.push({ kind: "picture", lines, line }); continue; }
+    // A box (rich/), whole: its first line gives its kind and name.
+    const box = QUOTE.test(row) ? boxAt((n) => rows[n], i) : null;
+    if (box) { out.push({ kind: "box", lines: rows.slice(i, box.to).map(clean), line }); i = box.to; continue; }
     if (QUOTE.test(row)) { const lines: string[] = []; while (i < rows.length && QUOTE.test(rows[i] ?? "") && !SPEAKER.test(rows[i] ?? "")) lines.push(clean(rows[i++] ?? "")); out.push({ kind: "quote", lines, line }); continue; }
     if (ITEM.test(row)) {
       const lines: string[] = [];
@@ -116,7 +121,8 @@ function tall(b: Block): number {
     case "quote": return b.lines.reduce((n, l) => n + over(l, 54), 1);
     case "table": { const cols = Math.max(1, cellsOf(b.lines[0] ?? "").length); return b.lines.reduce((n, l, i) => (i === 1 ? n : n + 0.45 + Math.max(...cellsOf(l).map((c) => over(c, 88 / cols)))), 0) * 0.9; }
     case "code": return (b.lines.length - 1) * 0.72 + 1;
-    case "picture": return 7;
+    case "box": return b.lines.reduce((n, l) => n + over(l, 62), 1.2);
+    case "picture": case "diagram": return 7;
     default: return b.lines.reduce((n, l) => n + over(l, 66), 0) + 0.5;
   }
 }
@@ -154,15 +160,16 @@ function layOut(d: Draft, pictures: boolean): Omit<Slide, "title" | "notes" | "l
   const pics = blocks.filter((b) => b.kind === "picture"), rest = blocks.filter((b) => b.kind !== "picture");
   if (pictures && pics.length) {
     if (!rest.length) return pics.length === 1 ? { layout: "picture", parts: [md(pics)], full: 1 } : null;
-    if (pics.length === 1 && !rest.some((b) => b.kind === "table" || b.kind === "code") && heavy(rest) * 1.7 <= ROOM * 1.3) return { layout: "side", parts: [md(pics), md(rest)], full: heavy(rest) * 1.7 / ROOM };
+    if (pics.length === 1 && !rest.some((b) => b.kind === "table" || b.kind === "code" || b.kind === "diagram") && heavy(rest) * 1.7 <= ROOM * 1.3) return { layout: "side", parts: [md(pics), md(rest)], full: heavy(rest) * 1.7 / ROOM };
     return null;
   }
   // Two or three smaller headings, each with little under it, stand side by side.
   const heads = blocks.flatMap((b, i) => (b.kind === "heading" ? [i] : []));
-  if (heads[0] === 0 && (heads.length === 2 || heads.length === 3) && new Set(heads.map((i) => blocks[i]?.level)).size === 1 && !blocks.some((b) => b.kind === "table" || b.kind === "code")) {
+  if (heads[0] === 0 && (heads.length === 2 || heads.length === 3) && new Set(heads.map((i) => blocks[i]?.level)).size === 1 && !blocks.some((b) => b.kind === "table" || b.kind === "code" || b.kind === "diagram")) {
     const parts = heads.map((from, k) => blocks.slice(from, heads[k + 1])), most = Math.max(...parts.map(heavy)) * (heads.length === 2 ? 1.6 : 2.2);
     if (parts.every((p) => p.length > 1) && most <= ROOM * 1.25) return { layout: "columns", parts: parts.map(md), full: most / ROOM };
   }
+  if (only?.kind === "diagram") return { layout: "diagram", parts: [md(blocks)], full: 1 };
   if (only?.kind === "quote") return { layout: "quote", parts: [md(blocks)], full };
   if (blocks.length === 2 && blocks[0]?.kind === "quote" && blocks[1]?.kind === "para" && /^\s*(?:[-–—]|--)\s*\S/.test(blocks[1].lines[0] ?? "")) return { layout: "quote", parts: [md([blocks[0]]), blocks[1].lines.join(" ").replace(/^\s*[-–—]+\s*/, "")], full };
   if (only?.kind === "para" && plain(only.lines.join(" ")).length <= 140 && only.lines.length <= 2) return { layout: "statement", parts: [md(blocks)], full };

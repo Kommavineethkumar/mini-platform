@@ -21,7 +21,7 @@ export function SlideView({ slide, no, of, name, theme, draw }: { slide: Slide; 
     const el = body.current;
     if (!el) return;
     const first = slide.full < 0.42 ? 0 : slide.full < 0.62 ? 1 : 2;
-    const fit = () => { for (const f of FITS.slice(first)) { el.style.setProperty("--fit", String(f)); if (![el, ...el.querySelectorAll<HTMLElement>(".s-part, .md-code, .md-table")].some((x) => x.scrollHeight > x.clientHeight + 2 || x.scrollWidth > x.clientWidth + 2)) return; } };
+    const fit = () => { for (const f of FITS.slice(first)) { el.style.setProperty("--fit", String(f)); if (![el, ...el.querySelectorAll<HTMLElement>(".s-part, .md-code, .md-table, .rich-math-block")].some((x) => x.scrollHeight > x.clientHeight + 2 || x.scrollWidth > x.clientWidth + 2)) return; } };
     fit();
     let live = true;
     void document.fonts?.ready.then(() => { if (live) fit(); });
@@ -63,5 +63,5 @@ export function Fitted({ children, class: extra }: { children: ComponentChildren
 
 /** A small slide in the overview or beside the notes, as wide as its place. */
 export function Thumb(p: Parameters<typeof SlideView>[0]) {
-  return <span class="s-thumb" aria-hidden="true" title={nameOf(p.slide)}><Fitted class="s-room"><SlideView {...p} /></Fitted></span>;
+  return <span class="s-thumb" aria-hidden="true" inert title={nameOf(p.slide)}><Fitted class="s-room"><SlideView {...p} /></Fitted></span>;
 }

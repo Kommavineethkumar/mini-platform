@@ -80,6 +80,11 @@ describe("for the speaker", () => {
     expect(slidesOf("# T\n\n## A\nNote: bring keys.")[1]?.parts[0]).toBe("Note: bring keys.");
     expect(slidesOf("# T\n\n## A\nSo it is.[^1]\n\n[^1]: a book")[1]?.parts).toEqual(["So it is."]);
   });
+  it("keeps a box whole on a slide of words, and gives a diagram the slide", () => {
+    const got = slidesOf("T\n\n## Mind\n\n> [!warning] Frost\n> - One\n> - Two\n\n## Way\n\n```mermaid\nflowchart LR\nA --> B\n```");
+    expect(got.map((x) => x.layout)).toEqual(["title", "text", "diagram"]);
+    expect(got[1]?.parts).toEqual(["> [!warning] Frost\n> - One\n> - Two"]);
+  });
 });
 
 it("tells the time", () => { expect([0, 65_000, 3_729_000].map(clock)).toEqual(["0:00", "1:05", "1:02:09"]); });
