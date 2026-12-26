@@ -25,6 +25,8 @@ import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
 import { Since } from "./Since";
 import { Spark } from "./Spark";
+import { Limits } from "../alerts/Limits";
+import type { MomentAsk } from "../core/momentAsk";
 import { Timeline } from "../timeline/Timeline";
 import { TakenNote } from "./Taken";
 import { useHeld, useSteady } from "./useHeld";
@@ -186,9 +188,10 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
 /**
  * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
  * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
+ * `momentAsk`: opened from a notice about a limit (core/momentAsk.ts): Numbers, where "Over time" goes to that moment.
  * `cachesAsk`: opened from the System use widget's "Free up" (core/showCaches.ts): the Disk card, with its question asked.
  */
-export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; openLibrary?: () => void }) {
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, momentAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; momentAsk?: MomentAsk | null; openLibrary?: () => void }) {
   useLive(live);
   const [view, setView] = useState<PondView>("pond");
   const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
@@ -241,7 +244,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button:not(.bar-ask)")?.focus(); };
   // The disk space map (space/) takes the page's place while it is open; a hand-off for this page brings this page back.
   const [space, setSpace] = useState(false);
-  useEffect(() => { if (cachesAsk || addOns) setSpace(false); }, [cachesAsk, addOns]);
+  useEffect(() => { if (cachesAsk || addOns || momentAsk) setSpace(false); if (momentAsk) setView("numbers"); }, [cachesAsk, addOns, momentAsk]);
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
@@ -450,7 +453,6 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             </div>
           </div>
         )}
-        {actions.watch && !taken && disk.scannedAt && <p class="muted sm-since">Mini can look every week, and tell you only when it takes too much. <LinkButton onClick={() => actions.watch?.(snap)}>Set it up…</LinkButton></p>}
         <div role="status" class={diskSaid?.ok ? undefined : "sr-only"}>{diskSaid?.ok && <p class="sm-said">{diskSaid.text}</p>}</div>
         {diskSaid && !diskSaid.ok && <p class="sm-said" role="alert" data-fail="">{diskSaid.text}</p>}
       </section>
@@ -460,6 +462,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
 
       <Timeline live={live} table={tables} openLibrary={openLibrary} />
+
+      {/* The one place that offers to tell the person. The weekly look by Recipes is under its More. */}
+      <Limits live={live} openPage={actions.openPage} openLibrary={openLibrary} weekly={actions.watch && !taken && disk.scannedAt ? () => actions.watch?.(snap) : undefined} />
 
       {/* Closed at rest; opens itself for an add-on hand-off and for Show all numbers. */}
       <details class="sm-disc" open={techOpen} onToggle={(e) => {

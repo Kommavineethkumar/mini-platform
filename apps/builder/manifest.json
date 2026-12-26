@@ -617,7 +617,7 @@
       "key": "labsNoCode",
       "type": "boolean",
       "title": "Labs: No-code view",
-      "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
+      "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (press a part to change its words, look or behavior, and style), comparing versions, ideas from your app, lining up changes and asking without changing.",
       "default": true
     },
     {
@@ -731,7 +731,7 @@
       "key": "labsVersions",
       "type": "boolean",
       "title": "Labs: Versions in pictures",
-      "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it; the later ones stay until a new change.",
+      "description": "Above the chat, a row of small pictures shows every version of the app. Press one to go back to it. After a new change, the ones it took the place of are in History.",
       "default": false
     },
     {
@@ -766,13 +766,6 @@
       "type": "boolean",
       "title": "Labs: Your own data in the preview",
       "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Advanced › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsAllSizes",
-      "type": "boolean",
-      "title": "Labs: Every size at once",
-      "description": "The Device size switch above your app gains All: your app on a phone, a tablet and a wide screen side by side, with what does not fit marked and one press to ask for a fix.",
       "default": false
     },
     {

@@ -17,12 +17,14 @@ import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
+import { HAND_ATTR, MARK_ATTR, markSource, paletteOf, SOURCE_ATTR } from "./hand";
+import { bootHand } from "./handFrame";
 import { bootWatch } from "./watchWork";
 import { bootPointAt, findParts, partWords, readPointAt } from "./pointAt";
 import { bootSpots, MAX_SPOTS } from "./teamSpots";
 import { bootTogether } from "./teamTry";
 import { bootWhere, MAX_MARKS, MAX_STOPS } from "./whereChanged";
-import { bootFit, MAX_PART_WORDS, MIN_TAP } from "./sizes";
+import { bootTest, TEXT_VARS, type TestFrameConfig } from "./testFrame";
 import { bootWords, MAX_WORDS } from "./words";
 import { bootLook } from "./look";
 import { bootShots, bootViews, MAX_SCREEN_NAME, MAX_SCREENS, screenTabs } from "./screens";
@@ -172,6 +174,8 @@ export interface AppPreviewOptions {
   smoke?: string;
   /** Point at your app (Labs `labsPointAt`): add the pointer that outlines, pins and glows what the person points at (point.ts). */
   point?: boolean;
+  /** With `point`: a picked part can be changed there by hand (Click to edit, handFrame.ts). */
+  hand?: boolean;
   /** Change the words (Labs `labsWords`): add the editor that lets the person type over the app's text (words.ts). */
   words?: boolean;
   /** Quick style (Labs `labsLook`): add the listener that shows a new accent or typeface on the live app at once (look.ts). */
@@ -189,8 +193,8 @@ export interface AppPreviewOptions {
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
   pointAt?: boolean;
-  /** Every size at once (Labs `labsAllSizes`): add the checker that measures what runs off the side (sizes.ts). */
-  fit?: { phone: boolean };
+  /** Test and fix: add the script that measures a copy, or rings a part in one that is looked at (testFrame.ts). */
+  test?: Pick<TestFrameConfig, "run" | "smooth">;
   /** The app's screens (screens.ts): add the script that says which screens there are and opens one when Builder asks. */
   views?: boolean;
   /** A copy out of sight that sends back a picture of each screen (screens.ts, ui/ScreenPictures.tsx). "first": the first screen
@@ -257,7 +261,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
   const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
-  const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
+  const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })}${o.hand ? `, (${inScript(bootHand.toString())})(window, ${asJson({ channel, attr: SOURCE_ATTR, block: HAND_ATTR, mark: MARK_ATTR, palette: paletteOf(page).map((p) => p.name) })})` : ""});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
@@ -266,12 +270,13 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const pointAt = o.pointAt && !o.smoke
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
-  const fit = o.fit && !o.smoke ? `\n(${inScript(bootFit.toString())})(window, ${asJson({ channel, phone: o.fit.phone, minTap: MIN_TAP, maxWords: MAX_PART_WORDS })});` : "";
   const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
+  const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
-  const doc = appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
+  // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
+  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
 }
 

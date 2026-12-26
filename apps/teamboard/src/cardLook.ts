@@ -4,11 +4,11 @@
 
 export type CardSize = "compact" | "normal" | "detailed";
 export const CARD_SIZES: readonly { value: CardSize; label: string }[] = [{ value: "compact", label: "Compact" }, { value: "normal", label: "Normal" }, { value: "detailed", label: "Detailed" }];
-export type CardPart = "labels" | "fields" | "notes" | "steps" | "milestone" | "person" | "due" | "counts";
+export type CardPart = "labels" | "fields" | "notes" | "steps" | "milestone" | "person" | "due" | "counts" | "cover";
 /** What can be left off a card. The words of a task's notes only stand on a detailed one, and its milestone not on a compact one. What needs attention always shows: blocked, high risk, a decision. */
 export const CARD_PARTS: readonly { id: CardPart; label: string; sizes?: readonly CardSize[] }[] = [
   { id: "person", label: "Person" }, { id: "due", label: "Due date" }, { id: "labels", label: "Labels" }, { id: "fields", label: "Fields" },
-  { id: "milestone", label: "Milestone", sizes: ["normal", "detailed"] }, { id: "steps", label: "Steps" }, { id: "notes", label: "Notes", sizes: ["detailed"] }, { id: "counts", label: "Comments and links" },
+  { id: "milestone", label: "Milestone", sizes: ["normal", "detailed"] }, { id: "steps", label: "Steps" }, { id: "notes", label: "Notes", sizes: ["detailed"] }, { id: "counts", label: "Comments and links" }, { id: "cover", label: "Cover" },
 ];
 export const partsFor = (size: CardSize) => CARD_PARTS.filter((p) => !p.sizes || p.sizes.includes(size));
 

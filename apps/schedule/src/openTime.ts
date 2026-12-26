@@ -12,6 +12,7 @@
 import { localStamp } from "./agentEvents";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { DAY_MINUTES, MINUTE, addDays, dayFromKey, daysBetween, expandEvents, startOfDay, type Person, type Stored } from "./model";
+import { NO_WAYS, wayFor, withTravel, type Ways } from "./travel";
 import { COMMON, usualOf, type WorkHours } from "./workHours";
 
 export const OPEN_TIME_ACTION = "schedule.time.open.v1";
@@ -66,7 +67,7 @@ function hoursOf(o: Record<string, unknown>, own: WorkHours): WorkHours | null |
  * The open times an ask gets. `me` is null when it is not known who this person is on a shared schedule: then every event there
  * counts as taking their time, so that a busy time is never offered as open.
  */
-export function openTimesFor(events: Stored[], input: unknown, now: number, me: Person | null, incomplete = false, hours?: WorkHours): OpenTimes {
+export function openTimesFor(events: Stored[], input: unknown, now: number, me: Person | null, incomplete = false, hours?: WorkHours, /** How long the way to each event is: the person's own, and only in what is left out of the answer. */ ways: Ways = NO_WAYS): OpenTimes {
   const o = typeof input === "object" && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
   const refuse = (problem: string): OpenTimes => ({ times: [], now: localStamp(now), problem });
   const { minutes } = o;
@@ -79,7 +80,7 @@ export function openTimesFor(events: Stored[], input: unknown, now: number, me: 
   if (until !== undefined && until < (from ?? until)) return refuse(PROBLEM.reversed);
   const days = until === undefined ? whole(o.days, DAYS, MAX_DAYS) : Math.min(MAX_DAYS, daysBetween(first, until) + 1);
   const busy = days < 1 ? [] : expandEvents(events, { start: first, end: addDays(first, days) })
-    .filter((x) => x.private || me === null || takesTimeOf(x, me, me)).map((x) => x.value);
+    .filter((x) => x.private || me === null || takesTimeOf(x, me, me)).map((x) => withTravel(x.value, wayFor(ways, x)));
   return {
     times: spacedTimes({ busy, length: minutes * MINUTE, from: first, now, days, most: whole(o.limit, LIMIT, MAX_LIMIT), hours: named ?? hours })
       .map((s) => ({ start: localStamp(s.start), end: localStamp(s.end) })),

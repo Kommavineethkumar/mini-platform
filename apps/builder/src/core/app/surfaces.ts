@@ -27,6 +27,7 @@ import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource 
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
+import { opensLink } from "./press";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickWords } from "./quickWords";
@@ -87,7 +88,7 @@ export interface AppSurfaces {
   reminders: boolean;
   /** The tables the app keeps records in (records.ts). Absent when it has none. */
   tables?: TableSpec[];
-  /** The app opens websites with `mini.open` (links.ts). Absent when it does not. It adds nothing to the package's manifest. */
+  /** The app opens websites with `mini.open` (links.ts), itself or by a press given by hand (press.ts). Absent when it does not. It adds nothing to the package's manifest. */
   links?: true;
   /** The app hands things to other apps with `mini.send` (sends.ts). Absent when it does not. Nothing in the manifest either. */
   sends?: true;
@@ -140,7 +141,7 @@ export function surfacesOf(html: string): AppSurfaces {
     inbox: INBOX_USE.test(script),
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
-    ...(OPEN_USE.test(script) ? { links: true as const } : {}),
+    ...(OPEN_USE.test(script) || opensLink(html) ? { links: true as const } : {}),
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
     ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
     ...(WATCH_USE.test(script) ? { watches: true as const } : {}),

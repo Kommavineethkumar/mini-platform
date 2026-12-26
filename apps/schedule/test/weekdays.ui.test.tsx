@@ -66,7 +66,7 @@ it("chooses the days under Repeat, where the last one stays and the first moves 
   await empty();
   await press("New event");
   await type("Title", "Gym");
-  await click(document.querySelector<HTMLElement>(".mini-disc-head"), "more options");
+  await click([...document.querySelectorAll<HTMLElement>(".event-form .mini-disc-head")].at(-1) ?? null, "more options");
   expect(document.querySelector(".on-days")).toBeNull();
   await repeat("weekly");
   expect(on()).toEqual(["Tue"]);

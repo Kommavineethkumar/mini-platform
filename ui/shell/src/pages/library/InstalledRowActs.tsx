@@ -6,10 +6,10 @@ import type { ShellApp } from "../../api/client";
 import { blockedHostNotice } from "../../state/hostCompatibility";
 import { openApp } from "../../state/launcher";
 
-export function InstalledRowActs({ app, onSettings, onRemove }: { app: ShellApp; onSettings: (id: string) => void; onRemove: (id: string) => void }) {
+export function InstalledRowActs({ app, onSettings, onRemove, onCollect }: { app: ShellApp; onSettings: (id: string) => void; onRemove: (id: string) => void; onCollect: (at: { x: number; y: number }) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | undefined>();
   const name = app.manifest.name;
-  const width = 180;
+  const width = 210;
   const opens = app.enabled && !!app.manifest.views?.length && !blockedHostNotice(app);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: not a control; it keeps a press on its buttons from being a press on the row, which opens the app's settings
@@ -19,6 +19,7 @@ export function InstalledRowActs({ app, onSettings, onRemove }: { app: ShellApp;
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - width), y: r.bottom + 4 }); }} />
       {at && <Popover x={at.x} y={at.y} width={width} label={`Actions for ${name}`} onClose={() => setAt(undefined)}>
         <MenuItem icon="gear" onClick={() => { setAt(undefined); onSettings(app.id); }}>Settings</MenuItem>
+        <MenuItem icon="layers" onClick={() => { const spot = at; setAt(undefined); onCollect(spot); }}>Add to a collection…</MenuItem>
         {!app.required && <MenuItem icon="trash" danger onClick={() => { setAt(undefined); onRemove(app.id); }}>Uninstall…</MenuItem>}
       </Popover>}
     </span>

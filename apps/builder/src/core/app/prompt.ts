@@ -3,6 +3,7 @@
 // change it on purpose or not at all. Only the current file ever goes back to the model, never
 // older turns, which keeps every request inside a small model's memory.
 // Pure: no DOM, no Preact.
+import { HAND_TEXT, hasHand } from "../hand";
 import { PRINT_BUILD_TEXT } from "./print";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
 import { type AppHeader, documentOf } from "./format";
@@ -395,7 +396,7 @@ export function editMessages(history: PromptHistory, current: string, change: st
   const size = sizeText(current, plan.limit ?? SMALLER_SOURCE_BYTES);
   const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
-  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
+  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (hasHand(current) ? `\n\n${HAND_TEXT}` : "") + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);

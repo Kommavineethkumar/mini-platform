@@ -1,4 +1,4 @@
-// "Preview" beside Run in a recipe's sheet: the steps gone through without changing anything (../practice.ts), started only by
+// "Test run" beside Run in a recipe's sheet: the steps gone through without changing anything (../practice.ts), started only by
 // the person's press here. It came from Labs ("Practice run") and keeps that switch's key, `labsPractice`: on for everyone, off
 // for whoever turned it off. This file holds the preview's state and draws it; its words are ../previewWords.ts.
 import { Button, Icon, IconButton, Spinner } from "@mini/kit";
@@ -120,8 +120,8 @@ export function PracticeButton({ p, disabled }: { p: PracticeApi; disabled: bool
   // One button for both, so the keyboard stays where it is when the preview starts and ends.
   return (
     <span ref={box} style={{ display: "contents" }}><Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
-      title={p.running ? "Stop the preview" : "See what each step would do. It only reads, and changes nothing"}>
-      {p.running ? "Stop" : "Preview"}
+      title={p.running ? "Stop the test run" : "See what each step would do. It only reads, and changes nothing"}>
+      {p.running ? "Stop" : "Test run"}
     </Button></span>
   );
 }
@@ -216,12 +216,13 @@ export function PracticePanel({ p, names, stays }: { p: PracticeApi; names?: Rea
   const at = steps.findIndex((s) => s.fate === "reading");
   const agent = result?.agent;
   return (
-    <section ref={box} class={`rc-group pr${p.stale ? " stale" : ""}`} aria-label="Preview">
+    <section ref={box} class={`rc-group pr${p.stale ? " stale" : ""}`} aria-label="Test run">
       <div class="pv-top">
+        <span class="pv-tag"><Icon name="eye" size={12} />Test run</span>
         <div class="pr-line" role="status">{result ? previewLine(steps, result.agent, result.stopped, p.practice.actions) : at >= 0 ? `Reading step ${at + 1} of ${steps.length}…` : "Checking the steps…"}</div>
-        {!p.running && !stays && <IconButton icon="x" size={14} label="Close the preview" onClick={p.clear} />}
+        {!p.running && !stays && <IconButton icon="x" size={14} label="Close the test run" onClick={p.clear} />}
       </div>
-      {p.stale && <div class="pr-stale" role="status">Something changed since this preview started, so it is out of date. {p.running ? "Stop it, then press Preview again." : "Press Preview to see how it goes now."}</div>}
+      {p.stale && <div class="pr-stale" role="status">Something changed since this test run started, so it is out of date. {p.running ? "Stop it, then press Test run again." : "Press Test run to see how it goes now."}</div>}
       {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} fold={steps.filter((x) => x.fate === "read").length > 2} />)}</ol>}
       {agent && (
         <div class="pr-step" data-fate="agent">

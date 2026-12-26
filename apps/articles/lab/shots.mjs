@@ -7,8 +7,9 @@ const { chromium } = createRequire(join(import.meta.dirname, "../../../package.j
 const [file, out] = process.argv.slice(2);
 if (!file || !out) { console.error("node apps/articles/lab/shots.mjs preview.html outdir"); process.exit(2); }
 const row = (id) => (p) => p.locator(`[data-row="${id}"]`).click();
+const look = (name) => async (p) => { await p.getByRole("button", { name: "Layout" }).click(); await p.getByRole("menuitem", { name }).click(); };
 const SCENES = {
-  new: {}, article: { act: row("post:tidepoolnotes:limpet") }, code: { act: row("post:slowcompiler:second") }, tamil: { act: row("post:mazhai:kudai") }, partial: { act: row("post:harbourledger:ledger-0") },
+  new: {}, front: { act: look("Front page") }, cards: { act: look("Cards") }, article: { act: row("post:tidepoolnotes:limpet") }, code: { act: row("post:slowcompiler:second") }, tamil: { act: row("post:mazhai:kudai") }, partial: { act: row("post:harbourledger:ledger-0") },
   saved: { params: { tab: "saved" } }, reading: { params: { page: "bread" } }, sites: { params: { tab: "sites" } }, add: { params: { add: "fernandink.example" } }, first: { scene: "first" }, quiet: { scene: "quiet" },
 };
 const browser = await chromium.launch({ executablePath: chromePath() });
