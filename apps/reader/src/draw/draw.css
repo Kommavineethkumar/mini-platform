@@ -46,7 +46,7 @@
 .draw-act:hover { background: var(--hover); }
 
 /* ---- the bar */
-.draw-bar { --exit: on; --exit-y: var(--sp-1); position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-15); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
+.draw-bar { --exit: on; --exit-y: var(--sp-1); position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-3); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-15); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
 .draw-tools, .draw-end { display: flex; align-items: center; gap: var(--sp-1); }
 /* A word on what to do stands over the bar, so the tools stay where they are when it comes and goes. */
 .draw-status { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); max-width: 100%; box-sizing: border-box; padding: var(--sp-05) var(--sp-25); border-radius: var(--r-round); background: var(--pop); box-shadow: var(--pop-shadow); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; /* style-ok: a gap between two floating things, not a step of the layout */ }
@@ -72,9 +72,9 @@
 :is(.draw-tool, .draw-act, .draw-swatch, .draw-width, .draw-pages button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-pointer="coarse"] :is(.draw-tool, .draw-act) { min-height: 40px; min-width: 40px; }
 @media (max-width: 640px) {
-  .draw-bar { flex-wrap: wrap; justify-content: space-between; width: calc(100% - 16px); max-width: none; gap: var(--sp-1) var(--sp-2); }
+  .draw-bar { justify-content: space-between; width: calc(100% - 16px); max-width: none; gap: var(--sp-1) var(--sp-2); }
   .draw-end { margin-left: auto; }
-  .draw-tools { order: 3; width: 100%; justify-content: space-between; padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+  .draw-tools { order: 3; flex-wrap: wrap; width: 100%; justify-content: space-between; padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
   .draw-tool { flex: 1; justify-content: center; padding: 0 var(--sp-1); }
   .reader[data-view="page"]:has(.draw-bar) .stage { scroll-padding-bottom: 116px; }
 }

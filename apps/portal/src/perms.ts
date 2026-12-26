@@ -53,7 +53,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "messages" | "projects" | "shared" | "announcements" | "knowledge" | "releases" | "rollouts" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
+  | "home" | "messages" | "projects" | "shared" | "announcements" | "knowledge" | "releases" | "rollouts" | "people" | "workspaces" | "thanks" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -79,6 +79,7 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: "rollouts", label: "App rollouts", icon: "box", group: "org" },
   { id: "people", label: "People", icon: "users", group: "org" },
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
+  { id: "thanks", label: "Thanks", icon: "star", group: "org" },
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "compute", label: "Shared compute", icon: "cpu", group: "org" },
   { id: "requests", label: "Requests", icon: "flag", group: "org" },

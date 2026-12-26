@@ -186,12 +186,16 @@ function wordsOf(e: ActivityEvent): string {
   let hay = searchWords.get(e);
   if (hay === undefined) {
     // The log as written first, so a person typing a number's full digits still finds its row (shown masked); then the line and
-    // the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six).
-    hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventDetailShown(e)].join(" ").toLowerCase();
+    // the Detail as shown, so words copied from the screen ("•••• 4242") find it too (round two hundred and sixty-six). The
+    // plain line too: "Read a file" or "Reminder: Tea" is not in the log as written.
+    hay = [e.summary, e.action, e.kind, e.appId, e.task, JSON.stringify(redactSecrets(e.detail ?? {})), eventSummaryShown(e), eventLine(e, {}), eventDetailShown(e)].join(" ").toLowerCase();
     searchWords.set(e, hay);
   }
   return hay;
 }
+
+/** Whether a search for these words finds the event. */
+export const finds = (e: ActivityEvent, words: string): boolean => wordsOf(e).includes(words.trim().toLowerCase());
 
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
   const { since, until } = boundsOf(f, now);

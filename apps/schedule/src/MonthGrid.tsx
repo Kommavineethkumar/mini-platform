@@ -86,7 +86,7 @@ export function MonthGrid({ remindSaid, weeks, weekNumbers, month, entries, over
   const onClick = (e: MouseEvent) => {
     const at = e.target as HTMLElement;
     // A press that ends a text selection is not one on the day.
-    if (!onCreate || at.closest("button") || getSelection()?.isCollapsed === false) return;
+    if (!onCreate || at.closest("button, input") || getSelection()?.isCollapsed === false) return;
     const cell = at.closest<HTMLElement>("[data-day]");
     const day = days.find((d) => dayKey(d) === cell?.dataset.day);
     if (day !== undefined) onCreate(day);

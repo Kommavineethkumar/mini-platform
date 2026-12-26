@@ -1,5 +1,5 @@
 // What is shown with the check-ins here: a project's shared room, kept open while Check-ins shows the project, or one's own things on
-// this device. See shownWork.ts for what may be in them.
+// this device. See workShown.ts for what may be in them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
@@ -9,7 +9,7 @@ import { explain, type Context, type Update } from "./core";
 import { ONLY_ME, writerOf } from "./highlights";
 import { nameToKeep } from "./replies";
 import { keep, key, type Client } from "./service";
-import { isHere, leftBehind, noRoom, OWN_BYTES, ownEntries, readOwnShown, ROOM, shownFor, shownId, shownProblem, shownWith, type LineOf, type OwnShown, type Shown, type ShownEntry, type ShownValue, type Thing } from "./shownWork";
+import { isHere, leftBehind, noRoom, OWN_BYTES, ownEntries, readOwnShown, ROOM, shownFor, shownId, shownProblem, shownWith, type LineOf, type OwnShown, type Shown, type ShownEntry, type ShownValue, type Thing } from "./workShown";
 import { useRoom, whyNot, type RoomSpec } from "./useRoom";
 
 const SPEC: RoomSpec = { name: ROOM, validate: shownProblem, failed: "What is shown with the check-ins could not be opened." };
@@ -18,7 +18,7 @@ const FULL_HERE = "There is no more room for pictures here. Take one off an olde
 const NONE: ShownEntry[] = [], NOTHING: Shown[] = [];
 
 export interface ShownWork {
-  shared: boolean; ctx: Context;
+  shared: boolean; ctx: Context; /** Whose things these are; empty until it is known. */ me: string; canWrite: boolean;
   ready: boolean; offline: boolean; problem: string | null; retry(): void;
   /** Whether this is the person's own check-in, which they can put things with. */
   mayAdd(u: Update): boolean;
@@ -85,7 +85,7 @@ export function useShownWork({ on, ctx, client, feed }: { /** A project is shown
   }, [scope, ready, canWrite, feed, entries, me, on, state.status]);
 
   return {
-    shared: on, ctx, ready, offline: on && state.status === "offline", problem: on ? problem : own.problem, retry: on ? retry : own.read, entries,
+    shared: on, ctx, me, canWrite, ready, offline: on && state.status === "offline", problem: on ? problem : own.problem, retry: on ? retry : own.read, entries,
     mayAdd: u => ready && canWrite && !!me && writerOf(u).id === me,
     of: u => { const list = withIt.get(u.id); return list ? shownWith(list, u) : NOTHING; },
     line: l => { const list = withIt.get(l.on); return list ? shownFor(list, l) : NOTHING; },

@@ -1,0 +1,52 @@
+/* Thanks (ThanksCard.tsx, GiveThanks.tsx, Thanks.tsx). Each picture has its own light, mixed from the theme's colours, so it holds in every look. */
+.thx, .thx-look { --thx: var(--warn); }
+:is(.thx, .thx-look)[data-look="help"] { --thx: var(--progress); }
+:is(.thx, .thx-look)[data-look="work"] { --thx: color-mix(in srgb, var(--warn) 60%, var(--danger)); }
+:is(.thx, .thx-look)[data-look="idea"] { --thx: color-mix(in srgb, var(--warn) 65%, var(--ok)); }
+:is(.thx, .thx-look)[data-look="care"] { --thx: var(--ok); }
+:is(.thx, .thx-look)[data-look="team"] { --thx: color-mix(in srgb, var(--danger) 55%, var(--progress)); }
+.thx {
+  position: relative; box-sizing: border-box; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-25); overflow: hidden;
+  padding: var(--sp-4); border: 1px solid color-mix(in srgb, var(--thx) 26%, var(--hair)); border-radius: var(--r-xl); color: var(--ink);
+  background: radial-gradient(130% 120% at 100% 0%, color-mix(in srgb, var(--thx) 26%, transparent), transparent 62%), var(--raised);
+}
+.thx:focus { outline: none; }
+.thx:focus-visible, .thx[data-marked] { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.thx p { margin: 0; }
+.thx-mark { font-size: calc(var(--fs-lg) * 1.9); line-height: 1; }
+.thx-who { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.thx-who p { min-width: 0; overflow-wrap: anywhere; }
+.thx-who b { color: var(--ink); font-weight: var(--fw-semibold); }
+.thx-faces { flex: none; display: inline-flex; }
+.thx-faces > * + * { margin-inline-start: calc(-1 * var(--sp-25)); }
+.thx-words { flex: 1; font-size: var(--fs-title); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; user-select: text; }
+.thx-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--ink2); }
+.thx-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.thx-foot svg { flex: none; }
+.thx-foot time { margin-inline-start: auto; }
+.thx-label { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--thx) 20%, transparent); color: var(--ink); font-weight: var(--fw-medium); }
+.thx-more { position: absolute; inset-block-start: var(--sp-2); inset-inline-end: var(--sp-2); }
+.thx-off { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
+.thx[data-off] { background: var(--raised); border-style: dashed; }
+.thx[data-small] { padding: var(--sp-3); gap: var(--sp-2); }
+.thx[data-small] .thx-mark { font-size: calc(var(--fs-lg) * 1.35); }
+.thx[data-small] .thx-words { font-size: var(--fs-body); }
+
+.thx-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--sp-35); }
+.thx-months { display: flex; flex-direction: column; gap: var(--sp-5); }
+.thx-month { margin: 0 0 var(--sp-25); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.thx-rest { display: flex; justify-content: center; padding: var(--sp-4) 0; }
+.thx-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.thx-few { display: flex; flex-direction: column; gap: var(--sp-25); }
+
+.thx-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.thx-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--sp-15); }
+.thx-look { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; margin: 0; padding: var(--sp-1) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.thx-look > span { font-size: var(--fs-lg); line-height: 1; }
+.thx-look:hover { background: var(--hover); }
+.thx-look[aria-checked="true"] { border-color: var(--thx); background: color-mix(in srgb, var(--thx) 20%, transparent); box-shadow: inset 0 0 0 1px var(--thx); font-weight: var(--fw-semibold); }
+.thx-look:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+@media (pointer: coarse) { .thx-look { min-height: 44px; } }
+:root[data-pointer="coarse"] .thx-look { min-height: 44px; }
+@media (forced-colors: active) { .thx, .thx-look { border-color: CanvasText; } .thx-look[aria-checked="true"] { outline: 2px solid Highlight; } }
