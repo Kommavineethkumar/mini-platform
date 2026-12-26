@@ -21,7 +21,8 @@
 
 /* ---- the table ---- */
 .sum-scroll { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--hair); }
-.sum-table { width: max-content; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+/* Its width is given with it (Lines.tsx): at "max-content" browsers leave the fixed layout, and one long name pushes every figure out of sight. */
+.sum-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .sum-c0 { width: min(calc(var(--name) + var(--sp-6)), var(--name-most)); }
 .sum-table :is(th, td) { box-sizing: border-box; height: calc(30px * var(--text-scale)); padding: 0; border-bottom: 1px solid var(--hair-0, var(--hair)); font-weight: var(--fw-regular); text-align: end; }
 .sum-table .sum-gap > td, .sum-table .sum-gap:hover > td { border: 0; background: none; }
