@@ -92,6 +92,7 @@ export function TableMenu({ sheet, page: first, anchor, layout, onLayout, groups
   if (page === "groups") return <Popover key="groups" {...place} label="Group the rows"><GroupChoices sheet={sheet} layout={layout} onPick={(by) => { onClose(); onLayout({ groups: by, shut: undefined }); }} /></Popover>;
   const hidden = hiddenOf(wide, layout).length, on = layout.groups?.length ?? 0, colours = layout.rules?.length ?? 0, any = Object.values(layout).some((v) => v !== undefined);
   const closed = (layout.shut?.length ?? 0) > 0;
+  // Of very many closed groups the app keeps the last ones (gridLook.ts), so the outer ones, which hide all the others, come last.
   return (
     <Popover key="menu" {...place} width={Math.min(width, 268)} label="Layout of the table">
       <MenuItem icon={layout.height === "compact" ? "check" : undefined} onClick={set({ height: "compact" })}>Low rows</MenuItem>
@@ -101,7 +102,7 @@ export function TableMenu({ sheet, page: first, anchor, layout, onLayout, groups
       <MenuItem icon="columns" sub={hidden ? `${hidden} hidden` : undefined} onClick={() => setPage("columns")}>Columns…</MenuItem>
       <MenuItem icon="fit" onClick={then(onFit)}>Fit every column</MenuItem>
       <MenuItem icon="layers" sub={on ? sheet.columns[layout.groups?.[0] ?? -1]?.name : undefined} onClick={() => setPage("groups")}>Group rows…</MenuItem>
-      {groups && <MenuItem icon={closed ? "down" : "right"} onClick={set({ shut: closed ? undefined : [...groups] })}>{closed ? "Open every group" : "Close every group"}</MenuItem>}
+      {groups && <MenuItem icon={closed ? "down" : "right"} onClick={set({ shut: closed ? undefined : [...groups].sort((a, b) => +b.includes("\u0001") - +a.includes("\u0001")) })}>{closed ? "Open every group" : "Close every group"}</MenuItem>}
       <MenuItem icon="tag" sub={colours ? String(colours) : undefined} onClick={() => setPage("rules")}>Colour rules…</MenuItem>
       {any && <><MenuSep /><MenuItem icon="refresh" onClick={set(EMPTY, "The table is plain again")}>Back to the plain table</MenuItem></>}
     </Popover>
