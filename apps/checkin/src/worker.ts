@@ -9,6 +9,10 @@ import { reminderWords } from "./dayStatus";
 import { dayString } from "./days";
 import { type Handover, type HandEntry, type HandValue, handProblem, handoversOf, ROOM as HAND_ROOM } from "./handover";
 import { handList, type HandList } from "./handList";
+import { highlightProblem, momentsOf, ROOM as GOOD_ROOM, type HighlightEntry, type HighlightValue } from "./highlights";
+import { goalsOf, goalsProblem, ROOM as GOALS_ROOM, type GoalEntry, type GoalsValue } from "./goals";
+import { listGoals, ownGoals, sayOwnGoal, type GoalsIn, type GoalsOut, type SayIn, type SayOut } from "./ownGoals";
+import { listHighlights, ownMoments, setOwnHighlight, type HighlightsIn, type HighlightsOut, type SetIn, type SetOut } from "./ownHighlights";
 import { LIST_EVENTS, meetProblem, whereOf } from "./meet";
 import { openBlockers, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayKey, wayProblem } from "./openBlockers";
 import { blockersOf } from "./replies";
@@ -185,6 +189,10 @@ type Actions = {
   "checkin.days.remind.v1": { input: RemindInput; output: { shown: boolean } };
   "checkin.draft.v1": { input: Record<string, never>; output: SinceDraft };
   "checkin.handovers.list.v1": { input: Record<string, never>; output: HandList };
+  "checkin.goals.list.v1": { input: GoalsIn | undefined; output: GoalsOut };
+  "checkin.goal.say.v1": { input: SayIn & { takeBack?: string }; output: SayOut };
+  "checkin.highlights.list.v1": { input: HighlightsIn | undefined; output: HighlightsOut };
+  "checkin.highlight.set.v1": { input: SetIn; output: SetOut };
   "checkin.post.v1": { input: { done?: string; next?: string; blockers?: string; health: Health }; output: { update: unknown } };
   "checkin.list.v1": { input: ListIn | undefined; output: ListOut };
   "checkin.update.v1": { input: UpdateIn; output: { checkin: Update; undo?: Undo } };
@@ -231,6 +239,31 @@ async function handedHere(ctx: WorkerCtx): Promise<HandList> {
   const me = bare((await clientFor(ctx).request<{ user?: { id?: string } }>("GET", "me")).user?.id);
   const entries: HandEntry[] | null = await copy.read<HandValue>(() => true, handProblem, me);
   return handList(entries && handoversOf(entries, me, () => undefined, today), today);
+}
+/** What was marked and thanked for: one's own, or a project's by this device's copy of it (ownHighlights.ts). */
+async function highlightsHere(ctx: WorkerCtx, input: HighlightsIn | undefined): Promise<HighlightsOut> {
+  const c = ctx.context as Context, client = clientFor(ctx);
+  if (personal(c) || !c.project) return listHighlights(await ownMoments(client, c), input);
+  const copy = await openCopy(ctx, c, GOOD_ROOM);
+  if (!copy) return listHighlights(null, input);
+  const [me, feed] = await Promise.all([client.request<{ user?: { id?: string } }>("GET", "me").then(r => bare(r.user?.id)), updates(client, c).catch(() => null)]);
+  // The room holds up to 2,000, and one read gives up to 200, so they are read in parts.
+  const entries: HighlightEntry[] = [], ids = copy.ids.filter(id => /^[ht]:/.test(id));
+  for (let i = 0; i < ids.length; i += READ_CAP) { const some = new Set(ids.slice(i, i + READ_CAP)); entries.push(...await copy.read<HighlightValue>(id => some.has(id), highlightProblem) ?? []); }
+  return listHighlights(momentsOf(entries, { feed, me, shared: true, nameOf: () => undefined }), input);
+}
+/** The goals: one's own, or a project's by this device's copy of its rooms (ownGoals.ts). */
+async function goalsHere(ctx: WorkerCtx, input: GoalsIn | undefined): Promise<GoalsOut> {
+  const c = ctx.context as Context, client = clientFor(ctx), now = Date.now();
+  if (personal(c) || !c.project) { const own = await ownGoals(client, c); return listGoals(own.goals, input, own.seen, now); }
+  const [copy, way] = await Promise.all([openCopy(ctx, c, GOALS_ROOM), openCopy(ctx, c, WAY_ROOM).catch(() => null)]);
+  if (!copy) return listGoals(null, input, { feed: null, open: null, shared: true }, now);
+  const [me, feed, people] = await Promise.all([client.request<{ user?: { id?: string } }>("GET", "me").then(r => bare(r.user?.id)), updates(client, c).catch(() => null), projectPeople(client, c).catch(() => null)]);
+  const entries: GoalEntry[] = [];
+  for (let i = 0; i < copy.ids.length; i += READ_CAP) { const some = new Set(copy.ids.slice(i, i + READ_CAP)); entries.push(...await copy.read<GoalsValue>(id => some.has(id), goalsProblem, me) ?? []); }
+  const names = new Map(people?.map(p => [p.id, p.name])), nameOf = (id: string) => names.get(id);
+  const cleared: RoomEntry[] | null = await way?.read<RoomValue>(id => /^[ch]:/.test(id), wayProblem).catch(() => null) ?? null;
+  return listGoals(goalsOf(entries, { feed, me, shared: true, nameOf }), input, { feed, open: feed && cleared ? openBlockers(feed, cleared, me, nameOf, now).open : null, shared: true }, now);
 }
 /** How far the next release is, for the widget. A board that cannot be read costs that one line, not the check-ins. */
 async function releaseOf(ctx: WorkerCtx, client: Client, c: Context): Promise<Release | undefined> {
@@ -279,6 +312,10 @@ export default defineWorker<Actions>({
   async "checkin.days.remind.v1"(input, ctx) { return remind(ctx, input, Date.now()); },
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },
   async "checkin.handovers.list.v1"(_input, ctx) { return handedHere(ctx); },
+  async "checkin.goals.list.v1"(input, ctx) { return goalsHere(ctx, input); },
+  async "checkin.goal.say.v1"(input, ctx) { return sayOwnGoal(clientFor(ctx), ctx.context as Context, input, Date.now(), crypto.randomUUID()); },
+  async "checkin.highlights.list.v1"(input, ctx) { return highlightsHere(ctx, input); },
+  async "checkin.highlight.set.v1"(input, ctx) { return setOwnHighlight(clientFor(ctx), ctx.context as Context, input); },
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.list.v1"(input, ctx) { return listCheckins(clientFor(ctx), ctx.context as Context, input); },
   async "checkin.update.v1"(input, ctx) { return updateOwn(clientFor(ctx), ctx.context as Context, input); },

@@ -143,23 +143,19 @@ try {
       const search = page.getByRole('combobox', { name: 'Search settings' });
       await search.fill('a');
       for (let i = 0; i < 16; i++) await search.press('ArrowDown');
-      const visible = await page.locator('.set-search').evaluate((search) => {
-        const nav = search.closest('nav').getBoundingClientRect();
-        const list = search.querySelector('[role=listbox]').getBoundingClientRect();
-        const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
-        return selected.top >= Math.max(nav.top, list.top) && selected.bottom <= Math.min(nav.bottom, list.bottom);
+      // Wide enough for them, the results take the page beside the list, and the chosen row stays in view there.
+      const chosen = () => page.locator('.set-layout').evaluate((layout) => {
+        const box = layout.querySelector('.found-pane').getBoundingClientRect();
+        const row = layout.querySelector('#set-found [role=row][aria-selected=true]').getBoundingClientRect();
+        const input = layout.querySelector('.set-search input').getBoundingClientRect(), nav = layout.querySelector('nav').getBoundingClientRect();
+        return { row: row.top >= box.top - 1 && row.top < box.bottom - 20, input: input.top >= nav.top && input.bottom <= nav.bottom, short: !!layout.querySelector('.set-hits') };
       });
-      assert.ok(visible, 'desktop keyboard result remains visible');
+      assert.deepEqual(await chosen(), { row: true, input: true, short: false }, 'the chosen result and the search field stay in view');
       await search.fill('');
       await page.locator('.set-responsive').evaluate((el) => { el.style.flex = '0 0 180px'; });
       await search.fill('a');
       for (let i = 0; i < 12; i++) await search.press('ArrowDown');
-      const shortDesktop = await page.locator('.set-search').evaluate((search) => {
-        const nav = search.closest('nav').getBoundingClientRect();
-        const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
-        return selected.top >= nav.top && selected.bottom <= nav.bottom;
-      });
-      assert.ok(shortDesktop, 'wide short panes keep the selected search result visible');
+      assert.equal((await chosen()).row, true, 'wide short panes keep the chosen result in view');
       await search.fill('');
       await page.locator('.set-responsive').evaluate((el) => { el.style.flex = ''; el.style.width = '390px'; });
       assert.equal(await page.locator('.set-layout').evaluate((el) => getComputedStyle(el).flexDirection), 'column', 'a narrow pane responds independently of window width');

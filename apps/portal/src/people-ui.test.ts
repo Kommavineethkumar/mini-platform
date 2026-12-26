@@ -318,7 +318,7 @@ it("does not present previous People list matches under a changed search", async
     if (!search) throw new Error("Missing People search");
     await act(() => { search.value = "Bea"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).not.toContain("Amy");
-    await vi.waitFor(() => expect(calls.members).toHaveBeenCalledWith("org1", { q: "Bea", role: "" }));
+    await vi.waitFor(() => expect(calls.members).toHaveBeenCalledWith("org1", { q: "Bea", role: "", within: "profile" }));
     expect(root.textContent).not.toContain("Nobody matches");
     expect(subtitle()).toBe("Acme");
     expect(root.textContent).not.toContain("Amy");
@@ -328,7 +328,7 @@ it("does not present previous People list matches under a changed search", async
     expect(unfiltered).toBe("Acme · 2 people shown");
     await act(() => button(/^Org chart$/).click());
     expect(subtitle()).toBe("Acme");
-    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Bea", role: "" }]]);
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Bea", role: "", within: "profile" }]]);
     expect(calls.patch).toEqual([]);
     expect(calls.staffing).toEqual([]);
   } finally {
@@ -384,7 +384,7 @@ it("distinguishes two otherwise identical compact People rows using their existi
     expect(root.textContent).not.toContain(east.email);
     expect(root.textContent).not.toContain(west.email);
     expect(root.textContent).not.toContain(other.email);
-    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Another", role: "" }]]);
+    expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }], ["org1", { q: "Another", role: "", within: "profile" }]]);
     expect(calls.directory).toHaveBeenCalledExactlyOnceWith("org1");
     expect(calls.patch).toEqual([]);
     expect(calls.staffing).toEqual([]);
@@ -447,7 +447,7 @@ it.each(["empty", "removed-only"] as const)("does not present a cached %s People
     await vi.waitFor(() => expect(root.textContent).toContain("Nobody matches"));
     expect(root.textContent).not.toContain(bea.email);
     expect(calls.members.mock.calls).toEqual([["org1", { q: "", role: "" }],
-      ...Array.from({ length: 4 }, () => ["org1", { q: "Bea", role: "" }])]);
+      ...Array.from({ length: 4 }, () => ["org1", { q: "Bea", role: "", within: "profile" }])]);
     expect(calls.patch).toEqual([]);
     expect(calls.staffing).toEqual([]);
   } finally {
