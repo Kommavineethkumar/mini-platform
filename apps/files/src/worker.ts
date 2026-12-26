@@ -18,6 +18,7 @@ import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { folderFor, nameFor } from "./moveTo";
 import { tidyActions, type TidyActions } from "./tidyActions";
+import { rulesActions, type RulesActions } from "./rules/engine";
 import { inside, keeper, originStore } from "./story/origins";
 import { collectionActions, type CollectionActions } from "./collections/actions";
 import { followCollection, followCollections } from "./collections/follow";
@@ -29,7 +30,7 @@ import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & RulesActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number; /** Folders whose name matches too. */ folders?: boolean; /** Names only: no file is opened. */ namesOnly?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -293,6 +294,7 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
       if (typeof row?.path === "string" && row.path && moved(row.path) !== row.path) writes.push(kv.set(ctx, key, { ...row, path: moved(row.path), ...(row.made ? { made: row.made.map(moved) } : {}) }));
     }
     writes.push(...await handle.moved(ctx, moved));
+    writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)
     if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
       writes.push(kv.set(ctx, BOOKMARK_KEY, (bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p)));
     }
@@ -468,6 +470,10 @@ const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state:
 const arrive = arriveActions({ stat, list: listWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackMany, isConflict, kv, skipped: SKIPPED_FOLDERS });
+const rules = rulesActions({
+  list: listWire, stat, hostPath, retrack: retrackMany, isConflict, kv, move: (ctx, input) => Promise.resolve(files["files.move.v1"](input, ctx)),
+  copy: (ctx, input) => Promise.resolve(files["files.copy.v1"](input, ctx)), trash: (ctx, input) => Promise.resolve(files["files.trash.v1"](input, ctx)),
+});
 const handle = handles({ itemPath: (input) => requireItemPath(input, "The workspace folder itself has no link."), stat, inTrash: async (ctx, id) => await kv.get(ctx, TRASH_PREFIX + id) !== null, kv });
 const made = madeActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, state: stateOf, isConflict });
 
@@ -475,11 +481,12 @@ const collections = collectionActions({ stat, list: listWire, itemPath: (input) 
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
 const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
 
-export default defineWorker<FilesActions>({
+const files = defineWorker<FilesActions>({
   ...handle.actions,
   ...words.actions,
   ...searchInside,
   ...tidy,
+  ...rules.actions,
   ...writeMany,
   ...pageFiles,
   ...arrive,
@@ -1074,3 +1081,4 @@ export default defineWorker<FilesActions>({
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: readBookmarks(await kv.get(ctx, BOOKMARK_KEY)) }; },
 });
+export default files;

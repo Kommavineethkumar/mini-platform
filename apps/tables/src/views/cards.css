@@ -1,0 +1,47 @@
+/* A row of the table as a card (cardParts.tsx), its choices, and the line on top that the board and the cards share. `--h` is the hue of
+   its edge; the value is always there in words too. */
+.rc { --h: var(--faint); position: relative; flex: none; min-width: 0; border-radius: var(--r-md); }
+.rc-card { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--sp-15); width: 100%; min-width: 0; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border: 0; border-radius: inherit; background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; line-height: var(--lh-tight); text-align: start; user-select: none; -webkit-user-select: none; overflow: hidden; transition: background-color var(--dur-fast) var(--ease); }
+.rc-card:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); }
+.rc-card[data-movable] { cursor: grab; touch-action: manipulation; }
+.rc-card:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+.rc[data-held] > .rc-card { background: color-mix(in srgb, var(--accent) 7%, var(--raised)); }
+.rc[data-edge] > .rc-card { padding-inline-start: var(--sp-4); }
+.rc[data-edge] > .rc-card::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--sp-1); background: var(--h); }
+.rc-t { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; font-weight: var(--fw-semibold); }
+.rc-t[data-bare] { color: var(--ink2); font-weight: var(--fw-regular); }
+.rc-sort { display: flex; min-width: 0; padding-inline-end: var(--sp-5); }
+.rc-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.rc-fields { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rc-f { display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.rc-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.rc-v[data-none] { color: var(--faint); }
+.rc-fig { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.rc-fig > b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
+.rc-dots { position: absolute; inset-block-start: var(--sp-15); inset-inline-end: var(--sp-15); display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); color: var(--ink2); opacity: 0; pointer-events: none; }
+.rc:not(.cal-ghost):is(:hover, :focus-within) > .rc-dots, .rc-dots:focus-visible { opacity: 1; pointer-events: auto; }
+.rc-dots:hover { color: var(--ink); }
+.cal-ghost.rc { border-radius: var(--r-md); }
+
+.rc-choices { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+.rc-shows { min-width: 0; margin: 0; padding: 0; border: 0; }
+.rc-shows > .lbl { padding: 0; }
+.rc-shows-list { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 180px; overflow-y: auto; }
+
+/* ---- the line on top ---- */
+.vb { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); min-width: 0; padding: var(--sp-2) var(--sp-35); }
+.vb-pick { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: min(280px, 100%); min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; white-space: nowrap; }
+.vb-pick > svg { flex: none; color: var(--muted); }
+.vb-pick > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vb-pick b { color: var(--ink); font-weight: var(--fw-semibold); }
+.vb-pick:hover { background: var(--hover); color: var(--ink); }
+.vb-pick[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.vb-pick:focus-visible, .vb-link:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+.vb-n { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vb-say { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: 0 var(--sp-35) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); }
+.vb-say > svg { flex: none; color: var(--muted); }
+.vb-link { min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: var(--fw-medium); text-align: start; }
+.vb-link:hover { background: var(--hover); }
+
+@media (pointer: coarse) { .rc > .rc-dots { opacity: 1; pointer-events: auto; background: none; box-shadow: none; } .rc-t, .rc-sort { padding-inline-end: var(--hit-sm); } }
+@media (forced-colors: active) { .rc-card { border: 1px solid CanvasText; } .rc[data-held] > .rc-card { border-color: Highlight; } .rc[data-edge] > .rc-card::before { forced-color-adjust: none; } }
