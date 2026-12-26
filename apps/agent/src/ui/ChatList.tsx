@@ -239,7 +239,9 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
   // The open chat's own branches are newer than the list's summary of it.
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
-  const follow = renaming ? undefined : followLine(s, cv);
+  // Its run is over and only its session is still closing: there is nothing more to follow, and "Thinking" beside a new answer is untrue.
+  const over = !!sess?.running && cls !== "working" && cls !== "needs";
+  const follow = renaming || over ? undefined : followLine(s, cv);
   const line = follow ?? (renaming ? undefined : botLine(cv));
   // The line under the name says that it works or waits, and only today's chats show when: the rest have a day over them, or are
   // pinned, a bot's or a project's, where the name matters more than the date. The words stay for a screen reader.

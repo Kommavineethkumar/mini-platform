@@ -177,3 +177,14 @@ it("tells what a row has no room for on a card beside it, and shows none for a s
   await rest("A name that is cut");
   expect(lines()[0]).toBe("A name that is cut");
 });
+
+it("stops saying what a chat is on as soon as its run is over, also while its session still closes", async () => {
+  const sessions = { a: { conversationId: "a", running: true, runId: "r", queue: [] } } as unknown as UiState["sessions"];
+  const run = (status: string) => ({ r: { id: "r", conversationId: "a", status, steps: [] } }) as unknown as UiState["runs"];
+  await show([row("a", "Trip", { unread: true })], { sessions, runs: run("running") });
+  expect(chat("Trip")?.querySelector(".conv-line")).not.toBeNull();
+  expect(chat("Trip")?.querySelector(".ubadge")).toBeNull();
+  await show([row("a", "Trip", { unread: true })], { sessions, runs: run("done") });
+  expect(chat("Trip")?.querySelector(".conv-line")).toBeNull();
+  expect(chat("Trip")?.querySelector(".ubadge")).not.toBeNull();
+});
