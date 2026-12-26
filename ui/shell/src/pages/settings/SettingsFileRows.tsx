@@ -8,7 +8,8 @@ import { agoSaid } from "../../frame/palette/undoTyped";
 import type { PageProps } from "../common/shell";
 import { Loading } from "../common/ui";
 import { compareSettings, FILE_MOST_BYTES, fileName, looksSecret, readSettings, writeSettings, type Compared, type HereSetting, type PartChanges, type SettingsFile } from "./settingsFile";
-import { bringBack, gatherSettings, lastBrought, undoBrought, whyNotHere, type Done } from "./settingsMove";
+import { undoneWords } from "./profilesRun";
+import { bringBack, broughtRev, gatherSettings, lastBrought, undoBrought, whyNotHere, type Done } from "./settingsMove";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { downloadText } from "./slowMomentLive";
 import "./settingsMove.css";
@@ -19,12 +20,12 @@ const NEVER = "Sign-ins and the vault stay here too, and so does what the agent 
 
 export function SettingsFileRows({ toast, onChanged }: { toast: PageProps["toast"]; /** Settings were set, so what is shown should be read again. */ onChanged: () => void }) {
   const [open, setOpen] = useState<"save" | "bring">();
-  const [last, setLast] = useState(lastBrought);
+  const rev = broughtRev.value, last = useMemo(lastBrought, [rev]);
   const [busy, setBusy] = useState(false);
   const undo = async () => {
     setBusy(true);
     const r = await undoBrought().catch(() => undefined);
-    setBusy(false); setLast(lastBrought()); onChanged();
+    setBusy(false); onChanged();
     toast(!r ? "Mini could not read your settings. Nothing was undone." : undoneWords(r));
   };
   return (
@@ -33,19 +34,13 @@ export function SettingsFileRows({ toast, onChanged }: { toast: PageProps["toast
         control={<Button onClick={() => setOpen("save")}>Save to a file</Button>} />
       <Setting id="settings-bring" title="Bring settings back" sub="See what a file would change here, and choose what comes back."
         control={<Button onClick={() => setOpen("bring")}>Choose a file</Button>} />
-      {last && <Setting id="settings-undo" title="Brought back from a file" sub={`${settings(last.changes.length)}, ${agoSaid(last.at, Date.now()).toLowerCase()}. What you changed since then stays.`}
+      {last && !last.profile && <Setting id="settings-undo" title="Brought back from a file" sub={`${settings(last.changes.length)}, ${agoSaid(last.at, Date.now()).toLowerCase()}. What you changed since then stays.`}
         control={<Button busy={busy} disabled={busy} onClick={() => void undo()}>Undo</Button>} />}
       {open === "save" && <SaveDialog onClose={() => setOpen(undefined)} toast={toast} />}
-      {open === "bring" && <BringDialog onClose={(touched) => { setOpen(undefined); setLast(lastBrought()); if (touched) onChanged(); }} />}
+      {open === "bring" && <BringDialog onClose={(touched) => { setOpen(undefined); if (touched) onChanged(); }} />}
     </SettingGroup>
   );
 }
-
-const undoneWords = (r: Done & { stayed: number }): string => [
-  r.done ? `${settings(r.done)} ${r.done === 1 ? "is" : "are"} as before.` : "Nothing had to be put back.",
-  r.stayed ? `${settings(r.stayed)} you changed since then stayed.` : "",
-  r.failed.length ? `${settings(r.failed.length)} could not be put back.` : "",
-].filter(Boolean).join(" ");
 
 function useGathered(on = true) {
   const [here, setHere] = useState<Awaited<ReturnType<typeof gatherSettings>>>();
@@ -60,7 +55,7 @@ function useGathered(on = true) {
 }
 
 /** One part of the list with its tick; `children`: what is under it, once it is opened. */
-function Part({ name, note, checked, onChange, open, onOpen, children }: { name: string; note: string; checked: boolean; onChange: (on: boolean) => void; open?: boolean; onOpen?: () => void; children?: ComponentChildren }) {
+export function Part({ name, note, checked, onChange, open, onOpen, children }: { name: string; note: string; checked: boolean; onChange: (on: boolean) => void; open?: boolean; onOpen?: () => void; children?: ComponentChildren }) {
   return (
     <li class="sfile-part" data-open={open ? "" : undefined}>
       <div class="sfile-part-h">
@@ -190,7 +185,7 @@ function BringDialog({ onClose }: { onClose: (touched: boolean) => void }) {
   );
 }
 
-function Changes({ part, ticked, tick, open, onOpen }: { part: PartChanges; ticked: ReadonlySet<string>; tick: (ids: readonly string[], on: boolean) => void; open: boolean; onOpen: () => void }) {
+export function Changes({ part, ticked, tick, open, onOpen }: { part: PartChanges; ticked: ReadonlySet<string>; tick: (ids: readonly string[], on: boolean) => void; open: boolean; onOpen: () => void }) {
   const n = part.changes.filter((c) => ticked.has(c.id)).length, all = part.changes.length;
   return (
     <Part name={part.name} note={n === all || !n ? `${all} ${all === 1 ? "change" : "changes"}` : `${n} of ${all} changes`} checked={n === all} onChange={(on) => tick(part.changes.map((c) => c.id), on)} open={open} onOpen={onOpen}>

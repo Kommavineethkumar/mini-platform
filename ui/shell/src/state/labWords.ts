@@ -143,6 +143,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   filedrag: ["Drag a file into another app", "Drop a file on a note", "Add a file to an open app"],
   filefinder: ["Find a file you half remember", "Search by date", "Find large files", "Search by file type", "Saved searches"],
   fileflags: ["Files to come back to", "Label a file", "Colour tags for files", "File to-do", "Flag a file"],
+  filehistory: ["History of what was done", "File activity", "Undo an older change", "Take back a move or rename", "Who moved my file", "Audit log for files"],
   filelines: ["Lines you can work with", "Sort lines", "Remove duplicate lines", "Trim spaces", "Upper case"],
   filemake: ["Make something from a file", "Note about a file", "Task from a file", "Event from a file"],
   filenames: ["Names from what is inside", "Suggest file names", "Better file names", "Rename scans and photos"],

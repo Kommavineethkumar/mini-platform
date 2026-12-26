@@ -12,6 +12,8 @@ import { DAYS_KEY, movedDays } from "./overtime/record";
 import { movedViews, VIEWS_KEY } from "./views/keep";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
+import { type AnyActions, byRule, recorder } from "./history/record";
+import { type HistoryActions, takeBackActions } from "./history/takeBack";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
 import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
@@ -32,7 +34,7 @@ import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & RulesActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & RulesActions & HistoryActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number; /** Folders whose name matches too. */ folders?: boolean; /** Names only: no file is opened. */ namesOnly?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -478,8 +480,8 @@ const arrive = arriveActions({ stat, list: listWire, state: stateOf, hostPath, o
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackMany, isConflict, kv, skipped: SKIPPED_FOLDERS });
 const rules = rulesActions({
-  list: listWire, stat, hostPath, retrack: retrackMany, isConflict, kv, move: (ctx, input) => Promise.resolve(files["files.move.v1"](input, ctx)),
-  copy: (ctx, input) => Promise.resolve(files["files.copy.v1"](input, ctx)), trash: (ctx, input) => Promise.resolve(files["files.trash.v1"](input, ctx)),
+  list: listWire, stat, hostPath, retrack: retrackMany, isConflict, kv, move: (ctx, input) => Promise.resolve(noted["files.move.v1"](input, byRule(ctx))),
+  copy: (ctx, input) => Promise.resolve(noted["files.copy.v1"](input, byRule(ctx))), trash: (ctx, input) => Promise.resolve(noted["files.trash.v1"](input, byRule(ctx))),
 });
 const handle = handles({ itemPath: (input) => requireItemPath(input, "The workspace folder itself has no link."), stat, inTrash: async (ctx, id) => await kv.get(ctx, TRASH_PREFIX + id) !== null, kv });
 const made = madeActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, state: stateOf, isConflict });
@@ -509,7 +511,7 @@ async function keepIn(ctx: WorkerCtx, at: string, what: string, name: string, da
   }
 }
 
-const files = defineWorker<FilesActions>({
+const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   ...handle.actions,
   ...words.actions,
   ...searchInside,
@@ -1120,4 +1122,8 @@ const files = defineWorker<FilesActions>({
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: readBookmarks(await kv.get(ctx, BOOKMARK_KEY)) }; },
 });
-export default files;
+
+// History (Labs: history/): what is done is noted as it is done, and can be taken back by the same actions.
+const historyHost = { stat, list: listWire, kv, read: readWire, state: stateOf, itemPath: (input: unknown) => requireItemPath(input, "Leave out \"path\" for the history of the whole workspace."), known: rules.known }, history = recorder(historyHost);
+const noted = history.wrap(files);
+export default defineWorker<FilesActions>({ ...noted, ...takeBackActions(historyHost, files as unknown as AnyActions, history.inLine) });

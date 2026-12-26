@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 456 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 59 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 4 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 457 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 60 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 4 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -13,8 +13,8 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | --- | ---: | ---: | ---: | ---: |
 | MIT | 345 | 58 | 1 | 404 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
+| Apache-2.0 | 4 | 2 | 0 | 6 |
 | Unlicense | 6 | 0 | 0 | 6 |
-| Apache-2.0 | 4 | 1 | 0 | 5 |
 | BSD-3-Clause | 3 | 0 | 1 | 4 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
 | CDLA-Permissive-2.0 | 2 | 0 | 0 | 2 |
@@ -32,7 +32,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
 | bzip2-1.0.6 | 1 | 0 | 0 | 1 |
-| **Total** | 391 | 59 | 6 | 456 |
+| **Total** | 391 | 60 | 6 | 457 |
 
 ## Components under file-level copyleft
 
@@ -744,7 +744,7 @@ Applies to:
 
 ### Apache-2.0
 
-7 components.
+8 components.
 
 ```text
 Apache License
@@ -929,6 +929,7 @@ Applies to:
 
 * dpi 0.1.2 [LICENSE]
 * gethostname 1.1.0 (linux only)
+* jsqr 1.4.0
 * pdfjs-dist 4.5.136 - Copyright 2024 Mozilla Foundation
 * ring 0.17.14 [LICENSE-BoringSSL] - Copyright (c) 2009 The Go Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer; Copyright 2015 The Chromium Authors. All rights reserved.; copyright notice, this list of conditions and the following disclaimer
 * ring 0.17.14 [src/polyfill/once_cell/LICENSE-APACHE]
@@ -3267,6 +3268,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | @xterm/xterm | 6.0.0 | JavaScript | MIT | MIT | all |
 | codemirror | 6.0.2 | JavaScript | MIT | MIT | all |
 | crelt | 1.0.7 | JavaScript | MIT | MIT | all |
+| jsqr | 1.4.0 | JavaScript | Apache-2.0 | Apache-2.0 | all |
 | pdfjs-dist | 4.5.136 | JavaScript (vendored) | Apache-2.0 | Apache-2.0 | all |
 | preact | 10.29.8 | JavaScript | MIT | MIT | all |
 | style-mod | 4.1.4 | JavaScript | MIT | MIT | all |

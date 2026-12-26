@@ -23,7 +23,8 @@ const refused = (e: unknown) => (e as { code?: string } | null)?.code === "capab
 
 /** One look from Mini's schedule. A run that only looked changed nothing and says so; the host then keeps the log short. */
 export async function recordLook(ctx: WorkerCtx, now = Date.now()): Promise<TimelineActions["sysmon.record.v1"]["output"]> {
-  if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP) throw Object.assign(new Error("Only System Monitor itself does this, every five minutes. Use sysmon.history.v1 to look back."), { code: "forbidden" });
+  // The person may press it too, in Remote or the command bar: that is one more look, now. Agents and other apps look back instead.
+  if (ctx.actor.kind !== "user" && (ctx.actor.kind !== "app" || ctx.actor.appId !== APP)) throw Object.assign(new Error("Only System Monitor itself does this, every five minutes. Use sysmon.history.v1 to look back."), { code: "forbidden" });
   const stop = () => keepSchedule(ctx.cap, false).catch(() => undefined);
   try {
     const { record, wrote } = await look(ctx.cap, { now, every: WRITE_BACKGROUND });
