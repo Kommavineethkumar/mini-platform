@@ -45,15 +45,14 @@ export class Repeats {
   }
 }
 
-/** Puts repeating invoices back as they were before a change, unless something came after it. Answers with the clients of those that
- *  went, and of those that are there now. */
-export async function undoRepeats(d: Draft, back: Undoable): Promise<{ lost: string[]; rows: { client: string }[] }> {
-  const repeats = await Repeats.of(d), lost: string[] = [];
+/** Puts repeating invoices back as they were before a change, unless something came after it. Answers with the clients of those there are now. */
+export async function undoRepeats(d: Draft, back: Undoable): Promise<string[]> {
+  const repeats = await Repeats.of(d);
   for (const { id, was, rev } of back.repeats ?? []) {
     const now = repeats.get(id), before = readRepeat(was);
     if ((now?.rev ?? null) !== rev) throw refuse("The repeating invoice was changed since, so this can no longer be taken back.", "conflict");
     if (before) repeats.put(before, before.rev);
-    else if (now) { repeats.drop(now); lost.push(now.template.client.name); }
+    else if (now) repeats.drop(now);
   }
-  return { lost, rows: repeats.all.map((r) => ({ client: r.template.client.name })) };
+  return repeats.all.map((r) => r.template.client.name);
 }

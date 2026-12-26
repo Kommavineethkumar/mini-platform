@@ -54,6 +54,16 @@ describe("who is kept as a client after an undo", () => {
     await undo(quote);
     expect(await clients()).toEqual([]);
   });
+  it("keeps one who was known before, with their address, and lets go of one an edit brought", async () => {
+    const first = (await run("invoices.create.v1", { client: "Tern Films", clientAddress: "1 Quay", lines: LINES })).invoice;
+    await run("invoices.delete.v1", { id: first.id });
+    await undo(await run("invoices.create.v1", { client: "Tern Films", lines: LINES }));
+    await undo(await save());
+    expect((await run("invoices.setup.v1", {})).clients).toMatchObject([{ name: "Tern Films", address: "1 Quay" }]);
+    const { invoice } = await run("invoices.create.v1", { client: "Tern Films", lines: LINES });
+    await undo(await run("invoices.update.v1", { id: invoice.id, set: { client: "Tern Filsm" } }));
+    expect(await clients()).toEqual(["Tern Films"]);
+  });
 });
 
 describe("making drafts", () => {
