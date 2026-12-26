@@ -223,6 +223,17 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       say.did("added a row");
       return numberOf(row.id);
     })()),
+    /** The same rows once more, under the last of them. The number of the first new one, or null when they did not get in. */
+    duplicateRows: (numbers: readonly number[]): Promise<number | null> => track((async () => {
+      const some = numbers.flatMap((n) => { const id = ids.current.get(n), row = id && nowOf(id); return row ? [{ id: id as string, row }] : []; });
+      const i = now.current.placed.findIndex((p) => p.id === some.at(-1)?.id);
+      if (i < 0) return null;
+      const places = betweenMany(now.current.placed[i]?.row.o ?? "", now.current.placed[i + 1]?.row.o ?? "", some.length), rows = some.map((r, k): Placed => ({ id: newKey(), row: { ...r.row, o: places[k] ?? "z" } }));
+      try { if (!(await add(rows))) return null; } catch (e) { say.toast(`${roomWords(e)} Nothing was added.`); return null; }
+      did({ kind: "cells", cells: [], added: rows });
+      say.did(`added ${many(rows.length, "row")}`);
+      return numberOf(rows[0]?.id ?? "");
+    })()),
     /** What was removed and can come back; undefined where nothing is kept. It is gone as long as one of its rows is. */
     removed,
     /** Puts removed rows where they were, those that are still gone. It rejects with words for the person. */

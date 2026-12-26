@@ -94,6 +94,11 @@ describe("validate", () => {
   it("accepts defaults", () => {
     for (const a of AREAS) expect(validate(a.id, defaultValues(a.id))).toEqual({});
   });
+  it("takes no odd way of writing the agent's sites, which Mini reads all the same from a list published another way", () => {
+    for (const odd of ["https://shop.example/", "shop.example.", "shop.example:443", "münchen.example", "not a site"]) expect(validate("agent", { ...defaultValues("agent"), domains: [odd] }).domains, odd).toBe(`"${odd}" is not a valid domain.`);
+    // What is no text is shown, not taken for "any site": Mini holds agents to that list.
+    expect(jsonToForm("agent", { domains: [" shop.example ", 3] }).values.domains).toEqual(["shop.example", "3"]);
+  });
   it("flags bad numbers, versions, domains", () => {
     const d = defaultValues("devices");
     expect(validate("devices", { ...d, minVersion: "1.4" }).minVersion).toBeTruthy();

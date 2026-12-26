@@ -412,6 +412,19 @@ describe("rows and columns of a file", () => {
     expect(rows()).toEqual(["apple", "pear", "new", "fig"]);
   });
 
+  it("come a second time right under the ones they were made from, in one step", async () => {
+    await desk.open("a.csv");
+    desk.setSort({ column: 1, down: true });
+    expect(rows()).toEqual(["apple", "pear", "fig"]);
+    const at = await desk.duplicateRows([2, 0]);
+    expect([cell(at as number, 0), cell(at as number, 1)]).toEqual(["apple", "100"]);
+    expect(rows()).toEqual(["apple", "pear", "apple", "pear", "fig"]);
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe("Item,Cost\npear,10\napple,100\npear,10\nfig,9\napple,100\n");
+    await desk.undo();
+    expect(rows()).toEqual(["apple", "pear", "fig"]);
+  });
+
   it("take the question, the conditions and the order along when a column goes", async () => {
     await desk.open("a.csv");
     desk.setSort({ column: 1, down: true });
