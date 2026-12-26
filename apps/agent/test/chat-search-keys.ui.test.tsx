@@ -32,6 +32,9 @@ it("moves between the search box and the chats with Down and Up", async () => {
   expect(at()).toBe("Trip budget");
   await press(document.activeElement as Element, "ArrowUp");
   expect(at()).toBe("Trip to the coast");
+  // The heading over the first chat folds its group; above it is the search box.
+  await press(document.activeElement as Element, "ArrowUp");
+  expect(document.activeElement?.getAttribute("aria-expanded")).toBe("true");
   await press(document.activeElement as Element, "ArrowUp");
   expect(document.activeElement).toBe(field());
 

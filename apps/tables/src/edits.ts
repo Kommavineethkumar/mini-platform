@@ -215,24 +215,27 @@ export class Edits {
   undo(): { sheet: number; row: number; col: number } | null {
     const step = this.done.pop();
     if (!step) return null;
+    const stood = this.placeOf(step.at.sheet, step.at.row);
     this.lay(step.cells, "before");
     for (const x of step.shapes) this.set(x.sheet, x.before);
     this.high = new Map(step.high);
     this.undone.push(step);
-    return this.where(step);
+    return this.where(step, stood);
   }
   redo(): { sheet: number; row: number; col: number } | null {
     const step = this.undone.pop();
     if (!step) return null;
+    const stood = this.placeOf(step.at.sheet, step.at.row);
     this.lay(step.cells, "after");
     for (const x of step.shapes) this.set(x.sheet, x.after);
     for (const sheet of new Set([...step.cells, ...step.shapes].map((x) => x.sheet))) this.high.set(sheet, this.fresh(sheet));
     this.done.push(step);
-    return this.where(step);
+    return this.where(step, stood);
   }
-  /** Where on screen a step was. A row that is gone again was where the one after it is now. */
-  private where({ at: { sheet, row, col } }: Step): { sheet: number; row: number; col: number } {
+  /** Where on screen a step was. A row that is gone again was where the one after it is now: at `stood`, the place it had until now. */
+  private where({ at: { sheet, row, col } }: Step, stood: number): { sheet: number; row: number; col: number } {
     let place = this.placeOf(sheet, row);
+    if (place < 0 && stood >= 0) place = Math.max(0, Math.min(stood, countRows(this.rows(sheet)) - 1));
     if (place < 0) { place = 0; let n = 0; for (const [first, count] of this.rows(sheet)) { if (first <= row) place = n + Math.min(count - 1, row - first); n += count; } }
     return { sheet, row: place, col: Math.max(0, this.columns(sheet).findIndex((c) => c.col === col)) };
   }

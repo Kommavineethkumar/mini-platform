@@ -37,7 +37,7 @@ describe("the first card, before there is a deck", () => {
 });
 
 describe("cards put back to be seen again", () => {
-  const draw = (n: number) => act(() => render(<>{n > 0 && <AgainCount n={n} />}</>, el));
+  const draw = (n: number) => act(() => render(n > 0 ? <AgainCount n={n} /> : null, el));
   it("fades in with the first one, rolls with the next, and always says the number whole", () => {
     draw(0); press(); draw(1);
     expect(played).toEqual(["muted num"]);
