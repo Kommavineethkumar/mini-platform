@@ -8,7 +8,7 @@ import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "findNext" | "findPrev" | "escape"
-  | "present" | "selectText" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
+  | "present" | "selectText" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts" | "draw";
 /** Keys that are not commands of the Reader's own: each works with its lab on, one while presenting (stage/), one on the pages (cutout/),
  *  two with a review open (tasks/). */
 export type BindingId = CommandId | "blackScreen" | "cutOut" | CommentKeyId;
@@ -54,6 +54,7 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
   { id: "selectText", keys: ["m"], label: "Select a paragraph (Shift and arrows take more)", group: "Tools" },
   { id: "bookmark", keys: ["b"], label: "Bookmark this page, or remove its bookmark", group: "Tools" },
+  { id: "draw", keys: ["d"], label: "Draw on the pages, or finish drawing", group: "Tools" },
   { id: "find", keys: ["Mod+f", "/"], label: "Find in PDF", group: "Find", noDocument: true },
   // Before `findNext`: a plain key lets Shift through.
   { id: "findPrev", keys: ["Shift+F3"], label: "Previous match", group: "Find" },

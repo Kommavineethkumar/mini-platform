@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 
 /** What a working-screen shortcut does (build plan §2 Shortcuts). */
-export type Shortcut = "save" | "undo" | "redo" | "focus" | "help";
+export type Shortcut = "save" | "undo" | "redo" | "focus" | "help" | "history";
 
 export interface ShortcutHandlers {
   save: () => void;
@@ -11,15 +11,17 @@ export interface ShortcutHandlers {
   focus?: () => void;
   /** `?`: show the keyboard shortcuts. */
   help?: () => void;
+  /** `h`: open History. */
+  history?: () => void;
 }
 
 /**
- * ⌘S saves, ⌘Z undoes a turn and ⇧⌘Z redoes (Ctrl on Windows and Linux); `/` goes to the chat box and `?` lists the shortcuts.
+ * ⌘S saves, ⌘Z undoes a turn and ⇧⌘Z redoes (Ctrl on Windows and Linux); `/` goes to the chat box, H opens History and `?` lists the shortcuts.
  * Anything else, Alt combinations and keys typed while an input method is composing are not shortcuts.
  */
 export function shortcutOf(e: KeyboardEvent): Shortcut | null {
   if (e.altKey || e.isComposing) return null;
-  if (!(e.metaKey || e.ctrlKey)) return e.key === "/" ? "focus" : e.key === "?" ? "help" : null;
+  if (!(e.metaKey || e.ctrlKey)) return e.key === "/" ? "focus" : e.key === "?" ? "help" : e.key === "h" || e.key === "H" ? "history" : null;
   const key = e.key.toLowerCase();
   if (key === "s" && !e.shiftKey) return "save";
   if (key === "z") return e.shiftKey ? "redo" : "undo";

@@ -160,7 +160,7 @@ export const sendButton = (from: string, id: string, to: string): Change => (d) 
   return !b || from === to ? d : removeButton(from, id)(addButton(to, b)(d));
 };
 
-const copyName = (name: string, taken: readonly string[]): string => {
+export const copyName = (name: string, taken: readonly string[]): string => {
   const base = name.replace(/ \d+$/, "");
   for (let n = 2; ; n++) { const next = `${[...base].slice(0, NAME_MAX - 4).join("")} ${n}`; if (!taken.includes(next)) return next; }
 };
