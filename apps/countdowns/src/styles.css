@@ -104,6 +104,18 @@ body { margin: 0; overflow: hidden; }
 .cd-mark > .mini-check { position: relative; flex: 1; min-width: 0; margin-inline-start: calc(-1 * var(--sp-05)); font-weight: var(--fw-medium); }
 .cd-mark[data-step][data-past] > .mini-check { color: var(--muted); }
 
+/* Each time it ran, beside the longest. */
+.cd-again { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.cd-run { display: grid; grid-template-columns: minmax(0, 15em) minmax(60px, 1fr) minmax(var(--hit), auto); align-items: center; gap: var(--sp-05) var(--sp-3); min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); }
+.cd-run-words { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.cd-run-words b { font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.cd-run-bar { height: 10px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.cd-run-bar > span { display: block; height: 100%; min-width: 6px; border-radius: inherit; background: color-mix(in oklab, var(--cv) 45%, var(--raised)); }
+.cd-run[data-now] .cd-run-bar > span { background: var(--cv); }
+.cd-run-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.cd-longest { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: color-mix(in oklab, var(--cv) 14%, var(--raised)); color: color-mix(in oklab, var(--cv) 80%, var(--ink)); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.cd-more { margin: var(--sp-2) 0 0 var(--sp-1); }
+
 .cd-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--sp-3); }
 .cd-pick { display: grid; gap: var(--sp-15); padding: var(--sp-1); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: center; }
 .cd-pick > .cd-art { height: 72px; border-radius: var(--r-lg); }
@@ -111,11 +123,13 @@ body { margin: 0; overflow: hidden; }
 .cd-pick[aria-pressed="true"] { background: var(--sel); outline: 2px solid var(--cv); outline-offset: -2px; font-weight: var(--fw-semibold); }
 .cd-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 440px) {
+  .cd-run { grid-template-columns: minmax(0, 1fr) auto; }
+  .cd-run-bar { grid-column: 1 / -1; grid-row: 2; }
   .cd-hero { margin-inline: var(--sp-2); padding: var(--sp-4); }
   .cd-mark:not([data-step]) { flex-wrap: wrap; gap: 0 var(--sp-25); }
 }
 @media (prefers-reduced-motion: reduce) { .cd-track > span { transition: none; } }
 @media (forced-colors: active) {
-  .cd-cover, .cd-hero, .cd-cell, .cd-track, .cd-thin { border: 1px solid CanvasText; }
-  .cd-track > span, .cd-thin > span, .cd-mark[data-past] > .cd-node { background: CanvasText; forced-color-adjust: none; }
+  .cd-cover, .cd-hero, .cd-cell, .cd-track, .cd-thin, .cd-run-bar { border: 1px solid CanvasText; }
+  .cd-track > span, .cd-thin > span, .cd-run-bar > span, .cd-mark[data-past] > .cd-node { background: CanvasText; forced-color-adjust: none; }
 }

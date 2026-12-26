@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ActivityTally } from "@mini/types";
 import { clock } from "../common/format";
 import { clockParam, dayKey, dayStart, readDay, stepDay } from "./day";
-import { applyFilter, boundsOf, exportSheet } from "./logic";
+import { applyFilter, boundsOf } from "./logic";
 import { listNames } from "./names";
 import { comparable, hoursOf, hourWords, moreWords, storyOf, trendLines, WEEK_MS } from "./dayStory";
 
@@ -87,14 +87,5 @@ describe("a day", () => {
     expect(ids({})).toEqual(["change", "read", "no", "late", "yes"]);
     expect(ids({ hours: [9, 11] })).toEqual(["change", "read", "no", "yes"]);
     expect([ids({ result: "changes" }), ids({ result: "denied" }), ids({ result: "failed" }), ids({ result: "answered" })]).toEqual([["change"], ["no"], ["late"], ["yes"]]);
-  });
-});
-
-describe("the spreadsheet", () => {
-  it("holds each row as the list shows it, and no cell that runs as a formula", () => {
-    const e = { id: "1", at: at(9, 5), actor: { kind: "external", agentId: "x", name: "=cmd|calc" }, appId: "dev.mini.notes", kind: "action.invoke", summary: "@SUM(1), \"a\"", result: "ok" } as never;
-    const { name, body } = exportSheet([e], names, () => "@SUM(1), \"a\"", at(12));
-    expect(name).toBe("mini-activity-20261224.csv");
-    expect(body).toBe("\ufeffTime,Who,What,App,Result,Kind\r\n2026-12-24 09:05:00,'=cmd|calc,\"'@SUM(1), \"\"a\"\"\",Notes,Done,Action\r\n");
   });
 });

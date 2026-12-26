@@ -53,7 +53,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "messages" | "projects" | "shared" | "knowledge" | "releases" | "rollouts" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
+  | "home" | "messages" | "projects" | "shared" | "announcements" | "knowledge" | "releases" | "rollouts" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -73,6 +73,7 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: "messages", label: "Messages", icon: "mail", group: "org" },
   { id: "projects", label: "Projects", icon: "kanban", group: "org" },
   { id: "shared", label: "Shared", icon: "book", group: "org" },
+  { id: "announcements", label: "Announcements", icon: "megaphone", group: "org" },
   { id: "knowledge", label: "Knowledge", icon: "book", group: "org" },
   { id: "releases", label: "Release readiness", icon: "flag", group: "org" },
   { id: "rollouts", label: "App rollouts", icon: "box", group: "org" },

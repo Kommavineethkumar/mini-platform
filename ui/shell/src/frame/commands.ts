@@ -27,6 +27,7 @@ import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimComman
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
+import { BARS_COMMANDS, BARS_PALETTE_COMMANDS } from "./bars/barsCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
 import { runSpaceCommand, SPACE_PREFIX, SPACES_COMMANDS, SPACES_PALETTE_COMMANDS, spacePaletteCommands } from "./spacesCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
@@ -374,6 +375,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
+  ...BARS_COMMANDS,
   // The sidebar's spaces and folders (frame/spacesCommands.ts).
   ...SPACES_COMMANDS,
   // Who is here (frame/peopleCommands.ts).
@@ -545,6 +547,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CODING_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
+  ...BARS_PALETTE_COMMANDS,
   // The sidebar's spaces and folders (frame/spacesCommands.ts).
   ...SPACES_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,

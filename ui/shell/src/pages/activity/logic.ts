@@ -1,5 +1,4 @@
 // Activity (A5) logic: heat grid layout, summary numbers, filters, export (pure, unit tested).
-import { toCsv } from "@mini/bring/csv";
 import type { ActivityEvent } from "@mini/types";
 import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
@@ -385,15 +384,6 @@ const fileDay = (now: number): string => {
 export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
   const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
   return { name: `mini-activity-${fileDay(now)}.json`, body };
-}
-
-/** The spreadsheet's name and body: each row as the list shows it (`line`), so what is masked there is masked in the file. */
-export function exportSheet(events: readonly ActivityEvent[], apps: AppNames, line: (e: ActivityEvent) => string, now = Date.now()): { name: string; body: string } {
-  const p = (n: number) => String(n).padStart(2, "0");
-  // Written as a spreadsheet reads a time in any country, on this computer's clock.
-  const when = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-  const rows = events.map((e) => [when(e.at), actorLabel(e.actor, apps), line(e), e.appId ? apps[e.appId] ?? appWords(e.appId) : "", resultView(e).text, kindLabel(e.kind)]);
-  return { name: `mini-activity-${fileDay(now)}.csv`, body: toCsv([["Time", "Who", "What", "App", "Result", "Kind"], ...rows]) };
 }
 
 /** Rule suggestion for "Make a rule..." from an event. */

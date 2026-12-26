@@ -798,14 +798,16 @@ export const api = {
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
+  /** The space each installed app takes on this computer, and what removed apps left (crates/mini-host/src/app_storage.rs). */
+  appsStorage: () => req<{ apps: { id: string; savedItems: number; savedBytes: number; filesBytes: number; serverBytes: number; copiesBytes: number }[]; removed: { apps: number; bytes: number } }>("GET", "/api/v1/apps/storage"),
   /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
   shellApps: (context: URLSearchParams = new URLSearchParams({ context: "current" })) => {
     const q = new URLSearchParams(context);
     q.set("view", "slim");
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown }>("GET", `/api/v1/apps/${id}`)
-    .then((a) => { noteActionNames(a?.actionNames); return a; }),
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; storage?: { keys: number; bytes: number }; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown }>("GET", `/api/v1/apps/${id}`)
+    .then((a) => { noteActionNames(a?.actionNames); return a?.storage && a.storageBytes === undefined ? { ...a, storageBytes: a.storage.bytes } : a; }),
   /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
   programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),

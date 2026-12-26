@@ -276,13 +276,12 @@ describe("gathering together", () => {
       { id: stackId("c4"), value: { t: "stack", card: "c4", onto: "c3", by, at: 61 } }];
     await open({ labsSortTogether: true }, [], list);
     expect(card("Hackathon in spring")).toBeUndefined();
-    await click(named("More"));
-    await click(row("Open all stacks"));
+    const step = async (name: string) => { await click(named("More")); if (!row(name)) await click(row("More for this session")); await click(row(name)); };
+    await step("Open all stacks");
     expect(card("Hackathon in spring")).toBeTruthy();
     expect(card("Book swap at lunch")).toBeTruthy();
     expect(root.textContent).toContain("Opened 2 stacks");
-    await click(named("More"));
-    await click(row("Close all stacks"));
+    await step("Close all stacks");
     expect(card("Hackathon in spring")).toBeUndefined();
   });
 });
