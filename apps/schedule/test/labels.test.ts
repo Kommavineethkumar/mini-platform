@@ -1,6 +1,8 @@
 // The person's labels: what is kept, what a change does, and that nothing stored is lost.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { barOf, goalFrom, goalSaid, goalText, labelWeek, timeSaid } from "../src/labelWeek";
+import { expandEvents, type ScheduleEvent } from "../src/model";
 import { COLOR_IDS, LABELLED_MAX, LABELS_MAX, LABEL_COLORS, NO_LABELS, SHOW_ALL, addLabel, changeLabel, countLabels, follow, labelNamed, labelOf, nameProblem, nextColor, onlySaid, passes, putBack, readLabels, relabel, removeLabel, setLabel, stillThere, toggled, writeLabels, type Kept } from "../src/labels";
 
 const work = { id: "w", name: "Work", color: "blue" as const }, home = { id: "h", name: "Home", color: "pink" as const };
@@ -61,5 +63,20 @@ describe("labels", () => {
   });
   it("is never a field of an event", () => {
     expect(readFileSync(new URL("../src/model.ts", import.meta.url), "utf8")).not.toMatch(/^ {2}label/m);
+  });
+  it("adds up a week by label, once where two of a label overlap, and says how far a goal is", () => {
+    const at = (d: number, h: number) => new Date(2024, 1, d, h).getTime(), me = { id: "u1", name: "Rico" };
+    const ev = (id: string, d: number, from: number, to: number) => ({ id, private: true, readOnly: false, value: { title: id, kind: "meeting", start: at(d, from), end: at(d, to), host: me, attendees: [] } as ScheduleEvent });
+    const occurrences = expandEvents([ev("a", 5, 9, 11), ev("a2", 5, 10, 12), ev("later", 9, 9, 11), ev("b", 6, 9, 10), ev("x", 6, 12, 13)], { start: at(5, 0), end: at(12, 0) });
+    const kept: Kept = { labels: [{ ...home, goal: 60 }, { ...work, goal: 480 }, { id: "n", name: "Read", color: "teal", goal: 90 }], on: new Map([["a", "w"], ["a2", "w"], ["later", "w"], ["b", "h"]]) };
+    const rows = labelWeek({ occurrences, week: at(5, 0), me: null, declined: () => false, until: at(7, 12), kept });
+    expect(rows.map((r) => [r.label?.name, timeSaid(r, "now"), goalSaid(r, "now")])).toEqual([
+      ["Work", "3 hr of 8 hr, 2 hr still planned", "3 hr to plan"], ["Home", "1 hr of 1 hr", "Goal reached"], ["Read", "No time of 1 hr 30 min", "1 hr 30 min to plan"], [undefined, "1 hr", null],
+    ]);
+    expect(barOf(rows[0] as never, 0)).toEqual({ done: 3 / 8, planned: 5 / 8 });
+    expect(["", "7,5", "0.1", "200", "two"].map(goalFrom)).toEqual([0, 450, null, null, null]);
+    expect(goalText(450)).toBe("7.5");
+    expect(changeLabel(kept, "h", { goal: 0 }).labels[0]).toEqual(home);
+    expect(changeLabel(kept, "h", { name: "Family" }).labels[0]?.goal).toBe(60);
   });
 });

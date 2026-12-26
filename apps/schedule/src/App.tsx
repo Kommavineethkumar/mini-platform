@@ -3541,7 +3541,7 @@ export function App() {
           onOpenEvent={(s) => { setStepsOpen(false); openMeeting(s); }} />
       )}
       {wentOpen && wentShown && (
-        <WeekWentDialog stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
+        <WeekWentDialog labels={labels} stored={stored} me={me} week={firstDay} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
           declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}

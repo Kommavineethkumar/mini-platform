@@ -11,7 +11,7 @@
 .schedule-app .label-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); }
 .schedule-app .label-chip { min-width: 0; max-width: 100%; line-height: var(--lh-tight); }
 .schedule-app .label-chip .mini-chip-t { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.schedule-app .label-chip.labelled[aria-pressed="true"], .schedule-app .label-chip.labelled[aria-pressed="true"]:hover { background: var(--k-wash); color: var(--k-ink); box-shadow: inset 0 0 0 1.5px var(--k, var(--muted)); /* style-ok: the edge of the pressed one, in its own colour */ }
+.schedule-app .label-chip.labelled[aria-pressed="true"], .schedule-app button.label-chip.labelled[aria-pressed="true"]:not(:disabled):is(:hover, :active, :focus) { background: var(--k-wash); color: var(--k-ink); box-shadow: inset 0 0 0 1.5px var(--k, var(--muted)); /* style-ok: the edge of the pressed one, in its own colour */ }
 .schedule-app .label-chip[aria-pressed="true"]:not(.labelled) { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: as above */ }
 @container sched-app (max-width: 420px) {
   /* A phone has one line for it: it scrolls sideways, and the button that edits stays at its end. */
@@ -55,3 +55,18 @@
   .label-dot { outline: 1px solid CanvasText; }
   .label-color[aria-checked="true"], .schedule-app .label-chip[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
+
+/* By label, in "Where the week went": spent in the full colour, still planned in a lighter one, of the goal where there is one. */
+.week-went .label-week { display: flex; flex-direction: column; gap: var(--sp-25); margin: 0; padding: var(--sp-15) 0 0; list-style: none; }
+.label-week li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-05) var(--sp-2); }
+.label-week .went-long { text-align: end; }
+.label-week .goal-gap { width: var(--icon-hit); }
+.label-week .went-bar { position: relative; grid-column: 1 / -1; height: 6px; }
+.label-week .went-bar .went-fill { position: absolute; inset: 0; background: var(--label, var(--muted)); }
+.label-week .went-bar .went-fill.planned { background: color-mix(in srgb, var(--label, var(--muted)) 38%, transparent); }
+.label-week .goal-said { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-sm); }
+.label-week .goal-form { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-2); }
+.label-week .goal-acts { display: inline-flex; gap: var(--sp-2); }
+@media (forced-colors: active) { .label-week .went-bar .went-fill { background: Highlight; } .label-week .went-bar .went-fill.planned { background: GrayText; } }
+/* A row of the Agenda in a narrow pane: the label goes under the title with what else is said, and never cuts it. */
+@media (max-width: 760px) { .schedule-app .row-title .t:has(+ .label-tag) { flex: 1 0 calc(100% - 24px); max-width: calc(100% - 24px); } .schedule-app .row-title .t:has(+ .label-tag) ~ .marks-text { flex: 0 1 auto; } }

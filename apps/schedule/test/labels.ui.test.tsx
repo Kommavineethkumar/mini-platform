@@ -111,3 +111,17 @@ it("says so when the labels cannot be kept, and changes nothing", async () => {
   await vi.waitFor(() => expect(root.textContent).toContain("This device could not keep that just now."));
   expect(kept().on.plan).toBe("w");
 });
+
+it("shows the week by label, and keeps a weekly goal", async () => {
+  lab.settings.labsWeekWent = true;
+  seed(); await start();
+  await vi.waitFor(() => expect(labelled("dentist")).toBe(true));
+  await press("More");
+  await pick("Where the week went");
+  await press("Set a weekly goal for Home");
+  await type("Hours a week for Home", "2");
+  await press("Save");
+  await vi.waitFor(() => expect(kept().labels[1]).toMatchObject({ name: "Home", goal: 120 }));
+  expect(document.querySelector(".label-week")?.textContent).toContain("No time of 2 hr, 1 hr still planned");
+  expect(document.querySelector(".label-week")?.textContent).toContain("1 hr to plan");
+});
