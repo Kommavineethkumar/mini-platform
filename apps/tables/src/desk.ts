@@ -833,6 +833,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     const all = rowsIn(edits.rows(sheet)), gone = new Set(fix.rows.map((place) => all[place]));
     return this.reshape((e) => ({ shape: { rows: runsOf(rowsIn(e.rows(sheet)).filter((r) => !gone.has(r))) }, at: { row: all[fix.rows[0]] ?? 0, col: 0 } }));
   }
+  /** Says that something of how a view looks went away, with a way back. What is in the cells has `typeSaid`. */
+  offer(words: string, back: () => void): void { this.d.toast(words, "Undo", back); }
   private done(f: OpenFile, words: string): void {
     const at = f.edits.mark();
     const step = f.edits.last;

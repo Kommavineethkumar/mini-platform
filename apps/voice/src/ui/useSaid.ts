@@ -11,7 +11,7 @@ import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { askPeople } from "../session/people";
 import type { SayTeam } from "../session/sayTeam";
-import { joined } from "./SpeakBox";
+import { joined } from "../words/take";
 import { useTeamHere, type HandoffsView } from "./useHandoffs";
 import { useListen, type Listen } from "./useListen";
 import type { Reader } from "./useReader";

@@ -381,33 +381,25 @@ describe("behind More", () => {
   beforeEach(async () => { await run("spending.add.v1", { text: "400 groceries" }); });
   const more = async (item: string): Promise<void> => { await press("More"); await press(new RegExp(`^${item}`), "[role=menuitem]"); };
 
-  it("sets a limit for everything and for a category, and is calm and plain when it is passed", async () => {
+  it("sets the budget for the whole month, and is calm and plain when it is passed", async () => {
     await open();
-    await more("Monthly limit");
-    await type(/^For everything/, "1000");
-    await press("Limits for categories");
-    await type("Food", "300");
+    await more("Monthly budget");
+    await type(/^Each month/, "1000");
     await press("Save");
+    expect(told()).toContain("The whole month has a budget of ₹1,000.");
+    expect(page()).toContain("₹600 leftof ₹1,000 for everything, about ₹50 a day");
+    await press("Month", "[role=tab]");
     expect(page()).toContain("₹600 left of ₹1,000, about ₹50 a day");
-    expect(page()).toContain("₹100 over");
     await add("800 shoes");
+    expect(told()).toContain("The budget for December is now ₹200 over.");
     expect(document.querySelector(".limit")?.textContent).toBe("₹200 over ₹1,000");
-    await more("Monthly limit");
-    await type(/^For everything/, "");
-    await press("Save");
+    await more("Monthly budget");
+    await press("Remove");
+    expect(told()).toContain("Removed the budget for the whole month.");
+    await press("Month", "[role=tab]");
     expect(document.querySelector(".limit")).toBeNull();
-    expect(told()).toContain("Limit removed.");
     await press("Undo");
     expect(document.querySelector(".limit")?.textContent).toBe("₹200 over ₹1,000");
-  });
-  it("takes back several limits that were set together", async () => {
-    await open();
-    await more("Monthly limit");
-    await type(/^For everything/, "1000"); await press("Limits for categories"); await type("Food", "300"); await press("Save");
-    expect(told()).toContain("Limits saved.");
-    await press("Undo");
-    expect(document.querySelector(".limit")).toBeNull();
-    expect(page()).not.toContain("₹100 over");
   });
   it("adds, renames and hides categories", async () => {
     await open();
@@ -544,12 +536,12 @@ describe("to a screen reader (a11y)", () => {
     await press("Search all months");
     expect(all("h2").map((h) => h.textContent)).toEqual(["Search all months"]);
   });
-  it("says that a limit was saved and what became of a category", async () => {
+  it("says that a budget was saved and what became of a category", async () => {
     await run("spending.add.v1", { amount: 300, what: "Market", category: "Food" });
     await open();
-    await press("More"); await press("Monthly limit", "[role=menuitem]");
-    await type("For everything (₹)", "9000"); await press("Save");
-    expect(told()).toContain("Limit saved.");
+    await press("More"); await press("Monthly budget", "[role=menuitem]");
+    await type("Each month (₹)", "9000"); await press("Save");
+    expect(told()).toContain("The whole month has a budget of ₹9,000.");
     await press("More"); await press("Categories", "[role=menuitem]");
     await press("Hide Food");
     expect(statuses()).toEqual(["Food is hidden."]);

@@ -15,6 +15,8 @@ export interface WordFixes {
   /** Rejects when it could not be saved; false when there was no room or nothing to add. */
   add(fix: WordFix): Promise<boolean>;
   remove(from: string): Promise<boolean>;
+  /** Another heard word or spelling in the place of one that is there. */
+  replace?(was: string, fix: WordFix): Promise<boolean>;
 }
 
 /** Undefined where they cannot be kept. */
@@ -40,7 +42,7 @@ export function useWordFixes(): WordFixes | undefined {
     if (done) setList(readFixes(await mini.kv.get(at)));
     return done;
   };
-  return here ? { list, add: (fix) => change((now) => withFix(now, fix)), remove: (from) => change((now) => withoutFix(now, from)) } : undefined;
+  return here ? { list, add: (fix) => change((now) => withFix(now, fix)), remove: (from) => change((now) => withoutFix(now, from)), replace: (was, fix) => change((now) => withFix(withoutFix(now, was), fix)) } : undefined;
 }
 
 export interface TeamWords {

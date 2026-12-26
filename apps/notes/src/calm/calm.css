@@ -4,7 +4,7 @@
 @keyframes calm-in { from { opacity: 0 } }
 .notes .editor.calm > :not(.note-and-comments, .notes-save-fail, .sr-only) { display: none; }
 .notes .editor.calm .note-and-comments > :not(.panes) { display: none; }
-.notes .editor.calm .panes > :not(textarea, .live-layer, .calm-frame, .calm-bar, .calm-foot, .insert-menu, .line-room, .sr-only, [role="listbox"]) { display: none; }
+.notes .editor.calm .panes > :not(textarea, .live-layer, .calm-frame, .calm-bar, .calm-foot, .aloud-layer, .aloud-bar, .aloud-back, .insert-menu, .line-room, .sr-only, [role="listbox"]) { display: none; }
 .notes .editor.calm .panes { position: relative; }
 .notes .editor.calm .notes-save-fail { position: relative; z-index: 3; } /* style-ok: over the cover */
 
