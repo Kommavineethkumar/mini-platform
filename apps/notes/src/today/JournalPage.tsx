@@ -70,6 +70,7 @@ function Month({ month, day, days, today, first, go, onOpen }: {
               const e = days.get(d);
               return (
                 // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: a cell of the grid
+                // biome-ignore lint/a11y/useFocusableInteractive: the button in the cell takes the keyboard
                 <td key={d} role="gridcell" aria-selected={d === day}>
                   <button type="button" class="cal-day" data-day={d} data-level={e?.level ?? 0} data-note={e ? "" : undefined} data-today={d === today ? "" : undefined} data-on={d === day ? "" : undefined}
                     tabIndex={d === stop ? 0 : -1} disabled={!may(d)} aria-current={d === today ? "date" : undefined} aria-label={sayDay(d, e, today)} title={e ? sayDay(d, e, today) : undefined}
@@ -100,7 +101,7 @@ function Year({ year, days, today, first, shows, onMonth }: { year: number; days
               <span class="year-days">
                 {weeksOf(month, first).flatMap((w, r) => w.map((d, c) => {
                   const e = d ? days.get(d) : undefined;
-                  return <i key={`${r}${c}`} data-out={d ? undefined : ""} data-level={shows === "words" ? e?.level ?? 0 : undefined} data-mood={shows === "mood" ? e?.mood : undefined} data-today={d === today ? "" : undefined} title={d && e ? sayDay(d, e, today) : undefined} />;
+                  return <i key={`${r}${c}`} data-out={d ? undefined : ""} data-ahead={d && d > today && !e ? "" : undefined} data-level={shows === "words" ? e?.level ?? 0 : undefined} data-mood={shows === "mood" ? e?.mood : undefined} data-today={d === today ? "" : undefined} title={d && e ? sayDay(d, e, today) : undefined} />;
                 }))}
               </span>
             </button>
@@ -193,6 +194,8 @@ export function JournalPage({ days, reading, partly, today, compact, view, day, 
   useEffect(() => () => { live.current = false; }, []);
   // Come back to from a note, the day it was has the keyboard; opened fresh in a narrow pane, the page itself.
   useEffect(() => { if (landing) root.current?.querySelector<HTMLElement>('.cal [tabindex="0"]')?.focus({ preventScroll: true }); else if (compact) root.current?.focus(); }, []);
+  // Another view begins at its top.
+  useLayoutEffect(() => { root.current?.querySelector(".journal-scroll")?.scrollTo?.(0, 0); }, [view]);
   const run = async (work: () => Promise<string | null>) => {
     if (busy) return;
     setBusy(true); setNotice(null);
@@ -243,7 +246,7 @@ export function JournalPage({ days, reading, partly, today, compact, view, day, 
                 {any ? (
                   <dl class="journal-facts">
                     <div><dt>Days written</dt><dd>{sum?.written ?? 0}</dd></div>
-                    <div><dt>Words</dt><dd>{(sum?.words ?? 0).toLocaleString("en-US")}</dd></div>
+                    {!!sum?.words && <div><dt>Words</dt><dd>{sum.words.toLocaleString("en-US")}</dd></div>}
                     {often && <div class="journal-often" title="A day off in between is fine"><dt>Lately</dt><dd>{often}</dd></div>}
                   </dl>
                 ) : <p class="journal-none">Days you write on fill in here. Pick any day, also one that has passed.</p>}

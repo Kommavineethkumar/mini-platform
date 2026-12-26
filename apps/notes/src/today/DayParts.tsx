@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import type { Ref } from "../ui/types";
 import { Icon, IconButton } from "@mini/kit";
+import { cutWords } from "./days";
 import { dateOf, dayTitle, type DayNote } from "./model";
 import "./today.css";
 
@@ -24,7 +25,7 @@ export function DayRow({ today, current, title, said, onPress }: { today: string
 const tip = (say: string, to: DayNote | undefined, opening?: (d: DayNote) => string): string | undefined => {
   if (!to) return undefined;
   const words = opening?.(to) ?? "";
-  return `${say}: ${dayTitle(to.day)}${words ? `. ${words.length > 90 ? `${words.slice(0, 88).trimEnd()}…` : words}` : ""}`;
+  return `${say}: ${dayTitle(to.day)}${words ? `. ${cutWords(words, 90)}` : ""}`;
 };
 
 /** `lead`: beside the arrows; `start`: the mood and a question, at the end of the line. */

@@ -26,6 +26,12 @@ export function bodyOfDay(text: string): string {
   // A first line longer than a title is words of the day too.
   return (title.end - title.start > 80 ? t : end < 0 ? "" : t.slice(end + 1)).trim();
 }
+/** At most `most` letters, ending after a whole word: half a #tag would be another tag. */
+export function cutWords(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const cut = text.slice(0, most), at = cut.lastIndexOf(" ");
+  return `${(at > most / 2 ? cut.slice(0, at) : cut.replace(/[\uD800-\uDBFF]$/, "")).trimEnd()}…`;
+}
 const known = new WeakMap<NoteView, Omit<Day, "day" | "id" | "note">>();
 export function readDay(day: string, note: NoteView): Day {
   let k = known.get(note);
@@ -33,8 +39,8 @@ export function readDay(day: string, note: NoteView): Day {
     const lines = bodyOfDay(note.text).split("\n").filter((l) => !isQuestion(l)), said = moodOf(note.text);
     let words = 0;
     for (const l of lines) words += wordCount(l.replace(/^(\s*(?:[-*+]|\d{1,9}[.)])\s+)\[[ xX]\]/, "$1"));
-    const opening = lines.map((l) => plainLine(l.replace(/^(\s*(?:[-*+]|\d{1,9}[.)])\s+)\[[ xX]\]/, "")).trim()).filter(Boolean).slice(0, 4).join(" ").slice(0, 220);
-    k = { words, level: levelOf(words), ...(said?.mood ? { mood: said.mood } : {}), moodWords: said?.rest ?? "", opening };
+    const opening = lines.map((l) => plainLine(l.replace(/^(\s*(?:[-*+]|\d{1,9}[.)])\s+)\[[ xX]\]/, "")).trim()).filter(Boolean).slice(0, 4).join(" ");
+    k = { words, level: levelOf(words), ...(said?.mood ? { mood: said.mood } : {}), moodWords: said?.rest ?? "", opening: cutWords(opening, 220) };
     known.set(note, k);
   }
   return { day, id: note.id, note, ...k };

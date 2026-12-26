@@ -18,11 +18,11 @@ export const spanDays = (span: Span, day: string, first: number): string[] =>
 /** The same place one week or month on or back. */
 export const stepSpan = (span: Span, day: string, n: number): string => (span === "week" ? addDays(day, 7 * n) : `${addMonths(monthOf(day), n)}-01`);
 
-const short = (day: string, locale?: string) => dateOf(day).toLocaleDateString(locale, { day: "numeric", month: "long" });
 export function spanName(span: Span, day: string, first: number, locale?: string): string {
   if (span === "month") return monthName(monthOf(day), locale);
-  const days = spanDays(span, day, first), from = days[0] ?? day, to = days[6] ?? day;
-  return `${short(from, locale)} to ${dateOf(to).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}`;
+  const days = spanDays(span, day, first), from = dateOf(days[0] ?? day), to = dateOf(days[6] ?? day);
+  // "21 – 27 December 2026", in the order the person writes a date.
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).formatRange(from, to).replace(/[\u2009\u202f\u00a0]/g, " ");
 }
 
 export function lookBack(span: Span, day: string, first: number, by: ReadonlyMap<string, Day>): LookBack {

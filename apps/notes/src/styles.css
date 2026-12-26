@@ -222,8 +222,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25) var(--sp-2); margin-top: calc(-1 * var(--sp-1)); max-height: calc(132px * var(--text-scale)); overflow: auto; }
 /* The ways into the pages over the list (ask/, todos/, connections/, tags/, today/) are one short list, whichever of them are on: a row
    apart, as the notes under them. */
-.notes :is(.ask-way, .todo-way, .links-way, .tags-way, .day-way) { flex: none; padding: 0 var(--sp-15) 1px; }
-.notes :is(.ask-way, .todo-way, .links-way, .tags-way, .day-way) + :is(.tags, .pad) { margin-top: var(--sp-1); }
+.notes :is(.ask-way, .todo-way, .links-way, .tags-way, .day-way, .journal-way) { flex: none; padding: 0 var(--sp-15) 1px; }
+.notes :is(.ask-way, .todo-way, .links-way, .tags-way, .day-way, .journal-way) + :is(.tags, .pad) { margin-top: var(--sp-1); }
 /* Under the last row, while the list is not all of the notes. */
 .notes .list-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .notes .list-more p { margin: 0; font-variant-numeric: tabular-nums; }
@@ -242,7 +242,7 @@ body { overflow: hidden; background: var(--ground); }
   .notes .bar .hist-toggle, .notes .bar .kind-toggle { width: var(--hit); min-width: var(--hit); padding: 0; justify-content: center; }
 }
 @media (pointer: coarse) {
-  .notes :is(.ask-way, .todo-way, .links-way, .tags-way, .day-way) .rail-row { min-height: 44px; }
+  .notes :is(.ask-way, .todo-way, .links-way, .tags-way, .day-way, .journal-way) .rail-row { min-height: 44px; }
   /* Under a finger the bar of a narrow pane stays one row: Back, the three modes and four icons, each as wide as a finger needs. */
   .notes.compact .editor-actions button, .notes.compact .bar .ib, .notes.compact .bar .hist-toggle, .notes.compact .bar .kind-toggle { min-width: 40px; width: 40px; }
   .notes.compact .editor-actions .mini-seg > button { width: auto; }

@@ -2886,8 +2886,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "todaynote",
     name: "A note for today",
-    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. For notes on this device.",
-    where: "Notes list: \"Today\"",
+    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. Journal shows your days on a calendar, with moods, questions to start from and a look back. For notes on this device.",
+    where: "Notes list: \"Today\" and \"Journal\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsToday" },
   },
   {

@@ -120,17 +120,22 @@
 .notes .journal-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: var(--sp-05); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
 
 /* ---- the year */
-.notes .year { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 46%), 1fr)); gap: var(--sp-3); margin: 0; padding: 0; }
-.notes .year-month { display: block; width: 100%; height: 100%; padding: var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.notes .year { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); margin: 0; padding: 0; }
+@container journal (min-width: 480px) { .notes .year { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container journal (min-width: 720px) { .notes .year { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-35); } }
+.notes .year-month { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; height: 100%; padding: var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
 .notes .year-month:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .notes .year-month:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .year-month:disabled { background: transparent; box-shadow: none; color: var(--muted); cursor: default; }
-.notes .year-name { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-1); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
+.notes .year-name { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-1); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
 .notes .year-name > span { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .notes .year-month[data-now] .year-name b { color: var(--accent-text); }
-.notes .year-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; } /* style-ok: no exact token for 3px */
+.notes .year-days { width: 100%; display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; } /* style-ok: no exact token for 3px */
 .notes .year-days i { aspect-ratio: 1; border-radius: 3px; background: var(--day, var(--mood, var(--day-0))); } /* style-ok: as the days are drawn in the legend */
 .notes .year-days i[data-out] { background: transparent; }
+.notes .year-days i[data-ahead] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair-0); }
+/* Softer than a face's line: a year of them is a lot of colour. */
+.notes .year-days i[data-mood], .notes .cal-legend i[data-mood] { background: color-mix(in oklab, var(--mood) 72%, var(--raised)); }
 .notes .year-days i[data-today] { box-shadow: 0 0 0 1.5px var(--ink); }
 
 /* ---- the look back */
@@ -143,7 +148,7 @@
 .notes .look-mood { display: flex; align-items: flex-end; height: 22px; }
 .notes .look-col { display: flex; align-items: flex-end; width: 100%; height: 88px; border-radius: var(--r-sm); background: var(--fill); overflow: hidden; }
 .notes .look-bars[data-span="month"] .look-col { border-radius: 3px; } /* style-ok: a bar this thin */
-.notes .look-col i { width: 100%; background: var(--accent-fill); border-radius: inherit; }
+.notes .look-col i { width: 100%; background: color-mix(in oklab, var(--accent) 62%, var(--raised)); border-radius: inherit; }
 .notes .look-moods { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
 .notes .look-moods span { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 24px; }
 .notes .look section { margin-top: var(--sp-6); }

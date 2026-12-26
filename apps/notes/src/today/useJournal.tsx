@@ -83,11 +83,13 @@ export function useJournal({ on, ws, sel, notes, book, today, compact, blocked, 
     return out;
   }, [all, book]);
 
-  const show = async (day = today) => {
+  /** Without a day: today, or where the person was when they opened the note that is shown now. */
+  const show = async (asked?: string) => {
+    const day = asked ?? today;
     const back = selId ?? undefined;
     if (sel.kind !== "none" && !await leaveNote()) return;
     closeOthers();
-    setOpen({ view: "month", day, month: monthOf(day), ...(back ? { back } : {}) });
+    setOpen((o) => (o && !asked ? { ...o } : { view: "month", day, month: monthOf(day), ...(asked && back ? { back } : {}) }));
   };
   const close = () => {
     const back = open?.back;
