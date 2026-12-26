@@ -158,6 +158,7 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, ws: &str, id: &str, input: DecisionI
         }
         if tx.scope_member_role(MemberScope::Workspace, &w.id, &r.user_id)?.is_none() {
             tx.set_scope_member(MemberScope::Workspace, &w.id, &r.user_id, WsRole::Member.as_str())?;
+            super::profiles::bring_hours(tx, &w.id, &r.user_id)?;
             super::project_access::clear_returned(tx, &w.org_id, &r.user_id)?;
         }
     }

@@ -11,6 +11,7 @@ mod p93_review_coverage;
 mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
 mod vibe;
 mod webhook_inbox;
@@ -1494,6 +1495,8 @@ CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
     REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
 "# },
+    // What people say about themselves (service::profiles). Their hours stay in the room `core/about`.
+    Migration { name: "member_profiles", hooks: &[], sql: profiles::SCHEMA },
     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
     Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
