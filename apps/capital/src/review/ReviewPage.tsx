@@ -14,6 +14,8 @@ import { isTyping } from "../shortcuts";
 import { dayOf } from "../todayGlanceModel";
 import { weekOf } from "../weekPlan";
 import { WeekNav } from "../WeekView";
+import { useShares } from "../projects/Shares";
+import { useProjects } from "../projects/useProjects";
 import { LeftOpen } from "./LeftOpen";
 import { ReviewList } from "./ReviewList";
 import { ANSWER_MAX, ANSWERS, type Answer, carriedWords, carrySteps, daysBetween, earlierOf, hasWords, isEmptyWeek, lastChange, nextWeek, nextWeekName, type Pick, placesIn, QUESTIONS, rangeWords, reviewOf, reviewText, starters, weekFacts, weekStart, wentWhere, withLine } from "./reviewModel";
@@ -76,7 +78,8 @@ function Week({ from, hours, held, keep, workspace, now, today, nav, act, actAll
   const target = nextWeek(from, today), week = nextWeekName(target, today);
   const events = useDayEvents(target > today ? target : today, addDays(target, 6), useLookedAt()), minute = Math.floor(now.getTime() / 60000);
   const places = useMemo(() => placesIn(hours, open.filter(h => picks.get(h.id) === "week" && typeof h.updatedAt === "string"), target, now, homeWeek().off, events), [hours, open, picks, target, minute, events]);
-  const { steps, carried } = carrySteps(open, picks, places);
+  const { of } = useProjects(), byProject = useShares(hours, from);
+  const { steps, carried } = carrySteps(open, picks, places, h => of(h)?.id);
   const [busy, setBusy] = useState(false), working = useRef(false), body = useRef<HTMLDivElement>(null);
   const toTop = () => focusSoon(() => body.current?.querySelector<HTMLElement>(".rv-edit"));
 
@@ -101,7 +104,7 @@ function Week({ from, hours, held, keep, workspace, now, today, nav, act, actAll
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
   useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(""), copied === "yes" ? COPIED_MS : 6000); return () => clearTimeout(t); }, [copied]);
   const copy = () => {
-    const text = reviewText(facts, { ...words, carried: review?.carried }, today);
+    const text = reviewText(facts, { ...words, carried: review?.carried }, today, byProject);
     if (!navigator.clipboard?.writeText) { setCopied("no"); return; }
     navigator.clipboard.writeText(text).then(() => setCopied("yes"), () => setCopied("no"));
   };
@@ -111,7 +114,7 @@ function Week({ from, hours, held, keep, workspace, now, today, nav, act, actAll
     {review && <MoreMenu label="More for this review" items={[{ label: "Delete this review", sub: "Your hours stay as they are", danger: true, onSelect: () => void remove() }]}/>}
   </span></div>;
   return <div ref={body}>
-    <WeekFacts facts={facts} today={today} head={head}/>
+    <WeekFacts projects={byProject} facts={facts} today={today} head={head}/>
     <p class="sr-only" role="status">{copied === "yes" ? "Review copied." : ""}</p>
     {copied === "no" && <ErrorNote error="Copying was not possible here. Select the text of the review and copy it by hand."/>}
     {writing ? <form class="rv-form" aria-label="Your review" onSubmit={e => { e.preventDefault(); void finish(); }}
