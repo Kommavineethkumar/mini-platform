@@ -768,13 +768,6 @@
       "default": false
     },
     {
-      "key": "labsAllSizes",
-      "type": "boolean",
-      "title": "Labs: Every size at once",
-      "description": "The Device size switch above your app gains All: your app on a phone, a tablet and a wide screen side by side, with what does not fit marked and one press to ask for a fix.",
-      "default": false
-    },
-    {
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up changes",
