@@ -208,7 +208,7 @@ try {
   await check("delete asks first: Cancel keeps the item, Undo brings it back after Confirm, and Delete now removes it", async () => {
     await frame.click('.item-row:has-text("Wifi")');
     await frame.getByRole("button", { name: "Delete", exact: true }).click();
-    await frame.waitForSelector("text=Delete this item permanently?");
+    await frame.waitForSelector("text=Delete this item?");
     await frame.click('button:has-text("Cancel")');
     assert.equal(await rows(frame).count(), 3);
     await frame.getByRole("button", { name: "Delete", exact: true }).click();

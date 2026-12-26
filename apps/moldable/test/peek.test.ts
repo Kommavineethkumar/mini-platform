@@ -28,6 +28,6 @@ describe("a result at a glance", () => {
   it("says how much of it shows", async () => {
     const s = new Session();
     const of = async (n: number) => peekNote((await peek(s, Array.from({ length: n }, (_, i) => ({ i }))))!);
-    expect([await of(5), await of(60)]).toEqual(["", "First 5 of 60 rows"]);
+    expect([await of(5), await of(60), await of(3000)]).toEqual(["", "First 5 of 60 rows", "First 5 of 3,000 rows"]);
   });
 });

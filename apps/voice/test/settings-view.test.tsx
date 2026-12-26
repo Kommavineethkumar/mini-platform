@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Voice settings: five rows a person meets first, the rest one click away under "More voice options", opened by itself when
+// Voice settings: six rows a person meets first, the rest one click away under "More voice options", opened by itself when
 // something in there was changed, and no speaking rows while Mini does not speak. "Keep my last 5 transcripts" is one of the five:
 // it decides whether Voice keeps what was said, so it is never folded away, and turning it off deletes what was kept (WG-VOICE1).
 import { render } from "preact";
@@ -66,9 +66,9 @@ afterEach(async () => {
 });
 
 describe("Voice settings", () => {
-  it("shows five rows at rest and keeps the rest folded", async () => {
+  it("shows six rows at rest and keeps the rest folded", async () => {
     const el = await openSettings();
-    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Speak replies", "Keep my last 5 transcripts"]);
+    expect(rows(el, true)).toEqual(["Talk shortcut", "Speech recognition", "Language", "Words and snippets", "Speak replies", "Keep my last 5 transcripts"]);
     expect(fold(el).getAttribute("aria-expanded")).toBe("false");
   });
 

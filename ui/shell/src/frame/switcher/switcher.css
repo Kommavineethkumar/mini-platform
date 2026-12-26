@@ -1,0 +1,105 @@
+/* "Switch apps" (Switcher.tsx). It covers the window; the apps' frames are drawn over its cards one layer up (layer/layer.css). */
+.aps { position: fixed; inset: 0; z-index: 62; /* style-ok: over the panes, sheets and the command bar's layer (60, 61), under menus (70) and toasts (80) */
+  display: flex; flex-direction: column; color: var(--ink); overflow: hidden; -webkit-app-region: no-drag;
+  background: radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, var(--raised) 55%, transparent), transparent 70%), var(--aps-ground); --aps-ground: var(--desk); animation: mini-fade var(--dur-base) var(--ease); }
+:root[data-material="liquid"] .aps { --aps-ground: var(--ground-solid); }
+.aps-head { flex: none; display: grid; grid-template-columns: 1fr minmax(0, 440px) 1fr; align-items: center; gap: var(--sp-3); padding: max(var(--sp-3), calc(var(--safe-top) + var(--sp-2))) var(--sp-4) var(--sp-3); }
+.aps-head > :first-child { justify-self: start; }
+.aps-head > :last-child { justify-self: end; }
+.desktop.traffic .aps-head { padding-left: max(var(--sp-4), 84px); /* style-ok: the three window buttons */ }
+.aps-field { grid-column: 2; display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: 0 var(--sp-3); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--card-shadow); color: var(--muted); }
+.aps-field:focus-within { outline: 2px solid color-mix(in srgb, var(--focus-ring) 55%, transparent); }
+.aps-field input { flex: 1; min-width: 0; border: 0; padding: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-body)); }
+.aps-field input::placeholder { color: var(--muted); }
+
+.aps-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.aps-in { box-sizing: border-box; max-width: 1240px; margin: 0 auto; padding: var(--sp-1) var(--sp-6) var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-5); }
+/* A few cards stand lower, nearer the middle of the window. Typing does not move them. */
+.aps-in[data-few] { padding-top: clamp(var(--sp-1), calc(9 * var(--dvh)), 104px); /* style-ok: a share of the window's height, with an end */ }
+.aps-sec > h2, .aps-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+#aps-list { display: flex; flex-direction: column; gap: var(--sp-5); }
+#aps-list:empty { display: none; }
+
+/* The cards: as large as a few apps allow, smaller as more are open. */
+.aps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 264px), 1fr)); gap: var(--sp-4); }
+.aps-grid[data-n="1"] { grid-template-columns: minmax(0, 480px); justify-content: center; }
+.aps-grid[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 480px)); justify-content: center; }
+.aps-grid[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.aps-card { position: relative; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); scroll-margin: var(--sp-4); }
+.aps-card[data-on] { outline: 2px solid var(--sys-accent); box-shadow: var(--hover-shadow); }
+.aps-card[data-side] { outline: 2px solid color-mix(in srgb, var(--sys-accent) 60%, transparent); }
+.aps-card[data-side][data-on] { outline: 3px solid var(--sys-accent); }
+.aps-main { display: flex; flex-direction: column; cursor: default; border-radius: inherit; }
+.aps-pic { position: relative; display: block; margin: var(--sp-15) var(--sp-15) 0; aspect-ratio: 16 / 10; border-radius: var(--r-lg); overflow: hidden; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair-0); }
+.aps-pic > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.aps-listed { position: absolute; inset: 0; box-sizing: border-box; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.aps-listed[data-bare] { align-items: center; justify-content: center; }
+/* Under a frame the stand-in would show through as it fades in: it is there only until the frame is drawn. */
+.aps-pic[data-drawn] > .aps-listed { visibility: hidden; }
+.aps-lines { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.aps-line { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--hair-0); font-size: var(--fs-sm); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps-foot { display: flex; align-items: center; gap: var(--sp-25); height: 52px; padding: 0 var(--sp-3); }
+/* Room for the marks and buttons, which stand over the foot's end. */
+.aps-words { flex: 1; min-width: 0; display: flex; flex-direction: column; margin-right: 88px; /* style-ok: the width of the marks and buttons */ line-height: 1.3; }
+.aps-name { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps-title { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps-marks { position: absolute; right: var(--sp-2); bottom: 0; height: 52px; display: flex; align-items: center; gap: var(--sp-05); }
+.aps-state { padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.aps-state[data-tone="asks"] { color: var(--warn-ink, var(--ink)); font-weight: var(--fw-medium); }
+.aps-state[data-tone="side"] { color: var(--ink); font-weight: var(--fw-medium); }
+.aps-do { display: none; }
+.aps-card:is([data-on], [data-side], :hover) .aps-do { display: inline-grid; }
+.aps-card:is([data-on], :hover):not([data-side]) .aps-state { display: none; }
+.aps-do[aria-pressed="true"] { background: color-mix(in srgb, var(--sys-accent) 16%, transparent); color: var(--ink); }
+@media (hover: none) { .aps-do { display: inline-grid; } .aps-card:not([data-side]) .aps-state { display: none; } }
+
+.aps-small { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-2); }
+.aps-small .aps-pic { display: none; }
+
+/* Pairs: two apps in the widths they open at. */
+.aps-pairs, .aps-beens { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.aps-pair { position: relative; display: inline-flex; align-items: center; min-height: 44px; max-width: 300px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease); }
+.aps-pair:hover { box-shadow: var(--hover-shadow); }
+.aps-pair[data-active] { outline: 1.5px solid color-mix(in srgb, var(--sys-accent) 60%, transparent); }
+.aps-pair-go, .aps-pair-new { display: inline-flex; align-items: center; gap: var(--sp-25); min-width: 0; min-height: 44px; padding: 0 var(--sp-3) 0 var(--sp-15); border: 0; border-radius: inherit; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); }
+.aps-pair-go > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps-pair-go:disabled { color: var(--faint); }
+.aps-pair:has(.aps-pair-more) .aps-pair-go { padding-right: var(--sp-1); }
+.aps-pair-more { flex: none; margin-right: var(--sp-15); color: var(--muted); }
+.aps-pair-pic { flex: none; display: grid; gap: var(--sp-05); width: 72px; height: 32px; }
+.aps-pair-pic > span { display: grid; place-items: center; min-width: 0; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair-0); overflow: hidden; }
+.aps-pair-pic > :first-child { border-radius: var(--r-sm) 2px 2px var(--r-sm); /* style-ok: the miniature's inner corners */ }
+.aps-pair-pic > :last-child { border-radius: 2px var(--r-sm) var(--r-sm) 2px; /* style-ok: as above */ }
+.aps-pair-new { padding: 0 var(--sp-4) 0 var(--sp-3); border-radius: var(--r-lg); background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink2); }
+.aps-pair-new:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair3); color: var(--ink); }
+.aps-pair-edit { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15); }
+.aps-why { font-size: var(--fs-sm); color: var(--danger-ink, var(--ink)); max-width: 260px; }
+.aps-been { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 240px; min-height: max(32px, var(--hit)); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); }
+.aps-been:hover { background: var(--fill2); color: var(--ink); }
+.aps-been > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps :is(.aps-pair-go, .aps-pair-new, .aps-been, .aps-grip):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The tray: the two sides as they will stand. */
+.aps-tray { flex: none; display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; width: min(880px, calc(100% - 2 * var(--sp-4))); margin: 0 auto calc(var(--sp-4) + var(--bottom-inset, 0px)); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-25); border-radius: var(--r-2xl); background: var(--sheet); box-shadow: var(--pop-shadow); animation: aps-up var(--dur-layout) var(--ease); }
+@keyframes aps-up { from { opacity: 0; transform: translateY(12px); } }
+.aps-stage { position: relative; flex: none; display: grid; grid-template-columns: calc(var(--aps-share) - 2px) minmax(0, 1fr); gap: var(--sp-1); width: min(300px, 40%); height: 72px; }
+.aps-half { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 0; padding: 0 var(--sp-1); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair2); color: var(--muted); font-size: var(--fs-sm); text-align: center; overflow: hidden; }
+.aps-half[data-full] { background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair-0); color: var(--ink); }
+.aps-half-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps-grip { position: absolute; top: 0; bottom: 0; left: calc(var(--aps-share) - 10px); width: 20px; display: grid; place-items: center; cursor: col-resize; touch-action: none; border-radius: var(--r-sm); }
+.aps-grip > i { width: 4px; height: 28px; border-radius: var(--r-pill); background: var(--ink2); outline: 2px solid var(--sheet); transition: height var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.aps-grip:is(:hover, :active, :focus-visible) > i { height: 44px; background: var(--sys-accent); }
+.aps-tray-t { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.aps-tray-n { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aps-tray-s { font-size: var(--fs-sm); color: var(--muted); }
+.aps-grow { flex: 1; }
+.aps-keys { flex: none; display: flex; justify-content: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); padding: var(--sp-2) var(--sp-4) calc(var(--sp-4) + var(--bottom-inset, 0px)); font-size: var(--fs-sm); color: var(--muted); }
+.aps-keys .kbd { margin-right: var(--sp-1); }
+
+@media (max-width: 900px) { .aps-grid[data-n] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); justify-content: stretch; } .aps-tray { flex-wrap: wrap; } .aps-stage { width: 100%; } }
+@media (max-width: 720px) { .aps-head { grid-template-columns: auto minmax(0, 1fr) auto; } .aps-in { padding-inline: var(--sp-4); } .aps-keys { display: none; } }
+@media (hover: none) { .aps-keys { display: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .aps-tray { animation-name: mini-fade; } :root:not([data-motion="full"]) .aps-card, :root:not([data-motion="full"]) .aps-pair, :root:not([data-motion="full"]) .aps-grip > i { transition: none; } }
+:root[data-motion="reduced"] .aps-tray { animation-name: mini-fade; }
+:root[data-motion="reduced"] .aps-card, :root[data-motion="reduced"] .aps-pair, :root[data-motion="reduced"] .aps-grip > i { transition: none; }
+@media (forced-colors: active) { .aps-card[data-on] { outline: 3px solid Highlight; } .aps-card, .aps-pair { outline: 1px solid CanvasText; } }

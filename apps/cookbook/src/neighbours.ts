@@ -42,11 +42,18 @@ export async function makeNote(text: string, waiting: () => void): Promise<strin
   const { id } = await mini.call<{ id: string }>("notes.create.v1", { text, app: "Cookbook", expectedWorkspace: mini.context.workspace }, { onPending: waiting });
   return id;
 }
-/** Starts one of Mini's own timers and answers with when it is up. */
-export async function startTimer(name: string, minutes: number, waiting: () => void): Promise<number> {
-  const { nextAt } = await mini.call<{ nextAt?: number | null }>("platform.timer.start.v1", { name: name.slice(0, 80), minutes }, { onPending: waiting });
-  return nextAt ?? Date.now() + minutes * 60_000;
+/** Starts one of Mini's own timers and answers with its id and when it is up. */
+export async function startTimer(name: string, minutes: number, waiting: () => void): Promise<{ id: string; at: number }> {
+  const { id, nextAt } = await mini.call<{ id?: string; nextAt?: number | null }>("platform.timer.start.v1", { name: name.slice(0, 80), minutes }, { onPending: waiting });
+  return { id: id ?? "", at: nextAt ?? Date.now() + minutes * 60_000 };
 }
+/** Pauses a timer that was started here, lets it go on, or gives it a minute more. `left`: it is paused, with so many milliseconds to go. */
+export async function changeTimer(id: string, what: "pause" | "resume" | "add", waiting: () => void): Promise<{ at?: number; left?: number }> {
+  const { nextAt, leftMs } = await mini.call<{ nextAt?: number | null; leftMs?: number }>("platform.timer.change.v1", { id, do: what }, { onPending: waiting });
+  return { ...(nextAt ? { at: nextAt } : {}), ...(leftMs === undefined ? {} : { left: leftMs }) };
+}
+/** Stops a timer that was started here. */
+export const stopTimer = async (id: string, waiting: () => void): Promise<void> => { await mini.call("platform.reminder.remove.v1", { id }, { onPending: waiting }); };
 export const openNote = (noteId: string): void => { void mini.ui.openView({ app: NOTES, view: "main", params: { noteId } }); };
 /** Recipes, filled in with its shopping list as a routine. Nothing is saved or written until the person saves it there; if there is one already, that opens. */
 export const everyWeek = (): void => openRoutine(mini, { recipeId: "shopping-for-week" });

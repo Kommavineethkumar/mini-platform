@@ -263,10 +263,10 @@ describe("Asking again under an answer", () => {
     await show(c);
     const menus = () => root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(menus()[0]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Try with another model…", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Try with another model…", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a picture or file…", "Save as a skill…", "Fork from here"]);
     await click(menus()[0]);
     await click(menus()[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Try with another model…", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Try with another model…", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a picture or file…", "Save as a skill…", "Fork from here"]);
     await click(menus()[1]);
     expect(root.querySelectorAll(AGAIN)).toHaveLength(1);
     expect([...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Retry"))).toEqual([]);

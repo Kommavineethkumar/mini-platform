@@ -119,7 +119,8 @@ try {
       await of.getByRole("button", { name: "Take back your word on “Checked on a phone”" }).waitFor({ timeout: 20000 });
     });
     await check("Weekly check previews, schedules, runs and publishes only on approval", async () => {
-      await of.getByRole("tab", { name: "Weekly check" }).click();
+      await of.getByRole("button", { name: "More views" }).click();
+      await of.getByRole("menuitem", { name: "Weekly check" }).click();
       await of.getByRole("region", { name: "Recurring project check" }).waitFor({ timeout: 20000 });
       await snap(w.page, "checkin-weekly-org");
       await of.getByLabel("Time zone").fill("Europe/Berlin");

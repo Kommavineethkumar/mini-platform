@@ -1,7 +1,7 @@
 // The names inside a long group in Settings › Labs: Canvas has 37 labs, so its open group is split into a few parts a person
 // can look through. Words for the screen, so plain ones. A lab not named here still shows, last in its group under "More", and a
 // group with no entry here is one list. Give a group shelves when it passes fifteen labs. docs/design/labs-page.md.
-import { AGENT_APP, BROWSER_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, EDITOR_APP, FILES_APP, NOTES_APP, READER_APP, SCHEDULE_APP, TERMINAL_APP, type Lab, type LabId } from "./labs";
+import { AGENT_APP, BROWSER_APP, BUILDER_APP, CANVAS_APP, CREATIVE_APP, EDITOR_APP, FILES_APP, NOTES_APP, READER_APP, SCHEDULE_APP, TEAMBOARD_APP, TERMINAL_APP, type Lab, type LabId } from "./labs";
 
 type Shelf = readonly [name: string, labs: readonly LabId[]];
 
@@ -32,23 +32,23 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Starting and joining", ["welcome", "lobby", "livedoor", "livenotify", "teamspace", "overdays", "asks"]],
     ["Doing it together", ["pointers", "sorttogether", "undotogether", "steady", "huddle", "breakout", "reveal", "namesoff"]],
     ["Choosing together", ["coins", "agree", "decide"]],
-    ["Catching up", ["catchmeup", "catchup", "trailcreative", "activity", "rewind", "wrapupcreative", "hostnotes", "livewindow"]],
+    ["Catching up", ["catchmeup", "catchup", "trailcreative", "activity", "voice", "rewind", "wrapupcreative", "hostnotes", "livewindow"]],
     ["From cards to an app", ["together", "fanoutcreative", "buildalong", "launchcard", "remix"]],
-    ["Finding your way", ["creativecommands", "tipscreative"]],
+    ["Finding your way", ["creativecommands", "creativefind", "tipscreative"]],
     ["Small and touch screens", ["holdmove", "thumbreach", "lanelife"]],
     ["A livelier board", ["play", "occasions", "doorwaycreative", "faces", "creativeprofile", "sessionlooks", "stickers", "kudos", "warmups", "games", "creativesound", "crmotion"]],
   ],
   [FILES_APP]: [
-    ["Looking at files", ["filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
-    ["Finding things out", ["filefinder", "askfolder", "filespace", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
-    ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "foldersetup", "copyacross"]],
+    ["Looking at files", ["filestart", "filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
+    ["Finding things out", ["quicklook", "filefinder", "askfolder", "filespace", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
+    ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "filecollections", "foldersetup", "copyacross"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers", "lookphotos"]],
     ["PDFs", ["pdfpages", "smallpdf"]],
     ["With other apps", ["filedrag", "filemake"]],
     ["With other people", ["foldernote", "sharedfiles"]],
   ],
   [NOTES_APP]: [
-    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates", "livemarks", "reword", "tableask", "circleit", "baton"]],
+    ["Writing", ["quickinsert", "noteformat", "notetables", "notepictures", "notetemplates", "livemarks", "reword", "tableask", "notelook", "circleit", "baton"]],
     ["Long notes", ["outline", "noteparts", "findnote", "printnote"]],
     ["Every day", ["todaynote", "teamnote", "todos", "followup", "bringback", "gothrough"]],
     ["Finding and sorting", ["asknotes", "readingtable", "relatednotes", "noteconnections", "picknotes", "tidytags", "keptlists", "notecards", "movewords"]],
@@ -88,6 +88,12 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["Changes and commits", ["filechanges", "gitchanges", "commitfiles", "branchwork"]],
     ["Your code and your other work", ["taskcode", "codetodos", "codenotes", "codemap", "linestory"]],
     ["With your team", ["linecomments", "edittogether"]],
+  ],
+  [TEAMBOARD_APP]: [
+    ["Making tasks", ["taskline", "tasksfromlist", "inboxbrief", "herealready", "comesround"]],
+    ["Planning your work", ["plantoday", "weekboard", "taskseverywhere", "dueahead"]],
+    ["Keeping the board in order", ["severaltasks", "columnroom", "quietcards", "sinceyou"]],
+    ["With your team", ["walkboard", "whohasroom", "walkcheckin"]],
   ],
   [TERMINAL_APP]: [
     ["Typing commands", ["copilot", "termsay", "termdrop", "scripts", "runtime"]],
