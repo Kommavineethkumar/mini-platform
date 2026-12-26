@@ -27,6 +27,7 @@ import { fanOutOn } from "../core/fanOut";
 import type { FanOutStart } from "./FanOut";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
+import type { HandHeld } from "./HandPanel";
 import { pinNext, pointOn, pointedPaths, splitPointed, withPointed, type Pointed } from "../core/point";
 import { beforeOf, compareOn } from "../core/compare";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
@@ -1407,7 +1408,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     void runAsk(ask, currentDraft.current ?? draft);
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
-  const sendPointed = (ask: string) => void sendWithModel(withPointed(ask, pointLab ? pinsRef.current : []));
+  // What was changed by hand and not kept yet is kept first, so the change is made on the app as it looks.
+  const sendPointed = (ask: string) => { const now = withPointed(ask, pointLab ? pinsRef.current : []); if (heldByHand.current) void heldByHand.current.keep().then(() => sendWithModel(now)); else void sendWithModel(now); };
   // What a vibe check found, put right: the look by code, as a step of its own, and the rest as one change. Once that is kept the
   // app is checked again, one time: what is still found then is the person's to press for.
   putRight.current = async (house, found) => {
@@ -1497,6 +1499,22 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  // Click to edit: what was changed by hand on the stage (ui/HandPanel.tsx), as one step. `from`: the page it was changed on.
+  const heldByHand = useRef<HandHeld | null>(null);
+  const keepHand = async (from: string, html: string, ask: string, say: string): Promise<boolean> => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || base.app.html !== from) return false;
+    try {
+      const app = await commit(base.app, { html, ask, say, status: "done", mine: true });
+      if ((currentDraft.current ?? draft) !== base) return false;
+      setProblem(undefined);
+      update(withApp(base, app));
+      return true;
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  };
   const retextApp = async (r: Retext) => {
     const base = currentDraft.current ?? draft;
     if (!base.app || runCtl.current) return;
@@ -1544,6 +1562,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const moveTurn = (dir: "undo" | "redo") => {
     const d = currentDraft.current;
     if (!d?.app) return;
+    // On the stage by hand and not a version yet: the last of those changes goes first.
+    if (dir === "undo" && heldByHand.current?.undo()) return;
     update(movedTo(d, (dir === "undo" ? undo : redo)(d.app)));
     setProblem(undefined);
   };
@@ -2773,7 +2793,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(ownReads ? { real: ownReads } : {})}
                     {...(compareLab ? { compare: { before: beforeOf(draft.app) } } : {})}
                     {...(sizesLab ? { sizes: { onFix: (ask: string) => fillBox(ask) } } : {})}
-                    {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
+                    {...(pointLab ? { hand: {
+                      onKeep: keepHand, busy: Boolean(running), held: heldByHand,
+                      onAsk: (ask: string, about: Pointed) => { const words = withPointed(ask, [about]); setSide("chat"); if (running && lineLab) setLined((l) => lineUp(l, ask, [about], `line-${++lineSeq.current}`)); else void sendWithModel(words); },
+                    } } : {})}
+                    // Select a part changes words too, so typing over them has no button of its own beside it.
+                    {...(wordsLab && !pointLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
                     {...(fields ? { fields: {
                       html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,

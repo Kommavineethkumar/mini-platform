@@ -16,6 +16,8 @@ import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
 import { bootPointer } from "./point";
+import { HAND_ATTR, MARK_ATTR, markSource, paletteOf, SOURCE_ATTR } from "./hand";
+import { bootHand } from "./handFrame";
 import { bootWatch } from "./watchWork";
 import { bootPointAt, findParts, partWords, readPointAt } from "./pointAt";
 import { bootSpots, MAX_SPOTS } from "./teamSpots";
@@ -256,7 +258,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
   const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
-  const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })});` : "";
+  const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })}, (${inScript(bootHand.toString())})(window, ${asJson({ channel, attr: SOURCE_ATTR, block: HAND_ATTR, mark: MARK_ATTR, palette: paletteOf(page).map((p) => p.name) })}));` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
   const where = o.where && !o.smoke ? `\n(${inScript(bootWhere.toString())})(window, ${asJson({ channel, max: MAX_MARKS, stops: MAX_STOPS })});` : "";
@@ -270,7 +272,8 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
   const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${fit}${views}${shots}`;
-  const doc = appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  // With the pointer, each part of the page says which tag of it it is (core/hand.ts).
+  const doc = appPage(pointer ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
 }
 

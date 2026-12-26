@@ -110,9 +110,11 @@ but the last four fold into `8 earlier changes`: one line each, and a press open
 folds.
 
 **Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the header has `Try it` and `Edit`. In `Try it` the app works as it
-will in Mini. In `Edit` a press on the app selects a part, and the row under the app has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
-should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
-change runs.
+will in Mini. In `Edit` a press on any part of the app opens a panel beside it with `Words`, `Look` and `Behavior`: change what it says, its colors, size
+and corners, hide it, or say what a press on it does. The app changes as you go; `Undo` takes back one change and `Done` keeps them as one
+version. No model is needed. What cannot be changed there can be asked for in words, in the same panel. Shift and a press selects up to
+three parts to talk about in the chat box. `Style` is the accent color and typeface of the whole app. Esc goes back to `Try it`. Changes by hand
+wait while a change runs. The reasons are in [Click to edit](../design/builder-click-to-edit.md).
 
 With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
 
