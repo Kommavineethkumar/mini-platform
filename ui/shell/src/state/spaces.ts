@@ -9,8 +9,8 @@ import { announce } from "./announce";
 import { keepPinsHere, launcher, launcherApps, pinnedNow, pinRowsWanted, pinSave, PINS_SETTING } from "./launcher";
 import { PREVIEW } from "./packPreview";
 import {
-  activeSpace, addFolder, addSpace, appsOf, bringApp, cleanName, editFolder, editSpace, firstSpace, folderNameFor, foldersOf, folderWith, freeColor, goTo, inUse, isFolder, itemId, moveSpace, newFolderId,
-  newSpaceId, nextSpace, parseSpaces, placeFolder, removeSpace, sendApp, sendFolder, setItems, stepItem, stepSpace, ungroup, withPins, MAX_SPACES,
+  activeSpace, addFolder, addSpace, appsOf, bringApp, cleanName, editFolder, editSpace, firstSpace, folderNameFor, foldersOf, folderWith, freeColor, goTo, inUse, isFolder, itemId, keepTabs, moveSpace, newFolderId,
+  newSpaceId, nextSpace, parseSpaces, placeFolder, removeSpace, sendApp, sendFolder, setItems, spaceOfTab, stepItem, stepSpace, tabHere, tabKey, ungroup, withPins, MAX_SPACES,
   type Folder, type Space, type SpaceItem, type SpacesState, type Target,
 } from "./spacesModel";
 import { spaceCount } from "./spaceCount";
@@ -166,6 +166,24 @@ export function sendTo(what: { app: string } | { folder: string }, spaceId: stri
   const name = "app" in what ? appName(what.app) : foldersOf(spaceHere().items).find((f) => f.id === what.folder)?.name;
   if (to && change((s) => ("app" in what ? sendApp(s, what.app, spaceId) : sendFolder(s, what.folder, spaceId)))) done(`${name} is in ${to.name} now.`, before);
 }
+/** The pinned tabs drawn in the space in front: the ones kept to it, and the ones that stand in every space. */
+export const tabsHere = <T extends { appId: string; id: string }>(pins: readonly T[]): T[] => { const s = spaces.value; return s?.tabs ? pins.filter((e) => tabHere(s, tabKey(e))) : [...pins]; };
+/** The space a pinned tab is kept to, or undefined while it stands in every one. */
+export const homeOfTab = (e: { appId: string; id: string }): Space | undefined => { const s = spaces.value; return s ? spaceOfTab(s, tabKey(e)) : undefined; };
+/** Keep pinned tabs to one space, or (`null`) show them in every one. */
+export function keepTabsIn(list: readonly { appId: string; id: string; title: string }[], spaceId: string | null): void {
+  const before = spacesNow(), to = before.spaces.find((x) => x.id === spaceId);
+  const what = list.length === 1 ? list[0].title.trim().slice(0, 60) || "The tab" : `${list.length} tabs`, one = list.length === 1;
+  if (change((s) => keepTabs(s, list.map(tabKey), spaceId))) done(to ? `${what} ${one ? "is" : "are"} only in ${to.name} now.` : `${what} ${one ? "is" : "are"} in every space now.`, before);
+}
+/** A tab that is not pinned any more is of no space, so pinning it again shows it where the person is. */
+export function freeTabs(list: readonly { appId: string; id: string }[]): void {
+  const held = stored.peek()?.tabs;
+  if (!held) return;
+  const loose = list.map(tabKey).filter((k) => k in held);
+  if (loose.length) change((s) => keepTabs(s, loose, null));
+}
+
 /** A step by the keyboard, for an app or a folder. False at the end of the row. */
 export function stepTile(id: string, dir: -1 | 1): boolean {
   if (!change(inHere((items) => stepItem(items, id, dir)))) return false;

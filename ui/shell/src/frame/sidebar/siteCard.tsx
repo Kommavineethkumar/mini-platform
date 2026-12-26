@@ -21,7 +21,7 @@ import { TabCardFacts, type TabCard } from "./tabCard";
 /** The room a hover card has for parts of a page: beside the sidebar where the shell can be drawn over live pages, else inside it. */
 const COPY_WIDE = 304, COPY_NARROW = 208, COPY_HEIGHT = 320;
 /** Whether a wide card can lie over the page in front without freezing it. */
-const canLieOver = (): boolean => !isDesktop() || liftsAtRest();
+export const canLieOver = (): boolean => !isDesktop() || liftsAtRest();
 /** How often an open card asks again. */
 export const LIVE_CARD_MS = 3000;
 
@@ -56,7 +56,7 @@ function useLiveCard(e: SbEntry, open: boolean): LiveCard | null | undefined {
 }
 
 /** While it is mounted, the shell is drawn over the live pages, so a wide card is seen whole. */
-function OverPages() {
+export function OverPages() {
   useLayoutEffect(() => occlude("site-card"), []);
   return null;
 }

@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Sidebar } from "../Sidebar";
-import { apps, layout, toasts, winH } from "../../state/store";
+import { apps, badges, islands, layout, toasts, winH } from "../../state/store";
 import { launcher, togglePin } from "../../state/launcher";
-import { goToSpace, makeFolder, makeSpace, naming, putApp, resetSpaces, setFolderOpen, spaceHere, spaces, spacesNow, stepSpaces } from "../../state/spaces";
+import { deleteSpace, goToSpace, homeOfTab, keepTabsIn, makeFolder, makeSpace, naming, putApp, resetSpaces, setFolderOpen, spaceHere, spaces, spacesNow, stepSpaces } from "../../state/spaces";
 import { appsOf, type SpaceItem, type SpacesState } from "../../state/spacesModel";
+import { sidebarEntries } from "../../state/sidebar";
+import type { SbEntry } from "../../state/sidebarModel";
 import { activeBindings } from "../../state/shortcuts";
 import { NEXT_SPACE } from "../../state/shortcutsModel";
 import { SPACES_COMMANDS, spacePaletteCommands } from "../spacesCommands";
@@ -34,7 +36,7 @@ beforeEach(() => {
   document.body.appendChild(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); resetSpaces(); launcher.replacePinned(null); apps.value = []; toasts.value = []; localStorage.clear(); vi.unstubAllGlobals(); });
-const draw = () => act(() => render(h(Sidebar, {}), root));
+const draw = () => act(() => render(h(Sidebar, { sheet: false }), root));
 const start = () => { resetSpaces(state()); launcher.replacePinned(appsOf(state().spaces[0].items)); draw(); };
 const tile = (id: string) => root.querySelector<HTMLElement>(`[data-tile="${id}"]`);
 const chips = () => [...root.querySelectorAll<HTMLElement>(".sp-chip")];
@@ -173,5 +175,66 @@ describe("with the rest of Mini", () => {
     act(() => setFolderOpen("f", true));
     act(() => setFolderOpen("g", true));
     expect([...root.querySelectorAll(".sp-panel")].map((e) => e.getAttribute("aria-label"))).toEqual(["B"]);
+  });
+});
+
+describe("what waits in a folder or another space", () => {
+  // A drop swallows the click that comes with it, until the next turn.
+  beforeEach(() => new Promise((r) => setTimeout(r, 0)));
+  const waiting = () => { badges.value = { b: 2 }; islands.value = { c: { appId: "c", kind: "needs", text: "May I push?", at: 1 } }; };
+  afterEach(() => { badges.value = {}; islands.value = {}; });
+  it("is on the closed folder, and on the apps once it is open", () => {
+    start(); act(waiting);
+    const f = () => tile("f")!.querySelector("button")!;
+    expect(f().getAttribute("aria-label")).toBe("Code, folder, 2 apps, 1 needs you, 2 new");
+    expect(f().querySelector(".sb-badge")?.textContent).toContain("2");
+    expect(f().querySelector('[data-run="needs"]')).not.toBeNull();
+    act(() => f().click());
+    expect(f().getAttribute("aria-label")).toBe("Code, folder, 2 apps");
+    expect(root.querySelector('[data-tile="c"] button')?.getAttribute("aria-label")).toBe("C, needs you");
+  });
+  it("is on a space that is not in front, and the card of it opens the app there", async () => {
+    vi.useFakeTimers();
+    try {
+      start(); act(waiting);
+      act(() => { goToSpace("b"); });
+      const work = chips()[0];
+      expect(work.getAttribute("aria-label")).toBe("Work space, 1 needs you, 2 new");
+      await act(async () => { work.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })); await vi.advanceTimersByTimeAsync(700); });
+      const rows = [...document.querySelectorAll<HTMLElement>(".mini-hovercard .pk-app")];
+      expect(rows.map((r) => r.textContent)).toEqual(["CMay I push?", "B2"]);
+      act(() => rows[0].click());
+      expect(spaceHere().name).toBe("Work");
+      expect(document.querySelector(".mini-hovercard")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("a pinned tab in one space", () => {
+  const tab = (id: string, over = {}) => ({ appId: "dev.mini.browser", id, kind: "tab", title: id, url: `https://${id}.example`, pinned: true, actions: [{ id: "unpin", label: "Unpin" }], ...over }) as SbEntry;
+  const pins = () => [...root.querySelectorAll<HTMLElement>("button.sb-pin:not(.app-btn)")].map((x) => x.getAttribute("aria-label"));
+  afterEach(() => { sidebarEntries.value = []; });
+  it("stands in every space until it is kept to one, and in every one again when that space goes", () => {
+    apps.value = [...apps.value, app("dev.mini.browser")];
+    sidebarEntries.value = [tab("mail"), tab("news")];
+    start();
+    expect(pins()).toHaveLength(2);
+    act(() => keepTabsIn([tab("news")], "b"));
+    expect(pins()).toHaveLength(1);
+    expect(toasts.value.at(-1)?.text).toBe("news is only in Home now.");
+    act(() => { goToSpace("b"); });
+    expect(pins()).toHaveLength(2);
+    act(() => { goToSpace("a"); deleteSpace("b"); });
+    expect(pins()).toHaveLength(2);
+    expect(spacesNow().tabs).toBeUndefined();
+  });
+  it("leaves its space when it is unpinned", () => {
+    apps.value = [...apps.value, app("dev.mini.browser")];
+    sidebarEntries.value = [tab("mail")];
+    start();
+    act(() => keepTabsIn([tab("mail")], "a"));
+    expect(homeOfTab(tab("mail"))?.id).toBe("a");
+    act(() => { sidebarEntries.value = [tab("mail", { pinned: false })]; });
+    expect(homeOfTab(tab("mail"))).toBeUndefined();
   });
 });

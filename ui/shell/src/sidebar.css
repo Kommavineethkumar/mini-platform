@@ -150,6 +150,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
   }
 }
 .sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-md)); background: var(--sb-red); color: var(--on-badge, #fff); font-size: var(--fs-meta); font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
+/* An app with an update has that mark in this corner, so its count stands in the other one. */
+.app-wrap:has(> .upd-corner) .app-btn > .sb-badge { right: auto; left: 0; }
 
 /* small app buttons (rail, Day and Stacks) */
 /* The rail's app row and pinned layouts are <fieldset>s (named groups): drop the default fieldset frame and min-content width. */

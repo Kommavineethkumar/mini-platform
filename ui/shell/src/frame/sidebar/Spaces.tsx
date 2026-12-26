@@ -1,23 +1,25 @@
 // Spaces and folders in the sidebar (docs/design/spaces.md): the row of spaces, a folder's tile and the apps it opens on, their menus, and
 // what follows the pointer while a tile is carried (spacesDrag.ts). What they show and do is state/spaces.ts; the app tiles themselves are the
 // sidebar's own (Sidebar.tsx AppButton), handed in as `app`, so an app is the same button in a folder as beside it.
+import { signal } from "@preact/signals";
 import type { ComponentChildren, JSX, RefObject } from "preact";
 import { createPortal } from "preact/compat";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, MenuGroup, MenuItem, MenuSep, Popover, useMenuGroups, useRovingGrid, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
-import { appRuns } from "../../state/sidebar";
+import { groupWords, waitsIn, type GroupWaits } from "../../state/appWaits";
 import { categoryIcon, launcherApps } from "../../state/launcher";
 import { chordLabel, keyShown } from "../../state/shortcuts";
 import { spaceGoCommand } from "../../state/shortcutsModel";
 import {
-  canAddSpace, changeFolder, deleteSpace, folderOpen, goToSpace, moveSpaceBy, naming, putApp, sendTo, setFolderOpen, spaceAsk, spaceHere, spaces, spacesNow, stepTile, switchedTo, takeApart, takeOut,
+  canAddSpace, changeFolder, deleteSpace, folderOpen, goToSpace, homeOfTab, keepTabsIn, moveSpaceBy, naming, putApp, sendTo, setFolderOpen, spaceAsk, spaceHere, spaces, spacesNow, stepTile, switchedTo, takeApart, takeOut,
 } from "../../state/spaces";
 import { activeSpace, appsOf, foldersOf, folderWith, isFolder, itemId, MAX_SPACE_NAME, SPACE_COLORS, SPACE_JUMPS, type Folder, type Space, type SpaceItem } from "../../state/spacesModel";
-import { colorOf } from "../../state/sidebarModel";
-import { appById, badges, focused } from "../../state/store";
+import { colorOf, type SbEntry } from "../../state/sidebarModel";
+import { appById, focused } from "../../state/store";
 import { isRowMenuKey } from "../palette/pins";
-import { attention } from "./appButton";
+import { GroupPeek, TileMarks, usePeek } from "./AppPeek";
+import { canPin, endDrag, pinThese, sbDrag, sbDragAll } from "./dnd";
 import { beginTileDrag, carrying, carryAt, carryOver, tileMarks } from "./spacesDrag";
 import "./spaces.css";
 
@@ -63,7 +65,7 @@ export function SpacesMenu({ at, onClose }: { at: At; onClose: () => void }) {
     <Popover x={at.x} y={at.y} width={236} onClose={onClose} label="Spaces">
       <div class="sb-mh">Spaces</div>
       {s.spaces.map((x, i) => (
-        <MenuItem key={x.id} icon={x.icon} check={x.id === s.active} shortcut={i < SPACE_JUMPS ? chordLabel(spaceGoCommand(i + 1)) : undefined} onClick={run(() => goToSpace(x.id))}>{x.name}</MenuItem>
+        <MenuItem key={x.id} icon={x.icon} check={x.id === s.active} sub={x.id === s.active ? undefined : groupWords(waitsIn(appsOf(x.items))) || undefined} shortcut={i < SPACE_JUMPS ? chordLabel(spaceGoCommand(i + 1)) : undefined} onClick={run(() => goToSpace(x.id))}>{x.name}</MenuItem>
       ))}
       <MenuSep />
       {canAddSpace() && <MenuItem icon="plus" onClick={run(() => { spaceAsk.value = { kind: "space" }; })}>New space…</MenuItem>}
@@ -131,21 +133,60 @@ export function TileMoves({ a, onClose }: { a: ShellApp; onClose: () => void }) 
   );
 }
 
+/** In a pinned tab's menu: which space it stands in. Nothing while there is one space only. */
+export function TabSpaces({ e, onClose }: { e: SbEntry; onClose: () => void }) {
+  const groups = useMenuGroups("tab-space");
+  const s = spaces.value, home = homeOfTab(e);
+  if (!s || s.spaces.length < 2 || !e.pinned || e.redacted) return null;
+  const run = (id: string | null) => () => { onClose(); keepTabsIn([e], id); };
+  return (
+    <MenuGroup id="tab-spaces" label={home ? `Only in ${home.name}` : "Shown in every space"} icon="layers" groups={groups}>
+      <MenuItem icon="layers" check={!home} onClick={run(null)}>Every space</MenuItem>
+      {s.spaces.map((x) => <MenuItem key={x.id} icon={x.icon} check={home?.id === x.id} onClick={run(x.id)}>{`Only ${x.name}`}</MenuItem>)}
+    </MenuGroup>
+  );
+}
+
+/** A tab carried over a space's button: dropped there, it is pinned and kept to that space. */
+const tabOver = signal<string | null>(null);
+function tabDrop(x: Space): Pick<JSX.HTMLAttributes<HTMLButtonElement>, "onDragOver" | "onDragLeave" | "onDrop"> {
+  const rows = () => sbDragAll.value.filter((e) => canPin(e) || (e.pinned && e.kind === "tab" && !e.redacted));
+  return {
+    onDragOver: (ev) => { if (!rows().length) return; ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; tabOver.value = x.id; },
+    onDragLeave: () => { if (tabOver.peek() === x.id) tabOver.value = null; },
+    onDrop: (ev) => {
+      const list = rows();
+      tabOver.value = null;
+      if (!list.length) return;
+      ev.preventDefault();
+      endDrag();
+      void pinThese(list).then(() => keepTabsIn(list, x.id));
+    },
+  };
+}
+
 // ---------------------------------------------------------------- the row of spaces
 
-/** Does anything in a space that is not in front ask for the person? */
-const calls = (x: Space): boolean => appsOf(x.items).some((id) => attention(id));
+/** What waits in the spaces that are not in front, together. */
+const elsewhere = (s: { active: string; spaces: Space[] }) => waitsIn([...new Set(s.spaces.flatMap((x) => (x.id === s.active ? [] : appsOf(x.items))))]);
+/** A space's button is small, so it has one mark in its corner: the raised hand goes before the count, which its card and its name also say. */
+const ChipMark = ({ w }: { w: GroupWaits }) => <TileMarks w={{ needs: !!w.needs, count: w.needs ? 0 : w.count, fresh: w.fresh }} />;
+/** A space's icon on its colour. */
+const SpaceBadge = ({ x }: { x: Space }) => <span class="sp-badge" style={ink(x.color)} aria-hidden="true"><Icon name={x.icon} size={16} /></span>;
 
 function SpaceButton({ x, on, n, tab }: { x: Space; on: boolean; n: number; tab: 0 | -1 }) {
   const [menu, setMenu] = useState<(At & { kind: "all" | "one" }) | null>(null);
   const key = n <= SPACE_JUMPS ? keyShown(spaceGoCommand(n)) : undefined;
-  const { anchor, tip } = useTooltip({ label: on ? "Spaces" : x.name, shortcut: key, disabled: menu !== null || carrying.value !== null });
-  const over = carryOver.value, asks = !on && calls(x);
+  // The space in front shows its own apps; another says what waits in it, and a card lists the apps it is in.
+  const inIt = on ? [] : appsOf(x.items), waits = waitsIn(inIt), said = groupWords(waits);
+  const { hc, on: peeks } = usePeek(`space/${x.id}`, menu !== null || !said);
+  const { anchor, tip } = useTooltip({ label: on ? "Spaces" : x.name, shortcut: key, disabled: peeks || menu !== null || carrying.value !== null });
+  const over = carryOver.value;
   const one = (px: number, py: number) => setMenu({ kind: "one", x: px, y: py });
   return (
     <>
-      <button type="button" class="sp-chip" {...anchor} style={ink(x.color)} data-space={x.id} data-on={on ? "" : undefined} data-over={over?.on === "space" && over.id === x.id ? over.side : undefined} data-carried={carrying.value?.id === x.id ? "" : undefined}
-        aria-label={on ? `Space: ${x.name}. Spaces menu` : `${x.name} space${asks ? ", needs attention" : ""}`} aria-current={on ? "true" : undefined} aria-haspopup={on ? "menu" : undefined} aria-expanded={on ? menu?.kind === "all" : undefined} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+      <button type="button" class="sp-chip" {...(peeks ? { ...hc.props, "aria-describedby": hc.describedBy } : anchor)} style={ink(x.color)} data-space={x.id} data-on={on ? "" : undefined} data-over={over?.on === "space" && over.id === x.id ? over.side : tabOver.value === x.id && sbDrag.value ? "into" : undefined} {...tabDrop(x)} data-carried={carrying.value?.id === x.id ? "" : undefined}
+        aria-label={on ? `Space: ${x.name}. Spaces menu` : `${x.name} space${said ? `, ${said}` : ""}`} aria-current={on ? "true" : undefined} aria-haspopup={on ? "menu" : undefined} aria-expanded={on ? menu?.kind === "all" : undefined} aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
         tabIndex={tab} data-grid-cell="" data-grid-focus=""
         onPointerDown={(e) => beginTileDrag(e, { kind: "space", id: x.id, title: x.name })}
         onClick={(e) => { if (!on) { goToSpace(x.id); return; } const r = e.currentTarget.getBoundingClientRect(); setMenu({ kind: "all", x: r.left, y: r.bottom + 4 }); }}
@@ -158,9 +199,10 @@ function SpaceButton({ x, on, n, tab }: { x: Space; on: boolean; n: number; tab:
             keepOn(`[data-space="${CSS.escape(x.id)}"]`);
           } else if (e.key === "F2") { e.preventDefault(); spaceAsk.value = { kind: "space", id: x.id }; }
         }}>
-        <Icon name={x.icon} size={15} />{on && <span class="t">{x.name}</span>}{asks && <span class="dot" aria-hidden="true" />}
+        <Icon name={x.icon} size={15} />{on && <span class="t">{x.name}</span>}<ChipMark w={waits} />
       </button>
       {tip}
+      <GroupPeek hc={hc} face={<SpaceBadge x={x} />} name={x.name} ids={inIt} openIn={() => goToSpace(x.id)} foot={key && <kbd class="pk-key">{key}</kbd>} />
       {menu?.kind === "all" && <SpacesMenu at={menu} onClose={() => setMenu(null)} />}
       {menu?.kind === "one" && <SpaceMenu at={menu} space={x} onClose={() => setMenu(null)} />}
     </>
@@ -193,10 +235,11 @@ export function SpacesRail() {
   const here = s && activeSpace(s);
   const { anchor, tip } = useTooltip({ label: here ? `Space: ${here.name}` : "Spaces", disabled: !!menu });
   if (!s || !here || s.spaces.length < 2) return null;
+  const waits = elsewhere(s), said = groupWords(waits);
   return (
     <>
-      <button type="button" class="sp-chip sp-rail" data-on="" style={ink(here.color)} aria-label={`Space: ${here.name}. Spaces menu`} aria-haspopup="menu" aria-expanded={!!menu} {...anchor}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right + 6, y: r.top }); }}><Icon name={here.icon} size={16} /></button>
+      <button type="button" class="sp-chip sp-rail" data-on="" style={ink(here.color)} aria-label={`Space: ${here.name}. Spaces menu${said ? `. In the others: ${said}` : ""}`} aria-haspopup="menu" aria-expanded={!!menu} {...anchor}
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right + 6, y: r.top }); }}><Icon name={here.icon} size={16} /><ChipMark w={waits} /></button>
       {tip}
       {menu && <SpacesMenu at={menu} onClose={() => setMenu(null)} />}
     </>
@@ -219,14 +262,15 @@ export function FolderFace({ apps, color, size = 32 }: { apps: readonly string[]
 export function FolderTile({ f, tab }: { f: Folder; tab: 0 | -1 }) {
   const [menu, setMenu] = useState<At | null>(null);
   const open = folderOpen(f.id), front = focused.value?.appId;
-  const n = f.apps.reduce((sum, a) => sum + (Number(badges.value[a]) || 0), 0);
-  const asks = !n && f.apps.some((a) => attention(a) || appRuns.value.get(a) === "needs");
+  // Open, its apps show their own marks.
+  const waits = waitsIn(open ? [] : f.apps), said = groupWords(waits);
+  const { hc, on: peeks } = usePeek(`folder/${f.id}`, !!menu || !said);
   const count = f.apps.length === 1 ? "1 app" : `${f.apps.length} apps`;
-  const { anchor, tip } = useTooltip({ label: f.name, disabled: open || !!menu || !!carrying.value });
+  const { anchor, tip } = useTooltip({ label: f.name, disabled: open || peeks || !!menu || !!carrying.value });
   const at = (x: number, y: number) => setMenu({ x, y });
   return (
     <span class="app-wrap sp-tile" data-grid-cell="" data-tile={f.id} data-tile-kind="folder" {...tileMarks(f.id)}>
-      <button type="button" class="app-btn sb-pin sp-folder" {...anchor} aria-label={`${f.name}, folder, ${count}${n ? `, ${n} new` : asks ? ", needs attention" : ""}`} aria-expanded={open} aria-current={!open && !!front && f.apps.includes(front) ? "true" : undefined}
+      <button type="button" class="app-btn sb-pin sp-folder" {...(peeks ? { ...hc.props, "aria-describedby": hc.describedBy } : anchor)} aria-label={`${f.name}, folder, ${count}${said ? `, ${said}` : ""}`} aria-expanded={open} aria-current={!open && !!front && f.apps.includes(front) ? "true" : undefined}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight F2" tabIndex={tab} data-grid-focus="" style={ink(f.color)}
         onPointerDown={(e) => beginTileDrag(e, { kind: "folder", id: f.id, title: f.name })}
         onClick={() => setFolderOpen(f.id, !open)}
@@ -237,9 +281,10 @@ export function FolderTile({ f, tab }: { f: Folder; tab: 0 | -1 }) {
           else if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setFolderOpen(f.id, false); }
         }}>
         <FolderFace apps={f.apps} color={f.color} />
-        {n > 0 ? <span class="sb-badge num" aria-hidden="true">{n > 99 ? "99+" : n}</span> : asks && <span class="dot" aria-hidden="true" />}
+        <TileMarks w={{ ...waits, needs: !!waits.needs }} />
       </button>
       {tip}
+      <GroupPeek hc={hc} face={<FolderFace apps={f.apps} color={f.color} size={28} />} name={f.name} ids={f.apps} />
       {menu && <FolderMenu at={menu} f={f} onClose={() => setMenu(null)} />}
     </span>
   );

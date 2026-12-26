@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  activeSpace, addFolder, addSpace, appsOf, bringApp, editFolder, firstSpace, folderNameFor, goTo, inUse, moveSpace, nextSpace, parseSpaces, placeApp, placeFolder, reconcile, removeSpace, sendApp,
-  sendFolder, SPACE_ICONS, stepItem, ungroup, withPins, type Folder, type SpaceItem, type SpacesState,
-} from "./spacesModel";
+import { activeSpace, addFolder, addSpace, appsOf, bringApp, editFolder, firstSpace, folderNameFor, goTo, inUse, moveSpace, nextSpace, parseSpaces, placeApp, placeFolder, reconcile, removeSpace, sendApp, sendFolder, SPACE_ICONS, stepItem, ungroup, withPins, type Folder, type SpaceItem, type SpacesState, keepTabs, tabHere } from "./spacesModel";
 import { ICONS } from "@mini/kit";
 
 const F = (id: string, ...apps: string[]): Folder => ({ id, name: id, color: "blue", apps });
@@ -100,4 +97,19 @@ describe("what is stored", () => {
     expect(s?.active).toBe("a");
   });
   it("offers only icons there are", () => { for (const i of SPACE_ICONS) expect(ICONS).toHaveProperty(i.id); });
+});
+
+describe("pinned tabs of a space", () => {
+  const two = parseSpaces({ v: 1, active: "a", spaces: [{ id: "a", items: ["n"] }, { id: "b", items: [] }], tabs: { "w/1": "b", "w/2": "gone", "w/3": 4 } })!;
+  it("reads the ones whose space is there, and no others", () => { expect(two.tabs).toEqual({ "w/1": "b" }); });
+  it("shows one where it is kept, and any other everywhere", () => {
+    expect([tabHere(two, "w/1"), tabHere(two, "w/9"), tabHere({ ...two, active: "b" }, "w/1")]).toEqual([false, true, true]);
+  });
+  it("moves, frees and lets go with the space", () => {
+    expect(keepTabs(two, ["w/1", "w/2"], "a").tabs).toEqual({ "w/1": "a", "w/2": "a" });
+    expect("tabs" in keepTabs(two, ["w/1"], null)).toBe(false);
+    expect(keepTabs(two, ["w/1"], "b")).toBe(two);
+    expect(keepTabs(two, ["w/1"], "nowhere")).toBe(two);
+    expect("tabs" in removeSpace(two, "b")).toBe(false);
+  });
 });
