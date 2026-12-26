@@ -278,6 +278,20 @@ describe("changes", () => {
     await until(async () => (await asha.rows()).every((g) => !g.budget));
     expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took away the budget"]);
   });
+  it("to a budget for each person or each month reach everyone too, with a way back, and only the open app makes them", async () => {
+    ben.did.length = 0;
+    const set = await ben.here("sharedcosts.group.update.v1", { group: flat, budget: 1000, budgetEach: true, budgetFrom: "2026-12-01", budgetTo: "2026-12-05" });
+    expect(await until(async () => (await asha.rows()).find((g) => g.budget))).toMatchObject({ budget: { amount: 3000, each: 1000, spent: 900, from: "2026-12-01", to: "2026-12-05" } });
+    const monthly = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 2000, budgetEach: false, budgetMonthly: true });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.month && g.budget.amount === 2000 && g.budget.spent === 900));
+    expect(await said(ben.undo(set.undo as Undo))).toMatch(/changed again since/);
+    await asha.undo(monthly.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.budget?.each === 1000 && g.budget.to === "2026-12-05"));
+    await ben.undo(set.undo as Undo);
+    await until(async () => (await asha.rows()).every((g) => !g.budget));
+    expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took a change back"]);
+    expect(await said(asha.run("sharedcosts.group.update.v1", { group: flat, budget: 5 }))).toMatch(/is shared with .*Open Shared costs to change it/);
+  });
   it("to the day to settle up by reach everyone, and it is in the Schedule of who still owes", async () => {
     const ben_ = (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "";
     ben.did.length = 0;

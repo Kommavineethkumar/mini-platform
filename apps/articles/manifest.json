@@ -2331,7 +2331,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the sites you follow, their posts, your saved pages with their pictures, and your highlights on this device"
+      "reason": "Keep the sites you follow, their posts, your saved pages with their pictures, the topics you put them in, and your highlights on this device"
     },
     {
       "id": "net.fetch",
