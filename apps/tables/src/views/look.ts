@@ -17,7 +17,7 @@ export const TABLE = "table";
 export const PLAIN: Look = { kind: TABLE, sets: {} };
 
 /** More than this is not worth keeping with a place. */
-const MOST = 24_000;
+const MOST = 60_000;
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 export function readLook(raw: unknown): Look | undefined {

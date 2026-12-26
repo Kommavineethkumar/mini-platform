@@ -36,6 +36,8 @@ src/views/saved.ts what a saved view holds, whether it still fits and what is ch
 src/row/          one row as a form beside the table: Panel.tsx the form, Fields.tsx a cell in it, useOpenRow.ts which row it is
 src/ticks.ts      a yes or a no the way its column writes it
 src/cells/        columns drawn as choices, ticks, stars, ...: kinds.ts what fits and how it is written, Marks.tsx the drawings, useCells.tsx the table
+src/views/charts/ a page of charts: model.ts what a chart is and which ones fit, figures.ts its figures, turns.ts one after the other, draw.tsx the pictures,
+                  Plot.tsx reading and pressing them, Card.tsx and Settings.tsx one card and its choices, back.tsx the way back from its rows
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -142,6 +144,14 @@ of that. A column that is gone, or that holds something else by now, is left out
 itself keeps it for when the column is back, and that is no change of the person's. Every change is made on the list as storage has it by then, so two
 windows add to one list. Views go along when a new table becomes a file and when the person goes on in a copy. "Changed since" is worked out from
 what is on screen (`differs`), never noted by whoever changes it, so a new kind of view needs nothing for it but to keep its choices in `look.sets`.
+**A chart is a question that is counted again.** It is kept as the same data as a question (columns by name), and `figures.ts` hands it to
+`answer()`: two columns at once are several answers, one for each value of the second. No chart adds anything up by itself, so a bar and the
+answer to the same question can't differ. `mend()` keeps only choices that go together: no line between things that do not follow each other, no
+ring of averages, no parts on one another that do not add up. A press turns the part into conditions (`filterOf`) and narrows the table only when
+they leave exactly its rows (`narrowed`). A chart counts the rows that Find and the conditions leave, unless it is set to "All rows". The first
+one comes from the columns and is kept once the person changes the page. Over a long table the charts take turns, an answer at a time.
+The five colours of a split are the kit's `--peer-1, 0, 2, 6, 4` in an order in which neighbours stay apart for people who see fewer colours;
+texture, dash or shape says the same. They follow how common a value is in the whole table, so conditions do not repaint what is left.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

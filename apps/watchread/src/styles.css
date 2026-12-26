@@ -70,6 +70,15 @@ body { margin: 0; overflow: hidden; }
 .wr-bar { display: block; overflow: hidden; height: 6px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--tile) 16%, var(--raised)); }
 .wr-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--tile); transition: inline-size var(--dur-layout) var(--ease); }
 
+/* ---------------------------------------------------------------- lists of their own */
+.wr-list { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-4); }
+.wr-list-words { display: flex; flex: 1; flex-direction: column; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.wr-list h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.wr-list .wr-bar { max-width: 280px; margin-top: var(--sp-1); }
+.wr-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.wr-own-new { display: flex; flex: 1 1 220px; align-items: flex-end; gap: var(--sp-2); }
+.wr-own-new > :first-child { flex: 1; min-width: 0; }
+
 /* ---------------------------------------------------------------- the year */
 .wr-year, .wr-year-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .wr-year-nav { display: flex; align-items: center; gap: var(--sp-1); }

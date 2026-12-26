@@ -27,6 +27,9 @@ export interface Card { id: string; front: string; back: string; paused?: true; 
 /** A card as its deck is read. `news`: what somebody else did to it since the person last looked. */
 export interface CardRow extends Card { news?: keyof News }
 export interface Pair { front: string; back: string }
+/** How the cards of a deck are answered in a review: turned over, or the answer typed or picked first. */
+export type How = "flip" | "type" | "pick";
+export const HOWS: readonly How[] = ["flip", "type", "pick"];
 
 export interface Deck {
   v: 1;
@@ -52,6 +55,8 @@ export interface Deck {
   team?: TeamLink;
   /** The day by which the person wants to have begun every card of a deck of their own. A shared deck has its own (`team.by`). */
   by?: number;
+  /** How the person answers its cards. Left out when they turn them over. It is theirs alone, also in a shared deck. */
+  how?: Exclude<How, "flip">;
 }
 
 /** A refusal in words for a person. */
@@ -145,7 +150,7 @@ export function cleanDeck(v: unknown): Deck | null {
     chunks: (Array.isArray(v.chunks) ? v.chunks : []).filter((c): c is [number, number] => Array.isArray(c) && Number.isInteger(c[0]) && whole(c[1]) > 0).map(([n, c]) => [n, c]),
     total: whole(v.total), paused: whole(v.paused), fresh: whole(v.fresh),
     learn: (Array.isArray(v.learn) ? v.learn : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
-    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(team ? { team } : {}), ...(isDay(v.by) ? { by: v.by } : {}),
+    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(team ? { team } : {}), ...(isDay(v.by) ? { by: v.by } : {}), ...(v.how === "type" || v.how === "pick" ? { how: v.how } : {}),
   };
 }
 
@@ -390,11 +395,12 @@ export interface DeckRow {
   team?: { place: string; id: string; where: string; edits: number; /** How many cards others added and changed since the person last looked. */ news?: { added: number; changed: number };
     /** Cards the person has not begun, and how many they began today. `by`: the day by which they want to have begun them all. */ fresh: number; begun: number; by?: number };
   /** The same of a deck of the person's own that they want to know by a day. */ own?: { by: number; fresh: number; begun: number };
+  /** Set when its answers are typed or picked, and not for cards that are turned over. */ how?: Exclude<How, "flip">;
 }
 export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
   const { added = [], changed = [] } = deck.team?.news ?? {}, news = added.length + changed.length > 0 && { added: added.length, changed: changed.length };
   const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits, ...(news ? { news } : {}), fresh: deck.fresh, begun: begunOn(deck, now.day), ...(deck.team.by === undefined ? {} : { by: deck.team.by }) };
-  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}), ...(!team && deck.by !== undefined && deck.by >= now.day ? { own: { by: deck.by, fresh: deck.fresh, begun: begunOn(deck, now.day) } } : {}) };
+  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}), ...(deck.how ? { how: deck.how } : {}), ...(!team && deck.by !== undefined && deck.by >= now.day ? { own: { by: deck.by, fresh: deck.fresh, begun: begunOn(deck, now.day) } } : {}) };
 }
 /** Digits next to each other are read as one number, so Week 2 stands before Week 10. The worker has no `Intl`, so it is written here. */
 export const byName = (a: { name: string }, b: { name: string }): number => {
