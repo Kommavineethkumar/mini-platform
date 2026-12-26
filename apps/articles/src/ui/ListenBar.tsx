@@ -5,6 +5,7 @@ import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { keepSpeed } from "../api";
 import { SPEEDS, type Listener, type Listening } from "./listening";
+import { useBarLeaves } from "./motion";
 import { bringIntoSight, inside, type Box } from "./paint";
 
 const speedWords = (n: number) => `${n.toLocaleString()}×`;
@@ -14,6 +15,7 @@ export function ListenBar({ listener, now, scroller }: { listener: Listener; now
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const bar = useRef<HTMLElement>(null), gone = useRef(false);
   gone.current = away;
+  useBarLeaves(bar);
   const seen = (): boolean => {
     const r = listener.passage()?.range.getBoundingClientRect?.(), v = scroller.current?.getBoundingClientRect();
     return !r || !v || (r.bottom > v.top + 24 && r.top < v.bottom - 24);

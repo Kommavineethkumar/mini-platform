@@ -15,7 +15,7 @@ async function openTables(mini: Mini) {
   const root = document.body.appendChild(document.createElement("div"));
   render(h(App, {}), root);
   const grid = () => root.querySelector<HTMLElement>('[role="grid"]');
-  const rows = () => [...root.querySelectorAll(".tb-row")].map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n as HTMLElement).classList?.contains("tb-peer")).map((n) => n.textContent).join("")).join("|"));
+  const rows = () => [...root.querySelectorAll(".tb-row[data-v]")].map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n as HTMLElement).classList?.contains("tb-peer")).map((n) => n.textContent).join("")).join("|"));
   const control = (name: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name));
   const press = async (name: string) => { (await until(`the control ${name}`, () => control(name))).click(); };
   const key = async (k: string, on: Element | null = grid(), more: KeyboardEventInit = {}) => { on?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); await new Promise((r) => setTimeout(r, 40)); };

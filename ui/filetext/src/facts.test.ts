@@ -36,7 +36,7 @@ describe("days", () => {
   ])("%s can be read one way", (written, iso) => { expect(day(written)).toEqual([iso, ""]); });
   it("one that can be read two ways goes by how the person writes days, and says so", () => {
     expect(day("03/04/2026", "dmy")).toEqual(["2026-04-03", "03/04/2026 was read as 3 April 2026, the way you write dates."]);
-    expect(day("03/04/2026", "mdy")).toEqual(["2026-03-04", "03/04/2026 was read as 4 March 2026, the way you write dates."]);
+    expect(day("03/04/2026", "mdy")).toEqual(["2026-03-04", "03/04/2026 was read as March 4, 2026, the way you write dates."]);
   });
   it("and is left out where that is not known", () => {
     expect(day("03/04/2026")).toEqual(["", "Not found: the date. The date 03/04/2026 can be read two ways, so it was left out."]);

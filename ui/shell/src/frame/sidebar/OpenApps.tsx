@@ -8,7 +8,7 @@
 import "./openApps.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, gridStep, Icon, MenuItem, MenuSep, Popover, useScrollEdges } from "@mini/kit";
+import { AppIcon, gridStep, Icon, MenuItem, MenuSep, Popover, RollingTally, useListMotion, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { AGENT_APP } from "../../state/labs";
@@ -120,7 +120,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
   };
   return (
     <>
-      <div class={`sb-item sb-openapp${sel ? " sel" : ""}`} data-rest-scope="" data-open-app={r.appId} data-front={r.front ? "" : undefined} data-create={create && !count ? "" : undefined}>
+      <div class={`sb-item sb-openapp${sel ? " sel" : ""}`} data-rest-scope="" data-open-app={r.appId} data-flip-key={`app:${r.appId}`} data-front={r.front ? "" : undefined} data-create={create && !count ? "" : undefined}>
         {has && (
           <button type="button" class="sb-disc" aria-label={open ? `Fold ${r.name}` : `Unfold ${r.name}`} title={open ? "Fold" : "Unfold"} aria-expanded={open} onClick={() => showItems(r, !open)}>
             <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
@@ -132,7 +132,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
           {!open && r.title && <span class="sb-sub"><span dir="auto">{r.title}</span></span>}
           <span class="sb-right">
             {mark && <Mark m={mark} r={r} />}
-            {count > 0 && <span class="sb-meta num">{count}</span>}
+            {count > 0 && <RollingTally class="sb-meta num" value={count} />}
           </span>
         </button>
         <span class="sb-hov">
@@ -151,7 +151,7 @@ function Tile({ r, a }: { r: OpenRow; a: ShellApp }) {
   const btn = useAppButton(a);
   const mark = markOf(r);
   return (
-    <div class="sb-item sb-openapp sb-opentile" data-open-app={r.appId} data-front={r.front ? "" : undefined} data-shown={r.shown ? "" : undefined}>
+    <div class="sb-item sb-openapp sb-opentile" data-open-app={r.appId} data-flip-key={`app:${r.appId}`} data-front={r.front ? "" : undefined} data-shown={r.shown ? "" : undefined}>
       <button type="button" class="sb-r" aria-label={[r.name, ...states(r, mark)].join(", ")} aria-pressed={r.front} title={hint(r)} {...btn.props}
         onAuxClick={closeOnMiddle(r)}>
         <AppIcon src={api.iconUrl(r.appId)} size={22} fallback={categoryIcon(a)} />
@@ -249,6 +249,8 @@ function AboveRows() {
     box.current?.style.setProperty("--rows", String(tiles ? new Set(items.map((el) => el.offsetTop)).size : items.length));
   });
   useScrollEdges(box, rows.length);
+  // An app that opens settles into its place and one that closes fades where it stood; the list under them follows (kit listMotion.ts).
+  useListMotion(box, rows.map((r) => `app:${r.appId}`), { selector: ".sb-openapp[data-flip-key]" });
   useLayoutEffect(() => {
     const el = box.current, row = el?.querySelector(".sb-openapp[data-front]");
     if (!el || !row) return;

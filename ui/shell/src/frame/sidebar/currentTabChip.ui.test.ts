@@ -124,7 +124,7 @@ it("scrolls to the tab and keeps focus on it when pressed, without opening anyth
   const focus = vi.spyOn(row, "focus");
   act(() => { must(chip(), "chip").click(); });
   expect(scrolled.mock.contexts).toContain(row);
-  expect(scrolled).toHaveBeenCalledWith({ block: "center", inline: "nearest" });
+  expect(scrolled).toHaveBeenCalledWith({ block: "center", inline: "nearest", behavior: "smooth" });
   expect(focus).toHaveBeenCalledWith({ preventScroll: true });
 });
 

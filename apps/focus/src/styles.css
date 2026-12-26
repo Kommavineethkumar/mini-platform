@@ -2,7 +2,6 @@
 :root {
   font-family: var(--sans);
   color: var(--ink);
-  background: var(--ground);
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
@@ -10,7 +9,6 @@ html, body { min-height: 100%; }
 html { scroll-padding-block: var(--sp-4); }
 body {
   margin: 0;
-  background: var(--ground);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
@@ -112,13 +110,13 @@ body {
 }
 .dial .track {
   fill: none;
-  stroke: var(--hair2);
-  stroke-width: 1.5;
+  stroke: color-mix(in oklab, var(--home-tone) 15%, var(--fill2));
+  stroke-width: 7;
 }
 .dial .arc {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 2.5;
+  stroke: color-mix(in oklab, var(--home-tone) 88%, var(--ink));
+  stroke-width: 7;
   stroke-linecap: round;
   transition: stroke-dashoffset 800ms linear;
 }
@@ -139,10 +137,9 @@ body {
 }
 .time {
   margin: 0;
-  font-family: var(--mono);
   font-size: min(calc(48px * var(--text-scale)), 23.6cqi);
-  font-weight: var(--fw-regular);
-  letter-spacing: -0.03em;
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--track-head);
   line-height: var(--lh-flat);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -212,7 +209,7 @@ body {
   border-radius: var(--c-thumb-r, var(--r-sm));
   background: transparent;
   color: var(--muted);
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
@@ -393,8 +390,7 @@ body {
   color: var(--muted);
 }
 .stat b {
-  margin-inline-end: var(--sp-05); /* a word space in the small text is too thin after a mono figure */
-  font-family: var(--mono);
+  margin-inline-end: var(--sp-05); /* a word space in the small text is too thin after a figure */
   font-weight: var(--fw-medium);
   color: var(--ink2);
   font-variant-numeric: tabular-nums;

@@ -632,7 +632,7 @@ ${toc}
 `;
 }
 
-function loadPages(sdk, { write }) {
+function loadPages(getSdk, { write }) {
   const groups = readOrder(), fresh = ownPages ? actionPages() : {};
   const problems = [];
   const pages = [];
@@ -642,6 +642,8 @@ function loadPages(sdk, { write }) {
       const path = join(devDir, p.file);
       if (!existsSync(path)) { problems.push(`order.txt lists ${p.file}, which does not exist`); continue; }
       let md = fresh[p.file] ?? readFileSync(path, "utf8");
+      const sdk = SYNC_SDK.test(md) ? getSdk() : null;
+      SYNC_SDK.lastIndex = 0;
       const synced = syncMarkdown(md, sdk, p.file);
       problems.push(...synced.problems);
       if (synced.md !== md) {
@@ -660,8 +662,13 @@ function loadPages(sdk, { write }) {
 }
 
 function build({ check }) {
-  const sdk = loadSdk();
-  const { groups, pages, problems } = loadPages(sdk, { write: false });
+  let sdkLoaded = false;
+  let sdk = null;
+  const getSdk = () => {
+    if (!sdkLoaded) { sdkLoaded = true; sdk = loadSdk(); }
+    return sdk;
+  };
+  const { groups, pages, problems } = loadPages(getSdk, { write: false });
   const known = new Set();
   const rendered = pages.map((p) => ({ p, ...renderMarkdown(p.md, known, p.file) }));
   // links to other pages and anchors
@@ -680,7 +687,7 @@ function build({ check }) {
     const missing = [...sdk.missingDocs].sort();
     if (missing.length) console.log(`note: ${missing.length} SDK members have no doc comment and no entry in developer/sdk-notes.json:\n  ${missing.join("\n  ")}`);
   }
-  if (!sdk) console.log("note: the typescript package was not found; the SDK reference tables were not checked (run pnpm install).");
+  if (sdkLoaded && !sdk) console.log("note: the typescript package was not found; the SDK reference tables were not checked (run pnpm install).");
   if (problems.length) {
     console.error(problems.map((p) => `problem: ${p}`).join("\n"));
     if (check) process.exit(1);
@@ -711,7 +718,7 @@ function build({ check }) {
 if (cmd === "sync") {
   const sdk = loadSdk();
   if (!sdk) { console.error("The typescript package is needed to generate the SDK tables (run pnpm install)."); process.exit(1); }
-  const { problems, pages } = loadPages(sdk, { write: true });
+  const { problems, pages } = loadPages(() => sdk, { write: true });
   if (problems.length) { console.error(problems.map((p) => `problem: ${p}`).join("\n")); process.exit(1); }
   console.log(`${pages.length} pages synced`);
 } else if (cmd === "serve") {

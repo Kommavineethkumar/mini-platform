@@ -1,11 +1,18 @@
 import type { ComponentChildren, JSX, RefObject } from "preact";
-import { Avatar, Button, EmptyPanel, Icon, Pill, useKeepFocus } from "@mini/kit";
+import { Avatar, Button, EmptyPanel, Icon, Pill, toneOf, useKeepFocus } from "@mini/kit";
+import "@mini/kit/src/parts/homeApp.css";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
-import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
+import { assigneeKind, assigneeName, labelKind, workLabel, workTone } from "./core";
 import type { Task, TaskWork } from "./core";
 import { callInstalled } from "./installed";
 import { blockedByServer, openBlockers } from "./triage";
+
+/** A label of a task. One that means something (Bug, Waiting, Done) has that colour; any other has one of its own, the same everywhere. */
+export function LabelPill({ label }: { label: string }) {
+  const kind = labelKind(label);
+  return kind === "neutral" ? <span class="t-tag mini-tone" data-tone={toneOf(label)}>{label}</span> : <Pill kind={kind}>{label}</Pill>;
+}
 
 export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
   const kind = assigneeKind(task);

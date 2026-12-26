@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AutoChunkSentinel, Chip, ChipGroup, Icon, LinkButton, listStep, useAutoChunk } from "@mini/kit";
+import { AutoChunkSentinel, Chip, ChipGroup, Icon, LinkButton, listStep, useAutoChunk, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { categoryName, type Row } from "./core";
 import { categoryCounts, filterHours, groupByDay, highlight, hourLines, isoDay, weekSummary } from "./history";
@@ -17,6 +17,20 @@ function typing(target: EventTarget | null): boolean {
 
 function Marked({ text, query }: { text: string; query: string }) {
   return <>{highlight(text, query).map((part, i) => part.hit ? <mark key={i} class="ch-hist-hit">{part.text}</mark> : part.text)}</>;
+}
+
+/** The hours of one day. Expand drops them in under their heading and the days under them make room, as a fold does. */
+function DayHours({ id, open, children }: { id: string; open: boolean; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, open ? "open" : "");
+  return <div ref={box} id={id} hidden={!open}>{children}</div>;
+}
+
+/** The place of one hour in its day: as it reads, or the form that puts it right, which drops in there. */
+function HourPlace({ form, children }: { form: ComponentChildren; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, form ? "form" : "row");
+  return <div ref={box}>{form || children}</div>;
 }
 
 /** Past hours, searchable ("/" focuses the field, Escape clears it), filtered by category and grouped by day. */
@@ -84,11 +98,13 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
     </div>}
     {drawn.map((g, i) => {
       const expanded = open[g.day] ?? (filtering || i === 0 || groups.length <= 3);
-      const listId = `ch-hist-day-${g.day}`;
       return <section key={g.day} class="ch-hist-group" aria-label={g.label}>
       <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span>
-        <button type="button" class="ch-hist-toggle" tabIndex={g.day === stop ? 0 : -1} onFocus={() => setAt(g.day)} onKeyDown={(e) => onDayKey(e, i)} aria-expanded={expanded} aria-controls={listId} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
-      <div id={listId} hidden={!expanded}>{expanded && g.hours.map((h) => change && changing === h.id ? <div key={String(h.id)}>{change(h, () => closeForm(String(h.id)))}</div> : <article key={String(h.id)}>{change && h.status === "completed" && <button type="button" class="row-extra ch-hist-change" data-change={String(h.id)} aria-label={`Change ${String(h.intention ?? "this hour")}`} onClick={() => setChanging(String(h.id))}>Change</button>}<strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{categoryName(h.category)}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{hourLines(h, query).map((l) => <p key={l.name}>{l.name !== "Output" && `${l.name}: `}<Marked text={l.text} query={query} /></p>)}</article>)}</div>
+        <button type="button" class="ch-hist-toggle" tabIndex={g.day === stop ? 0 : -1} onFocus={() => setAt(g.day)} onKeyDown={(e) => onDayKey(e, i)} aria-expanded={expanded} aria-controls={`ch-hist-day-${g.day}`} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
+      <DayHours id={`ch-hist-day-${g.day}`} open={expanded}>{expanded && g.hours.map((h) => {
+        const form = change && changing === h.id ? change(h, () => closeForm(String(h.id))) : null;
+        return <HourPlace key={String(h.id)} form={form}><article>{change && h.status === "completed" && <button type="button" class="row-extra ch-hist-change" data-change={String(h.id)} aria-label={`Change ${String(h.intention ?? "this hour")}`} onClick={() => setChanging(String(h.id))}>Change</button>}<strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{categoryName(h.category)}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{hourLines(h, query).map((l) => <p key={l.name}>{l.name !== "Output" && `${l.name}: `}<Marked text={l.text} query={query} /></p>)}</article></HourPlace>;
+      })}</DayHours>
     </section>;
     })}
     <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />

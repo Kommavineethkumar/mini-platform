@@ -220,7 +220,8 @@ describe("rows and their box", () => {
   it("a box whose rows all fit shows no scroll bar for the ones that are passing its edge", () => {
     const Boxed = ({ rows, bar = "auto" }: { rows: string[]; bar?: string }) => <div id="box" style={{ overflowY: bar }}><List rows={rows} /></div>;
     show(<Boxed rows={["a", "b"]} />); press(); show(<Boxed rows={["b"]} />);
-    expect($("box").style.overflowY).toBe("hidden");
+    // The box became shorter and every row was seen in it, so it does not cut them off on the way either.
+    expect($("box").style.overflowY).toBe("visible");
     vi.advanceTimersByTime(1000);
     expect($("box").style.overflowY).toBe("auto");
     // It has more than fits: its bar stays.
