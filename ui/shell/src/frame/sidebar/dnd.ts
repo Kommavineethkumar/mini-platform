@@ -510,11 +510,10 @@ export function paneDropHint(key: string | null, cols: readonly string[] = []): 
   if (TAKE_KEY.test(key)) { const into = pageTakers.value.get(takeItem(key)?.id ?? ""); return into ? TAKE_WORDS[into] : "Drag onto the workspace"; }
   const [kind, n] = key.split(":");
   const i = Number(n);
-  if (kind === "stage") return "Open in Stage";
-  if (kind === "slot") return `Place in slot ${i + 1}`;
-  if (kind === "insert") return i === 0 ? "Drop into left split" : i >= cols.length ? "Drop into right split" : "Drop between";
+  if (kind === "stage" || kind === "slot") return "Open here";
+  if (kind === "insert") return i === 0 ? "Open on the left" : i >= cols.length ? "Open on the right" : "Open in between";
   if (kind === "swap") return `Replace ${cols[i] ?? `column ${i + 1}`}`;
-  if (kind === "dock") return "Bottom dock";
+  if (kind === "dock") return "Open at the bottom";
   return "Open in new window";
 }
 
