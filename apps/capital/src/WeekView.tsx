@@ -4,6 +4,7 @@ import { Button, Icon, IconButton, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { categoryName, type Row } from "./core";
+import { useProjects } from "./projects/useProjects";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, dayInWords, dayWord } from "./planTimes";
 import { isTyping } from "./shortcuts";
@@ -15,11 +16,11 @@ const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateStrin
 
 /** What a closed hour came to. */
 function HourFacts({ hour, onClose }: { hour: Row; onClose: () => void }) {
-  const closed = hour.status === "completed";
+  const closed = hour.status === "completed", { of } = useProjects();
   const facts = [
     ["What happened", text(hour.actualActivity)], ["Output", text(hour.output) || text(hour.expectedOutput)],
     ["Value", typeof hour.score === "number" ? `${hour.score} of 5` : ""], ["Focus", typeof hour.focus === "number" ? `${hour.focus} of 5` : ""],
-    ["Category", categoryName(hour.category)], ["Notes", text(hour.notes)],
+    ["Category", categoryName(hour.category)], ["Project", of(hour)?.name ?? ""], ["Notes", text(hour.notes)],
   ].filter(([, value]) => value);
   return <div class="week-facts"><strong>{text(hour.intention)}</strong><p>{clockWord(hour.startTime)} · {closed ? "Closed" : "Planned"}</p>
     <dl>{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>

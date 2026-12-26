@@ -8,7 +8,7 @@
 // (two children added to one node at the same moment sit on one spot) is put right by the next edit anyone makes there,
 // because the layout never leaves two branches overlapping.
 import { between } from "./fractional";
-import { nodeSize, type Measure } from "./graph/measure";
+import { approxMeasure, nodeSize } from "./graph/measure";
 import { relayoutMindMap, step } from "./graph/mindmap";
 import { walkTree, type Box, type TreeNode } from "./graph/types";
 import { branchSides, nodeOfKind, treeToBoard, type BoardTarget, type PlaceResult } from "./graphBoard";
@@ -20,7 +20,9 @@ import {
   type Shape, type ShapeId, type Tree,
 } from "./model";
 import { parseOutline, toOutline } from "./outline";
-import { textPx, type TextSize } from "./textLayout";
+import { TEXT_SIZE, textPx, type TextSize } from "./textLayout";
+import { inFace, listIn, type Measure } from "./wordLayout";
+import { readLook, wordLook, type Looks, type WordLook } from "./wordStyle";
 import type { Pt } from "./transform";
 
 export interface MindCtx {
@@ -47,7 +49,15 @@ const ROOT_FILL: Fill = "neutral";
 const ROOT_KIND: BoxKind = "pill", NODE_KIND: BoxKind = "rect";
 
 const whole = (n: number) => Math.round(n);
-const sizeFor = (text: string, kind: BoxKind, measure?: Measure, px?: number) => nodeSize(text, nodeOfKind(kind) ?? "rect", measure, px);
+const sizeFor = (text: string, kind: BoxKind, measure?: Measure, px?: number, look?: WordLook | null) => nodeSize(text, nodeOfKind(kind) ?? "rect", lookMeasure(text, kind, measure, look), px);
+/** The measure for a node whose words have marks, a face or a list: as wide as its widest look, so no line of it is short of room. */
+function lookMeasure(text: string, kind: BoxKind, measure: Measure | undefined, look: WordLook | null | undefined): Measure | undefined {
+  const list = listIn(kind, text) !== null;
+  if (!look && !list) return measure;
+  const has = (is: (l: Looks) => boolean) => !!look?.chars?.some((c) => is(readLook(c)));
+  const wide = inFace(measure ?? approxMeasure, { bold: has((l) => l.b), italic: has((l) => l.i), font: look?.font });
+  return list ? (t) => (t ? wide(t) + TEXT_SIZE * 1.4 : 0) : wide;
+}
 const lineStroke = (fill: Fill): Fill => (fill === "none" ? CONNECTOR_STROKE : fill);
 
 /** The mark with a change made, written whole (the room merges a nested object as one value) and without empty parts. */
@@ -303,31 +313,36 @@ export function foldOps(ctx: MindCtx, id: ShapeId): MindEdit | null {
   return { ops: settle(ctx, d), select: id };
 }
 
-/** A node's text, and the node sized to hold it. No ops when the text is what it was; null when `id` is not a node. */
-export function textOps(ctx: MindCtx, id: ShapeId, text: string): MindEdit | null {
+/** A node's text, with the marks typed on it when they changed, and the node sized to hold it. No ops when both are what they were; null when `id` is not a node. */
+export function textOps(ctx: MindCtx, id: ShapeId, text: string, marks?: Pick<BoxShape, "textMarks">): MindEdit | null {
   const s = ctx.doc.get(id);
   if (!isMindNode(s) || !mindForest(ctx.doc).nodes.has(id)) return null;
   const next = text.slice(0, MAX_TEXT);
-  if (next === (s.text ?? "")) return { ops: [] };
+  if (next === (s.text ?? "") && !marks) return { ops: [] };
   const o = openAt(ctx.doc, id);
   if (!o) return null;
-  const { d, node } = o, size = sizeFor(next, s.kind, ctx.measure, textPx(s));
+  const { d, node } = o, size = sizeFor(next, s.kind, ctx.measure, textPx(s), wordLook({ ...s, ...marks, text: next } as BoxShape));
   node.label = next;
   node.size = size;
-  patch(d, id, { text: next, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
+  patch(d, id, { text: next, ...marks, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
   return { ops: settle(ctx, d), select: id };
 }
 
 /** These nodes' words at another size (textSize.ts), each node sized to hold them and its map laid out again. Ids that are not nodes are passed over. */
-export function nodeTextSizeOps(ctx: MindCtx, ids: readonly ShapeId[], textSize: TextSize | undefined): DocOp[] {
+export const nodeTextSizeOps = (ctx: MindCtx, ids: readonly ShapeId[], textSize: TextSize | undefined): DocOp[] => nodeLookOps(ctx, ids, () => ({ textSize }) as Partial<BoxShape>);
+/** The same for any change to how their words look (wordOps.ts), or to the words themselves: what `change` gives for each node. */
+export function nodeLookOps(ctx: MindCtx, ids: readonly ShapeId[], change: (s: BoxShape) => Partial<BoxShape> | null): DocOp[] {
   const patches = new Map<ShapeId, Partial<Shape>>();
   let { doc, tree } = ctx;
   for (const id of ids) {
     const s = doc.get(id), o = isMindNode(s) && mindForest(doc).nodes.has(id) ? openAt(doc, id) : null;
     if (!o || !isMindNode(s)) continue;
-    const { d, node } = o, size = sizeFor(s.text ?? "", s.kind, ctx.measure, textPx({ textSize }));
+    const made = change(s);
+    if (!made) continue;
+    const next = { ...s, ...made } as BoxShape, { d, node } = o, size = sizeFor(next.text ?? "", s.kind, ctx.measure, textPx(next), wordLook(next));
     node.size = size;
-    patch(d, id, { textSize, w: size.w, h: size.h } as Partial<BoxShape>);
+    node.label = next.text ?? "";
+    patch(d, id, { ...made, w: size.w, h: size.h } as Partial<BoxShape>);
     const ops = settle({ ...ctx, doc, tree }, d);
     for (const op of ops) if (op.op === "update") patches.set(op.id, { ...patches.get(op.id), ...op.patch } as Partial<Shape>);
     ({ doc } = transact(doc, ops));
@@ -400,7 +415,7 @@ export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): Mind
         if (d.up.get(child.id) !== node) return null;
         const s = ctx.doc.get(child.id as ShapeId) as BoxShape, text = c.label.slice(0, MAX_TEXT);
         if (text !== (s.text ?? "")) {
-          const size = sizeFor(text, s.kind, ctx.measure, textPx(s));
+          const size = sizeFor(text, s.kind, ctx.measure, textPx(s), wordLook(s, text));
           child.label = text;
           child.size = size;
           patch(d, child.id as ShapeId, { text, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });

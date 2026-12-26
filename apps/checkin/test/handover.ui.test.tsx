@@ -352,7 +352,7 @@ it("keeps the handover being written while another view is open", async () => {
   await startMenu();
   await type("Completed", "- Something else");
   await put(at(lines(), 0), "My own words");
-  await click("Weekly check");
+  await click("Milestones");
   await click("Check-ins");
   expect(lines().map(l => l.value)).toEqual(["My own words"]);
 });

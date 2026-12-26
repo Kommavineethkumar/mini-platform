@@ -62,6 +62,11 @@ describe("sessions among the sidebar's rows", () => {
     expect(late).toBe("…word the striped zebra wins");
     expect([early.startsWith("A zebra word"), early.endsWith("…"), [...early].length <= 80]).toEqual([true, true, true]);
   });
+  it("are found when they were archived too, after the others, and say so", () => {
+    const list = [row("away", "Retro", { archived: true, lastActiveAt: NOW }), row("b", "Retro", { lastActiveAt: NOW - 9 * DAY })];
+    expect(refs(list, "retro")).toEqual(["b", "away"]);
+    expect(hitsFromLiveRows(list, "retro", NOW)[1]?.sub).toContain("Brainstorm · Archived");
+  });
   it("are never a private or hidden one, another kind of row, or another app's", () => {
     expect(refs([row("a", "Retro", { private: true }), row("b", "Retro", { redacted: true }), row("c", "Retro", { kind: "chat" }), row("d", "Retro", { appId: "dev.mini.notes" }), row("e", " ")], "retro")).toEqual([]);
   });
