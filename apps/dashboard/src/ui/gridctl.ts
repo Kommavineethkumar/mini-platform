@@ -4,6 +4,7 @@ import { reducedMotion, arrive } from "@mini/kit";
 import { cellWidth, cellsFor, columnsFor, insertIndexForCell, keyboardTarget, moveItem, packBand, rectOf, sizeForCells, stepSize, totalHeight, type Cell, type Cols, type Dir, type Metrics, type Rect } from "../core/grid";
 import type { Instance, Size } from "../core/types";
 import type { Store } from "../store";
+import { tabDrop } from "./ctx";
 
 export const GAP = 14;
 export const ROW_H = 150;
@@ -47,6 +48,9 @@ export interface ExternalDrag {
   /** Tells the page a drag is on (for the Esc key and the drop zones). */
   onState?(s: { over: "grid" | "sidebar" | null; ok: boolean } | null): void;
 }
+
+/** The tab of another dashboard under a point (ui/DashTabs.tsx): a tile dropped there goes to it. */
+const tabAt = (x: number, y: number): HTMLElement | null => [...document.querySelectorAll<HTMLElement>("[data-drop-page]:not([aria-selected='true'])")].find((t) => { const r = t.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top - 4 && y <= r.bottom + 4; }) ?? null;
 
 export class GridCtl {
   private box: HTMLElement | null = null;
@@ -271,8 +275,19 @@ export class GridCtl {
     const el = this.els.get(id); const r0 = this.rects.get(id);
     if (!el || !r0) return;
     const sx = e.clientX, sy = e.clientY, sTop = this.scroller?.scrollTop ?? 0;
-    let order = this.items.map((i) => i.id), live = false;
+    let order = this.items.map((i) => i.id), live = false, tag: HTMLElement | null = null;
     const pid = e.pointerId;
+    // Over a tab the tile, which the page cuts off there, becomes a small label that says what a drop does.
+    const overTab = (ev: PointerEvent): boolean => {
+      const tab = tabAt(ev.clientX, ev.clientY), page = tab?.dataset.dropPage;
+      const now = tabDrop.peek();
+      if (!tab || !page) { if (now) tabDrop.value = null; tag?.remove(); tag = null; return false; }
+      if (now?.page !== page || now.copy !== ev.altKey) tabDrop.value = { page, copy: ev.altKey };
+      if (!tag) { tag = document.createElement("div"); tag.className = "dt-carry"; tag.setAttribute("aria-hidden", "true"); document.body.append(tag); }
+      tag.textContent = `${ev.altKey ? "Copy" : "Move"} to ${this.store.pages.list.peek().find((p) => p.id === page)?.name ?? ""}`;
+      tag.style.transform = `translate3d(${Math.min(ev.clientX + 12, window.innerWidth - tag.offsetWidth - 8)}px, ${ev.clientY + 14}px, 0)`;
+      return true;
+    };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       const dx = ev.clientX - sx, dy = ev.clientY - sy + ((this.scroller?.scrollTop ?? 0) - sTop);
@@ -283,6 +298,7 @@ export class GridCtl {
         try { el.setPointerCapture(pid); } catch { /* the pointer may already be gone */ }
       }
       el.style.transform = `translate3d(${r0.x + dx}px, ${r0.y + dy}px, 0) rotate(1.2deg) scale(1.015)`;
+      if (overTab(ev)) { order = this.items.map((i) => i.id); this.layout(order, id); return; }
       const br = this.box!.getBoundingClientRect();
       const px = ev.clientX - br.left, py = ev.clientY - br.top;
       const cur = order.indexOf(id);
@@ -294,8 +310,13 @@ export class GridCtl {
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
+      const to = live && ev.type === "pointerup" ? tabDrop.peek() : null;
       cleanup();
-      if (live) {
+      if (to) {
+        el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
+        this.layout();
+        void this.store.send(id, to.page, to.copy);
+      } else if (live) {
         el.classList.remove("dragging"); this.box?.classList.remove("is-dragging");
         const changed = order.some((x, i) => x !== this.items[i]?.id);
         if (changed) { this.store.focusId = document.activeElement === el ? id : null; this.store.reorder(order, id); this.store.did(`${this.store.titleOf(this.items.find((i) => i.id === id)!)}, moved to position ${order.indexOf(id) + 1} of ${order.length}.`); }
@@ -303,7 +324,7 @@ export class GridCtl {
       }
     };
     const key = (ev: KeyboardEvent) => { if (ev.key === "Escape" && live) { order = this.items.map((i) => i.id); cleanup(); el.classList.remove("dragging"); this.box?.classList.remove("is-dragging"); this.layout(); } };
-    const cleanup = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
+    const cleanup = () => { tabDrop.value = null; tag?.remove(); tag = null; el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); window.removeEventListener("keydown", key, true); };
     el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end); window.addEventListener("keydown", key, true);
   }
 

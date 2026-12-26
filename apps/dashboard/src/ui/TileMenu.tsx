@@ -8,7 +8,8 @@ import { isPin } from "../core/pins";
 import { tileSend, type TileSend } from "../core/tileText";
 import type { Instance } from "../core/types";
 import type { Store } from "../store";
-import { editing as editSignal, modal } from "./ctx";
+import { editing as editSignal, modal, sending } from "./ctx";
+import { canSend } from "./SendTile";
 import { pinShown } from "./PinTiles";
 import { ProjectItems } from "./ProjectTiles";
 import { audience, redact } from "./Redacted";
@@ -67,6 +68,7 @@ export function TileMenu({ store }: { store: Store }) {
       {canChooseTile(store, inst) && <MenuItem icon="sliders" onClick={() => { close(); modal.value = { t: "choices", id: inst.id }; }}>Choose what it shows…</MenuItem>}
       {canEdit && <MenuItem icon="edit" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>Edit widget…</MenuItem>}
       {canEdit && toTop(store.doc.value?.items ?? [], inst.id) && <MenuItem icon="up" onClick={() => { close(); store.moveToTop(inst.id, nameOf(store, inst)); }}>Move to top</MenuItem>}
+      {canSend(store) && <MenuItem icon="move" onClick={() => { close(); sending.value = { id: inst.id, x: left, y: m.y }; }}>Move or copy to…</MenuItem>}
       <ProjectItems store={store} inst={inst} title={nameOf(store, inst)} done={close} />
       {canEdit && <MenuItem icon="trash" onClick={() => { close(); takeOff(store, inst); }}>Remove</MenuItem>}
     </Popover>

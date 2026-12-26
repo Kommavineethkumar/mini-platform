@@ -84,6 +84,8 @@ export function PresetsDialog() {
         ))}
       </ul>
       <div class="preset-add">
+        {!store.fixed.value && <><p class="muted">Or keep it, and make a second dashboard beside it.</p>
+        <Button icon="plus" onClick={() => { modal.value = { t: "new-dashboard" }; }}>New dashboard…</Button></>}
         <p class="muted">Or keep your dashboard as it is and add the briefing cards to it.</p>
         <Button icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bots</Button>
       </div>

@@ -13,7 +13,7 @@ import { watchCopyCall } from "./ui/copyCall";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { wirePastedTile } from "./ui/pastedTile";
 import { wirePins } from "./pinState";
-import { DOC_KEY } from "./core/doc";
+import { PAGES_KEY, pageKey, pageOfKey } from "./core/pages";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
 import { AVAILABLE_ACTION } from "./core/widgetsAvailable";
@@ -89,8 +89,15 @@ mini.ready().then(async () => {
 
   wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });
 
-  // Another view of this Dashboard wrote it. The event names the key, never a value; a hidden one reads when it is shown.
-  mini.on("storage.changed", (e) => { const c = e as { appId?: string; key?: string }; if (c.appId === "dev.mini.dashboard" && c.key === DOC_KEY) { if (store.hidden) store.docOwed = true; else void store.adopt(); } });
+  // Another view of this Dashboard wrote it, or the list of them. The event names the key, never a value; a hidden one reads when it is shown.
+  mini.on("storage.changed", (e) => {
+    const { appId, key } = e as { appId?: string; key?: string };
+    if (appId !== "dev.mini.dashboard" || !key) return;
+    const page = pageOfKey(key);
+    if (key === PAGES_KEY) void store.pages.heard();
+    else if (key === pageKey(store.page.peek())) { if (store.hidden) store.docOwed = true; else void store.adopt(); }
+    else if (page) store.pages.heardPage(page);
+  });
 
   await store.load();
   if (store.hidden) store.scheduler.pause();

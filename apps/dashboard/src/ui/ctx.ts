@@ -10,6 +10,7 @@ export const useStore = (): Store => useContext(StoreCtx);
 
 /** Which dialog is open. One place, so a card's menu can open the settings of that card. */
 export type Modal =
+  | { t: "new-dashboard" } | { t: "page"; id: string }
   | { t: "gallery" } | { t: "io" } | { t: "reset" } | { t: "presets" }
   | { t: "builder"; edit?: { custom: CustomWidget; instanceId: string }; seed?: { decl?: WidgetDecl } }
   /** `add`: a Quick links widget opens with a new, empty link to fill in. */
@@ -37,6 +38,10 @@ export const modal = signal<Modal | null>(null);
 export const toBar = () => (document.querySelector<HTMLElement>('.bar [aria-keyshortcuts="E"]') ?? document.querySelector<HTMLElement>(".bar button"))?.focus();
 /** The Edit widget popover: which tile, and where. */
 export const editing = signal<{ id: string; x: number; y: number } | null>(null);
+/** "Move or copy to…": which tile goes to another dashboard, and where the choice opens. */
+export const sending = signal<{ id: string; x: number; y: number } | null>(null);
+/** A tile is held over the tab of another dashboard (gridctl.ts); `copy`: with Alt held, it stays here too. */
+export const tabDrop = signal<{ page: string; copy: boolean } | null>(null);
 /** A catalog card is being dragged: Esc then cancels the drag only, and the drop zones show. */
 export const catalogDrag = signal<{ over: "grid" | "sidebar" | null; ok: boolean; sidebar: boolean } | null>(null);
 /** The grid's controller, for the catalog's drags (one grid per page). */

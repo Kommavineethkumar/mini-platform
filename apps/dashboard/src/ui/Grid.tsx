@@ -120,7 +120,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const waiting = inst.ref.t === "builtin" ? waitingCount(inst.ref.id, st.data) : undefined;
   const count = pin ? pinCount(store, inst) : undefined;
   // The tile's own menu, outside edit mode: when it has something to send on, and always on what was pinned here and in a project.
-  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst) || canChooseTile(store, inst) || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
+  const hasMenu = !editing && !bare && (pin || !!sendable(store, inst) || canChooseTile(store, inst) || store.pages.several.value || (!!store.projectTiles.offered.value && !alwaysShown(inst.ref)));
   const view = tileView(store, inst, st, act);
   const canEdit = !store.fixed.value;
   // While editing, a removed widget fades where it stood (styles.css, --exit) and the others then have somewhere to go.

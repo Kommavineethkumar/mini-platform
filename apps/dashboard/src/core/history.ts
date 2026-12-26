@@ -1,6 +1,7 @@
 // Undo and Redo for the dashboard's layout: what it looked like before each change the person made, in this window only
 // (nothing here is stored). Pure: the store decides what is a change and puts the document back.
 import { MAX_ITEMS } from "./doc";
+import type { OffTile } from "./inbox";
 import type { Doc } from "./types";
 
 export interface Step {
@@ -10,6 +11,8 @@ export interface Step {
   said: string;
   /** The tile it was about, shown once it is taken back. */
   tile?: string;
+  /** The tile went to another dashboard with this change. */
+  sent?: { page: string; tile: OffTile };
 }
 export interface History { undo: Step[]; redo: Step[] }
 
