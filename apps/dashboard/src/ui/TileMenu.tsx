@@ -13,10 +13,14 @@ import { pinShown } from "./PinTiles";
 import { ProjectItems } from "./ProjectTiles";
 import { audience, redact } from "./Redacted";
 import { canChooseTile } from "./tileChoice";
+import { bringForward, canStack, membersOf, stackChoices } from "./Stack";
 
 export const TILE_MENU_WIDTH = 210;
-const menu = signal<{ id: string; x: number; y: number } | null>(null);
+/** `pick`: the menu shows the widgets this one can share a spot with. */
+const menu = signal<{ id: string; x: number; y: number; pick?: boolean } | null>(null);
 export function openTileMenu(id: string, at: { x: number; y: number }): void { menu.value = { id, x: Math.max(8, at.x), y: Math.max(8, at.y) }; }
+/** A menu shows about ten rows: eight widgets, the way back, and the way to the rest. */
+const PICK_ROWS = 8;
 
 /**
  * What a tile can hand to another app, or null. Only what the person sees in it now: a widget that shows less because someone
@@ -60,6 +64,22 @@ export function TileMenu({ store }: { store: Store }) {
   const close = () => { menu.value = null; };
   const send = sendable(store, inst), canEdit = !store.fixed.value;
   const left = Math.max(8, Math.min(m.x, window.innerWidth - TILE_MENU_WIDTH - 8));
+  const stacked = canEdit && !!membersOf(store, inst), name = nameOf(store, inst);
+  const choices = canEdit && !stacked && canStack(store, inst) ? stackChoices(store, inst) : [];
+  const share = (onto: Instance) => {
+    close();
+    if (!store.stackWith(inst.id, onto.id)) return;
+    bringForward(inst, store.doc.value?.items.find((i) => i.id === inst.id)?.stack);
+    store.did(`${name} shares a spot with ${store.titleOf(onto)}.`);
+  };
+  if (m.pick) return (
+    <Popover x={left} y={m.y} width={TILE_MENU_WIDTH} label={`Share a spot: ${name}`} onClose={close}>
+      <MenuItem icon="left" onClick={() => { menu.value = { ...m, pick: false }; }}>Back</MenuItem>
+      <MenuSep />
+      {choices.slice(0, PICK_ROWS).map((c) => <MenuItem key={c.id} onClick={() => share(c)}>{store.titleOf(c)}</MenuItem>)}
+      {choices.length > PICK_ROWS && <MenuItem icon="more" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>More in Edit widget…</MenuItem>}
+    </Popover>
+  );
   return (
     <Popover x={left} y={m.y} width={TILE_MENU_WIDTH} label={`More for ${nameOf(store, inst)}`} onClose={close}>
       {send && <MenuItem icon="send" onClick={() => { close(); void sendOn(store, send); }}>Send to…</MenuItem>}
@@ -67,6 +87,9 @@ export function TileMenu({ store }: { store: Store }) {
       {canChooseTile(store, inst) && <MenuItem icon="sliders" onClick={() => { close(); modal.value = { t: "choices", id: inst.id }; }}>Choose what it shows…</MenuItem>}
       {canEdit && <MenuItem icon="edit" onClick={() => { close(); editSignal.value = { id: inst.id, x: left, y: m.y }; }}>Edit widget…</MenuItem>}
       {canEdit && toTop(store.doc.value?.items ?? [], inst.id) && <MenuItem icon="up" onClick={() => { close(); store.moveToTop(inst.id, nameOf(store, inst)); }}>Move to top</MenuItem>}
+      {choices.length > 0 && <MenuItem icon="plus" onClick={() => { menu.value = { ...m, pick: true }; }}>Share a spot with…</MenuItem>}
+      {stacked && <MenuItem icon="pin" onClick={() => { close(); const on = !inst.stackPin; store.pinInStack(inst.id, on); store.did(on ? `${name} stays in front.` : "The stack chooses again."); }}>{inst.stackPin ? "Unpin from the front" : "Pin in front"}</MenuItem>}
+      {stacked && <MenuItem icon="popout" onClick={() => { close(); store.unstack(inst.id); store.did(`${name} has its own spot.`); }}>Take out of the stack</MenuItem>}
       <ProjectItems store={store} inst={inst} title={nameOf(store, inst)} done={close} />
       {canEdit && <MenuItem icon="trash" onClick={() => { close(); takeOff(store, inst); }}>Remove</MenuItem>}
     </Popover>

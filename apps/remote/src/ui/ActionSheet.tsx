@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, NumberField, Toggle } from "@mini/kit";
 import { coerceForm, initialValues, needsConfirm, schemaFields, type FormField, type FormValues } from "../model";
+import { joinInput } from "../pages/model";
 import { focusFree } from "./bits";
 import { draftOf, keepDraft } from "./drafts";
 import type { RemoteCtl, SheetRequest } from "./state";
 
 export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetRequest; compact?: boolean }) {
-  const fields = useMemo(() => schemaFields(req.action?.input).filter((f) => !(req.preset && f.key in req.preset)), [req]);
+  const fields = useMemo(() => schemaFields(req.action?.input).filter((f) => (req.only ? req.only.includes(f.key) : !(req.preset && f.key in req.preset))), [req]);
   const empty = useMemo(() => initialValues(fields), [fields]);
   // Closed by a press beside it, half a form is back the next time; what did not run brings its own words.
   const [back, setBack] = useState(() => !req.again && !!draftOf(ctl.source, req));
@@ -33,8 +34,11 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
     const r = coerceForm(fields, values);
     if (!r.ok) { setErrors(r.errors); return; }
     if (confirm && !confirming) { setConfirming(true); return; }
+    const input = joinInput(req.preset ?? {}, r.input);
+    req.step?.sent();
     close();
-    const ran = await ctl.run(req.appId, req.actionId, { ...(req.preset ?? {}), ...r.input }, req.key);
+    const ran = await ctl.run(req.appId, req.actionId, input, req.key, !!req.step);
+    if (req.step) { req.step.ended(ran, input, values); return; }
     if (ran.ok && ran.status !== "pending") req.onDone?.(ran.output);
     // It closed so the press feels like one. What was typed comes back when nothing ran.
     if (!ran.ok && fields.length) ctl.sheetAgain({ ...req, again: { values, say: ran.error?.message ?? "That did not work." } });
@@ -63,7 +67,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
   );
 }
 
-function FieldInput({ f, value, error, onChange, compact }: { f: FormField; value: string | boolean | undefined; error?: string; onChange: (v: string | boolean) => void; compact?: boolean }) {
+export function FieldInput({ f, value, error, onChange, compact }: { f: FormField; value: string | boolean | undefined; error?: string; onChange: (v: string | boolean) => void; compact?: boolean }) {
   const id = `f-${f.key}`;
   const label = `${f.title}${f.required ? "" : " (optional)"}`;
   let control;

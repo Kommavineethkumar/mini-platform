@@ -60,7 +60,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
 
   // ---- which rows, and in what order: worked out when it is asked for and then held, so that nothing moves under a person typing ----
   const [sort, setSort] = useState<RowSort | null>(null), [words, setWords] = useState("");
-  const wanted = words.trim(), view = `${sort ? `${sort.column} ${sort.down}` : ""}\u0001${wanted}`;
+  const wanted = words.trim(), view = `${sort ? JSON.stringify(sort) : ""}\u0001${wanted}`;
   const held = useRef<{ view: string; rows: readonly number[]; seen: ReadonlySet<number>; ready: boolean }>({ view: "", rows: [], seen: new Set(), ready: false });
   const mine = useRef(new Set<number>());
   const rows = useMemo(() => {

@@ -15,6 +15,6 @@ it("never gives an app Mini's own origin or the window it is in", () => {
 });
 
 it("lets only an app that came with Mini fill the whole screen", () => {
-  expect(frameAllow({ firstParty: true })).toBe("clipboard-read; clipboard-write; microphone; fullscreen");
+  expect(frameAllow({ firstParty: true })).toBe("clipboard-read; clipboard-write; microphone; fullscreen; screen-wake-lock");
   expect(frameAllow({ firstParty: false })).toBe("clipboard-read; clipboard-write; microphone");
 });

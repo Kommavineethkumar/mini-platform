@@ -174,7 +174,7 @@ Saved, so there is one way to search; the field under Sites only finds a site by
   press gives. A press on a mark offers the colours, Copy, a note, and Remove with Undo. Each mark is also a button for the keyboard.
 * **One article, one record** (`marks:<id>`), under the id its saved copy has, which comes from the address. So a post, its copy in Saved, the
   copy saved again and the whole text fetched from the page show the same highlights.
-* **Found by its words** (`core/anchor.ts`), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
+* **Found by its words** (`@mini/sdk/passage`, which the Agent's highlights use too), with 40 letters from each side to tell two equal passages apart. White space, paragraph ends, case
   and accents do not count. When up to three letters in ten changed, the closest passage is marked; a short one must be there as it was.
   When it is gone, nothing is marked, and the words stay in the list.
 * **What is kept when the article is not:** the words, the note, the title, the site and the address, until the person removes the highlight.

@@ -21,6 +21,8 @@ import type { SessionBack } from "./handoff";
 import { CARD_ID } from "./landing";
 import { oneLine, type Item, type Person } from "./model";
 import type { Room } from "./rooms";
+import { saidBy } from "./cardDays";
+import { whenId } from "./timelineItems";
 import { addressOf, cardSays, dayOf, type BoardPerson, type Says } from "./whoWhen";
 import "./cardTask.css";
 
@@ -191,6 +193,8 @@ export interface UseCardTasks {
   said(text: string): void; tell(text: string): void; failed(text: string): void;
   /** Gives a card the keyboard. */
   focus(card: string): void;
+  /** What the card's notes and checklist say (cardDetails.ts): they go in the task's notes. */
+  details?(card: string): string;
 }
 
 /** Who gets a card's task, when, and what else it says. */
@@ -297,8 +301,9 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   const gone = (task: string): boolean => standing(now.current.reads.read, task).is === "gone";
   const taskOf = (card: string): CardTaskHere | undefined => [now.current.links.get(card), now.current.sent.get(card)].find((l) => l && !(l.state === "made" && gone(l.task)));
   const says = (r: Room<Item>, card: string): Says => {
-    const c = r.get(card)?.value, item = r.get(actionId(card))?.value;
-    return c?.t === "card" ? cardSays(c, item?.t === "todo" ? item : undefined, dayOf(Date.now())) : { due: null, who: () => null };
+    const c = r.get(card)?.value, item = r.get(actionId(card))?.value, when = r.get(whenId(card))?.value;
+    // What people settled on the timeline comes before what the words of the card say.
+    return c?.t === "card" ? cardSays(c, item?.t === "todo" ? item : saidBy(when?.t === "when" ? when : undefined), dayOf(Date.now())) : { due: null, who: () => null };
   };
 
   const value = useMemo<CardTasks>(() => {
@@ -320,7 +325,7 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
         if (has?.state === "made") return { label: OPEN_ITS_TASK, run: () => open(has.task) };
         if (readonly || c?.t !== "card") return null;
         return { label: MAKE_A_TASK, run: () => {
-          const { more, ...words } = cardTaskWords(c.text, back.title), was = kept.current.get(card);
+          const { more, ...words } = cardTaskWords(c.text, back.title, now.current.details?.(card)), was = kept.current.get(card);
           const start = was ?? { ...words, who: "", due: says(r, card).due ?? "" };
           setAsking({ card, more: more || !!was, room: r, start, ...(was ? {} : { suggest: (people) => says(r, card).who(people) }) });
         } };
@@ -362,7 +367,7 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     make: async (card, ask) => {
       const c = room.get(card)?.value;
       if (c?.t !== "card") return { is: "gone" };
-      const out = await make(room, place, o.back, card, cardTaskWords(c.text, o.back.title), ask);
+      const out = await make(room, place, o.back, card, cardTaskWords(c.text, o.back.title, o.details?.(card)), ask);
       if (out.is === "made") kept.current.delete(card);
       return out;
     },

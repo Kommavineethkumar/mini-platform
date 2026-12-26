@@ -1,0 +1,122 @@
+/* Plan the week (PlanWeek.tsx): the backlog on one side, seven days by the hour on the other. Colour says what an hour is for, as on
+   the usual days (usual.css); the words say the rest. Tokens only. --pw-row is PlanWeek's ROW. */
+.capital:has(.pw) { max-width: 1280px; } /* style-ok: seven days and a list beside them */
+.pw { --pw-row: 48px; --pw-gutter: 44px; } /* style-ok: two lines of a name; "11 AM" on one */
+.pw-top { margin: 0 0 var(--sp-1) calc(-1 * var(--sp-2)); }
+.pw-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pw-head > .week-nav { flex: 1; }
+.pw-head .week-nav > h2 { margin: 0 var(--sp-2) 0 var(--sp-1); }
+.pw-acts { display: flex; align-items: center; gap: var(--sp-2); }
+.pw-says { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pw-trouble { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); }
+.pw-trouble > p { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.pw-cols { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; } /* style-ok: a title in two lines beside its button */
+
+/* The backlog */
+section.pw-side { margin: 0; box-sizing: border-box; min-width: 0; max-height: calc(100vh - 2 * var(--sp-4)); overflow-y: auto; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); position: sticky; inset-block-start: var(--sp-3); }
+section.pw-side.can-land { background: linear-gradient(var(--a-drop-rest), var(--a-drop-rest)), var(--raised); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+.pw-side > h3 { margin: 0 0 var(--sp-2); }
+.pw-back { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--accent-text); }
+.pw-side ul, .pw-nday ul { margin: 0; padding: 0; list-style: none; }
+.pw-search { position: relative; display: block; margin: 0 0 var(--sp-2); }
+.pw-search > svg { position: absolute; inset-inline-start: var(--sp-2); inset-block-start: 50%; transform: translateY(-50%); color: var(--muted); }
+.pw-search > input { width: 100%; padding-inline-start: calc(var(--sp-6) + var(--sp-1)); }
+.pw-sort { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin: 0 0 var(--sp-3); }
+.pw-sort select { width: 100%; min-width: 0; }
+.pw-group + .pw-group { margin-top: var(--sp-4); }
+.pw-group > h4, .pw-done > summary { display: flex; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+.pw-group > h4 > span, .pw-done > summary > span { font-variant-numeric: tabular-nums; }
+.pw-item { margin: 0 0 var(--sp-1); border-radius: var(--r-md); background: var(--wash); }
+.pw-item[draggable="true"] { cursor: grab; }
+.pw-item.is-held { opacity: var(--op-disabled); }
+.pw-irow { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); padding-inline-start: var(--sp-3); position: relative; }
+.pw-irow::before { content: ""; position: absolute; inset-block: var(--sp-2); inset-inline-start: var(--sp-1); width: 3px; border-radius: var(--r-pill); background: var(--ud-c); }
+.pw-iwords { flex: 1; min-width: 0; }
+.pw-iwords > strong { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.pw-iwords > p { margin: var(--sp-05) 0 0; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pw-late { color: var(--warn-ink); }
+.pw-steps { display: flex; gap: 2px; margin-top: var(--sp-1); } /* style-ok: a hair between two hours */
+.pw-steps > i { flex: 0 1 var(--sp-4); height: var(--sp-1); border-radius: var(--r-pill); background: transparent; box-shadow: inset 0 0 0 1px var(--ud-c); }
+.pw-steps > .is-on { background: var(--ud-c); opacity: var(--op-soft); }
+.pw-steps > .is-done { background: var(--ud-c); }
+button.pw-put { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+.pw-done { margin-top: var(--sp-4); }
+.pw-done > summary { cursor: pointer; }
+
+/* "Put on…" */
+.pw-form { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+.pw-form > label { display: grid; gap: var(--sp-05); }
+.pw-form select { width: 100%; min-width: 0; }
+.pw-form > p { margin: 0; font-size: var(--fs-sm); }
+.pw-form > .form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-1) 0 0; }
+.pw-fname { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.pw-where { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.pw-open { margin: 0 0 var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.pw-open > .pw-form { padding: var(--sp-3); }
+
+/* The days */
+.pw-week { min-width: 0; }
+.pw-grid { display: grid; grid-template-columns: var(--pw-gutter) repeat(7, minmax(0, 1fr)); grid-template-rows: auto auto; column-gap: var(--sp-05); }
+.pw-clock { grid-row: 2; position: relative; display: grid; grid-auto-rows: var(--pw-row); }
+.pw-clock > span { transform: translateY(-0.6em); padding-inline-end: var(--sp-2); font-size: var(--fs-meta); text-align: end; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+section.pw-day { grid-row: 1 / 3; display: grid; grid-template-rows: subgrid; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.pw-dayhead { padding: var(--sp-15) var(--sp-15) var(--sp-2); border-radius: var(--r-md); }
+.pw-dayhead > h3 { display: flex; align-items: center; gap: var(--sp-1); min-height: calc(1.7em + var(--sp-05)); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.is-today > .pw-dayhead .pw-num { min-width: 1.7em; padding-block: var(--sp-05); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font-weight: var(--fw-semibold); text-align: center; }
+.is-over > .pw-dayhead { opacity: var(--op-soft); }
+.pw-meter { display: flex; height: var(--sp-15); margin: var(--sp-1) 0; border-radius: var(--r-pill); background: var(--fill); overflow: hidden; }
+.pw-meter > i { flex: none; height: 100%; transition: width var(--t-swap, 0ms); }
+.pw-meter > .is-hours { background: var(--ink2); }
+.pw-meter > .is-events { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 4px); }
+.pw-free { margin: 0; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pw-free.is-full { color: var(--ink); font-weight: var(--fw-medium); }
+.pw-col { position: relative; height: calc(var(--pw-rows) * var(--pw-row)); border-radius: var(--r-md); background: repeating-linear-gradient(to bottom, var(--hair) 0 1px, transparent 1px var(--pw-row)), var(--wash); }
+.pw-dayhead.can-land, .pw-col.can-land { background-color: var(--a-drop-rest); }
+.pw-dayhead.is-target { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+.pw-past { position: absolute; inset-inline: 0; inset-block-start: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: var(--fill); opacity: var(--op-disabled); pointer-events: none; }
+.is-today > .pw-col > .pw-past { border-block-end: 2px solid var(--accent); }
+.pw-event { position: absolute; inset-inline: 0; box-sizing: border-box; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--fill) 0 4px, transparent 4px 8px), var(--wash); color: var(--muted); font-size: var(--fs-meta); overflow: hidden; }
+.pw-event.is-under { display: flex; align-items: flex-end; }
+.pw-hour { position: absolute; box-sizing: border-box; height: calc(var(--pw-row) - 2px); margin-block-start: 1px; display: flex; align-items: flex-start; justify-content: flex-start; gap: var(--sp-05); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: 1.3; text-align: start; white-space: normal; overflow: hidden; }
+button.pw-hour { min-height: 0; cursor: grab; }
+.pw-hour::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--ud-c); }
+button.pw-hour:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--raised); box-shadow: var(--card-shadow); }
+button.pw-hour[aria-expanded="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pw-hour > svg { flex: none; margin-block-start: 1px; }
+.pw-hname { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* Two on one another share the width, so the sign stands over a name of one line. */
+.pw-hour.is-half { flex-direction: column; gap: 0; }
+.is-half > .pw-hname { width: 100%; -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
+.pw-hour.is-done { color: var(--muted); font-weight: var(--fw-regular); }
+.pw-hour.is-clash, button.pw-hour.is-clash:hover:not(:disabled) { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--raised); }
+.pw-hour.is-clash > svg { color: var(--warn-ink); }
+.pw-hour.is-held { opacity: var(--op-disabled); }
+.pw-hour.is-swap { outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+.pw-ghost { position: absolute; inset-inline: 0; box-sizing: border-box; height: calc(var(--pw-row) - 2px); margin-block-start: 1px; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--a-drop), var(--a-drop)), var(--raised); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; font-size: var(--fs-meta); line-height: 1.3; color: var(--accent-text); overflow: hidden; pointer-events: none; }
+.pw-ghost > b { display: block; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.pw-how { margin: var(--sp-3) 0 0 var(--pw-gutter); font-size: var(--fs-meta); color: var(--muted); }
+.pw.is-saving :is(.pw-grid, .pw-side) { cursor: progress; }
+
+/* A narrow pane: the list first, then the days one under the other. */
+.pw.is-narrow .pw-cols { display: flex; flex-direction: column; align-items: stretch; }
+.is-narrow section.pw-side { position: static; max-height: none; }
+.pw-list { display: grid; gap: var(--sp-3); }
+section.pw-nday { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.pw-nday > .pw-dayhead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.pw-nday .pw-meter { margin: 0; }
+.pw-nevent, .pw-nhour { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); font-size: var(--fs-sm); }
+.pw-nevent { color: var(--muted); }
+button.pw-nhour, div.pw-nhour { box-sizing: border-box; width: 100%; margin: 0; padding: 0; background: transparent; box-shadow: none; text-align: start; white-space: normal; justify-content: flex-start; font-weight: var(--fw-regular); }
+.pw-ntime { flex: 0 0 72px; color: var(--muted); font-variant-numeric: tabular-nums; } /* style-ok: "12:00 PM" on one line */
+.pw-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-xs); background: var(--ud-c); }
+.pw-nname { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.pw-nhour.is-done .pw-nname { color: var(--muted); }
+.pw-nclash { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
+.pw-nact { flex: none; font-size: var(--fs-sm); color: var(--accent-text); }
+.pw-nhour.is-done .pw-nact { color: var(--muted); }
+@media (forced-colors: active) { .pw-hour, .pw-item, .pw-event { border: 1px solid CanvasText; } .pw-ghost { outline: 2px solid Highlight; } .pw-meter { border: 1px solid CanvasText; } }
+
+/* A length with what it is counted in (LengthField.tsx). */
+.length-field { display: flex; align-items: flex-end; gap: var(--sp-1); }
+.length-field > :first-child { flex: 1 1 64px; min-width: 0; } /* style-ok: three digits */
+.length-field > select:not(.inp) { flex: none; width: 68px; } /* style-ok: "min" beside its arrow */
