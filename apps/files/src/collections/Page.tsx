@@ -51,13 +51,15 @@ export interface PageHost {
   want: (now?: boolean) => void;
   /** These are being dragged: the pockets of the other collections come up. */
   lift: (items: readonly Adding[]) => void;
+  /** What the keys are on, or what is picked, for the details beside the preview. */
+  spot: (rows: readonly Row[]) => void;
   open: (row: Pick<Row, "path" | "kind">) => void;
   show: (path: string) => void;
   openTrash: () => void;
   back: () => void;
 }
 const ROWS = 200, STALE_MS = 4000, MARK = "application/x-mini-files-collect";
-const NONE: readonly FileFact[] = [];
+const NONE: readonly FileFact[] = [], NO_ROWS: readonly Row[] = [];
 
 export function Page({ host }: { host: PageHost }) {
   const { c, held, acts, clock, narrow } = host;
@@ -100,6 +102,15 @@ export function Page({ host }: { host: PageHost }) {
   const byHand = by === "hand" && !wanted.length, tiles = c.view === "tiles", bytes = rows.reduce((n, r) => n + (r.kind === "file" && r.state !== "gone" ? r.size : 0), 0), at = cursor && shown.some((r) => r.path === cursor) ? cursor : shown[0]?.path;
   const adding = (r: Row): Adding => ({ path: r.path, kind: r.kind, size: r.size });
 
+  // ---- quick look and details (look/), of what is here and in the order it is here
+  const there = shown.filter((r) => !away(r)), spots = chosen.length > 1 ? chosen : there.filter((r) => r.path === cursor), spotKey = spots.map((r) => r.path).join("\n"), canLook = !!host.wired()?.look;
+  useEffect(() => { if (canLook) now.current.spot(spots); }, [spotKey, canLook]);
+  useEffect(() => () => now.current.spot(NO_ROWS), []);
+  const lookAt = (r: Row) => {
+    const several = chosen.length > 1 && picked.has(r.path);
+    host.wired()?.look?.at(several ? chosen.filter((x) => !away(x)) : there, { path: r.path, several, onAt: setCursor, back: focusOn, open: (path, kind) => { host.open({ path, kind }); } });
+  };
+
   // ---- the keyboard
   const items = () => [...(box.current?.querySelectorAll<HTMLElement>(".coll-row") ?? [])];
   const focusOn = (path: string | undefined) => setTimeout(() => { const row = items().find((r) => r.dataset.flipKey === path) ?? items()[0]; (row?.querySelector<HTMLElement>(".coll-open, .btn") ?? box.current?.querySelector<HTMLElement>(".btn.primary, button"))?.focus(); }, 40);
@@ -129,10 +140,15 @@ export function Page({ host }: { host: PageHost }) {
     if (menu.onKey(e, path)) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && r && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(r.path, e.key === "ArrowDown" ? 1 : -1); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a" && row) { e.preventDefault(); setPicked(new Set(shown.map((x) => x.path))); return; }
+    // With quick look on, Space looks and Ctrl+Space picks, as in the list.
+    if (canLook && r && !away(r) && row) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "y") { e.preventDefault(); if (!e.repeat) lookAt(r); return; }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === " ") { e.preventDefault(); if (!e.repeat) tick(r.path); return; }
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") { e.preventDefault(); if (picked.size) setPicked(new Set()); else host.back(); return; }
     if (!row || !r) return;
-    if (e.key === " " && e.target.classList.contains("coll-open")) { e.preventDefault(); tick(r.path); return; }
+    if (e.key === " " && e.target.classList.contains("coll-open")) { e.preventDefault(); if (e.repeat) return; if (canLook) lookAt(r); else tick(r.path); return; }
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); if (!e.repeat) takeOut(picked.has(r.path) ? chosen : [r]); return; }
     if (!/^(Arrow(Down|Up|Left|Right)|Home|End)$/.test(e.key) || (!tiles && /Left|Right/.test(e.key))) return;
     const all = items(), n = all.indexOf(row), top = all[0]?.offsetTop, across = tiles ? Math.max(1, all.filter((x) => x.offsetTop === top).length) : 1;
@@ -148,12 +164,12 @@ export function Page({ host }: { host: PageHost }) {
     rows: (r) => {
       const out: MoreRow = { key: "take-out", label: "Take out", icon: "minus", shortcut: "Delete", onSelect: () => takeOut([r]) }, words: MoreRow = { key: "note", label: r.note ? "Change the note…" : "Add a note…", icon: "note", onSelect: () => note(r) };
       if (r.state === "gone" || r.state === "trash") return [[words, out]];
-      const n = shown.indexOf(r), rest = host.wired()?.rows(r) ?? [], theirs = rest.flat().filter((x) => ["quick-look", "rename", "mark", "copy-path", "trash"].includes(x.key)).sort((x, y) => Number(x.key === "trash") - Number(y.key === "trash"));
+      const n = shown.indexOf(r), rest = host.wired()?.rows(r) ?? [], theirs = rest.flat().filter((x) => ["quick-look", "details", "rename", "mark", "copy-path", "trash"].includes(x.key)).sort((x, y) => Number(x.key === "trash") - Number(y.key === "trash"));
       return [
         [{ key: "open", label: "Open", icon: fileIcon(r), onSelect: () => host.open(r) }, { key: "show", label: "Show in its folder", icon: "folder", onSelect: () => host.show(r.path) }],
         [words, ...(byHand ? [{ key: "up", label: "Move up", icon: "up", disabled: n === 0, onSelect: () => move(r.path, -1) }, { key: "down", label: "Move down", icon: "down", disabled: n === shown.length - 1, onSelect: () => move(r.path, 1) }] : []), out],
         // Their keys are the list's own: Delete takes a file out here, and never to Trash.
-        theirs.map(({ shortcut: _shortcut, ...x }) => x),
+        theirs.map(({ shortcut, ...x }): MoreRow => x.key === "quick-look" ? { ...x, shortcut: "Space", onSelect: () => lookAt(r) } : x.key === "details" ? { ...x, shortcut, onSelect: () => host.wired()?.look?.tell([r]) } : x),
       ];
     },
   });
@@ -239,7 +255,7 @@ export function Page({ host }: { host: PageHost }) {
     </li>;
     return <li key={r.path} class={`coll-row${host.selection === r.path ? " open" : ""}${on ? " picked" : ""}`} data-flip-key={r.path} data-drop={drop === r.path ? "" : undefined}>
       <button type="button" class="coll-pick" aria-pressed={on} aria-label={`Pick ${r.name}`} tabIndex={-1} onClick={() => tick(r.path)}><span class="coll-tick" data-on={on ? "" : undefined} aria-hidden="true">{on && <Icon name="check" size={11} />}</span></button>
-      <button type="button" class="coll-open" {...drag(r)} title={r.path} tabIndex={r.path === at ? 0 : -1} aria-current={host.selection === r.path ? "true" : undefined} aria-keyshortcuts={byHand ? "Alt+ArrowUp Alt+ArrowDown Delete" : "Delete"} onFocus={() => setCursor(r.path)}
+      <button type="button" class="coll-open" {...drag(r)} title={r.path} tabIndex={r.path === at ? 0 : -1} aria-current={host.selection === r.path ? "true" : undefined} aria-keyshortcuts={`${canLook ? "Space Control+Space " : "Space "}${byHand ? "Alt+ArrowUp Alt+ArrowDown Delete" : "Delete"}`} onFocus={() => setCursor(r.path)}
         onClick={(e) => { if (e.metaKey || e.ctrlKey) tick(r.path); else if (e.shiftKey && at) { const a = shown.findIndex((x) => x.path === at), b = shown.indexOf(r); setPicked(new Set([...picked, ...shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.path)])); } else host.open(r); }}>
         <span class={tiles ? "coll-tile-face" : "coll-thumb"} aria-hidden="true"><Leaf of={r} plain={!tiles} /></span>
         <span class="coll-row-what"><bdi class="coll-name">{r.name}</bdi><span class="coll-sub"><span class="coll-where"><span class="sr-only">in </span><bdi>{placeOf(r)}</bdi></span>{!tiles && r.kind === "file" && r.size > 0 && <span>{formatBytes(r.size)}</span>}{!tiles && date && <span>{date}</span>}</span>

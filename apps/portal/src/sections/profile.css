@@ -6,7 +6,7 @@
   display: flex; flex-direction: column; gap: var(--sp-25);
   padding: var(--sp-3) var(--sp-4) var(--sp-3);
   border: 1px solid color-mix(in srgb, var(--pt-sky) 24%, var(--hair));
-  border-radius: var(--r-xl);
+  border-radius: var(--c-card-r, var(--r-xl));
   background: radial-gradient(120% 150% at 0% 0%, color-mix(in srgb, var(--pt-sky) 20%, transparent), transparent 62%), var(--raised);
 }
 .pt-prof-time[data-sky="dawn"], .pt-prof-time[data-sky="dusk"] { --pt-sky: color-mix(in srgb, var(--warn) 55%, var(--danger)); }
@@ -48,7 +48,7 @@
 .pt-prof-why { display: block; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 
 /* The one invitation to fill in an empty profile. */
-.pt-prof-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-xl); background: radial-gradient(90% 200% at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%), var(--raised); }
+.pt-prof-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-xl)); background: radial-gradient(90% 200% at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%), var(--raised); }
 .pt-prof-ask > div { flex: 1 1 16rem; min-width: 0; }
 .pt-prof-ask strong { display: block; font-weight: var(--fw-semibold); }
 

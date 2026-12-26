@@ -83,7 +83,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Mini's settings | Theme, accent, density, motion, contrast, transparency, start page, reopening, Do Not Disturb with an end | Text size, which each device keeps: the agent opens its row in the launcher. Security, privacy, spending and what an agent may do stay with the person | stays |
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
 | Canvas | Draws on its own live board; asks the person to lay out a site, their open tabs, a project or pages it found (Labs, `canvas.pages.lay.v1`: it hears only that they were asked) | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
-| Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
+| Creative | Once the person allows it in Creative's settings (`Let Mini's Agent work with my sessions`, off by default), and only in a personal workspace: find and read sessions, list decisions and what is open, start a session, add cards, move or label a card | Change a card's words; everything in a shared session. The worker cannot reach a team's room, and what a shared one may tell the Agent is still to be decided | open |
 | Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
 | Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |

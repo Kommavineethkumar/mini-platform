@@ -67,11 +67,11 @@ export function kindWords(item: Pick<LookItem, "path" | "kind">): string {
   return end && end.length <= 8 ? `${up} file` : "File";
 }
 
-/** The few groups a folder's files are counted in, each with its own colour (look.css). */
+/** The few groups a folder's files are counted in, by the names Find a file and the start page have for them (finder/model.ts), each with its own colour (look.css). */
 export type Group = "pictures" | "documents" | "tables" | "sound" | "video" | "code" | "packed" | "other";
 export const GROUPS: Readonly<Record<Group, { many: string; one: string }>> = {
-  pictures: { many: "Pictures", one: "picture" }, documents: { many: "Documents", one: "document" }, tables: { many: "Tables", one: "table" }, sound: { many: "Sound", one: "sound" },
-  video: { many: "Video", one: "video" }, code: { many: "Code and data", one: "code" }, packed: { many: "Packed files", one: "packed" }, other: { many: "Other files", one: "other" },
+  pictures: { many: "Pictures", one: "picture" }, documents: { many: "Documents", one: "document" }, tables: { many: "Spreadsheets", one: "table" }, sound: { many: "Sound", one: "sound" },
+  video: { many: "Video", one: "video" }, code: { many: "Code", one: "code" }, packed: { many: "Zip files", one: "packed" }, other: { many: "Other", one: "other" },
 };
 export function groupOf(path: string): Group {
   const end = endingOf(path), sort = sortOf({ path, kind: "file" });
