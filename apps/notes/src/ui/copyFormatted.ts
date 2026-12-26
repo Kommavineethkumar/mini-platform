@@ -4,6 +4,7 @@ import { TASK_LINE } from "../core";
 import { inlineHtml, markdownHtml } from "../portable";
 import type { Mail } from "../rich/html";
 import { diagramPictures, type Pictures } from "../rich/raster";
+import { saidOrWritten } from "../rich/said";
 import { formulaAt, startsFormula } from "../rich/read";
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
@@ -73,6 +74,9 @@ export function clipboardText(html: string): string {
     if (n.nodeType !== 1) return n.textContent ?? "";
     const el = n as Element;
     if (el.tagName === "BR") return "\n";
+    // A formula in letters that need no raising: "x²", not "x2".
+    const tex = el.getAttribute("data-tex") ?? el.getAttribute("data-tex-block");
+    if (tex !== null) return saidOrWritten(tex);
     if (el.tagName === "IMG") return el.getAttribute("alt") ?? "";
     const inner = [...el.childNodes].map(words).join("");
     const url = el.tagName === "A" ? el.getAttribute("href") ?? "" : "";

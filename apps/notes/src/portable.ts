@@ -193,7 +193,7 @@ function blocks(lines: string[]): string[] {
         body.push(line(lines, i)); i++;
       }
       const lang = fence[2]?.trim().split(/\s+/)[0], code = body.join("\n");
-      out.push(isDiagram(lang) ? diagramHtml(code, mail) : isMathCode(lang) ? formulaHtml(code, true, mail) : `<pre><code>${escapeHtml(code)}</code></pre>`);
+      out.push(isDiagram(lang) ? diagramHtml(code, mail) : isMathCode(lang) ? formulaHtml(code, true, mail) : `<pre><code${lang && /^[\w+#.-]{1,20}$/.test(lang) ? ` class="language-${lang}"` : ""}>${escapeHtml(code)}</code></pre>`);
       continue;
     }
 

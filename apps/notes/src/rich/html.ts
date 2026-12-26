@@ -5,6 +5,7 @@ import { drawDiagram } from "./diagram";
 import { CannotDraw, esc, markup } from "./el";
 import { mathOf } from "./mathml";
 import { saidOrWritten } from "./said";
+import { readTex } from "./tex";
 
 export interface Mail {
   /** Diagrams as pictures, by their text (raster.ts). One that is not among them is written out in words. */
@@ -18,16 +19,17 @@ const drawn = (draw: () => string, what: string, text: string): string => { try 
 
 export function formulaHtml(tex: string, block: boolean, mail?: Mail): string {
   if (mail) {
+    if (block) { try { readTex(tex); } catch (e) { if (e instanceof CannotDraw) return why("formula", e.message, tex); throw e; } }
     // What was written goes along unseen, so it comes back as a formula where it is pasted into a note.
     const said = saidOrWritten(tex, true);
     return block ? `<p style="text-align:center"><span data-tex-block="${esc(tex)}">${said}</span></p>` : `<span data-tex="${esc(tex)}">${said}</span>`;
   }
   if (block) return drawn(() => `<div class="formula">${markup(mathOf(tex, true, true))}</div>`, "formula", tex);
-  try { return markup(mathOf(tex, false, true)); } catch (e) { if (e instanceof CannotDraw) return `<code>$${esc(tex)}$</code>`; throw e; }
+  try { return markup(mathOf(tex, false, true)); } catch (e) { if (e instanceof CannotDraw) return `<code title="${esc(`This formula can’t be drawn. ${e.message}`)}">$${esc(tex)}$</code>`; throw e; }
 }
 
 export function diagramHtml(source: string, mail?: Mail): string {
-  if (!mail) return drawn(() => { const d = drawDiagram(source); return `<figure class="diagram">${markup(d.svg)}${d.left ? `<figcaption>${esc(d.left)}</figcaption>` : ""}</figure>`; }, "diagram", source);
+  if (!mail) return drawn(() => { const d = drawDiagram(source); return `<figure class="diagram" data-mermaid="${esc(source)}">${markup(d.svg)}${d.left ? `<figcaption>${esc(d.left)}</figcaption>` : ""}</figure>`; }, "diagram", source);
   return drawn(() => {
     const d = drawDiagram(source), picture = mail.pictures?.get(source), says = d.says.join(" ");
     return picture ? `<p><img src="${esc(picture.data)}" width="${picture.w}" height="${picture.h}" alt="${esc(`${d.kind}. ${says}`)}" data-mermaid="${esc(source)}"></p>`
@@ -45,12 +47,13 @@ export function boxHtml(head: BoxHead, title: string, body: string, mail?: Mail)
     const ink = INKS[head.look]?.[0] ?? "#555555", says = head.look === "details" ? title || esc(boxTitle(head)) : title ? `${esc(boxName(head))}: ${title}` : esc(boxSays(head)); // style-ok: a mail has none of Mini's tokens
     return `<blockquote data-box="${esc(head.word)}" data-fold="${head.fold}" data-title="${esc(head.title)}" style="margin:0 0 1em;padding:.2em 0 .2em 1em;border-left:3px solid ${head.look === "details" ? "#bbbbbb" : ink}"><p><strong style="color:${head.look === "details" ? "inherit" : ink}">${says}</strong></p>${body}</blockquote>`; // style-ok: a mail has none of Mini's tokens
   }
-  const says = `${mark(head.look)}<span>${title || esc(boxTitle(head))}</span>`, cls = `box ${head.look}`;
-  if (head.fold) return `<details class="${cls}"${head.fold === "+" ? " open" : ""}><summary>${says}</summary>\n${body}\n</details>`;
-  return `<section class="${cls}" aria-label="${esc(boxName(head))}"><p class="box-title">${says}</p>\n${body}\n</section>`;
+  // What it is written with goes along, for a note it is pasted into.
+  const says = `${mark(head.look)}<span>${title || esc(boxTitle(head))}</span>`, cls = `box ${head.look}`, data = ` data-box="${esc(head.word)}" data-fold="${head.fold}" data-title="${esc(head.title)}"`;
+  if (head.fold) return `<details class="${cls}"${head.fold === "+" ? " open" : ""}${data}><summary>${says}</summary>\n${body}\n</details>`;
+  return `<section class="${cls}"${data} aria-label="${esc(boxName(head))}"><p class="box-title">${says}</p>\n${body}\n</section>`;
 }
 /** On paper nothing can be pressed: every part is open. What a note says is escaped, so no words of its own are met here. */
-export const opened = (html: string): string => html.replace(/<details class="box ([a-z]+)">/g, '<details class="box $1" open>');
+export const opened = (html: string): string => html.replace(/<details class="box ([a-z]+)" data/g, '<details class="box $1" open data');
 
 const tints = (dark: boolean): string => Object.entries(INKS).map(([k, c]) => `.box.${k}{--ink:${c[dark ? 1 : 0]}}`).join("");
 /** The look of what is in `html`: a page without any of this gets nothing more. */

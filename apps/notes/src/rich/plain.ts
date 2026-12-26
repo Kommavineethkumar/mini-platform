@@ -6,11 +6,12 @@ import { CannotDraw } from "./el";
 import { FORMULA } from "./formula";
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./read";
 import { saidOrWritten } from "./said";
+import { readTex } from "./tex";
 
 const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 const IN_LINE = new RegExp(`(\`+)[\\s\\S]*?\\1|\\]\\([^)\\s]+\\)|https?:\\/\\/\\S+|${FORMULA}`, "gu");
 /** Letters a reader could take for marks are kept from being any. */
-const calm = (s: string): string => s.replace(/[*_`[\]]/g, "\\$&");
+const calm = (s: string): string => s.replace(/[*_`[\]\\]/g, "\\$&");
 const said = (tex: string): string => { const s = saidOrWritten(tex); return /[*_`]/.test(s) ? `\`${s.replace(/`/g, "‘")}\`` : s; };
 const inLine = (line: string): string => (line.includes("$") ? line.replace(IN_LINE, (all, _code: string | undefined, tex: string | undefined) => (tex === undefined ? all : said(tex))) : line);
 
@@ -24,7 +25,7 @@ function rewrite(lines: readonly string[]): string[] {
       const lang = fence[3]?.trim().split(/\s+/)[0], text = body.join("\n");
       if (isMathCode(lang)) { out.push(...rowsOf(text)); continue; }
       if (isDiagram(lang)) {
-        try { const d = drawDiagram(text); out.push(`**${d.kind}**`, "", ...d.says.map((s) => `- ${calm(s)}`)); continue; } catch (e) { if (!(e instanceof CannotDraw)) throw e; }
+        try { const d = drawDiagram(text); out.push(`**${d.kind}**`, "", ...d.says.map((s) => `- ${calm(s)}`)); continue; } catch (e) { if (!(e instanceof CannotDraw)) throw e; out.push(...lines.slice(from, i + 1), "", calm(`This diagram can’t be drawn. ${e.message}`)); continue; }
       }
       out.push(...lines.slice(from, i + 1));
       continue;
@@ -38,11 +39,14 @@ function rewrite(lines: readonly string[]): string[] {
       i = box.to - 1;
       continue;
     }
-    out.push(inLine(line));
+    // One empty line parts two blocks, whatever stood between them.
+    if (line.trim() || out.at(-1)?.trim() !== "") out.push(inLine(line));
   }
   return out;
 }
-const rowsOf = (tex: string): string[] => ["", said(tex), ""];
+const rowsOf = (tex: string): string[] => {
+  try { readTex(tex); return ["", said(tex), ""]; } catch (e) { if (!(e instanceof CannotDraw)) throw e; return ["```", ...tex.split("\n"), "```", "", calm(`This formula can’t be drawn. ${e.message}`), ""]; }
+};
 
 const RICH = /^\s{0,3}(?:>\s?)+\s*\[!|\$|^\s*(?:>\s?)*(?:`{3,}|~{3,})\s*(?:mermaid|math)\b/m;
 export const hasRich = (text: string): boolean => RICH.test(text) && plainRich(text) !== text;

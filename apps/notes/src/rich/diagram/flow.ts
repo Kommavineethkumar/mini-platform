@@ -34,7 +34,7 @@ export function rowsOf(src: string): Row[] {
   let from = 0;
   if (all[0]?.trim() === "---") { const end = all.findIndex((l, i) => i > 0 && l.trim() === "---"); if (end > 0) from = end + 1; }
   for (let i = from; i < all.length; i++) {
-    const line = (all[i] ?? "").trim();
+    const line = (all[i] ?? "").replace(/\s%%(?!.*").*$/, "").trim();
     if (line && !line.startsWith("%%")) out.push({ s: line, n: i + 1 });
   }
   return out;

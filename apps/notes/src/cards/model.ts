@@ -2,6 +2,7 @@
 // stands. Pure: no SDK, no DOM, so the place of every card is known before any of them is drawn and nothing jumps on a scroll.
 import { homeWeek } from "@mini/types/region";
 import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, words, type NoteKind, type NoteView } from "../core";
+import { saidOrWritten } from "../rich/said";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
 import { picturesOf } from "../pictures/model";
@@ -42,6 +43,7 @@ export function pieces(raw: string): Piece[] {
       put(url.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""), "link");
       put(m[10].slice(url.length));
     } else if (m[12] !== undefined) { put(m[11] ?? ""); put(`#${m[12]}`, "tag"); }
+    else if (m[16] !== undefined) put(saidOrWritten(m[16]));
     // A footnote's mark says nothing without the line it belongs to, which a card has no room for.
   }
   put(line.slice(at));
