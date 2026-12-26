@@ -34,7 +34,7 @@ export function WorkDone({ c, s, runId }: { c: Controller; s: UiState; runId: st
         </ul>
       )}
       {!o.met.length && !o.left.length && <p class="wp-small">{o.text}</p>}
-      {did.length > 0 && <div class="wp-part"><h4>What your answers did</h4><ul class="wp-list">{did.map(({ answer, settled }) => <li key={answer.id}>“{answer.said}” <span class="muted">settled {settled.map((n) => n.about || n.text).join(", ")}</span></li>)}</ul></div>}
+      {did.length > 0 && <div class="wp-part"><h4>What your answers did</h4><ul class="wp-list">{did.map(({ answer, settled }) => <li key={answer.id}>“{answer.said}” <span class="muted">decided: {settled.map((n) => n.about || n.text).join(", ")}</span></li>)}</ul></div>}
       {o.tell && <div class="wp-row"><span class="wp-grow"><span class="muted wp-small wp-block">For others on this work</span>{o.tell}</span><Button size="sm" kind="ghost" icon="copy" label="Copy the note for others" onClick={() => void copyText(o.tell!)}>Copy</Button></div>}
       <div class="wp-row wp-ask">
         {said ? <span class="wp-grow" role="status"><Icon name="check" size={12} /> {sent ? "Thank you. It will go by that next time." : said.value === "yes" ? "Thank you. It keeps what helped." : "Thank you. What should it do differently?"}</span>

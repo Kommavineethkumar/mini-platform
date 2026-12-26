@@ -30,7 +30,7 @@ export const JOBS: Job[] = [{
   play: [function* (m) {
     const [page] = yield* m.all([{ action: "files.read.v1", input: { path: PAGE } }, { action: "files.read.v1", input: { path: TIMES } }]);
     const [told] = yield* m.raw(
-      { name: "ask_user", input: { question: "May the reviews come in a moment after the rest?", choices: [{ id: "a", label: "Yes" }, { id: "b", label: "No" }], changes: "With a yes the target can be reached", otherwise: "I leave them as they are" } },
+      { name: "ask_user", input: { question: "May the reviews come in a moment after the rest?", choices: ["Yes", "No"], allowText: true, changes: "With a yes the target can be reached", otherwise: "I leave them as they are" } },
       { name: "work_note", input: { notes: [{ kind: "reading", text: "Before", about: "Opens in under 300 ms", when: "before", values: [812, 798, 805], unit: "ms", tool: "files.read.v1" }] } },
     );
     const answer = yield* m.read(told, /Kept as (\S+?)\./, "Kept as");

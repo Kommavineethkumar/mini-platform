@@ -90,9 +90,10 @@ const NOTE_SPEC: ToolSpec = {
     },
   },
 };
+const ended = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`);
 const ASK_MORE = {
-  changes: { type: "string", maxLength: 300, description: "What their answer changes in the result." },
-  otherwise: { type: "string", maxLength: 300, description: "What you do if there is no answer." },
+  changes: { type: "string", maxLength: 300, description: "What their answer changes in the result. They see it under the question." },
+  otherwise: { type: "string", maxLength: 300, description: "What you do if they leave it. They see it too." },
 };
 
 export class HarnessRun {
@@ -179,10 +180,14 @@ export class HarnessRun {
    * Before a question goes out. `go`: it fits, and costs about `seconds`. `offer`: their time is used up, so this one is put to
    * them as whether it may be asked at all. `held`: it is not asked, and the Agent goes on without.
    */
-  weigh(q: AskQuestion, input: unknown): { is: "go"; seconds: number } | { is: "offer"; seconds: number; q: AskQuestion } | { is: "held"; say: string } {
+  weigh(q: AskQuestion, input: unknown): { is: "go"; seconds: number; q: AskQuestion } | { is: "offer"; seconds: number; q: AskQuestion } | { is: "held"; say: string } {
     const seconds = questionCost(q), fit = fits(this.work, seconds);
-    if (q.waitFor || fit === "yes") return { is: "go", seconds };
     const i = isRecord(input) ? input : {}, otherwise = line(i.otherwise), changes = line(i.changes);
+    if (q.waitFor || fit === "yes") {
+      // Under the question: what it is good for, so that they can answer well or leave it.
+      const why = q.waitFor ? "" : [changes && ended(changes), otherwise && `If you cancel: ${ended(otherwise)}`].filter(Boolean).join(" ");
+      return { is: "go", seconds, q: why ? { ...q, prompt: `${q.prompt}\n\n${why}` } : q };
+    }
     const without = otherwise ? `Go on as you said: ${otherwise}` : "Decide it yourself, the way that is easiest to put right later";
     const note = `${without}. Write it down with ${WORK_NOTE} as a guess.`;
     if (fit === "none") return { is: "held", say: `Not asked: the person said that they have no time for questions in this task. ${note} If going on wrong could not be put right, leave that part undone and say so at the end.` };

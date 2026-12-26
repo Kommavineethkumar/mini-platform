@@ -75,6 +75,14 @@ describe("before the first message", () => {
     expect(t.c.workPanel.start()).toEqual({ minutes: 5, fill: { targets: "Opens in under 200 ms" } });
   });
 
+  it("waits folded, with the reason, when Mini chose it for a task", async () => {
+    const t = world();
+    await t.show("panel");
+    await act(async () => { await t.c.workPanel.picked(PERF, "a label says “performance”"); });
+    expect(document.querySelector(".wp .todo-head")?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.body.textContent).toContain("Chosen because a label says “performance”");
+  });
+
   it("keeps what was typed when the chat comes to be, and then holds the stored record", async () => {
     const t = world();
     await t.show("panel");
@@ -87,6 +95,17 @@ describe("before the first message", () => {
 });
 
 describe("while it works", () => {
+  it("shows what comes out first, and what was filled in behind a press", async () => {
+    const t = world("c");
+    await t.put((w) => ({ ...w, fill: { targets: "Under 200 ms" } }));
+    await t.show("panel");
+    await act(async () => { button("Performance").click(); }).catch(() => (document.querySelector(".wp .todo-head") as HTMLElement).click());
+    await settle();
+    const filled = [...document.querySelectorAll("summary")].find((x) => x.textContent === "What you filled in");
+    expect(filled?.closest("details")?.open).toBe(false);
+    expect(filled?.closest("details")?.querySelector("textarea")?.value).toBe("Under 200 ms");
+  });
+
   it("is one line, with what needs a look first", async () => {
     const t = world("c1");
     await t.put((w) => ({ ...fillIn(w, SPEC, "targets", "Opens in under 200 ms"), signs: { proof: { value: "not", basis: "rule", at: 1, why: "0 of 2 claims name a step that shows it" }, security: { value: "nothing", basis: "rule", at: 1 } } }));
@@ -191,7 +210,7 @@ describe("what it learns", () => {
     }));
     await t.show("done", "r1");
     const text = document.body.textContent!;
-    for (const x of ["Under 200 ms", "The Agent says so. No step shows it", "Try it on a tablet", "“Old ones” settled What to load", "The list loads in parts now"]) expect(text).toContain(x);
+    for (const x of ["Under 200 ms", "The Agent says so. No step shows it", "Try it on a tablet", "“Old ones” decided: What to load", "The list loads in parts now"]) expect(text).toContain(x);
     await act(async () => { button("No").click(); });
     await settle();
     expect((await t.stored()).feedback).toMatchObject({ value: "no", run: "r1" });
@@ -237,7 +256,7 @@ describe("signs and the line", () => {
   it("goes by the words in the box while they are written", () => {
     const w = newWork(PERF.id, 1), seen = signsNow(SPEC, w, checkRequest("Please make the start page of the app faster"));
     expect(seen.map((x) => x.i.label)).toEqual(["Your request", "What it knows"]);
-    expect(panelLine(seen, w)).toBe("What it knows: Very little · Your request: Some vague words");
+    expect(panelLine(seen, w)).toBe("Your request: Some vague words · What it knows: Very little");
   });
 });
 

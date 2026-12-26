@@ -1,5 +1,7 @@
 /* The work panel, the word check and the card at the end (ui/work/). The panel is a card like the checklist (agent.css, .todo). */
-.wp-body { max-height: min(46vh, 26rem); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-1) var(--sp-05) var(--sp-1); }
+/* On a new chat it stands in the card that holds what is above the box, so it has no frame of its own there. */
+.hero-notes > .wp.wp { padding: 0 var(--sp-1); background: none; box-shadow: none; }
+.wp-body { max-height: min(50vh, 28rem); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-05); }
 .wp-body > p { margin: 0; }
 .wp-part { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; }
 .wp h4, .wp-done h4 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
@@ -18,7 +20,7 @@
 .wp-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 .wp-way { height: 4px; margin: var(--sp-1) 0; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .wp-way > i { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
-.wp-ask { align-items: center; }
+.wp-ask.wp-ask, .wp-done .wp-list.wp-list > li.wp-row { align-items: center; }
 .wp .ag-fold > div { margin-top: var(--sp-2); }
 
 /* The words with room to guess: a copy of the text behind the box, seen only by its wavy lines. */
@@ -29,6 +31,8 @@
 
 .wp-done { box-sizing: border-box; margin-top: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-2); }
 
+/* Beside another app the message box needs its room too. */
+@media (max-width: 480px) { .wp-body { max-height: min(36vh, 20rem); } }
 @media (pointer: coarse) { .wp-sign { min-height: 44px; } }
 @media (forced-colors: active) { .wp-sign, .wp-done { border: 1px solid CanvasText; } .wp-way > i { background: Highlight; } }
 

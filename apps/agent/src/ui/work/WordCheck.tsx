@@ -13,7 +13,8 @@ export function WordMarks({ text, check, box }: { text: string; check: RequestCh
     if (!el) return;
     // The copy is set as the box is, whatever the look, the size of the text or the screen makes of it.
     const own = copy.current, set = getComputedStyle(el);
-    if (own) for (const k of ["font", "lineHeight", "letterSpacing", "padding", "textAlign", "direction"] as const) own.style[k] = set[k];
+    // Each part of the font by itself: WebKit answers "" for `font` when one part has no place in the short form.
+    if (own) for (const k of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontVariationSettings", "fontFeatureSettings", "lineHeight", "letterSpacing", "padding", "textAlign", "direction"] as const) own.style[k] = set[k];
     const follow = () => { if (copy.current) copy.current.scrollTop = el.scrollTop; };
     follow();
     el.addEventListener("scroll", follow, { passive: true });

@@ -165,7 +165,7 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
             )];
           })}
           {minis.length > 0 && <>
-            {(mine.length > 0 || orphan) && <h3 class="setup-group">From Mini</h3>}
+            {(mine.length > 0 || orphan || !!sheet.offers?.length) && <h3 class="setup-group">From Mini</h3>}
             <ul class="setup-list">{minis.map((x) => row(x))}</ul>
           </>}
           {!mine.length && !orphan && !minis.length && <Empty icon="gear" title="No setups yet" sub="Choose a model, effort and mode in the message box, then save them here to use them again in one press." />}

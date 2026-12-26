@@ -2939,7 +2939,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
       }
       const askedAt = now();
-      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`, true, tu.id === openQuestionFor ? openQuestion : undefined);
+      const { res: r, error } = await askPerson(weighed?.is === "go" ? weighed.q : parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`, true, tu.id === openQuestionFor ? openQuestion : undefined);
       if (error) return res(error, true);
       if (r?.status === "answered") {
         const said = answerText(parsed as ParsedAsk, r);

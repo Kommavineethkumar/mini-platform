@@ -105,6 +105,7 @@ describe("the person's time", () => {
   });
   it("says it in words", () => {
     expect(timeWords({ ...w(5, 130_000), asked: 2 })).toBe("About 2 of 5 min used");
+    expect(timeWords({ ...w(2, 9000), asked: 1 })).toBe("Under 1 of 2 min used");
     expect(timeWords(w(0))).toMatch(/^No questions/);
   });
 });

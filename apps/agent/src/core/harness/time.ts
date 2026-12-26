@@ -55,9 +55,9 @@ export function openQuestions(spec: Pick<WorkSpec, "fill">, w: Pick<WorkState, "
 
 /** The line about time in the panel. */
 export function timeWords(w: Pick<WorkState, "minutes" | "spentMs" | "asked">): string {
-  const used = w.spentMs / 60_000, about = used < 0.75 ? (w.asked ? "under 1" : "0") : String(Math.round(used));
+  const used = w.spentMs / 60_000, about = used < 0.75 ? "Under 1" : `About ${Math.round(used)}`;
   if (w.minutes === 0) return "No questions. It decides and tells you what it assumed.";
-  if (typeof w.minutes === "number") return w.asked ? `About ${about} of ${w.minutes} min used` : `${w.minutes} min for questions`;
-  if (w.minutes === null) return w.asked ? `As long as it takes, about ${about} min so far` : "As long as it takes";
-  return w.asked ? `About ${about} min so far` : "Not said";
+  if (typeof w.minutes === "number") return w.asked ? `${about} of ${w.minutes} min used` : `${w.minutes} min for questions`;
+  if (w.minutes === null) return w.asked ? `${about} min so far, and as long as it takes` : "As long as it takes";
+  return w.asked ? `${about} min so far` : "Not said";
 }

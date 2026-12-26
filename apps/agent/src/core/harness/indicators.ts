@@ -9,8 +9,8 @@ const v = (id: string, label: string, tone: IndicatorValue["tone"]): IndicatorVa
 
 /** Name, values and what each looks at. The words are the ones on the screen. */
 export const OWN: Readonly<Record<RuleId, Indicator & { how: string }>> = {
-  request: { id: "request", rule: "request", label: "Your request", values: [v("clear", "Clear", "ok"), v("some", "Some vague words", "warn"), v("vague", "Vague", "bad")], how: "Words that leave the Agent to guess: how much, which one, by when." },
-  known: { id: "known", rule: "known", label: "What it knows", values: [v("enough", "Enough", "ok"), v("thin", "Thin", "warn"), v("little", "Very little", "bad")], how: "How many of the parts that matter are filled in." },
+  request: { id: "request", rule: "request", label: "Your request", values: [v("clear", "Clear", "ok"), v("some", "Some vague words", "warn"), v("vague", "Vague", "warn")], how: "Words that leave the Agent to guess: how much, which one, by when." },
+  known: { id: "known", rule: "known", label: "What it knows", values: [v("enough", "Enough", "ok"), v("thin", "Thin", "warn"), v("little", "Very little", "warn")], how: "How many of the parts that matter are filled in." },
   targets: { id: "targets", rule: "targets", label: "Targets", values: [v("reached", "Reached", "ok"), v("closer", "Closer", "ok"), v("same", "No change", "warn"), v("worse", "Worse", "bad"), v("none", "Not measured", "none")], how: "The last readings against the first ones." },
   steady: { id: "steady", rule: "steady", label: "Steady numbers", values: [v("steady", "Steady", "ok"), v("varies", "Varies", "warn"), v("few", "Too few runs", "none")], how: `At least ${ENOUGH_RUNS} runs, within ${STEADY * 100}% of each other.` },
   proof: { id: "proof", rule: "proof", label: "Proof", values: [v("backed", "Backed", "ok"), v("partly", "Partly", "warn"), v("not", "Not backed", "bad")], how: "How many of its findings name a step that shows them." },

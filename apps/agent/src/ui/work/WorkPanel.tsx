@@ -38,7 +38,9 @@ const RANK: Readonly<Record<Tone, number>> = { bad: 0, warn: 1, ok: 2, none: 3 }
 /** The folded panel in a few words: what needs a look first, and else how the targets stand. */
 export function panelLine(seen: readonly Seen[], w: Pick<WorkState, "minutes" | "spentMs" | "asked">): string {
   const tone = (x: Seen) => valueIn(x.i, x.sign.value)?.tone ?? "none";
-  const top = [...seen].sort((a, b) => RANK[tone(a)] - RANK[tone(b)]).filter((x) => tone(x) !== "none").slice(0, 2);
+  // How the targets stand comes first once there are numbers. What was good about the request says little once the work has begun.
+  const first = (x: Seen) => (x.i.id === "targets" && tone(x) !== "none" ? 0 : x.i.id === "request" || x.i.id === "known" ? 2 : 1);
+  const top = [...seen].sort((a, b) => first(a) - first(b) || RANK[tone(a)] - RANK[tone(b)]).filter((x) => tone(x) !== "none").slice(0, 2);
   return [...top.map((x) => `${x.i.label}: ${valueIn(x.i, x.sign.value)!.label}`), ...(top.length < 2 && w.asked ? [timeWords(w)] : [])].join(" · ");
 }
 
@@ -57,7 +59,7 @@ function FillBox({ f, value, by, onKeep }: { f: Fill; value: string; by?: string
   const flush = () => { if (typed.current) { typed.current = false; keep.current(last.current); } };
   useEffect(() => { if (!typed.current) return; const t = setTimeout(flush, 500); return () => clearTimeout(t); }, [text]);
   useEffect(() => flush, []);
-  const many = f.role === "target" || text.length > 60 || text.includes("\n");
+  const many = text.length > 60 || text.includes("\n");
   return (
     <div class="wp-fill" onFocusOut={flush}>
       <TextArea label={f.label} value={text} rows={many ? 2 : 1} placeholder={f.hint} {...(by ? { hint: `Filled in by ${by}` } : {})} onInput={(v) => { typed.current = true; setText(v); }} />
@@ -235,13 +237,14 @@ export function WorkPanel({ c, s, setup, request, onSay }: { c: Controller; s: U
   const chat = s.conv?.id, at = s.workPanel, spec = workSpec(setup);
   useEffect(() => { void c.workPanel.show(chat, setup); }, [chat, setup?.id]);
   const [chosen, setChosen] = useState<boolean>();
-  const open = chosen ?? !chat;
+  // One that Mini chose for a task waits folded, with the reason in its line: the person did not ask for boxes to fill in.
+  const picked = !chat && at?.w.picked, open = chosen ?? !(chat || picked);
   const seen = useMemo(() => (spec && at ? signsNow(spec, at.w, request) : []), [spec, at?.w, request]);
   if (!spec || !at || at.setup !== setup.id) return null;
-  const { app } = setup.work!, { w } = at, line = panelLine(seen, w), waits = at.kept.suggestions.length;
+  const { app } = setup.work!, { w } = at, line = picked ? `Chosen because ${picked}` : panelLine(seen, w), waits = at.kept.suggestions.length;
   const o = { c, s, spec, w, seen, onSay };
   // Before the first message only what helps to write it: the boxes and the check of the words.
-  const front = spec.shows.filter((p) => chat || p === "fill" || p === "indicators"), rest = (["targets", "fill", "indicators", "choices", "assumed", "saw", "varies", "learned"] as const).filter((p) => !front.includes(p));
+  const front = spec.shows.filter((p) => (chat ? p !== "fill" : p === "fill" || p === "indicators")), rest = (["targets", "fill", "indicators", "choices", "assumed", "saw", "varies", "learned"] as const).filter((p) => !front.includes(p) && !(chat && p === "fill"));
   const more = rest.map((p) => [p, draw(p, o)] as const).filter(([, x]) => x !== undefined);
   return (
     <section class="todo wp" aria-label={`Work panel: ${setup.name}`}>
@@ -263,6 +266,8 @@ export function WorkPanel({ c, s, setup, request, onSay }: { c: Controller; s: U
             {(w.asked > 0 || w.minutes === 0) && <span class="muted wp-small">{timeWords(w)}{w.held ? ` · ${w.held} not asked` : ""}</span>}
           </div>
           {front.map((p) => <div key={p}>{draw(p, o)}</div>)}
+          {/* Once the work has begun, what comes out of it stands first and what went in is a press away. */}
+          {chat && spec.fill.length > 0 && <details class="ag-fold"><summary>What you filled in</summary>{draw("fill", o)}</details>}
           {more.length > 0 && <details class="ag-fold" open={waits > 0 || undefined}><summary>More</summary>{more.map(([p, x]) => <div key={p}>{x}</div>)}</details>}
         </div>
       )}
