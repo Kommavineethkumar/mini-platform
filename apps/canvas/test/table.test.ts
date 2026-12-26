@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { validShape, type BoxShape, type DocOp, type Shape, type ShapeId } from "../src/model";
 import {
-  cellAt, cellFill, cellKey, cellText, fitWidth, inserted, layoutOf, makeTable, mergeTables, moved, parseTable, pasted, rangeOf, readCells, readsAsHead, readsAsTable, removed, sizedTable, stretchedOps,
+  cellAt, cellFill, cellKey, cellText, fitWidth, inserted, layoutOf, makeTable, mergeTables, moved, parseTable, pasted, pulledTo, rangeOf, readCells, readsAsHead, readsAsTable, removed, sizedTable, stretchedOps,
   TABLE_MAX, tableHtml, tableMarkdown, tableOf, tableRows, tableText, tooLarge, withAlign, withCells, withFill, withHeading, withSize, wordsIn, type StoredTable, type Table,
 } from "../src/table";
 import { cellsFrom, htmlCells, tableFrom } from "../src/tablePaste";
@@ -77,6 +77,12 @@ describe("rows and columns", () => {
     expect(read(withSize(t, "cols", [col], 1)).cols[0]!.w).toBe(48);
     expect("head" in withHeading(read(withHeading(t, "head", true)), "head", false)).toBe(false);
     expect(fitWidth(of([["A much longer heading here"]]), 0, 14)).toBeGreaterThan(180);
+  });
+  it("are drawn while a hand still pulls, just as they are kept once it lets go", () => {
+    const s = sizedTable(shape(t.raw, { x: 100, y: 100 })), wide = pulledTo(s, { x: 100, y: 100, w: s.w * 2, h: s.h + 60 }), l = layoutOf(wide, tableOf(wide)!);
+    expect([wide.w, wide.h]).toEqual([s.w * 2, s.h + 60]);
+    expect([l.w, l.h]).toEqual([wide.w, wide.h]);
+    expect(pulledTo(shape(undefined, { kind: "rect", w: 50, h: 50 }), { w: 80, h: 70 })).toMatchObject({ kind: "rect", w: 80, h: 70 });
   });
   it("reach the ring round a table and what joins it when the room says it grew, though the room keeps the size it was made at", () => {
     const s = sizedTable(shape(t.raw)), id = "a:1" as ShapeId, layout = new Layout(new Map<ShapeId, Shape>([[id, s]])), taller = inserted(t, "rows", t.rows.length, 2).table;

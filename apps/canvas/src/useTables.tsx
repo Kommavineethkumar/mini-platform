@@ -493,7 +493,8 @@ export function useTables(host: TablesHost): Tables {
     });
     const world = h.layout().bounds(w.id), sel = world ? screenBounds([world], h.vp) : null, touch = fingerSized();
     // Room for the strips and the bars that add a row or a column, so the bar of tools never lies on them.
-    const around = sel && { x: sel.x - GRIP - GAP, y: sel.y - GRIP - GAP * 2 - (naming && !l.top ? TITLE_H * z : 0), w: sel.w + 2 * (GRIP + GAP), h: sel.h + 2 * (GRIP + GAP) + GAP };
+    const strip = naming && !l.top ? TITLE_H * z : 0;
+    const around = sel && { x: sel.x - GRIP - GAP, y: sel.y - GRIP - GAP * 2 - strip, w: sel.w + 2 * (GRIP + GAP), h: sel.h + 2 * (GRIP + GAP) + GAP + strip };
     const wide = touch ? 6 * 46 + 8 : 6 * 32 + 8, size = { w: wide, h: touch ? 52 : 40 }, seen = { w: stage.clientWidth, h: stage.clientHeight - dockRoom(stage) };
     const bar = around && can && inSight(around, seen) ? placeBar(around, size, seen) : null;
     const same = fillNow(t, g), along = alignNow(t, g);
