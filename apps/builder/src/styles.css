@@ -1051,23 +1051,8 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 .bd-asked-change > p { flex: 1 1 200px; margin: 0; }
 .bd-asked-problem { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-thread-send:has(> .bd-ask-btn) { display: flex; align-items: center; gap: var(--sp-05); }
-/* Every size at once (Labs): phone, tablet and wide side by side at one scale; the live app waits hidden behind them. */
+/* The live app waits behind the test and the map. */
 .bd-stage-view[hidden] { display: none; }
-.bd-sizes { flex: 1; min-height: 360px; display: flex; flex-direction: column; gap: var(--sp-2); }
-/* The three copies fill the room there is and never ask for more, so the box under them keeps its width. */
-.bd-sizes-row { flex: 1; box-sizing: border-box; width: 0; min-width: 100%; min-height: 0; display: flex; align-items: flex-start; justify-content: center; gap: var(--sp-3); overflow: hidden; }
-.bd-size { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
-.bd-size-frame { overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--ground); }
-.bd-size-frame > iframe { display: block; border: 0; transform-origin: 0 0; background: var(--ground); }
-.bd-size figcaption { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
-.bd-size-name { align-self: flex-start; display: inline-flex; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-1) * -1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
-.bd-size-name:hover { background: var(--hover); }
-.bd-size-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.bd-size-fit { display: inline-flex; align-items: flex-start; gap: var(--sp-05); line-height: var(--lh); }
-.bd-size-fit > .muted { display: inherit; align-items: inherit; gap: inherit; }
-.bd-size-fit.bad { color: var(--warn-ink); }
-.bd-size-fit .icon, .bd-size-fit svg { flex: 0 0 auto; margin-top: var(--sp-05); }
-.bd-sizes-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); margin: 0; }
 
 /* The turn in flight: its progress line, with a quiet count of how long it has run once that passes a few seconds. */
 .bd-turn-quiet { padding-left: calc(var(--sp-35) + var(--sp-2)); font-size: var(--fs-sm); }
