@@ -2,8 +2,12 @@
 // are one Tab stop with arrow keys. Both watch the list itself, so rows that come and go on their own (a run that ends, a
 // search that answers) are covered too. Neither takes focus from anywhere: they act only when it would fall to the page.
 import { focusNear, focusPlace } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef } from "preact/hooks";
+
+/** An arrow key moved the focus, so its ring is drawn, also when the last press before it was a click. */
+export { BY_KEY };
 
 /** The control that went (what was removed with it is still around it), its row while that is still in the list, and where the row stood. */
 export interface LeftRow { gone: HTMLElement; row: HTMLElement | undefined; at: number }
@@ -164,7 +168,7 @@ export function useRovingRows<T extends HTMLElement = HTMLDivElement>(rowSelecto
       place = active ? Math.max(0, rows.indexOf(active)) : 0;
       for (const row of rows) for (const el of controls(row)) el.tabIndex = row === active ? 0 : -1;
     };
-    const go = (row: HTMLElement | undefined) => { if (!row) return; active = row; sync(); controls(row)[0]?.focus(); };
+    const go = (row: HTMLElement | undefined) => { if (!row) return; active = row; sync(); controls(row)[0]?.focus(BY_KEY); };
     const follow = (e: Event) => {
       const row = list().find((r) => r.contains(e.target as Node));
       if (row && row !== active) { active = row; sync(); }

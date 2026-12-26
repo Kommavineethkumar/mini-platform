@@ -13,6 +13,8 @@ export interface Owner { instance: string; at: number; wvId?: string; engine?: s
   mute?: TabMuteStatus;
   /** Labs, Ask from where it asked: the holder's sentence for a permission card waiting for the person (core/askPulse.ts). */
   asking?: string;
+  /** The icon the page shows now, when it changed it while open (tabIcons.ts): a small data URL, so every view draws the same row. */
+  icon?: string;
   transferring?: boolean; epoch?: number }
 
 /** May a write backed by record epoch `gen` replace `tabId`'s entry for `instance`? (Its own, unstamped, or older.) */

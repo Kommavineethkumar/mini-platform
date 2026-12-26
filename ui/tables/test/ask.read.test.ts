@@ -39,15 +39,15 @@ const SURE: [string, Sheet, Case[]][] = [
     ["the cheapest lunch", b.lowest("Amount")({ only: [b.any("What", "Lunch")] })],
     ["largest amount by category", b.highest("Amount")({ by: "Category" })],
     ["when was the latest expense", b.highest("Date")()],
-    ["who spent the most", b.sum("Amount")({ by: "Person", order: "most" })],
-    ["who spent the least on food", b.sum("Amount")({ by: "Person", only: [b.any("Category", "Food")], order: "least" })],
-    ["which category did we spend the most on", b.sum("Amount")({ by: "Category", order: "most" })],
-    ["which month had the least spending", b.sum("Amount")({ by: "Date", every: "month", order: "least" })],
+    ["who spent the most", b.sum("Amount")({ by: "Person", order: "most", first: true })],
+    ["who spent the least on food", b.sum("Amount")({ by: "Person", only: [b.any("Category", "Food")], order: "least", first: true })],
+    ["which category did we spend the most on", b.sum("Amount")({ by: "Category", order: "most", first: true })],
+    ["which month had the least spending", b.sum("Amount")({ by: "Date", every: "month", order: "least", first: true })],
     ["which 3 people spent the most", b.sum("Amount")({ by: "Person", order: "most", top: 3 })],
     ["top 3 people by amount in march", b.sum("Amount")({ by: "Person", only: [b.days("Date", "2026-03-01", "2026-03-31")], order: "most", top: 3 })],
     ["bottom 2 categories by amount", b.sum("Amount")({ by: "Category", order: "least", top: 2 })],
     ["most common category", b.rows({ by: "Category", order: "most" })],
-    ["who had the most lunches", b.rows({ by: "Person", only: [b.any("What", "Lunch")], order: "most" })],
+    ["who had the most lunches", b.rows({ by: "Person", only: [b.any("What", "Lunch")], order: "most", first: true })],
     ["how many rows are unpaid", b.rows({ only: [b.any("Paid", "No")] })],
     ["total not paid by person", b.sum("Amount")({ by: "Person", only: [b.any("Paid", "No")] })],
     ["how many over 50", b.rows({ only: [b.from("Amount", 50.01)] })],
@@ -79,7 +79,7 @@ const SURE: [string, Sheet, Case[]][] = [
     // Two lines share INV-001, so the orders are not the rows.
     ["how many orders", o.different("Order ID")()],
     ["how many orders by country", o.different("Order ID")({ by: "Country" })],
-    ["which customer has the most orders", o.different("Order ID")({ by: "Customer", order: "most" })],
+    ["which customer has the most orders", o.different("Order ID")({ by: "Customer", order: "most", first: true })],
     ["orders by month", o.different("Order ID")({ by: "Order date", every: "month" })],
     ["total by ship month", o.sum("Total")({ by: "Ship date", every: "month" })],
     ["how many customers in france", o.different("Customer")({ only: [o.any("Country", "France")] })],
@@ -90,7 +90,7 @@ const SURE: [string, Sheet, Case[]][] = [
     ["total by country excluding france", o.sum("Total")({ by: "Country", only: [o.none("Country", "France")] })],
     ["total for desk lamps in france or spain", o.sum("Total")({ only: [o.any("Product", "Desk lamp"), o.any("Country", "France", "Spain")] })],
     ["average unit price by product", o.average("Unit price")({ by: "Product" })],
-    ["which product has the highest price", o.highest("Unit price")({ by: "Product", order: "most" })],
+    ["which product has the highest price", o.highest("Unit price")({ by: "Product", order: "most", first: true })],
     ["units by country", o.sum("Quantity")({ by: "Country" })],
     ["total for quantity over 5", o.sum("Total")({ only: [o.from("Quantity", 6)] })],
     ["top 3 products by quantity in france", o.sum("Quantity")({ by: "Product", only: [o.any("Country", "France")], order: "most", top: 3 })],
@@ -102,7 +102,7 @@ const SURE: [string, Sheet, Case[]][] = [
     ["compare france and germany by total", o.sum("Total")({ by: "Country", only: [o.any("Country", "France", "Germany")], order: "most" })],
   ]],
   ["attendance", attendance(), [
-    ["who worked the most hours", a.sum("Hours")({ by: "Name", order: "most" })],
+    ["who worked the most hours", a.sum("Hours")({ by: "Name", order: "most", first: true })],
     ["how many hours did jo work", a.sum("Hours")({ only: [a.any("Name", "Jo Park")] })],
     ["hours by team in march", a.sum("Hours")({ by: "Team", only: [a.any("Month", "March")] })],
     ["hours in january or march", a.sum("Hours")({ only: [a.any("Month", "January", "March")] })],
@@ -110,7 +110,7 @@ const SURE: [string, Sheet, Case[]][] = [
     ["how many were present in march", a.rows({ only: [a.any("Present", "Yes"), a.any("Month", "March")] })],
     ["how many not present by reason", a.rows({ by: "Reason", only: [a.any("Present", "No")] })],
     ["how many people were sick", a.different("Name")({ only: [a.any("Reason", "Sick")] })],
-    ["which team has the lowest average hours", a.average("Hours")({ by: "Team", order: "least" })],
+    ["which team has the lowest average hours", a.average("Hours")({ by: "Team", order: "least", first: true })],
     ["how many worked more than 7 hours", a.rows({ only: [a.from("Hours", 7.1)] })],
   ]],
   ["a survey", survey(), [
@@ -146,7 +146,7 @@ const SURE: [string, Sheet, Case[]][] = [
   ["tasks", tasks(), [
     ["how many tasks are not done", t.rows({ only: [t.none("Status", "Done")] })],
     ["how many high or medium priority tasks", t.rows({ only: [t.any("Priority", "High", "Medium")] })],
-    ["who has the most tasks", t.rows({ by: "Assignee", order: "most" })],
+    ["who has the most tasks", t.rows({ by: "Assignee", order: "most", first: true })],
     ["how many due this week", t.rows({ only: [t.days("Due date", "2026-04-20", "2026-04-26")] })],
     ["how many tasks completed in april", t.rows({ only: [t.days("Completed", "2026-04-01", "2026-04-30")] })],
   ]],
@@ -291,4 +291,28 @@ describe("plain words", () => {
     }
     expect(sure / all).toBeGreaterThan(0.85);
   }, 30_000); // Many questions, on machines that may be busy with other work.
+});
+
+describe("a table whose dates stand under Day, and whose pieces stand under Number", () => {
+  const sheet = sheetOf([date("Day"), "Item", "Sold at", number("Number"), money("Income")], [
+    ["2026-03-02", "Bread", "Market", "3", "$12.00"], ["2026-03-03", "Cake", "Shop", "2", "$20.00"], ["2026-03-03", "Bread", "Shop", "5", "$20.00"], ["2026-03-04", "Bread", "Market", "1", "$4.00"],
+  ]);
+  const ask = (words: string) => read(sheet, words, NOW);
+  it("goes by the day when a day is asked for, and still by the month when a month is", () => {
+    for (const words of ["income per day", "income by day", "which day had the most income"]) expect(ask(words).question?.by, words).toEqual({ column: 0, every: "day" });
+    expect(ask("income by month").question?.by).toEqual({ column: 0, every: "month" });
+  });
+  it("adds up the column called Number, and counts where something is counted", () => {
+    expect(ask("number by item").question?.measure).toEqual({ of: "sum", column: 3 });
+    expect(ask("number of rows by item").question?.measure).toEqual({ of: "rows" });
+  });
+  it("names the second column that one answer cannot go by as well", () => {
+    const { question, sure, second } = ask("income by item and sold at");
+    expect([question?.by, sure, second]).toEqual([{ column: 1 }, false, 2]);
+    expect(ask("income by item").second).toBeUndefined();
+  });
+  it("knows when one of the groups is asked for, and not all of them in an order", () => {
+    expect([ask("which item had the most income").question?.first, ask("best item").question?.first]).toEqual([true, true]);
+    for (const words of ["income by item, highest first", "top 2 items by income", "income by item"]) expect(ask(words).question?.first, words).toBeUndefined();
+  });
 });

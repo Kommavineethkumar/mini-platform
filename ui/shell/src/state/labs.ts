@@ -294,7 +294,6 @@ export type LabId =
   | "fork"
   | "formblanks"
   | "framehop"
-  | "framerefused"
   | "games"
   | "genui"
   | "getready"
@@ -1277,8 +1276,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "boardthings",
     name: "Cards from your other apps",
-    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
-    where: "Canvas, the shapes menu; or drag a row from the sidebar onto a board",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. The Agent's chats show how their work stands, and you can answer and steer them there. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu; drag a row from the sidebar onto a board; or the Agent's Tasks, By setup: Lay out on a board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
   },
   {
@@ -4938,17 +4937,6 @@ export const LABS: readonly Lab[] = [
     where: "Updating an app you have open (its update icon, or Library); Install and restart in Settings › About",
     switch: { kind: "core", key: "labs.molt" },
     place: "library",
-  },
-  // Flow SET-39: "This site does not allow embedding" (settings.html#flow=SET-39; SHELL-IDEAS-BUILT.md). Lives in the Browser,
-  // so it is the Browser's own setting (apps/browser core/frameRefused.ts, frameRefused.ts, ui/FrameRefusedNote.tsx). Off by
-  // default: a refusal can only be seen where the browser Mini is shown in leaves a readable blank frame (WebKit, Firefox);
-  // Chromium hides it, so there the note can't appear yet.
-  {
-    id: "framerefused",
-    name: "This site does not allow embedding",
-    sentence: "This is for Mini in a web browser, where some sites refuse to be shown inside another page and leave it blank. Some browsers hide the refusal, so the note can't always appear. Nothing is fetched or sent.",
-    where: "Browser, in place of the page, when pages open in a frame",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsFrameRefused" },
   },
   // From a liquid-glass motion post (craft_120): a glass control that splits like a liquid and swells into a menu. The
   // kit's droplet.tsx on the shared springs; Canvas is the first app to use it, above a selection.

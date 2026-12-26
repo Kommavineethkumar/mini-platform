@@ -62,8 +62,8 @@ it("ties a refused preset to the field that is wrong, and says a saved one", asy
   await type(name, "Writing"); await type(minutes, "5");
   await act(async () => { button("Save").click(); });
   expect(minutes.getAttribute("aria-invalid")).toBe("true");
-  expect(name.getAttribute("aria-invalid")).toBe("false");
-  expect(document.getElementById(must(minutes.getAttribute("aria-describedby")))?.textContent).toBe("Enter a name and 15–180 minutes.");
+  expect(name.getAttribute("aria-invalid")).toBeNull();
+  expect(document.getElementById(must(minutes.getAttribute("aria-describedby")))?.textContent).toBe("Choose 10 to 180 minutes.");
   await type(minutes, "45");
   expect(minutes.getAttribute("aria-invalid")).toBe("false");
   await act(async () => { button("Save").click(); });

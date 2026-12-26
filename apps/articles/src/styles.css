@@ -68,7 +68,14 @@ body { overflow: hidden; }
 .row.fold .row-hit:hover { color: var(--ink); }
 
 .group { position: relative; }
-.head { grid-template-columns: var(--gut) minmax(0, 1fr); padding-block: var(--sp-1); }
+.head { position: relative; grid-template-columns: var(--gut) minmax(0, 1fr); padding-block: var(--sp-1); }
+/* A site's name leads to all of its posts. What is done with all under a heading shows on pointing at any of it. */
+.head-open { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.head-open:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.head-do { position: absolute; inset: var(--sp-05) var(--sp-1) auto auto; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--ground); font: inherit; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.head-do:hover { background: linear-gradient(var(--hover), var(--hover)), var(--ground); color: var(--ink); }
+:is(.group:hover, .group:focus-within) > .head > .head-do { opacity: 1; }
+@media (hover: none) { .head-do { position: static; grid-column: 2; justify-self: start; margin-inline-start: calc(-1 * var(--sp-2)); opacity: 1; } }
 .head-side { color: var(--muted); display: flex; }
 .head > .head-side { padding-top: var(--sp-05); }
 .head-title { display: inline; font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink2); margin-inline-end: var(--sp-2); overflow-wrap: anywhere; }
@@ -104,7 +111,7 @@ body { overflow: hidden; }
 :is(.row-facts, .art-from, .art-by) > * { display: inline-block; }
 :is(.row-facts, .art-from, .art-by) > :not(:last-child)::after { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
 .row-main .row-facts + .row-where { margin-top: calc(-1 * var(--sp-05)); }
-.row-end { position: relative; align-self: start; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.row-end { position: relative; align-self: start; display: flex; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .row:hover .row-end, .row-end:focus-within, .row:focus-within .row-end { opacity: 1; }
 @media (hover: none) { .row-end { opacity: 1; } }
 .reached { display: block; height: 2px; border-radius: var(--r-pill); background: var(--hair-0); overflow: hidden; }

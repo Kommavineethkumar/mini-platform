@@ -2613,7 +2613,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => {
             "listing.decided"
         }
-        "listing.request" => "listing.requested",
+        "listing.request" | "listing.vibe" => "listing.requested",
         "snapshot.create" => "snapshot.created",
         "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
@@ -2783,11 +2783,12 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             }
             one(org, kind, audience, w, p, data)
         }
-        // The people who can let a waiting app through hear that there is one; what it is, their own list says.
+        // The people who can let a waiting app through, or the owner of the bot that checks it, hear that there is one; what it is, their own list says.
         "listing.requested" => {
             let (scope, w, p) = match (str_of(detail, "scopeKind"), str_of(detail, "scopeId")) {
                 (Some("workspace"), Some(id)) => (Audience::Workspace(id.into()), Some(id.to_string()), None),
                 (Some("project"), Some(id)) => (Audience::Project(id.into()), None, Some(id.to_string())),
+                (Some("org"), _) => (Audience::Org, None, None),
                 _ => return Vec::new(),
             };
             return detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str)

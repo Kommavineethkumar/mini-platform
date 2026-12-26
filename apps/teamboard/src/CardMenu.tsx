@@ -1,8 +1,8 @@
 // The menu of one task, wherever it stands on the board, in the table or on the timeline: another column, another day or your own
-// name in two presses, without opening it. A right-click, the button in a card's corner, or M on the task that has the keyboard.
+// name in two presses, the top of its column, a copy, or off your board, without opening it. A right-click, the button in a card's corner, or M on the task that has the keyboard.
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { Icon, MenuGroup, MenuItem, MenuSep, Popover, useMenuGroups } from "@mini/kit";
 import type { Column, Task } from "./core";
 import { assigneeValue } from "./core";
 import { columnsFor, daysFor } from "./cardDays";
@@ -43,12 +43,19 @@ export function useCardMenu(page: RefObject<HTMLElement>, on: boolean): CardMenu
   return { at, openAt, close: useCallback(() => setAt(null), []) };
 }
 
-export function CardMenu({ menu, tasks, columns, done, today, onMove, onDue, onTake }: {
+/** The most rows it shows before the last ones go under a name. */
+const MOST_ROWS = 10;
+
+export function CardMenu({ menu, tasks, columns, done, today, first, onMove, onTop, onDue, onTake, onDuplicate, onDelete }: {
   menu: CardMenuState; tasks: readonly Task[]; columns: readonly Column[]; done: string | undefined; today: string;
+  /** Whether a card is the first of its column. Undefined where the order of the column does not show. */ first: ((t: Task) => boolean) | undefined;
+  onTop: (t: Task) => void; onDuplicate: (t: Task) => void;
+  /** Deletes it, with an Undo. Undefined where a deletion is looked over first, in the task (a team's board). */ onDelete: ((t: Task) => void) | undefined;
   onMove: (id: string, column: string) => void; onDue: (t: Task, due: string | null) => void;
   /** Gives a task that nobody has to the person. Undefined where tasks have no assignee (your own board). */ onTake: ((t: Task) => void) | undefined;
 }) {
   const shown = useRef<Task>();
+  const groups = useMenuGroups("board-card");
   const task = menu.at ? tasks.find((t) => t.id === menu.at?.id) : undefined;
   shown.current = task;
   // A task a teammate deletes takes its menu with it.
@@ -57,12 +64,20 @@ export function CardMenu({ menu, tasks, columns, done, today, onMove, onDue, onT
   // What is on the board when the row is pressed, not when the menu opened.
   const pick = (act: (t: Task) => void) => () => { const t = shown.current; menu.close(); if (t) act(t); };
   const to = columnsFor(task, columns, done), finished = task.column === done;
+  const days = finished ? [] : daysFor(task, today), take = !finished && onTake && !assigneeValue(task), top = first && !first(task);
+  const rows = to.length + days.length + (take ? 1 : 0) + (top ? 1 : 0) + 1 + (onDelete ? 1 : 0);
   return (
     <Popover x={menu.at.x} y={menu.at.y} width={WIDTH} label={task.title} onClose={menu.close}>
       {to.map((c) => <MenuItem key={c.id} icon={c.id === done ? "check" : "right"} onClick={pick((t) => onMove(t.id, c.id))}>Move to {c.name}</MenuItem>)}
+      {top && <MenuItem icon="up" onClick={pick(onTop)}>Move to the top</MenuItem>}
       {!finished && <MenuSep />}
-      {!finished && onTake && !assigneeValue(task) && <MenuItem icon="users" onClick={pick(onTake)}>Assign to me</MenuItem>}
-      {!finished && daysFor(task, today).map((d) => <MenuItem key={d.label} icon={d.due ? "cal" : "x"} sub={d.day} onClick={pick((t) => onDue(t, d.due))}>{d.label}</MenuItem>)}
+      {take && <MenuItem icon="users" onClick={pick(onTake)}>Assign to me</MenuItem>}
+      {days.map((d) => <MenuItem key={d.label} icon={d.due ? "cal" : "x"} sub={d.day} onClick={pick((t) => onDue(t, d.due))}>{d.label}</MenuItem>)}
+      <MenuSep />
+      <MenuGroup id="more" label="More" icon="more" groups={groups} flat={rows <= MOST_ROWS}>
+        <MenuItem icon="copy" onClick={pick(onDuplicate)}>Duplicate</MenuItem>
+        {onDelete && <MenuItem icon="trash" danger onClick={pick(onDelete)}>Delete</MenuItem>}
+      </MenuGroup>
     </Popover>
   );
 }
@@ -70,7 +85,7 @@ export function CardMenu({ menu, tasks, columns, done, today, onMove, onDue, onT
 /** The way in for a pointer, in the corner beside "Run with Agent". The keyboard has M, so it is no Tab stop of its own. */
 export function CardMenuButton({ task, onOpen }: { task: Task; onOpen: (id: string, by: Element) => void }) {
   return (
-    <button type="button" class="card-more" tabIndex={-1} aria-haspopup="menu" aria-label={`Move ${task.title} or change its date`} title="Move it or change its date" onClick={(e) => onOpen(task.id, e.currentTarget)}>
+    <button type="button" class="card-more" tabIndex={-1} aria-haspopup="menu" aria-label={`Actions for ${task.title}`} title="Move it, change its date and more" onClick={(e) => onOpen(task.id, e.currentTarget)}>
       <Icon name="more" size={14} />
     </button>
   );

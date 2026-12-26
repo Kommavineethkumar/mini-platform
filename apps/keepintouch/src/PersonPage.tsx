@@ -13,6 +13,7 @@ import { useOpensRest, useReadIn } from "./motion";
 import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
 import { useRowStops } from "@mini/kit/src/rowStops";
+import { waysTo } from "./reach";
 import { explain, keep } from "./usePeople";
 import type { Changed, PersonOut, Undo } from "./worker";
 
@@ -60,9 +61,11 @@ function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: s
   );
 }
 
-function CopyRow({ label, value, onCopied }: { label: string; value: string; onCopied: (text: string, ok: boolean) => void }) {
+function CopyRow({ label, name, value, onCopied }: { label: "Phone" | "Email" | "Address"; name: string; value: string; onCopied: (text: string, ok: boolean) => void }) {
   const copy = () => navigator.clipboard.writeText(value).then(() => onCopied(`${label} copied`, true), () => onCopied(`${label} could not be copied. Select the text and copy it instead.`, false));
-  return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span><IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
+  return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span>
+    {waysTo(label, value).map((w) => <a key={w.does} class="ib mini-ib" href={w.href} target="_blank" rel="noopener noreferrer" aria-label={`${w.does} ${name}`} title={`${w.does} ${name}`}><Icon name={w.icon} size={16} /></a>)}
+    <IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
 }
 
 const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group mini-home-label">{title}</h3>{children}</section>;
@@ -155,9 +158,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
         </span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">
-            {contact.phone && <CopyRow label="Phone" value={contact.phone} onCopied={onSay} />}
-            {contact.email && <CopyRow label="Email" value={contact.email} onCopied={onSay} />}
-            {contact.address && <CopyRow label="Address" value={contact.address} onCopied={onSay} />}
+            {contact.phone && <CopyRow label="Phone" name={row.name} value={contact.phone} onCopied={onSay} />}
+            {contact.email && <CopyRow label="Email" name={row.name} value={contact.email} onCopied={onSay} />}
+            {contact.address && <CopyRow label="Address" name={row.name} value={contact.address} onCopied={onSay} />}
           </dl>
         </Part>}
         {person.talks.length > 0 && <Part title="Talks">

@@ -1,13 +1,13 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
-import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, SettingRow, Skeleton, TimeField, Toggle, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, SettingRow, Skeleton, TimeField, Toggle, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { copyText } from "@mini/kit/src/copyText";
 import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { belongings, explain, saveFile } from "./api";
-import { CURRENCIES } from "@mini/types/currencies";
-import { fullDate, monthText } from "./days";
-import { columnDecimals, toKept } from "./money";
+import { CURRENCIES, currencyOf } from "@mini/types/currencies";
+import { addDays, addMonths, fullDate, isDay, monthText } from "./days";
+import { columnDecimals, example, readPrice, toDecimal, toKept } from "./money";
 import { isTime, type Morning } from "./reminder";
 import { enterSaves } from "./ThingForm";
 import type { ThingRow } from "./rows";
@@ -15,7 +15,10 @@ import { Dots } from "./ThingList";
 import { sayMoney } from "./viewMoney";
 import type { Actions, Deleted } from "./worker";
 
-export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; today: string; onSave: (loan: { to: string; since: string; back: string }) => Promise<void>; onClose: () => void }) {
+const PEOPLE_SHOWN = 5;
+const BACK_IN: readonly [string, (day: string) => string][] = [["In a week", (d) => addDays(d, 7)], ["In 2 weeks", (d) => addDays(d, 14)], ["In a month", (d) => addMonths(d, 1)]];
+
+export function LendDialog({ row, people = [], today, onSave, onClose }: { row: ThingRow; /** Who borrowed something before. */ people?: readonly string[]; today: string; onSave: (loan: { to: string; since: string; back: string }) => Promise<void>; onClose: () => void }) {
   const [to, setTo] = useState(row.lent?.to ?? "");
   const [since, setSince] = useState(row.lent?.since ?? today);
   const [back, setBack] = useState(row.lent?.back ?? "");
@@ -27,16 +30,21 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
     setBusy(true); setError("");
     try { await onSave({ to, since, back }); } catch (e) { setError(explain(e)); setBusy(false); }
   }
+  const known = people.filter((p) => p.toLowerCase() !== to.trim().toLowerCase()).slice(0, PEOPLE_SHOWN);
   return (
     <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} typed={[to, since, back]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <TypedBack kept={kept} />
+        <div class="bl-field">
         <Field label="Who has it" invalid={!!error && !to.trim()} describedBy={errorId} value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
+        {known.length > 0 && <ChipGroup label="People you lent to before">{known.map((p) => <Chip key={p} size="sm" onClick={() => { setTo(p); setError(""); }}>{p}</Chip>)}</ChipGroup>}
+        </div>
         <div class="bl-pair">
           <DateField label="Since" value={since} max={today} onInput={setSince} />
           <DateField label="Back by (optional)" value={back} min={since} onInput={setBack} />
         </div>
+        {isDay(since) && <ChipGroup label="Back by">{BACK_IN.map(([words, day]) => <Chip key={words} size="sm" pressed={back === day(since)} onClick={() => setBack(back === day(since) ? "" : day(since))}>{words}</Chip>)}</ChipGroup>}
         <ErrorNote id={errorId} error={error} />
       </form>
     </Dialog>
@@ -45,7 +53,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
 
 type InsuranceOut = Actions["belongings.insurance.v1"]["output"];
 
-export function InsuranceDialog({ today, onSaved, onClose }: { today: string; onSaved: (words: string) => void; onClose: () => void }) {
+export function InsuranceDialog({ today, onPrices, onSaved, onClose }: { today: string; /** Fills in the prices that are missing. */ onPrices: () => void; onSaved: (words: string) => void; onClose: () => void }) {
   const [list, setList] = useState<InsuranceOut | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -61,6 +69,7 @@ export function InsuranceDialog({ today, onSaved, onClose }: { today: string; on
       {!list ? !error && <Skeleton height={80} /> : !list.count ? <p class="muted">Nothing to list yet. Add the things you own first, with what they cost.</p> : (
         <div class="bl-ins">
           <p class="bl-total"><b class="num">{say(list.total)}</b> <span class="muted">{`for ${list.count - list.unpriced} ${list.count - list.unpriced === 1 ? "thing" : "things"}${list.unpriced ? `. ${list.unpriced} more ${list.unpriced === 1 ? "has" : "have"} no price.` : ""}`}</span></p>
+          {list.unpriced > 0 && <div class="bl-ins-fill"><Button size="sm" haspopup="dialog" onClick={onPrices}>{list.unpriced === 1 ? "Fill in the missing price" : "Fill in missing prices"}</Button></div>}
           {list.places.map((p) => (
             <Disclosure key={p.place} title={<span class="bl-ins-place"><span>{p.place}</span><span class="num">{p.total ? say(p.total) : <span class="muted">No price</span>}</span></span>}>
               {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
@@ -73,6 +82,40 @@ export function InsuranceDialog({ today, onSaved, onClose }: { today: string; on
           <p class="hint">{`The list has each thing with its serial number, the day it was bought and its price, as of ${fullDate(today)}. Things sold or gone are left out.`}</p>
         </div>
       )}
+    </Dialog>
+  );
+}
+
+/** What is missing for the insurance, all in one window: a price beside each thing that has none. What is left empty stays without one. */
+export function PricesDialog({ rows, currency, onSave, onClose }: { rows: readonly ThingRow[]; currency: string; onSave: (prices: { row: ThingRow; price: number }[]) => Promise<void>; onClose: () => void }) {
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [wrong, setWrong] = useState<Record<string, string>>({}), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null), given = rows.filter((r) => typed[r.id]?.trim());
+  useEffect(() => { if (Object.keys(wrong).length) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [wrong]);
+  async function save() {
+    if (busy || !given.length) return;
+    const help: Record<string, string> = {}, prices: { row: ThingRow; price: number }[] = [];
+    for (const row of given) {
+      const read = readPrice(typed[row.id] ?? "", currency);
+      if ("help" in read) help[row.id] = read.help; else prices.push({ row, price: toDecimal(read.minor) });
+    }
+    setWrong(help);
+    if (Object.keys(help).length) return;
+    setBusy(true); setError("");
+    try { await onSave(prices); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title="Fill in prices" sub="What each cost when it was bought. Leave out the ones you do not know." width={480} typed={typed} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" disabled={!given.length} onClick={() => void save()}>{given.length > 1 ? `Save ${given.length} prices` : "Save price"}</BusyButton></>}>
+      <form ref={form} class="bl-prices" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        {rows.map((r, i) => (
+          <div key={r.id} class="bl-price">
+            <span class="bl-price-of"><span>{r.name}</span>{(r.place || r.maker) && <span class="muted">{[r.maker, r.model, r.place].filter(Boolean).join(", ")}</span>}</span>
+            <Field ariaLabel={`Price of ${r.name} (${currencyOf(currency).symbol})`} autoFocus={i === 0} value={typed[r.id] ?? ""} placeholder={example(currency)} error={wrong[r.id]} onInput={(v) => setTyped((all) => ({ ...all, [r.id]: v }))} onEnter={() => void save()} />
+          </div>
+        ))}
+        <ErrorNote error={error} />
+      </form>
     </Dialog>
   );
 }

@@ -157,7 +157,7 @@ export function App() {
   useScreenSettles(column, screen);
   useEffect(() => { if (place) quiet.current = false; }, [place?.trip]);
   // Each page and each tab starts at its top. The list is found again where it was left, with its past trips open if they were.
-  const down = useRef(0), [past, setPast] = useState<boolean | null>(null);
+  const down = useRef(0), [past, setPast] = useState<boolean | null>(null), [query, setQuery] = useState("");
   useLayoutEffect(() => {
     if (!page.current) return;
     page.current.scrollTop = screen === "trips" ? down.current : 0;
@@ -207,7 +207,7 @@ export function App() {
     desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
   if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} at={place.at} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} past={past} onPast={setPast} onOpen={(id, tab) => { down.current = page.current?.scrollTop ?? 0; open(id, tab); }} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} past={past} onPast={setPast} query={query} onQuery={setQuery} onOpen={(id, tab) => { down.current = page.current?.scrollTop ?? 0; open(id, tab); }} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>

@@ -60,13 +60,12 @@ export function learnIcon(host: string, dataUrl: string) {
 }
 
 /** What the page gave: the still icon, and the moving one it is a frame of. A kept icon stays as it is while the site's does not move. */
-function take(host: string, { icon, motion }: { icon?: unknown; motion?: unknown }) {
-  if (!validIcon(icon)) return;
+function take(host: string, { icon, motion }: { icon: string; motion?: string }) {
   looked.add(host);
-  const others: Record<string, string> = { ...movingIcons.value }, was = others[host], moves = movingIcon(motion);
+  const others: Record<string, string> = { ...movingIcons.value }, was = others[host];
   delete others[host];
-  if (moves || !siteIcons.value[host]) learnIcon(host, icon);
-  if (!moves) { if (was) movingIcons.value = others; return; }
+  if (motion || !siteIcons.value[host]) learnIcon(host, icon);
+  if (!motion) { if (was) movingIcons.value = others; return; }
   const hosts = Object.keys(others), gone = hosts.slice(0, Math.max(0, hosts.length + 1 - MAX_MOVING));
   for (const h of gone) { delete others[h]; looked.delete(h); }
   movingIcons.value = { ...others, [host]: motion };
@@ -75,12 +74,11 @@ function take(host: string, { icon, motion }: { icon?: unknown; motion?: unknown
 /** Forget what was read since this view opened (tests). */
 export const forgetMovingIcons = () => { looked.clear(); movingIcons.value = {}; };
 
-// Coalesce simultaneous loads without blacklisting a host after a network error or a navigation.
-const pending = new Set<string>();
-export async function fetchIcon(url: string, evalPage: (script: string) => Promise<unknown>) {
-  const host = hostOf(url);
-  if (!isWebUrl(url) || !host || pending.has(host) || (siteIcons.value[host] && looked.has(host))) return;
-  pending.add(host);
+/**
+ * Ask a page for an icon: the site's own, or with `now` the one the page shows at this moment (tabIcons.ts). Null when it has none that
+ * can be read. The moving file is given only when its bytes say that it moves.
+ */
+export async function readIcon(url: string, evalPage: (script: string) => Promise<unknown>, now = false): Promise<{ icon: string; motion?: string } | null> {
   // A disappearing native view can also lose the bridge reply.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 4000); });
@@ -88,15 +86,28 @@ export async function fetchIcon(url: string, evalPage: (script: string) => Promi
   try {
     const key = `__miniIcon_${crypto.randomUUID()}`;
     const origin = new URL(url).origin;
-    if (await evaluate(faviconScript(key, origin)) !== true) return;
+    if (await evaluate(faviconScript(key, origin, now)) !== true) return null;
     const read = takeFaviconScript(key, origin);
     for (const delay of [80, 200, 500, 1000, 1400]) {
       await new Promise(resolve => setTimeout(resolve, delay));
       const data = await evaluate(read);
       if (data === "pending") continue;
-      if (data) take(host, data as { icon?: unknown; motion?: unknown });
-      break;
+      const { icon, motion } = (data ?? {}) as { icon?: unknown; motion?: unknown };
+      return validIcon(icon) ? { icon, ...(movingIcon(motion) ? { motion } : {}) } : null;
     }
+    return null;
+  } finally { clearTimeout(timer); }
+}
+
+// Coalesce simultaneous loads without blacklisting a host after a network error or a navigation.
+const pending = new Set<string>();
+export async function fetchIcon(url: string, evalPage: (script: string) => Promise<unknown>) {
+  const host = hostOf(url);
+  if (!isWebUrl(url) || !host || pending.has(host) || (siteIcons.value[host] && looked.has(host))) return;
+  pending.add(host);
+  try {
+    const read = await readIcon(url, evalPage);
+    if (read) take(host, read);
   } catch { /* A closed or blocked page keeps its letter tile. */ }
-  finally { clearTimeout(timer); pending.delete(host); }
+  finally { pending.delete(host); }
 }

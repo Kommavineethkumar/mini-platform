@@ -47,6 +47,8 @@ pub struct PublishIn {
     pub availability: Availability,
     /// The people it is for, by user id (`app_sharing`). `None`: everyone who can see the scope.
     pub people: Option<Vec<String>>,
+    /// The vibe check whoever shares it ran, with their word that they read it (`vibe`).
+    pub vibe: Option<vibe::VibeIn>,
 }
 
 /// Package ids are claimed by their first publisher. May `user` add a version to (or list) the
@@ -249,7 +251,16 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
             Some(id) => perm::may_share_alone(tx, user, input.scope_kind, id)? && app_sharing::own_and_not_refused(tx, user, package_id, input.scope_kind, id)?,
             None => false,
         };
-    let auto = !review_own && (approver || alone);
+    // The place may ask for a vibe check. A version that is in use here already had what was asked, so changing who it is for asks nothing again.
+    let rule = vibe::rule_for(tx, org_id.as_deref(), input.scope_kind, scope_id.as_deref())?;
+    let here_already = tx.listings_for_package(package_id)?.iter().any(|l| {
+        l.version == version && l.scope_kind == input.scope_kind && l.scope_id == scope_id && l.status == ListingStatus::Approved
+    });
+    if !here_already {
+        vibe::passed_or_refused(tx, &rule, org_id.as_deref(), input.scope_kind, scope_id.as_deref(), approver, input.vibe.as_ref())?;
+    }
+    let looked_at = here_already || vibe::lets_through(&rule, approver, input.vibe.as_ref());
+    let auto = !review_own && (approver || alone) && looked_at;
     let now = now_ms();
     let l = Listing {
         id: new_id("lst"),
@@ -268,7 +279,11 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         people,
     };
     tx.insert_listing(&l)?;
-    let asked = if auto { app_sharing::tell_shared(tx, &l).map(|()| Vec::new())? } else { app_sharing::tell_approvers(tx, &l)? };
+    vibe::keep_shared(tx, &l, user, approver, input.vibe.as_ref())?;
+    let mut asked = if auto { app_sharing::tell_shared(tx, &l).map(|()| Vec::new())? } else { app_sharing::tell_approvers(tx, &l)? };
+    if let (false, Some(owner)) = (auto, vibe::bot_owner(&rule)) {
+        asked = vec![owner];
+    }
     app_sharing::replace_older(tx, &l)?;
     audit(
         tx,
@@ -278,7 +293,8 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         "listing",
         &l.id,
         json!({"packageId": package_id, "version": version, "scope": {"kind": l.scope_kind, "id": l.scope_id},
-               "availability": l.availability, "auto": auto, "memberShare": alone, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by, "asked": asked}),
+               "availability": l.availability, "auto": auto, "memberShare": alone, "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by, "asked": asked,
+               "vibe": input.vibe.as_ref().is_some_and(|v| v.confirmed)}),
     )?;
     Ok(l)
 }
@@ -312,6 +328,7 @@ pub fn listing_json(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
         "versionBlockedAt": ver.as_ref().and_then(|v| v.blocked_at),
         "scan": ver.as_ref().map(|v| v.scan.clone()),
         "capabilities": ver.as_ref().map(|v| v.manifest.get("capabilities").cloned().unwrap_or(json!([]))),
+        "vibe": vibe::view(tx, l)?,
     }))
 }
 
@@ -594,7 +611,12 @@ pub fn list_versions(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value
     for (v, ls) in versions {
         let mut listings = Vec::new();
         for l in &ls {
-            listings.push(listing_json(tx, l)?);
+            let mut shown = listing_json(tx, l)?;
+            // What was said about an app is for whoever shared it and those who let it in, not for everyone who can get it.
+            if l.requested_by != user.id && !perm::can(tx, user, Perm::Approve, &scope_target(l))? {
+                shown["vibe"] = Value::Null;
+            }
+            listings.push(shown);
         }
         out.push(json!({
             "version": v.version, "sha256": v.sha256, "size": v.size, "manifest": v.manifest, "scan": v.scan,
@@ -663,6 +685,9 @@ pub struct DecideIn {
     /// Capability ids the reviewer looked at; on a project listing, approve needs every new or widened one (P46-WS1).
     #[serde(default)]
     pub acknowledged: Option<Vec<String>>,
+    /// Where the place asks for a vibe check: `cleared`, or `skipped` to let it in without one.
+    #[serde(default)]
+    pub vibe: Option<String>,
 }
 
 /// What one capability reaches, as its manifest entry states it: hosts, roots and whether it may write.
@@ -724,6 +749,13 @@ fn last_approved_in_scope(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Option<Pac
     Ok(best)
 }
 
+/// Whether an app asks for something that a person has to allow, and that the version in use in the same place does not.
+pub fn asks_for_new_access(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<bool> {
+    let Some(v) = tx.version(&l.package_id, &l.version)? else { return Ok(true) };
+    let before = last_approved_in_scope(tx, l)?;
+    Ok(new_or_widened(&v.manifest, before.as_ref().map(|b| &b.manifest)).iter().any(|id| !mini_contract::AUTO_GRANTED.contains(&id.as_str())))
+}
+
 pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniResult<Value> {
     let mut l = tx.listing_by_id(id)?.ok_or_else(|| MiniError::not_found("Listing not found."))?;
     let target = scope_target(&l);
@@ -739,6 +771,7 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniRe
             .collect::<Vec<String>>()
     });
     let mut project_ack: Option<Value> = None;
+    let mut vibe_said: Option<String> = None;
     let now = now_ms();
     match input.decision.as_str() {
         "approve" | "reject" => {
@@ -756,6 +789,9 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniRe
                     return Err(MiniError::invalid("A person-only app cannot be required in an organisation or workspace."));
                 }
                 perm::require(tx, user, Perm::RequireListing, &target)?;
+            }
+            if input.decision == "approve" {
+                vibe_said = vibe::said_with_yes(tx, &l, input.vibe.as_deref())?;
             }
             // The workshop's review gate on project listings, held here so a hand-made call cannot skip it (P46-WS1).
             if l.scope_kind == ScopeKind::Project {
@@ -807,6 +843,9 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniRe
     app_sharing::tell_requester(tx, &l, user)?;
     let mut detail = json!({"packageId": l.package_id, "version": l.version, "availability": l.availability, "note": l.note,
                "scopeKind": l.scope_kind, "scopeId": l.scope_id, "people": l.people, "requestedBy": l.requested_by});
+    if let Some(said) = vibe_said {
+        detail["vibe"] = json!(said);
+    }
     if let Some(Value::Object(ack)) = project_ack {
         detail.as_object_mut().expect("object").extend(ack);
     }

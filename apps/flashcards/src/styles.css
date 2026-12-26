@@ -51,6 +51,12 @@ body { margin: 0; color: var(--ink); }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .list-head > div { flex: 0 1 260px; }
 .sentinel { height: 1px; }
+.list-head > h2 { flex: 1 1 auto; }
+/* Several cards at once: a tick in front of each, and what can be done with them at the bottom. */
+.pick { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-pill); border: var(--bw) solid var(--ctl-line); color: var(--on-accent); }
+.pick[data-on] { background: var(--accent); border-color: transparent; }
+.several > p { flex: 1 1 130px; min-width: 0; font-weight: var(--fw-medium); }
+.several-end { display: inline-flex; gap: var(--sp-1); margin-inline-start: auto; }
 /* What others did to a shared deck */
 .news { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .news > p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
@@ -184,8 +190,11 @@ body { margin: 0; color: var(--ink); }
 .done-count { display: inline-block; }
 .finish .pairs > li:not(:has(.btn)) { grid-template-columns: 1fr 1fr; }
 .finish .pairs > li { align-items: start; justify-items: start; }
+/* A long card is told by its first lines, so that the buttons under the list stay near. */
+.finish .pairs > li > .lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .finish .pairs > li:has(.btn) { grid-template-columns: 1fr 1fr minmax(96px, auto); }
 .finish .pairs .btn { justify-self: end; margin-block: calc(-1 * var(--sp-1)); }
+.finish .pairs > .rest { display: block; }
 /* The button sits on the line of the card, and what people left goes under both sides. */
 .finish .pairs .ways { grid-column: 1 / -1; }
 .finish section { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -200,6 +209,7 @@ body { margin: 0; color: var(--ink); }
   .round-stage { min-height: 120px; }
   .due-now:not(.live) .btn { flex: 1 1 100%; }
   .list-head > div { flex: 1 1 100%; max-width: none; }
+  .several > p { flex: 1 1 100%; }
   /* In a hand, the answers keep one place at the bottom: the card takes the rest. */
   .stage { flex: 1 0 auto; padding: var(--sp-6) var(--sp-4); min-height: 200px; }
   .side { font-size: calc(var(--fs-head) * 1.4); }

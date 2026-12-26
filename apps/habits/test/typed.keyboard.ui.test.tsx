@@ -11,6 +11,7 @@ import { AmountDialog } from "../src/AmountDialog";
 import type { HabitView } from "../src/core";
 import { dateText } from "../src/days";
 import { HabitForm } from "../src/HabitForm";
+import { PauseDialog } from "../src/PauseDialog";
 import type { Group } from "../src/together";
 import { AwayDialog, GoalDialog, SayDialog } from "../src/TogetherView";
 
@@ -58,7 +59,8 @@ const group = { id: "g", habit: { name: "Read", every: "day", days: [], times: 0
 const FORMS: [name: string, sets: number, form: Form][] = [
   ["Add a habit", 6, (onClose) => <HabitForm today="2026-12-24" save={async () => ""} onClose={onClose} />],
   ["Edit habit", 15, (onClose) => <HabitForm habit={habit} today="2026-12-24" save={async () => ""} onClose={onClose} />],
-  ["How much was done", 1, (onClose) => <AmountDialog habit={habit} was={5} day={TODAY} today={TODAY} onSave={done} onClose={onClose} />],
+  ["How much was done", 2, (onClose) => <AmountDialog habit={habit} was={5} day={TODAY} today={TODAY} onSave={done} onClose={onClose} />],
+  ["Pause until a day", 1, (onClose) => <PauseDialog habits={[habit]} today={TODAY} onSave={done} onClose={onClose} />],
   ["How did it go", 1, (onClose) => <SayDialog group={group} place="Home" today={TODAY} onSave={no} onClose={onClose} />],
   ["Say you are away", 2, (onClose) => <AwayDialog place="Home" kept={["Read"]} paused={false} today={TODAY} onSave={no} onClose={onClose} />],
   ["A goal", 1, (onClose) => <GoalDialog group={group} onSave={no} onClose={onClose} />],
