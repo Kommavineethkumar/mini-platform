@@ -3,14 +3,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject, VNode } from "preact";
 import { mini } from "@mini/sdk";
-import { ago, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea, textPx, personActed, SETTLE_SM, settle, useListMotion } from "@mini/kit";
-import { appLabel, minutesLeft, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
+import { ago, arrive, Banner, Button, Icon, IconButton, LinkButton, MenuItem, Popover, reducedMotion, Select, TextArea, textPx, personActed, SETTLE_SM, settle, useListMotion } from "@mini/kit";
+import { appLabel, isOnlyAddress, lengthSaid, minutesLeft, ONLY_ADDRESS, readPasted, type Block, type Readable, type ToRead } from "../core/readAloud";
 import { isReading, type ReadingState } from "../core/reading";
 import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
 import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { UpNext } from "./UpNext";
 import { READ_RATES, type OpenText, type Reader as ReaderState } from "./useReader";
 import { sendTo } from "./sendTo";
+import { GO_KEY, goTitle, isGo } from "./goKey";
 import { KeepAs } from "./WriteDown";
 import { BEFORE_MAX, dayNamed, keepRequest, wordsAt } from "../core/keepThis";
 import { sourceOpenLabel, sourceView, type SourceRef } from "@mini/sdk/source";
@@ -80,8 +81,10 @@ function ReadStart({ page, reader, none, lost, onLost }: { page: RefObject<HTMLD
   useListMotion(kept, reader.kept.map((p) => p.id));
   // A text taken off the list goes with its button: the keyboard goes to the one in its place, or to the box above.
   useKeepFocus(page, ({ at }) => { const left = page.current?.querySelectorAll<HTMLElement>(".read-kept li > .ib") ?? []; return left[Math.min(at, left.length - 1)] ?? page.current?.querySelector<HTMLElement>(".vcard textarea, .vcard button"); }, { rows: ".read-kept li", only: ".read-kept" });
-  const [gone, setGone] = useState("");
+  const [gone, setGone] = useState(""), [wrong, setWrong] = useState("");
+  const removed = reader.gone?.list === "kept" ? reader.gone : null, long = lengthSaid(reader.draft, reader.rate);
   const go = () => {
+    if (isOnlyAddress(reader.draft)) { setWrong(ONLY_ADDRESS); return; }
     const what = readPasted(reader.draft);
     if (!what) return;
     reader.open(what, { play: true });
@@ -93,17 +96,17 @@ function ReadStart({ page, reader, none, lost, onLost }: { page: RefObject<HTMLD
       {lost && <Banner role="status" onDismiss={onLost} {...(lost.source ? { action: <Button size="sm" onClick={() => { const { source } = lost; onLost(); if (source) mini.ui.openView(sourceView(source)); }}>{sourceOpenLabel(lost.source)}</Button> } : {})}>
         That text is no longer kept in Voice.{lost.source ? " It is still where it came from." : ""}
       </Banner>}
-      {none ?? <section class="vcard">
+      {none ?? <form class="vcard" aria-label="Read something aloud" onSubmit={(e) => { e.preventDefault(); go(); }} onKeyDown={(e) => { if (isGo(e)) { e.preventDefault(); go(); } }}>
         <div>
           <h2 class="title">Read something aloud</h2>
           <p class="sub">Paste a text and Mini reads it to you. From another app, choose Send to… and pick Read aloud.</p>
         </div>
-        <TextArea ariaLabel="Text to read aloud" rows={6} resizable value={reader.draft} onInput={reader.setDraft} placeholder="Paste or type a text" />
-        <div class="btns"><Button kind="primary" icon="play" disabled={!reader.draft.trim()} onClick={go}>Read aloud</Button></div>
+        <TextArea ariaLabel="Text to read aloud" rows={6} resizable value={reader.draft} onInput={(t) => { setWrong(""); reader.setDraft(t); }} placeholder="Paste or type a text" error={wrong} />
+        <div class="btns"><Button type="submit" kind="primary" icon="play" disabled={!reader.draft.trim()} shortcut={GO_KEY} title={goTitle("Read aloud")}>Read aloud</Button>{long && <span class="sub num">{long}</span>}</div>
         {reader.busy && reader.draft.trim() !== "" && <p class="sub">Mini is listening or talking. The text opens now, and you press Play when that is over.</p>}
-      </section>}
+      </form>}
       <UpNext reader={reader} start={!none} />
-      {reader.kept.length > 0 && (
+      {(reader.kept.length > 0 || removed) && (
         <>
           <div class="hist-head"><h3 class="cap" id="read-kept">Go on listening</h3></div>
           <ul ref={kept} class="history read-kept" aria-labelledby="read-kept">
@@ -117,6 +120,7 @@ function ReadStart({ page, reader, none, lost, onLost }: { page: RefObject<HTMLD
               </li>
             ))}
           </ul>
+          {removed && <p class="un-said sub mini-settle-sm"><span class="un-gone"><span class="ell" title={removed.title} role="status">Removed “{removed.title}”.</span></span><LinkButton size="inline" onClick={() => { void reader.putBack(); (page.current?.querySelector<HTMLElement>(".read-kept .read-row") ?? page.current?.querySelector<HTMLElement>(".vcard textarea, .vcard button"))?.focus({ preventScroll: true }); }}>Undo</LinkButton></p>}
           <p class="sub read-note">Kept on this device until you reach the end, for {KEPT_DAYS} days at most.</p>
         </>
       )}
@@ -231,21 +235,45 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
     placed.current = to ?? null;
   }, [reader.hasVoice]);
 
-  // Keep the spoken sentence in view, near the upper third; never while the person is scrolling through the text.
-  const hands = useRef(0);
+  // Keep the spoken sentence in view, near the upper third; never while the person is scrolling through the text. Somebody who scrolled it
+  // out of sight is reading ahead or looking something up: the text stays where they put it until they ask for the voice's place, move
+  // it, or the voice gets to where they are.
+  const hands = useRef(0), [away, setAway] = useState<"" | "up" | "down">("");
+  /** Where the spoken sentence is: "" when any of it is in sight. */
+  const whereIsIt = (): "" | "up" | "down" => {
+    const b = body.current?.getBoundingClientRect(), r = body.current?.querySelector("[data-now]")?.getBoundingClientRect();
+    return !b || !r || !b.height ? "" : r.bottom <= b.top ? "up" : r.top >= b.bottom ? "down" : "";
+  };
+  const touched = () => { hands.current = Date.now(); };
+  // A wheel or a finger goes on scrolling for a moment by itself, and each step of that is still the person's. The text's own scrolling is not.
+  const scrolled = () => { if (Date.now() - hands.current > 600) return; touched(); setAway(whereIsIt()); };
+  const bring = () => {
+    const box = body.current, el = box?.querySelector<HTMLElement>("[data-now]");
+    if (!box || !el) return;
+    box.scrollTo?.({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight * 0.3, behavior: reducedMotion() ? "auto" : "smooth" });
+  };
+  const pageEl = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const b = pageEl.current?.querySelector<HTMLElement>(".rd-back"); if (b) arrive(b); }, [!away]);
+  /** Follow the voice again. */
+  const follow = () => { hands.current = 0; setAway(""); };
+  const toPlace = () => { follow(); bring(); bar.current?.querySelector<HTMLElement>(".rd-play:not(:disabled)")?.focus({ preventScroll: true }); };
   useLayoutEffect(() => {
     const box = body.current, el = box?.querySelector<HTMLElement>("[data-now]");
     if (!box || !el || Date.now() - hands.current < HANDS_OFF_MS) return;
+    if (away) { const at = whereIsIt(); setAway(at); if (at) return; }
     const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
     if (r.top >= b.top + 24 && r.bottom <= b.bottom - b.height * 0.25) return;
-    box.scrollTo?.({ top: box.scrollTop + r.top - b.top - b.height * 0.3, behavior: reducedMotion() ? "auto" : "smooth" });
+    bring();
   }, [marked]);
 
   const canKeep = marked >= 0 && !reader.coming;
   const keep = () => { if (!canKeep) return; reader.keepPlace(); setKeptSaid(""); setKeeping(marked); };
   const keepDone = (said: string) => { setKeeping(null); setKeptSaid(said); bar.current?.querySelector<HTMLElement>(".rd-keepit")?.focus({ preventScroll: true }); };
-  const live = useRef({ busy: reader.busy, can: !none, on, keep });
-  live.current = { busy: reader.busy, can: !none, on, keep };
+  /** Play goes on at the voice's place, so that is where the text goes. Pause leaves it alone. */
+  const toggle = () => { if (!on && away) { follow(); bring(); } reader.toggle(); };
+  const step = (to: "back" | "forward") => { follow(); reading[to](); };
+  const live = useRef({ busy: reader.busy, can: !none, on, keep, toggle, step });
+  live.current = { busy: reader.busy, can: !none, on, keep, toggle, step };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || inField(e.target)) return;
@@ -253,8 +281,8 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
         // A focused button already takes Space as its own press.
         if (e.target instanceof HTMLElement && e.target.closest("button, a, summary")) return;
         e.preventDefault();
-        if (!e.repeat && (live.current.on || (!live.current.busy && live.current.can))) reader.toggle();
-      } else if (e.key === "ArrowRight") { e.preventDefault(); reading.forward(); } else if (e.key === "ArrowLeft") { e.preventDefault(); reading.back(); } else if (e.key.toLowerCase() === "k") { e.preventDefault(); live.current.keep(); }
+        if (!e.repeat && (live.current.on || (!live.current.busy && live.current.can))) live.current.toggle();
+      } else if (e.key === "ArrowRight") { e.preventDefault(); live.current.step("forward"); } else if (e.key === "ArrowLeft") { e.preventDefault(); live.current.step("back"); } else if (e.key.toLowerCase() === "k") { e.preventDefault(); live.current.keep(); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -266,7 +294,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
     if (!el || (window.getSelection?.()?.toString() ?? "") !== "") return;
     const i = Number(el.getAttribute("data-i"));
     if (!Number.isInteger(i)) return;
-    hands.current = 0;
+    follow();
     if (reader.busy || none) reading.goTo(i); else reading.playFrom(i);
     // Space and the arrows go on from the button that says what they do, not from a ring around the whole text.
     bar.current?.querySelector<HTMLElement>(".rd-play:not(:disabled)")?.focus({ preventScroll: true });
@@ -295,11 +323,16 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
         </Popover>
       )}
       {given && <p class="sub rd-given">{given}</p>}
+      <div ref={pageEl} class="rd-page">
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the arrow keys and Space do the same from anywhere on the page */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text scrolls, so the keyboard has to reach it */}
-      <section ref={body} class="rd-text" tabIndex={0} aria-label="Text" onClick={press} onWheel={() => { hands.current = Date.now(); }} onTouchMove={() => { hands.current = Date.now(); }}>
+      <section ref={body} class="rd-text" tabIndex={0} aria-label="Text" onClick={press} onWheel={touched} onTouchMove={touched} onScroll={scrolled}
+        // The scroll bar is the box itself, and these keys scroll it when it has the keyboard.
+        onPointerDown={(e) => { if (e.target === e.currentTarget) touched(); }} onKeyDown={(e) => { if (/^(Page|Home|End|ArrowUp|ArrowDown)/.test(e.key)) touched(); }}>
         {blocks}
       </section>
+      {away && <Button size="sm" class="rd-back" icon={away} onClick={toPlace}>{on ? "Back to the voice" : "Back to your place"}</Button>}
+      </div>
       {s.phase === "failed" && !none && (
         <Banner tone="warn" role="alert" action={<Button size="sm" onClick={onVoice}>Choose a voice</Button>}>
           {s.why === "voice" ? `${reader.sentTo || "The voice"} could not read this${s.detail ? `: ${s.detail.replace(/\.$/, "")}` : ""}. Try again, or choose another voice.`
@@ -310,9 +343,9 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
       {none ?? <div ref={bar} class="rd-bar">
         <div class="rd-line" aria-hidden="true"><i style={{ transform: `scaleX(${s.phase === "done" ? 1 : s.at / Math.max(1, doc.sentences.length)})` }} /></div>
         <div class="rd-ctl">
-          <IconButton icon="left" label="Back a sentence" shortcut="ArrowLeft" disabled={s.at === 0 && s.phase !== "done"} onClick={() => reading.back()} />
-          <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={(reader.busy || reader.hasVoice === null) && !on} onClick={reader.toggle}>{play}</Button>
-          <IconButton icon="right" label="Forward a sentence" shortcut="ArrowRight" disabled={s.phase === "done" || s.at >= doc.sentences.length - 1} onClick={() => reading.forward()} />
+          <IconButton icon="left" label="Back a sentence" shortcut="ArrowLeft" disabled={s.at === 0 && s.phase !== "done"} onClick={() => step("back")} />
+          <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={(reader.busy || reader.hasVoice === null) && !on} onClick={toggle}>{play}</Button>
+          <IconButton icon="right" label="Forward a sentence" shortcut="ArrowRight" disabled={s.phase === "done" || s.at >= doc.sentences.length - 1} onClick={() => step("forward")} />
           <span class="rd-gap" />
           {canKeep && <Button class="rd-keepit" kind="ghost" icon="bookmark" title="Keep the sentence being read as a note, a task or an event (K)" onClick={keep}>Keep this</Button>}
           <Select ariaLabel="Speed" width={textPx(76)} value={String(reader.rate)} options={READ_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(x) => reader.setRate(Number(x))} />
