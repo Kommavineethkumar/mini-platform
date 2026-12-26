@@ -1,5 +1,5 @@
 // "Repeat" on an hour, and a change of one that repeats: which weekdays, until when, and the days that have something then already.
-import { DateField, TimeField } from "@mini/kit";
+import { DateField, reducedMotion, TimeField } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Act, Row } from "../core";
 import { type Links, withoutOwn } from "../day/onSchedule";
@@ -22,7 +22,12 @@ export function RepeatForm({ hour, repeat, from, hours, now, today, lookedAt, li
   const [weekdays, setWeekdays] = useState<number[]>(() => repeat?.weekdays ?? [weekdayOf(from)]);
   const [until, setUntil] = useState(() => (repeat && repeat.until >= start ? repeat.until : addDays(start, 27)));
   const [anyway, setAnyway] = useState<ReadonlySet<string>>(new Set()), [busy, setBusy] = useState(false), box = useRef<HTMLFormElement>(null);
-  useEffect(() => { box.current?.querySelector<HTMLElement>(repeat ? "input" : ".ud-dayb")?.focus(); }, []);
+  useEffect(() => {
+    const at = box.current;
+    at?.querySelector<HTMLElement>(repeat ? "input" : ".ud-dayb")?.focus({ preventScroll: true });
+    // Under a full week the form opens below the window's edge.
+    requestAnimationFrame(() => at?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }));
+  }, []);
 
   const good = /^\d{4}-\d{2}-\d{2}$/.test(until) && until >= start && until <= addDays(start, REPEAT_DAYS), words = intention.trim();
   const patch: RepeatPatch = { ...(words !== was.intention ? { intention: words } : {}), ...(time !== was.startTime ? { startTime: time } : {}), ...(repeat && JSON.stringify(weekdays) !== JSON.stringify(repeat.weekdays) ? { weekdays } : {}), ...(repeat && until !== repeat.until ? { until } : {}) };

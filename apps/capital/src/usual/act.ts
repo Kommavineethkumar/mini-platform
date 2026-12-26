@@ -7,7 +7,7 @@ import { toMinutes } from "../dayTime";
 import { addDays } from "../planTimes";
 import { dayOf } from "../todayGlanceModel";
 import { asExpected, putBack, shown } from "../undo";
-import { copyName, DAYS_MOST, type Fit, fitOf, fits, HOURS_MOST, hoursFrom, inPlaces, isDate, LAY_MOST, NAME_MAX, oneLine, OUTPUT_MAX, PLAN_MOST, planChange, readDay, readRepeat, type Repeat, REPEAT_DAYS, repeatDates, type RepeatPatch, sameName, startOn, stillToCome, type UsualDay, usualHours, weekdaysOf, WORDS_MAX } from "./model";
+import { copyName, DAYS_MOST, type Fit, fitOf, fits, HOURS_MOST, hoursFrom, inPlaces, inProject, isDate, LAY_MOST, NAME_MAX, oneLine, OUTPUT_MAX, PLAN_MOST, planChange, readDay, readRepeat, type Repeat, REPEAT_DAYS, repeatDates, type RepeatPatch, sameName, startOn, stillToCome, type UsualDay, usualHours, weekdaysOf, WORDS_MAX } from "./model";
 
 type Input = Record<string, unknown>;
 export type UsualList = "hours" | "usualdays" | "repeats";
@@ -197,7 +197,7 @@ export function usualActions(desk: Desk) {
         if (picks && !picks.get(date)?.has(h.id)) continue;
         const fit = fitOf(h, date, { hours, events: events ?? [], now });
         // Never twice, and never at a time the day does not have, whatever was ticked.
-        if (fits(fit) || ((picks || i.anyway === true) && (fit.kind === "clash" || (fit.kind === "passed" && !!picks)))) make.push(planned(h, date, { usualDay: day.id }));
+        if (fits(fit) || ((picks || i.anyway === true) && (fit.kind === "clash" || (fit.kind === "passed" && !!picks)))) make.push(planned(h, date, { usualDay: day.id, ...inProject(h) }));
         else left.push({ date, startTime: h.startTime, intention: h.intention, why: why(fit) });
       }
       if (make.length > PLAN_MOST) throw bad(`That is ${make.length} hours. Up to ${PLAN_MOST} can be planned at once: choose fewer days.`);
@@ -236,7 +236,7 @@ export function usualActions(desk: Desk) {
       for (const date of slots) {
         if (leave?.has(date)) continue;
         const fit = fitOf(what, date, { hours, events: events ?? [], now });
-        if (fits(fit) || (fit.kind === "clash" && (leave || i.anyway === true))) make.push(planned(what, date, { repeatId: rep.id, repeatDate: date }));
+        if (fits(fit) || (fit.kind === "clash" && (leave || i.anyway === true))) make.push(planned(what, date, { repeatId: rep.id, repeatDate: date, ...inProject(base ?? undefined) }));
         else left.push({ date, why: why(fit) });
       }
       if (!make.length) throw bad(slots.length ? "Every one of those days has something at that time." : "None of those weekdays falls between the first day and until.");
@@ -259,11 +259,13 @@ export function usualActions(desk: Desk) {
       const split = plan.before.length > 0, before = addDays(from, -1);
       const fresh = split ? made({ intention: what.intention, category: what.category, workMode: what.workMode, expectedOutput: what.expectedOutput, startTime: what.startTime, weekdays: what.weekdays, from, until: what.until }) : null;
       const id = fresh?.id ?? rep.id, leave = Array.isArray(i.leaveOut) ? new Set(i.leaveOut.map(String)) : null, events = leave || !plan.add.length ? [] : await eventsFor(c, plan.add);
+      // More of the same hours go where the last of them is now.
+      const newest = hours.filter((h) => h.repeatId === rep.id).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
       const make: Row[] = [], left: { date: string; why: string }[] = [], patches = new Map(plan.change.map((x) => [x.row.id, x.patch] as const)), gone = new Set(plan.drop.map((r) => r.id));
       for (const date of plan.add) {
         if (leave?.has(date)) continue;
         const fit = fitOf(what, date, { hours, events: events ?? [], now, mine: (r) => r.repeatId === rep.id });
-        if (fits(fit) || (fit.kind === "clash" && leave)) make.push(planned(what, date, { repeatId: id, repeatDate: date }));
+        if (fits(fit) || (fit.kind === "clash" && leave)) make.push(planned(what, date, { repeatId: id, repeatDate: date, ...inProject(newest) }));
         else left.push({ date, why: why(fit) });
       }
       const change: [UsualList, Row, Row][] = [];

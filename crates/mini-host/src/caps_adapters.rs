@@ -80,6 +80,9 @@ impl VaultApi for CapsVault {
     fn delete(&self, id: &str) -> MiniResult<()> {
         self.open()?.delete(id)
     }
+    fn trash(&self, id: &str) -> MiniResult<()> {
+        self.open()?.trash(&[id.to_string()])
+    }
     fn reveal(&self, id: &str) -> MiniResult<Value> {
         to_json(&self.open()?.reveal(id)?)
     }

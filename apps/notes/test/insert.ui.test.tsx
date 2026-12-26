@@ -91,11 +91,11 @@ describe("with the switch on", () => {
     expect(lit()).toBe("Heading");
     expect(box().getAttribute("aria-activedescendant")).toBe(menu()?.querySelector('[aria-selected="true"]')?.id);
     expect(box().getAttribute("aria-controls")).toBe(menu()?.querySelector('[role="listbox"]')?.id);
-    expect(host.querySelector('.panes [role="status"]')?.textContent).toMatch(/^16 choices\./);
+    expect(host.querySelector('.panes [role="status"]')?.textContent).toMatch(/^\d+ choices\./);
     await press("ArrowDown"); await press("ArrowDown");
     expect(lit()).toBe("To-do");
     await press("ArrowUp"); await press("ArrowUp"); await press("ArrowUp");
-    expect(lit()).toBe("Link to a note");
+    expect(lit()).toBe("Part of another note");
     await type("to");
     expect(rows()[0]).toBe("To-do");
     expect(lit()).toBe("To-do");

@@ -3,6 +3,8 @@
 // trade.ts, upkeep.ts, compose.ts) are read when one is used or pictured.
 import type { AppHeader } from "../app/format";
 import { HOME_STARTERS, WORK_STARTERS } from "../examples";
+import type { ReadyPage } from "./made";
+import { TOOLS } from "./tools";
 
 export const READY_GROUPS = ["Work", "Team", "Customers and sales", "Home", "Learning"] as const;
 export type ReadyGroup = (typeof READY_GROUPS)[number];
@@ -31,7 +33,8 @@ export const READY_CARDS = {
   tracker: "tracker", desk: "desk", leave: "leave", follow: "follow", customers: "customers", decisions: "decisions",
 } as const;
 
-export const READY: readonly ReadyApp[] = [
+/** The ones that keep a list of things, each written from a spec (spec.ts). */
+const LISTS: readonly ReadyApp[] = [
   { id: "tracker", name: "Project tracker", group: "Work", find: "projects tasks to do plan status kanban deadline", icon: "kanban", text: brief("Project tracker"),
     has: ["A board by status, and a list with search", "A page for each project with its tasks", "A widget and reminders for what is due"],
     next: ["Add a budget to each project and show what is left", "Show who has the most open tasks", "Show the tasks of all projects on a calendar"] },
@@ -118,11 +121,15 @@ export const READY: readonly ReadyApp[] = [
     next: ["Repeat a lesson every week", "Count the lessons a student has paid for", "Add a group of students to one lesson"] },
 ];
 
+export const READY: readonly ReadyApp[] = [...LISTS, ...TOOLS];
+
 export const readyById = (id: string | undefined): ReadyApp | undefined => READY.find((r) => r.id === id);
 
 /** What the first step of the chat says for an app that was opened ready-made. It is how such an app is known again later. */
 export const readyAsk = (name: string): string => `Use the ready-made ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 export const READY_SAY = "Your app is ready. It shows a few examples, which go when you add something of your own.";
+/** The same for one that starts with nothing in it, or that shows no examples. */
+export const READY_SAY_EMPTY = "Your app is ready to use. Try it here, and change what you like.";
 /** The ready-made app a history started from, if it did. */
 export const readyFrom = (turns: readonly { ask: string }[]): ReadyApp | undefined => READY.find((r) => readyAsk(r.name) === turns[0]?.ask);
 
@@ -138,29 +145,46 @@ export function readyName(name: string, taken: readonly string[]): string {
 /** Words that say nothing about which app is meant: "an app for stock". */
 const FILLER = new Set("a an the my our for to of and or with app apps list tracker log make made new create ready-made".split(" "));
 /** The ready-made apps for what was typed, the best first: every word has to be in its name or its other words. Nothing typed: all. */
-export function findReady(query: string): readonly ReadyApp[] {
+export const findReady = (query: string): readonly ReadyApp[] => findIn(READY, query);
+/** The same among any list of them, the person's own starters (core/starters.ts) included. */
+export function findIn<T extends Pick<ReadyApp, "name" | "find" | "has"> & { group: string }>(from: readonly T[], query: string): readonly T[] {
   const all = query.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(Boolean);
   // "a list" means nothing here, so its words count only when there are no others.
   const said = all.filter((w) => !FILLER.has(w));
   const words = said.length ? said : all;
-  if (!words.length) return READY;
-  const score = (r: ReadyApp) => {
+  if (!words.length) return from;
+  const score = (r: T) => {
     const name = ` ${r.name.toLowerCase()}`, more = ` ${r.find} ${r.group.toLowerCase()} ${r.has.join(" ").toLowerCase()}`;
     let n = 0;
     for (const w of words) {
       // "customers" finds "customer list", and "stoc" what is still being typed.
       const stem = ` ${w.length > 3 ? w.replace(/s$/, "") : w}`;
-      const at = name.includes(stem) ? 3 : ` ${r.find}`.includes(stem) ? 2 : more.includes(stem) ? 1 : 0;
+      const at = name.includes(stem) ? 3 : ` ${r.find.toLowerCase()}`.includes(stem) ? 2 : more.includes(stem) ? 1 : 0;
       if (!at) return 0;
       n += at;
     }
     return n;
   };
-  return READY.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.r);
+  return from.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.r);
 }
+
+/** The page of a tool or a game. Each is a file of its own, so one that is used brings no other. */
+const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
+  meeting: () => import("./pages/meeting"), mood: () => import("./pages/mood"), price: () => import("./pages/price"), quiz: () => import("./pages/quiz"),
+  retro: () => import("./pages/retro"), score: () => import("./pages/score"), wheel: () => import("./pages/wheel"), workout: () => import("./pages/workout"),
+};
+const pageOf = async (id: string): Promise<ReadyPage> => {
+  const page = PAGES[id];
+  if (!page) throw new Error("This ready-made app is not here any more.");
+  return (await page()).default;
+};
 
 /** One ready-made app, written out: its page, its header and the plan kept with it. */
 export async function makeReady(id: string): Promise<{ html: string; header: AppHeader; plan: string }> {
+  if (TOOLS.some((t) => t.id === id)) {
+    const [{ composePage }, page] = await Promise.all([import("./made"), pageOf(id)]);
+    return { ...composePage(page), plan: page.plan };
+  }
   const [{ composeApp, planOf }, { SPECS }] = await Promise.all([import("./compose"), import("./specs")]);
   const spec = SPECS.find((s) => s.id === id);
   if (!spec) throw new Error("This ready-made app is not here any more.");

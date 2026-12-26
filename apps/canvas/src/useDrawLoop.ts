@@ -7,7 +7,7 @@ import { FOCUS_MS, focusAlpha, focusAmount, focusKeep, type FocusLook } from "./
 import { measure } from "./measure";
 import { frameHidden, onDisplayScale, reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
-import { liveDrag, type CanvasRoom } from "./collab";
+import { liveCell, liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
@@ -38,6 +38,7 @@ import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onPicture } from "./pictures";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
+import { newLineFields } from "./styling";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { todayKey } from "./timeline";
 import { aimNow, stretchPreview } from "./timelineAim";
@@ -110,6 +111,8 @@ export interface DrawLoopHost {
   dirty: { current: boolean };
   /** The node a dragged mind map node would hang from if let go at `at`. */
   mindOver: (ids: ShapeId[], at: Pt) => ShapeId | null;
+  /** The table a person types in (useTables.tsx): drawn without resize handles. */
+  inTable?: () => ShapeId | null;
   /** Called after each paint of the board, with nothing to say what changed: the overview (Overview.tsx) checks that itself. */
   afterPaint?: () => void;
   /** What the markers depend on besides the picture: they are placed again, before they show, when any of it changes. */
@@ -849,16 +852,16 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const scene: Scene = {
       // The outline belongs to what the hand moves; while that is a copy, the shapes left behind go without.
       layout, moved: placed, selection: picked, things: host.thingsRef?.current ?? null,
-      peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
+      peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)), cell: liveCell(p) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
-      link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null }
+      link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null, look: m.id ? {} : newLineFields() }
         // A dragged mind map node: the node it would hang from if let go here.
         : m.kind === "dragging" && m.moved && !copying ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) }
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
-        : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
+        : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha, look: newLineFields() } : null,
       editing: m.kind === "editingText" ? m.id : null,
-      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && isLocked(doc.get(picked[0]))),
+      handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && (isLocked(doc.get(picked[0])) || host.inTable?.() === picked[0])),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
       guides: guides.guides,
       grid: !host.plain?.(),

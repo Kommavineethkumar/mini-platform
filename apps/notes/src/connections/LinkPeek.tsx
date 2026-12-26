@@ -11,7 +11,7 @@ import { Button, IconButton, Portal, ago, createHoverIntent, modPressed } from "
 import type { NoteView } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { Markdown, type PictureDraw } from "../markdown";
-import { pictureRow, picturePath } from "../pictures/model";
+import { isDrawing, picturePath, shownRow } from "../pictures/model";
 import { PictureBlock, PictureInLine } from "../pictures/PictureViews";
 import { rangeBoxes, textOrigin } from "../placeView";
 import type { Ref } from "../ui/types";
@@ -155,11 +155,12 @@ export function LinkPeek(p: LinkPeekProps) {
 }
 
 /** Pictures in the card are looked at, not opened. */
-const STILL: PictureDraw = {
-  row: pictureRow,
-  block: (all, line) => <PictureBlock pictures={all} line={line} />,
-  inline: (label, url) => { const path = picturePath(url); return path ? <PictureInLine picture={{ label: label.trim(), path }} /> : null; },
-};
+const still = (all: boolean): PictureDraw => ({
+  row: (line) => shownRow(line, all),
+  block: (pictures, line) => <PictureBlock pictures={pictures} line={line} />,
+  inline: (label, url) => { const path = picturePath(url); return path && (all || isDrawing(path)) ? <PictureInLine picture={{ label: label.trim(), path }} /> : null; },
+});
+const STILL = still(true), DRAWINGS = still(false);
 /** A note that was looked for past the listed ones: there, not there, or not to be reached now. */
 type Found = NoteView | "none" | "failed";
 
@@ -258,7 +259,7 @@ function Card({ open, places, card, rest, close, notes, openId, find, onOpen, on
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and the arrows scroll it once it has the keyboard, as the preview
         <div ref={text} class="peek-text" role="document" aria-label={`Text of “${note.title}”`} tabIndex={0}>
           {body.empty ? <p class="peek-none">Nothing is written under the title yet.</p>
-            : <Markdown text={body.text} onToggleTask={ticks ? stable.tick : undefined} readOnly={!ticks} onWikiLink={stable.go} hasNote={stable.has} pictures={pictures ? STILL : undefined} />}
+            : <Markdown text={body.text} onToggleTask={ticks ? stable.tick : undefined} readOnly={!ticks} onWikiLink={stable.go} hasNote={stable.has} pictures={pictures ? STILL : DRAWINGS} />}
           {body.cut && <p class="peek-none">The note goes on. Open it to read the rest.</p>}
         </div>
       ) : (

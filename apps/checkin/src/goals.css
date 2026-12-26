@@ -1,0 +1,167 @@
+/* Goals (goals.ts). Teal is a goal everywhere it shows; how sure somebody is has the kit's own three colours, always beside the words. */
+.goals-page, .goal-says, .goal-chips, .goal-hush, .goal-form { --goal: var(--peer-5); --goal-soft: color-mix(in oklab, var(--goal) 14%, var(--raised)); min-width: 0; overflow-wrap: anywhere; }
+.goals-page .mini-kind svg, .goal-hush .mini-kind svg { fill: none; }
+
+/* How far along: the way, how far it is, and a mark for how much of the time is gone. */
+.goal-track { position: relative; display: block; height: 8px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--goal) 12%, var(--fill2)); }
+.goal-track > i { position: absolute; inset-block: 0; border-radius: var(--r-pill); }
+.goal-fill { inset-inline-start: 0; background: var(--goal); transition: width var(--dur-layout) var(--ease); }
+.goal-more { background: color-mix(in oklab, var(--goal) 55%, var(--ink)); transition: width var(--dur-base) var(--ease), inset-inline-start var(--dur-base) var(--ease); }
+.goal-track[data-full] > .goal-fill { background: var(--ok); }
+.goal-track[data-full] > .goal-more { background: color-mix(in oklab, var(--ok) 70%, var(--ink)); }
+.goal-track > .goal-time { inset-block: -3px; width: 2px; margin-inline-start: -1px; border-radius: var(--r-2xs); background: var(--ink2); outline: 2px solid var(--raised); }
+/* What that mark means, where it can be read. */
+.goal-key { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.goal-when > .goal-key { margin-inline-start: auto; }
+.goal-key > i { flex: none; width: 2px; height: 12px; border-radius: var(--r-2xs); background: var(--ink2); }
+.goal-sure { --sure: var(--ok); display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
+.goal-sure::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sure); }
+.goal-sure[data-sure="maybe"] { --sure: var(--warn); }
+.goal-sure[data-sure="unlikely"] { --sure: var(--danger); }
+.goal-quiet { color: var(--warn-ink); }
+
+/* The page and its cards. */
+.goal-top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-25) var(--sp-35); padding-block: var(--sp-1); }
+.goal-page > .goal-top { flex-wrap: nowrap; align-items: flex-start; }
+.goal-page > .goal-top > .goal-top-words { align-self: center; }
+.goal-top-words { flex: 1 1 calc(200px * var(--text-scale)); min-width: 0; }
+.goal-top h2 { margin: 0; font-family: var(--font-display, var(--font)); font-size: var(--fs-head); letter-spacing: var(--track-head); text-wrap: balance; }
+.goal-top h2:focus { outline: none; }
+.goal-top p { margin: var(--sp-05) 0 0; }
+.goal-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); line-height: var(--lh); }
+.goal-who { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.goal-status-box { display: contents; }
+.goal-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); margin: 0; min-height: 1lh; }
+.goal-status:not(:has(button)):has(span:empty) { display: none; }
+.goal-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
+.goal-groups:empty { display: none; }
+.goal-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.goal-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding-inline: var(--sp-1); }
+.goal-when h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.goal-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+.goal-card { position: relative; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.goal-card :is(p, h3) { margin: 0; }
+.goal-card > h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.goal-tile { transition: background-color var(--dur-fast) var(--ease); }
+.goal-card.goal-tile:hover { background-image: linear-gradient(color-mix(in oklab, var(--goal) 5%, transparent), color-mix(in oklab, var(--goal) 5%, transparent)); }
+.goal-tile-head, .goal-tile-now, .goal-now-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
+.goal-tile-title { flex: 1 1 calc(160px * var(--text-scale)); min-width: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh); text-align: start; }
+/* The whole card opens the goal. */
+.goal-tile-title::after { content: ""; position: absolute; inset: 0; border-radius: var(--c-card-r, var(--r-3xl)); }
+.goal-tile-title:focus-visible { outline: none; }
+.goal-tile-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.goal-big { font-size: var(--fs-lead); font-variant-numeric: tabular-nums; }
+.goal-big-n { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); color: var(--ink); }
+.goal-now .goal-big-n { font-size: calc(var(--fs-head) * 1.6); line-height: 1.1; }
+.goal-ends { display: flex; justify-content: space-between; margin-block-start: calc(-1 * var(--sp-15)); font-variant-numeric: tabular-nums; }
+.goal-done { display: flex; flex-direction: column; gap: var(--sp-05); line-height: var(--lh); white-space: pre-wrap; }
+.goal-talked { display: flex; align-items: center; gap: var(--sp-15); }
+.goal-back { display: flex; }
+.goal-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); padding: var(--sp-25) var(--sp-35); border-radius: var(--r-xl); background: var(--fill2); }
+.goal-end p { flex: 1 1 calc(180px * var(--text-scale)); min-width: 0; margin: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.goal-ended { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.goal-ended-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-25); width: 100%; box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; }
+.goal-ended-row:hover { background: var(--hover); }
+.goal-ended-title { flex: 1 1 calc(160px * var(--text-scale)); min-width: 0; font-weight: var(--fw-medium); }
+
+/* What was in its way, and what was said of it. */
+.goal-block { display: flex; align-items: flex-start; gap: var(--sp-2); padding-block: var(--sp-2); }
+.goal-block > svg, .goal-block > .ic { flex: none; margin-block-start: var(--sp-05); color: var(--warn-ink); }
+.goal-block > div { min-width: 0; }
+.goal-said { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.goal-said > li { position: relative; display: flex; align-items: flex-start; gap: var(--sp-3); padding-block: var(--sp-2); }
+.goal-step { flex: none; width: 10px; height: 10px; margin-block-start: calc(.5lh - var(--sp-1)); box-sizing: border-box; border-radius: var(--r-round); background: var(--goal); }
+.goal-step[data-way="same"] { background: var(--raised); border: 2px solid var(--goal); }
+.goal-said > li:not(:last-child)::before { content: ""; position: absolute; inset-block: calc(var(--sp-2) + 1lh - 2px) calc(-1 * var(--sp-2) - 2px); inset-inline-start: 4px; width: 2px; border-radius: var(--r-2xs); background: var(--hair); }
+.goal-said-in { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.goal-said-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-25); font-variant-numeric: tabular-nums; }
+.goal-said-head strong { font-weight: var(--fw-semibold); color: var(--ink); }
+.goal-note { line-height: var(--lh); white-space: pre-wrap; }
+.goal-lines { list-style: none; margin: var(--sp-05) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
+.goal-lines > li { display: flex; align-items: baseline; gap: var(--sp-15); }
+.goal-lines > li > :first-child { flex: none; position: relative; top: 1px; color: var(--ok-ink); }
+.goal-lines-way > li > :first-child { color: var(--warn-ink); }
+.goal-act { flex: none; opacity: 0; transition: opacity var(--t-swap, 0ms); }
+.goal-said > li:is(:hover, :focus-within) .goal-act { opacity: 1; }
+
+/* The drawing. */
+.goal-chart { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.goal-chart figcaption { min-height: 1lh; font-size: var(--fs-sm); line-height: var(--lh); font-variant-numeric: tabular-nums; }
+.goal-chart-box { min-width: 0; overflow: hidden; touch-action: pan-y; }
+.goal-chart svg, .goal-spark { display: block; }
+.goal-grid { stroke: var(--hair); stroke-width: 1; }
+.goal-aim { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.goal-today { stroke: var(--hair3); stroke-width: 1; }
+.goal-cross { stroke: var(--muted); stroke-width: 1; }
+.goal-line { fill: none; stroke: var(--goal); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.goal-area { fill: color-mix(in oklab, var(--goal) 10%, transparent); }
+.goal-point { fill: var(--goal); stroke: var(--raised); stroke-width: 2; }
+.goal-axis { fill: var(--muted); font-size: var(--fs-meta); font-family: var(--font); font-variant-numeric: tabular-nums; }
+.goal-axis-aim { fill: var(--ink); font-weight: 600; }
+.goal-spark { flex: none; }
+
+/* The step in the check-in form. */
+.goal-says { display: flex; flex-direction: column; gap: var(--sp-15); }
+.goal-says-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.goal-says-head .lbl { margin: 0; }
+.goal-says > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.goal-say { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25) var(--sp-25); border-radius: var(--r-xl); background: var(--fill2); transition: background-color var(--dur-base) var(--ease); }
+.goal-say[data-on] { padding-block-end: var(--sp-15); background: var(--goal-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--goal) 32%, transparent); }
+.goal-say-head { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: var(--hit-lg); padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; }
+.goal-dot { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round); background: color-mix(in oklab, var(--goal) 14%, transparent); color: var(--goal); }
+.goal-say[data-on] .goal-dot { background: var(--goal); color: var(--on-peer); }
+.goal-say-words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh); font-variant-numeric: tabular-nums; }
+.goal-say-title { font-weight: var(--fw-medium); }
+.goal-say-head:has(.goal-dot) > svg { flex: none; color: var(--muted); }
+.goal-say-do { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.goal-say-head:hover .goal-say-do { color: var(--ink); }
+.goal-say-body { padding-block: var(--sp-1); }
+.goal-say-body > .actions { margin-block-start: var(--sp-2); }
+.goal-fields, .goal-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.goal-form p { margin: 0; }
+/* A goal the project has on Home or the Dashboard: to pick one, and what one goes with. */
+.goal-others { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.goal-other { display: flex; align-items: center; gap: var(--sp-25); width: 100%; box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-lg); background: var(--goal-soft); color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.goal-other:hover { background: color-mix(in oklab, var(--goal) 22%, var(--raised)); }
+.goal-other:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.goal-other > :first-child, .goal-linked > :first-child, .goal-there > :first-child { flex: none; color: var(--goal); }
+.goal-other-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.goal-other-title { font-weight: var(--fw-medium); }
+.goal-linked { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--goal-soft); line-height: var(--lh); }
+.goal-linked > :first-child { margin-block-start: var(--sp-05); }
+.goal-linked > p { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.goal-there { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: var(--lh); }
+.goal-there > :first-child { margin-block-start: var(--sp-1); }
+.goal-field { min-width: 0; }
+.goal-field > .mini-seg { max-width: 100%; }
+.goal-number { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-35); }
+.goal-number > :first-child { flex: 0 1 calc(170px * var(--text-scale)); }
+.goal-preview { flex: 1 1 calc(180px * var(--text-scale)); min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding-block-end: var(--sp-05); }
+.goal-ties { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.goal-ties > .lbl { padding: 0; margin: 0 0 var(--sp-15); }
+.goal-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
+.goal-row > * { flex: 1 1 calc(130px * var(--text-scale)); min-width: 0; }
+.goal-ways { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+
+/* Under a check-in, and the quiet card. */
+.goal-chips { list-style: none; margin: var(--sp-25) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.goal-chips > li { max-width: 100%; }
+.goal-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); box-sizing: border-box; max-width: 100%; min-height: var(--hit); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-xl); background: var(--goal-soft); color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); text-align: start; transition: box-shadow var(--dur-fast) var(--ease); }
+.goal-chip:hover { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--goal) 45%, transparent); }
+.goal-chip > .hl-glyph { flex: none; color: var(--goal); }
+.goal-chip-title { min-width: 0; font-weight: var(--fw-medium); }
+.goal-chip-moved { font-variant-numeric: tabular-nums; }
+.lab-card.goal-hush { background-image: radial-gradient(90% 140px at 0 0, color-mix(in oklab, var(--goal) 11%, transparent), transparent 85%); background-repeat: no-repeat; }
+.goal-hush-head { display: flex; align-items: flex-start; gap: var(--sp-25); }
+.goal-hush-head > div { flex: 1; min-width: 0; }
+.goal-hush-head p { margin-block-start: var(--sp-05); }
+.goal-hush .actions { align-items: center; }
+@media (hover: none) { .goal-act { opacity: 1; } }
+@media (max-width: 479px) { .goal-card { padding: var(--sp-3); } .goal-say-do, .goal-meta > [aria-hidden="true"]:not(svg) { display: none; } .goal-meta { column-gap: var(--sp-25); } .goal-when > .goal-key { margin-inline-start: 0; } .goal-ends { flex-wrap: wrap; } }
+@media (forced-colors: active) {
+  .goal-card, .goal-say, .goal-chip, .goal-end { border: 1px solid CanvasText; }
+  .goal-track { border: 1px solid CanvasText; forced-color-adjust: none; background: Canvas; }
+  .goal-fill, .goal-more { background: Highlight; }
+  .goal-time { background: CanvasText; }
+  .goal-act { opacity: 1; }
+}

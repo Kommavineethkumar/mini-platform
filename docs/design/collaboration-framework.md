@@ -39,13 +39,14 @@ interface WirePresence { session; id; name; role; selection?; cursor?; editing?;
 
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
-type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "connector";
+type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "table" | "connector";
 interface BoxShape { kind: Exclude<ShapeKind, "connector">; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
   x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
   w; h; rot; fill; stroke; text?;                  // rot turns the shape about its centre
   mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean };   // mind-map mark; only the mark is stored
   skip?: boolean;                                 // on a top-level frame: passed over when the board is presented, for everyone
-  clip?: boolean }                                 // on a frame: what it holds shows only inside its box; stored only when true
+  clip?: boolean;                                  // on a frame: what it holds shows only inside its box; stored only when true
+  table?: StoredTable }                            // on a table only: its columns, rows, cells and colours, each under a key of its own (apps/canvas/src/table.ts)
 // Mind-map structure is not stored: it is read from the marked boxes and the connectors between them (a node with
 // several incoming connectors takes the smallest id; a loop is cut at its smallest id). dir counts on the root; folded hides the branch.
 interface Connector { kind: "connector"; parent;   // same parent rules as a box; no x/y/w/h/rot: geometry is derived from the joined shapes
@@ -186,7 +187,8 @@ Added 2026-12-24. For a teammate whose clock is an hour or more from the reader'
 - **Their own hours** count in place of eight to seven for whoever wrote them in "Meet your team", once this window has read what people wrote there (`state/aboutStore.ts`).
 - **The time** is in the reader's way of writing one (12 or 24 hours), follows summer time on both sides, and moves with the status clock every 30 s, which stands still while the window is hidden.
 - **Beside a choice** (handing an item or one's work over, a mention, a question, asking somebody to join from the command bar) there is one line at most: that somebody is away, else what they say of themselves, else the hour. A time that was said stays for ten minutes, so a screen reader does not hear every minute. It informs and stops nobody.
-- **Not there:** on the paired phone, in the Portal, and for apps and agents. A weekend is Saturday and Sunday everywhere.
+- **In the Portal** a person's profile shows their time of day and whether it is within their hours, from this same room (`docs/PORTAL_API.md`, Profiles). Hours written there carry `hoursFrom: "profile"`, which "Meet your team" keeps (`withProfile`, `state/aboutStore.ts`) and the Portal server does not tell guests.
+- **Not there:** on the paired phone, and for apps and agents. A weekend is Saturday and Sunday everywhere.
 
 ### Before you go
 
@@ -345,6 +347,26 @@ Added 2026-12-26. The plus beside Portal's message box adds a task or project, o
 - In a private poll everyone sees the totals and nobody sees who chose what, not even whoever asked. That is decided on the portal: no answer, event or audit entry has it, and no event of any poll says who voted. It is offered from three people on, since between two the total says it.
 - Whoever asked can close it early, after a question, and so can an org admin in the conversation. Closed, it stays where it is with its result. It is never opened again or edited: people voted on those words. It can be taken back, with its votes.
 - There are none in mail, which stays as it was sent, and none where someone is on another portal or in another organisation. Someone who may only read sees the result and does not vote. A portal from before polls shows only the plus for a task or project.
+
+### Sending later
+
+Added 2026-12-26. The clock beside Send keeps a message at the portal until a time: in an hour, this evening, tomorrow morning, Monday morning, or any other within a year (`apps/portal/src/sections/OwnMessages.tsx`, `ownMessages.ts` and `useOwnMessages.ts`; the portal's side is in `crates/mini-portal/src/service/message_later.rs` and `message_due.rs`, the routes in docs/PORTAL_API.md, "Send later").
+
+- The portal sends it, so it goes with every Mini closed. Nobody but its writer knows that it waits.
+- The box is emptied only once the portal has the message. If it does not take it, the words stay and Portal says why.
+- One line over the message box says what waits in this conversation and when it goes. "See" opens a dialog with everything that waits, in every conversation, where each can be edited, moved to another time, sent now or cancelled, with Undo.
+- Whether it may go is decided at its time. If it may not (they left, the channel is gone, they only read now), it stays in the list with the reason, the line over the box says so, and the inbox has a row "Portal could not send your message to …" that opens the list. It can be tried again, given another time, or removed after a question.
+- It is not what "Words not sent yet" keeps: those are on this computer, for nobody but the box they were written in. It is not the outbox either, which sends as soon as the portal is reached.
+- A portal from before this shows no clock.
+
+### Saved messages
+
+Added 2026-12-26. "Saved" in the "Add to…" form keeps a message in the person's own list, with a reminder when they want one (`crates/mini-portal/src/service/message_saved.rs`, docs/PORTAL_API.md, "Save a message").
+
+- Only the person sees it: a small mark on the message, and the bookmark over the list of conversations, which is there once something is saved or waits. The dialog behind it opens a message in its place, sets, changes or removes its reminder, and takes it out with Undo.
+- A reminder comes to the inbox at its time as a row of its own, "You asked to come back to …", also with Mini closed until then. It opens the message, and can be answered there like any other.
+- The list follows the message: it reads as it does now after a correction, and once it was taken back or can no longer be read, only its place is left, to be taken out.
+- Pinning is for everyone in a conversation, saving for oneself.
 
 ### Words not sent yet
 
