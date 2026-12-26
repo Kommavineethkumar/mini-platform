@@ -157,7 +157,7 @@ export function App() {
       <h1 class="sr-only">{TITLE}</h1>
       <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
-          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
+          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} onSay={say} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>

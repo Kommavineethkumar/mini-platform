@@ -6,6 +6,7 @@
 // A list is read from the words, as a checklist is: "- milk" is drawn with a dot, "1. boil" with its number, and what does not fit
 // the line goes on under the words, not under the dot. The shape keeps the characters that were typed, so a copy, a search and
 // Mermaid have them. Two lines of a kind make a list, or one that is all there is: a dash before a name under a quote stays a dash.
+import { isMoreKind, wordBox } from "./moreShapes";
 import { LINE, labelPad } from "./textLayout";
 import { type Align, type Look, type Place, type TextFont, type WordLook, readLook, usualAlign, usualPlace } from "./wordStyle";
 
@@ -95,6 +96,11 @@ export const laidHere = (kind: string, text: string, look: WordLook | null | und
 
 /** `text` in a `w` by `h` box of `kind`, its letters `px` large. `measure` is for that size. */
 export function layWords(kind: string, text: string, w: number, h: number, look: WordLook | null | undefined, measure: Measure, px: number): Words {
+  if (isMoreKind(kind)) {
+    // A shape of the library: laid out in the part of it that holds words (moreShapes.ts), and told from the corner of the whole.
+    const part = wordBox(kind, { x: 0, y: 0, w, h }), l = layWords("rect", text, part.w, part.h, look, measure, px), by = part.x;
+    return { ...l, top: l.top + part.y, left: l.left + by, lines: l.lines.map((r) => ({ ...r, x: r.x + by, segs: r.segs.map((s) => ({ ...s, x: s.x + by })), ...(r.sign ? { sign: { ...r.sign, x: r.sign.x + by } } : {}) })) };
+  }
   const chars = look?.chars ?? null, font = look?.font, align = look?.align ?? usualAlign(kind), place = look?.place ?? usualPlace(kind);
   const step = px * LINE, room = insets(kind, w, h, align, place), wrap = Math.max(1, w - room.x * 2);
   const measures = new Map<Look, Measure>();

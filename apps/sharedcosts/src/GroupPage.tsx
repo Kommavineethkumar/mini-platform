@@ -2,7 +2,11 @@
 import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle, RollingFigures } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
+import { BudgetBar } from "./BudgetPart";
+import { myPartWords } from "./budgetWords";
+import { monthOf } from "./days";
 import { EntryList } from "./EntryList";
+import { toDecimal } from "./money";
 import { andWords } from "./group";
 import { CameAgain, DidItCome, IsItRight } from "./Questions";
 import { budgetIn, type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
@@ -125,7 +129,8 @@ function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: G
 
 function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: GroupFull; onExplain: (person: string) => void; /** Left out where it cannot be changed. */ onBudget?: () => void }) {
   const me = g.people.find((p) => p.me)?.name, say = (n: number): string => desk.say(n, g.currency);
-  const mine = g.entries.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
+  const b = g.budget, its = b?.month ? g.entries.filter((e) => monthOf(e.date) === b.month) : g.entries;
+  const mine = its.reduce((n, e) => n + (e.shares ?? []).reduce((m, s) => m + (s.person === me ? minorOf(s.part, g.currency) : 0), 0), 0);
   const most = Math.max(1, ...g.people.map((p) => Math.abs(p.balance)));
   return (
     <section class="part" aria-labelledby="balances">
@@ -143,9 +148,9 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
           </li>
         ))}
       </ul>
-      {g.budget && g.costs > 0 && <span class="budget" aria-hidden="true"><span style={{ "--part": Math.min(1, g.total / g.budget.amount) }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
-      {g.costs > 0 && <p class="all muted"><RollingFigures text={`${g.budget ? budgetIn(g, desk.say) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
-      {g.budget && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
+      {b && g.costs > 0 && <BudgetBar spent={b.spent} amount={b.amount} over={b.left < 0} />}
+      {g.costs > 0 && <p class="all muted"><RollingFigures text={`${b ? budgetIn(g, desk.say, desk.today) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` ${b ? myPartWords(toDecimal(mine, g.currency), b.each, g.currency, desk.say) : `Your share is ${say(mine)}`}.` : ""}`} /></p>}
+      {b && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
     </section>
   );
 }
