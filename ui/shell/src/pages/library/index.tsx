@@ -56,7 +56,7 @@ import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledRowActs } from "./InstalledRowActs";
 import { InstalledUseLine } from "./InstalledUseLine";
-import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
 import { insteadWords } from "../../state/calmRows";
 import { bestFirst, findIn, hitsIn, meantSearch, whyFound } from "./findApps";
@@ -806,8 +806,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
   // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
   const updateButton = block ? !!block.update : !dev && !!e.updateAvailable;
   return (
-    <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} data-lit={lit ? "" : undefined} style={{ "--h": appHue(e.packageId) }}>
-      <span class="lib-aw" aria-hidden="true" />
+    <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} data-lit={lit ? "" : undefined}>
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">

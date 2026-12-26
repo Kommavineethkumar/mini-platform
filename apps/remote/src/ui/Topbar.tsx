@@ -1,9 +1,11 @@
 // The desktop's top bar, from Remote: live activities (progress, countdowns, buttons), status items, and the
 // system switches (Do Not Disturb, Presenting, Agent mode).
-import { Badge, Icon, Segmented } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { Badge, Icon, Segmented, useListMotion } from "@mini/kit";
 import type { RemoteLiveActivity, RemoteSnapshot, RemoteStatusItem } from "../protocol";
 import { activityClock, clockMoves } from "../model";
-import { FeedbackIcon, useNow } from "./bits";
+import { FeedbackIcon, FeedbackOver, useNow } from "./bits";
+import { useCame } from "./motion";
 import type { RemoteCtl } from "./state";
 
 const TINT: Record<string, string> = { ok: "var(--ok)", warn: "var(--warn-ink)", danger: "var(--danger)", agent: "var(--agent)", accent: "var(--accent)" };
@@ -41,7 +43,7 @@ export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLive
       {!compact && a.expanded?.body && <p class="muted actv-body">{a.expanded.body}</p>}
       {!compact && a.expanded?.rows?.length ? <dl class="actv-rows">{a.expanded.rows.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}</dl> : null}
       <span class="actv-btns">
-        {(a.actions ?? []).map((b) => <button type="button" class="tb-btn sm" onClick={() => act("activity_action", b.id)}><FeedbackIcon state={fb(b.id)} />{b.label}</button>)}
+        {(a.actions ?? []).map((b) => <button type="button" class="tb-btn sm" onClick={() => act("activity_action", b.id)}><FeedbackOver state={fb(b.id)} />{b.label}</button>)}
         {/* A timer's Cancel says it; a cross beside it would look like the same thing and leave the timer running. */}
         {!(a.kind === "timer" && a.actions?.length) && <button type="button" class="tb-btn sm icon" aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("activity_dismiss")}><FeedbackIcon state={fb("activity_dismiss")} icon="x" size={12} /></button>}
       </span>
@@ -59,7 +61,7 @@ export function StatusItemRow({ ctl, it }: { ctl: RemoteCtl; it: RemoteStatusIte
         {it.text && <span class="num">{it.text}</span>}
         <span class="muted">{it.appName}</span>
       </button>
-      {(it.menu ?? []).map((m) => <button type="button" class="tb-btn sm" onClick={() => press(m.id)}><FeedbackIcon state={fb(m.id)} />{m.label}</button>)}
+      {(it.menu ?? []).map((m) => <button type="button" class="tb-btn sm" onClick={() => press(m.id)}><FeedbackOver state={fb(m.id)} />{m.label}</button>)}
     </div>
   );
 }
@@ -97,8 +99,13 @@ export function SystemToggles({ ctl, compact }: { ctl: RemoteCtl; compact?: bool
 export function TopbarList({ ctl, compact }: { ctl: RemoteCtl; compact?: boolean }) {
   const { activities, statusItems } = ctl.snapshot.shell;
   const show = ctl.settings.showTopbarActivities;
+  // One that is dismissed here leaves, and the others close up. One that starts by itself fades in at its place.
+  const box = useRef<HTMLDivElement>(null);
+  const keys = show ? [...activities.map((a) => a.key), ...statusItems.map((it) => `status:${it.appId}`)] : [];
+  useListMotion(box, keys, { selector: ":scope > :not(.sys)" });
+  useCame(box, keys, ":scope > :not(.sys)");
   return (
-    <div class={`topbar-list${compact ? " compact" : ""}`} data-mini-region="topbar" data-mini-region-label="Top bar and system">
+    <div ref={box} class={`topbar-list${compact ? " compact" : ""}`} data-mini-region="topbar" data-mini-region-label="Top bar and system">
       <SystemToggles ctl={ctl} compact={compact} />
       {show && activities.map((a) => <ActivityRow key={a.key} ctl={ctl} a={a} compact={compact} />)}
       {show && statusItems.map((it) => <StatusItemRow key={it.appId} ctl={ctl} it={it} />)}

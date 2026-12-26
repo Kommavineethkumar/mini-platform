@@ -1,36 +1,17 @@
 /* The panel under the tab bar (index.tsx): one box, so another tab settles into place as a whole; laid out as the page column. */
 .lib-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
-/* Library cards as shops: a striped awning over the top edge, the vision's .shop. Scoped to the grid so other cards keep the kit's shape. */
-.lib-grid {
-  --lb-aw-height: 16px;
-  --lb-aw-stripe: calc(100% / 23); /* about 12px on a usual card */
-  --lb-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
-  --lb-pad-top: calc(var(--lb-aw-height) + var(--sp-25)); /* 26px: the awning, then room to breathe */
-}
-.lib-grid .lib-card {
-  padding: var(--lb-pad-top) var(--lb-pad-x) var(--sp-25);
-  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
-  --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
-  --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
-}
+/* Library cards: a soft card with the app's picture as its only colour. Scoped to the grid, so other cards keep the kit's shape. */
+.lib-grid .lib-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-3xl)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.lib-grid .lib-card.sel { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--c-card-sh, var(--card-lift)); }
+.lib-grid .lib-card:not(.sel):has(.lib-open:hover) { background: color-mix(in oklab, var(--hover) 60%, var(--c-card-c, var(--raised))); box-shadow: var(--c-card-sh, var(--card-lift)); }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
-.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
+.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-3xl)); }
 /* Room for the name: the icon and the Install button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Install, so the minimum leaves a whole word such as "Dashboard" room beside it. */
 .lib-grid-wait,
 .lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--lb-card-min)), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
 .lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.lib-aw {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: var(--lb-aw-height);
-  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
-  /* A share of the card, not a fixed width: an odd number of whole stripes, so both corners end alike and none is a sliver. */
-  background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
-  pointer-events: none;
-}
-
 /* The vision's .lb-t: the selected section tab is underlined in the accent colour and set at weight 600. */
 .lib-bar .mini-tabs .bar { background: var(--accent); }
 .lib-bar .mini-tabs > button[aria-selected="true"] { font-weight: var(--fw-semibold); }
@@ -460,19 +441,17 @@
   .lib-bar:has(select) > .lib-search > * { min-width: 100%; }
 }
 
-/* A card's foot: what it can reach, level across a row, under the faintest line. An empty tag row takes no room. */
+/* A card's foot: what it can reach, on one quiet line, level across a row. The rest is in its tooltip and on the app's details. An empty tag row takes no room. */
 .lib-tags:empty { display: none; }
 /* An address or one long word in a summary wraps, so the two-line cut ends in an ellipsis and not in half a letter. */
 .lib-sum, .lib-lead-t p { overflow-wrap: anywhere; }
 .lib-can {
   display: flex; align-items: flex-start; gap: var(--sp-15);
-  padding-top: var(--sp-2); border-top: 1px solid var(--hair-0);
-  font-size: var(--fs-sm); line-height: var(--lh);
+  padding-top: var(--sp-1);
+  font-size: var(--fs-meta); line-height: var(--lh);
 }
 .lib-can > svg { flex: none; margin-top: var(--sp-05); }
-.lib-can > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-/* Side by side, a one-line foot keeps two lines' room, so the hairlines stay level across the row. */
-@media (min-width: 640px) { .lib-can { min-height: calc(2em * var(--lh) + var(--sp-2)); box-sizing: border-box; } }
+.lib-can > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
 /* A pressed card answers before its details open. */
 .lib-grid .lib-open:active::after { background: var(--press); }
 .lib-recent-chip:active { background: var(--press); }
@@ -602,22 +581,22 @@
 .lib-shared > h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 
 /* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The
-   awning goes, the summary keeps to one line beside the icon, and what an app can reach stays on its details. */
+   summary keeps to one line beside the icon, and what an app can reach stays on its details. */
 .lib-grid.is-list[role="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
-.lib-grid.is-list .lib-aw, .lib-grid.is-list .lib-can { display: none; }
+.lib-grid.is-list .lib-can { display: none; }
 .lib-grid.is-list .lib-adds { padding-top: 0; border-top: 0; }
 .lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: 0; background: transparent; }
 /* The name and who made it share the first line; a long name gives way last. */
 .lib-grid.is-list .lib-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
 .lib-grid.is-list .lib-open { width: auto; max-width: 100%; }
-.lib-grid.is-list .lib-card > span:not(.lib-aw) { display: none; }
+.lib-grid.is-list .lib-card > span { display: none; }
 .lib-grid.is-list .lib-card:not(.sel) { box-shadow: inset 0 -1px 0 var(--hair-0); }
 .lib-grid.is-list .lib-card:not(.sel):has(.lib-open:hover) { background: var(--hover); }
 .lib-grid.is-list .lib-open::after { border-radius: var(--r-md); }
 .lib-grid.is-list .lib-open-t { -webkit-line-clamp: 1; line-clamp: 1; }
 .lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Under the name, past the icon (28px) and the gap after it. */
-.lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
+.lib-grid.is-list .lib-card > :not(.lib-top) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
 /* A card is as tall as its row needs: a lone short one no longer keeps an empty half. */
 .lib-grid[role="list"] .lib-card { min-height: 0; }
 /* A finger gets about 40 px on the two links drawn as plain text: an app's name in Updates and its website in the details. */
